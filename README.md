@@ -25,7 +25,7 @@ clones the repo, installs the dependencies, opens a browser to log you in to Clo
 creates the database, deploys the Worker, builds the site against it and deploys that to
 Pages, then asks whether you want to store a TURN key. It ends by printing your own
 address, `https://<your-project>.pages.dev`. You need a free Cloudflare account, `git` and
-Node 20.11 or newer, and a terminal (the login and the two questions it asks need one).
+Node 22.12 or newer, and a terminal (the login and the two questions it asks need one).
 Only want to look around first? This sets it up on localhost and deploys nothing:
 
 ```bash
@@ -241,7 +241,7 @@ Worker URL, deploys it, and offers to store a TURN key. You end up at
 `https://<your-project>.pages.dev`.
 
 **All you need is a Cloudflare account** — the free tier covers it — plus `git`,
-Node ≥ 20.11 and pnpm. If pnpm is missing, the installer enables it with corepack
+Node ≥ 22.12 and pnpm. If pnpm is missing, the installer enables it with corepack
 when your Node ships corepack; otherwise install it first with `npm i -g pnpm@9`.
 wrangler comes in with the dependencies; apart from that pnpm shim, the installer puts nothing
 on your PATH.
@@ -431,6 +431,30 @@ The wall stays off until all three values are set. After that:
 **Privacy:** with the wall on, every visitor's browser loads each sponsor's logo
 straight from the URL the sponsor gave (with no referrer), so that host sees the
 visitor's IP address. Look at a sponsor's logo URL before you approve them.
+
+### Error reporting and analytics (optional)
+
+Off by default: a build sends nothing to anyone unless you set a variable for it. Like
+`NEXT_PUBLIC_API_BASE`, each is inlined at build time, so it goes on the build command.
+
+| Variable | Turns on |
+|---|---|
+| `NEXT_PUBLIC_SENTRY_DSN` | Error reports and page-load timings, sent to your own [Sentry](https://sentry.io) project |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, with `NEXT_PUBLIC_POSTHOG_HOST` for your region | Page views, sent to your own [PostHog](https://posthog.com) project |
+
+Both report on the web app only. Neither is given audio, video, chat or files, and
+recordings still go nowhere but the host's disk. Before anything leaves the browser the
+room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
+to join a room and carries no name from a view link. Sentry is told to keep no IP address
+or user identity. PostHog runs with click capture and session replay off, and records the
+visitor's IP address unless "Discard client IP data" is on in its project settings.
+
+For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
+`SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
+
+If you turn either on for an instance other people use, tell them where you tell them
+about recording. What each one stores is listed in
+[docs/privacy/data-map.md](docs/privacy/data-map.md).
 
 ### Ready sounds of your own (optional)
 

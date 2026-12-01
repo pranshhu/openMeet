@@ -1,0 +1,24 @@
+# Data map
+
+One row per personal data field the product collects, stores or shares.
+
+## Error reporting and analytics
+
+Collected only on an instance whose operator set `NEXT_PUBLIC_SENTRY_DSN` or `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` at build time. A build without them collects none of this. The operator of that instance is the controller; Sentry and PostHog are its processors.
+
+| Field | Whose | Purpose | Lawful basis / consent | Stored where | Retention | Shared with | Deletion path |
+|---|---|---|---|---|---|---|---|
+| IP address | Anyone who opens the instance | None in Sentry: `dataCollection.userInfo` is off. PostHog receives it with every event | Operator's legitimate interest in running the service; no consent is asked | Not stored by Sentry. PostHog, in the operator's project and region | PostHog project setting | PostHog | Turn on "Discard client IP data" in PostHog; delete the person in PostHog |
+| Browser, operating system, screen size, language | Anyone who opens the instance | Reproduce an error; count visits by browser | As above | Sentry and PostHog, operator's projects | Each project's retention setting | Sentry, PostHog | Delete the issue or the person in the tool |
+| Anonymous visitor id (PostHog, kept in the browser's local storage) | Anyone who opens the instance | Count one visitor once across page views | As above | The visitor's browser; PostHog | PostHog project setting | PostHog | Clear site data in the browser; delete the person in PostHog |
+| Pages visited, with the room slug replaced by `[slug]` and the query string dropped | Anyone who opens the instance | Page-view counts; where an error happened | As above | Sentry and PostHog | Each project's retention setting | Sentry, PostHog | Delete the issue or the events in the tool |
+| Error message, stack trace, console and navigation breadcrumbs | Anyone whose browser hits an error | Find and fix the fault | As above | Sentry | Sentry project retention | Sentry | Delete the issue in Sentry |
+
+Never sent to either: audio, video, screen shares, recordings, chat, files, display names, room slugs, the host token.
+
+## Findings open for the human
+
+- **No consent or notice in the product.** The pre-join disclosure covers recording only. An operator who turns telemetry on has to tell participants themselves; the product does not.
+- **PostHog keeps IP addresses by default.** The product cannot turn that off from the browser; it is a PostHog project setting.
+- **An error message is free text.** `scrub` removes room links and query strings from it, but a future error that puts a display name or chat text in its message would send it. Nothing checks for that.
+- **No data processing agreement or region is recorded** for the maintainers' own Sentry and PostHog projects. Sentry's DSN is on the EU (`de`) ingest host; PostHog's region is not chosen yet.

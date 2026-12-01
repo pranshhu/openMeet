@@ -1,19 +1,37 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { SELF, env, fetchMock } from 'cloudflare:test';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { SELF, env } from 'cloudflare:test';
 import app from '../src/index.js';
+
+// Each interceptor answers one GET to api.polar.sh; any other outbound request fails,
+// and an interceptor a test leaves unused fails that test.
+type Interceptor = { path: (p: string) => boolean; status: number; body: unknown };
+let pending: Interceptor[] = [];
+function intercept(path: Interceptor['path'], status: number, body: unknown) {
+  pending.push({ path, status, body });
+}
 
 describe('GET /api/sponsors', () => {
   beforeEach(async () => {
-    fetchMock.activate();
-    fetchMock.disableNetConnect();
+    pending = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+      const i =
+        url.origin === 'https://api.polar.sh' && req.method === 'GET'
+          ? pending.findIndex((x) => x.path(url.pathname + url.search))
+          : -1;
+      if (i < 0) throw new Error(`unmocked fetch: ${req.method} ${req.url}`);
+      const { status, body } = pending.splice(i, 1)[0]!;
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+    });
     try {
       await caches.default.delete(new Request('https://test/api/sponsors', { method: 'GET' }));
     } catch {}
   });
 
   afterEach(() => {
-    fetchMock.assertNoPendingInterceptors();
-    fetchMock.deactivate();
+    vi.restoreAllMocks();
+    expect(pending).toEqual([]);
   });
 
   it('unconfigured returns checkoutUrl: null', async () => {
@@ -70,65 +88,59 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 2500,
-            customer_id: 'cust_approved_exact',
-            customer: {
-              id: 'cust_approved_exact',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Exact $25' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 2500,
+          customer_id: 'cust_approved_exact',
+          customer: {
+            id: 'cust_approved_exact',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_2',
-            status: 'paid',
-            net_amount: 2499,
-            customer_id: 'cust_approved_under',
-            customer: {
-              id: 'cust_approved_under',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Under $25' },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Exact $25' },
+        },
+        {
+          id: 'ord_2',
+          status: 'paid',
+          net_amount: 2499,
+          customer_id: 'cust_approved_under',
+          customer: {
+            id: 'cust_approved_under',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_3',
-            status: 'paid',
-            net_amount: 5000,
-            customer_id: 'cust_unapproved',
-            customer: {
-              id: 'cust_unapproved',
-              metadata: { sponsor_approved: false },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Unapproved $50' },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Under $25' },
+        },
+        {
+          id: 'ord_3',
+          status: 'paid',
+          net_amount: 5000,
+          customer_id: 'cust_unapproved',
+          customer: {
+            id: 'cust_unapproved',
+            metadata: { sponsor_approved: false },
           },
-          {
-            id: 'ord_4',
-            status: 'paid',
-            net_amount: 3000,
-            customer_id: 'cust_string_true',
-            customer: {
-              id: 'cust_string_true',
-              metadata: { sponsor_approved: 'true' },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'String True $30' },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Unapproved $50' },
+        },
+        {
+          id: 'ord_4',
+          status: 'paid',
+          net_amount: 3000,
+          customer_id: 'cust_string_true',
+          customer: {
+            id: 'cust_string_true',
+            metadata: { sponsor_approved: 'true' },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'String True $30' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -150,53 +162,41 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('page=1'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 1500,
-            customer_id: 'cust_multi',
-            customer: {
-              id: 'cust_multi',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Multi Order' },
+    intercept((p) => p.includes('page=1'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 1500,
+          customer_id: 'cust_multi',
+          customer: {
+            id: 'cust_multi',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 2 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Multi Order' },
+        },
+      ],
+      pagination: { max_page: 2 },
+    });
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('page=2'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_2',
-            status: 'paid',
-            net_amount: 1500,
-            customer_id: 'cust_multi',
-            customer: {
-              id: 'cust_multi',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-02T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Multi Order' },
+    intercept((p) => p.includes('page=2'), 200, {
+      items: [
+        {
+          id: 'ord_2',
+          status: 'paid',
+          net_amount: 1500,
+          customer_id: 'cust_multi',
+          customer: {
+            id: 'cust_multi',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 2 },
-      });
+          created_at: '2026-01-02T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Multi Order' },
+        },
+      ],
+      pagination: { max_page: 2 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -215,45 +215,39 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'partially_refunded',
-            net_amount: 5000,
-            refunded_amount: 3000,
-            refunded_tax_amount: 500,
-            customer_id: 'cust_partially_refunded',
-            customer: {
-              id: 'cust_partially_refunded',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Refunded Net $25' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'partially_refunded',
+          net_amount: 5000,
+          refunded_amount: 3000,
+          refunded_tax_amount: 500,
+          customer_id: 'cust_partially_refunded',
+          customer: {
+            id: 'cust_partially_refunded',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_2',
-            status: 'partially_refunded',
-            net_amount: 3000,
-            refunded_amount: 1000,
-            refunded_tax_amount: 0,
-            customer_id: 'cust_refunded_below',
-            customer: {
-              id: 'cust_refunded_below',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Refunded Under' },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Refunded Net $25' },
+        },
+        {
+          id: 'ord_2',
+          status: 'partially_refunded',
+          net_amount: 3000,
+          refunded_amount: 1000,
+          refunded_tax_amount: 0,
+          customer_id: 'cust_refunded_below',
+          customer: {
+            id: 'cust_refunded_below',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Refunded Under' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -270,49 +264,43 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 5000,
-            customer_id: 'cust_urls',
-            customer: {
-              id: 'cust_urls',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: {
-              sponsor_name: 'URL Tester',
-              sponsor_website: 'http://insecure.org',
-              sponsor_logo_url: 'ftp://ftp.example.com/logo.svg',
-            },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 5000,
+          customer_id: 'cust_urls',
+          customer: {
+            id: 'cust_urls',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_2',
-            status: 'paid',
-            net_amount: 5000,
-            customer_id: 'cust_valid_urls',
-            customer: {
-              id: 'cust_valid_urls',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: {
-              sponsor_name: 'Valid URL Tester',
-              sponsor_website: 'https://example.com',
-              sponsor_logo_url: 'https://example.com/logo.png',
-            },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: {
+            sponsor_name: 'URL Tester',
+            sponsor_website: 'http://insecure.org',
+            sponsor_logo_url: 'ftp://ftp.example.com/logo.svg',
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+        },
+        {
+          id: 'ord_2',
+          status: 'paid',
+          net_amount: 5000,
+          customer_id: 'cust_valid_urls',
+          customer: {
+            id: 'cust_valid_urls',
+            metadata: { sponsor_approved: true },
+          },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: {
+            sponsor_name: 'Valid URL Tester',
+            sponsor_website: 'https://example.com',
+            sponsor_logo_url: 'https://example.com/logo.png',
+          },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -335,45 +323,39 @@ describe('GET /api/sponsors', () => {
     };
 
     const longName = 'A'.repeat(80);
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 5000,
-            customer_id: 'cust_no_name',
-            customer: {
-              id: 'cust_no_name',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: {
-              sponsor_name: '   ',
-            },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 5000,
+          customer_id: 'cust_no_name',
+          customer: {
+            id: 'cust_no_name',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_2',
-            status: 'paid',
-            net_amount: 5000,
-            customer_id: 'cust_long_name',
-            customer: {
-              id: 'cust_long_name',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: {
-              sponsor_name: `   ${longName}   `,
-            },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: {
+            sponsor_name: '   ',
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+        },
+        {
+          id: 'ord_2',
+          status: 'paid',
+          net_amount: 5000,
+          customer_id: 'cust_long_name',
+          customer: {
+            id: 'cust_long_name',
+            metadata: { sponsor_approved: true },
+          },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: {
+            sponsor_name: `   ${longName}   `,
+          },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -394,41 +376,35 @@ describe('GET /api/sponsors', () => {
     // Sponsor 1: 150,000 / 250,000 = 0.6
     // Sponsor 2: 50,000 / 250,000 = 0.2
     // available = 1 - 0.8 = 0.2
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 150000,
-            customer_id: 'cust_1',
-            customer: {
-              id: 'cust_1',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Big Sponsor' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 150000,
+          customer_id: 'cust_1',
+          customer: {
+            id: 'cust_1',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_2',
-            status: 'paid',
-            net_amount: 50000,
-            customer_id: 'cust_2',
-            customer: {
-              id: 'cust_2',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Medium Sponsor' },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Big Sponsor' },
+        },
+        {
+          id: 'ord_2',
+          status: 'paid',
+          net_amount: 50000,
+          customer_id: 'cust_2',
+          customer: {
+            id: 'cust_2',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Medium Sponsor' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -450,29 +426,23 @@ describe('GET /api/sponsors', () => {
     // Total: 10,000 cents ($100). Capacity floor = 100,000 cents.
     // Weight = 10,000 / 100,000 = 0.1
     // available = 0.9
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 10000,
-            customer_id: 'cust_1',
-            customer: {
-              id: 'cust_1',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Early Sponsor' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 10000,
+          customer_id: 'cust_1',
+          customer: {
+            id: 'cust_1',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Early Sponsor' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -489,13 +459,7 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(500, 'Internal Server Error');
+    intercept((p) => p.includes('/v1/orders/'), 500, 'Internal Server Error');
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -517,30 +481,24 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 10000,
-            customer_id: 'cust_1',
-            customer: {
-              id: 'cust_1',
-              email: 'donor@example.com',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Donor' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 10000,
+          customer_id: 'cust_1',
+          customer: {
+            id: 'cust_1',
+            email: 'donor@example.com',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Donor' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     const text = await res.text();
@@ -558,41 +516,35 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 3000,
-            customer_id: 'cust_smaller',
-            customer: {
-              id: 'cust_smaller',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Smaller Sponsor' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 3000,
+          customer_id: 'cust_smaller',
+          customer: {
+            id: 'cust_smaller',
+            metadata: { sponsor_approved: true },
           },
-          {
-            id: 'ord_2',
-            status: 'paid',
-            net_amount: 10000,
-            customer_id: 'cust_larger',
-            customer: {
-              id: 'cust_larger',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Larger Sponsor' },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Smaller Sponsor' },
+        },
+        {
+          id: 'ord_2',
+          status: 'paid',
+          net_amount: 10000,
+          customer_id: 'cust_larger',
+          customer: {
+            id: 'cust_larger',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Larger Sponsor' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
@@ -611,35 +563,29 @@ describe('GET /api/sponsors', () => {
       SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
     };
 
-    fetchMock
-      .get('https://api.polar.sh')
-      .intercept({
-        path: (p) => p.includes('/v1/orders/'),
-        method: 'GET',
-      })
-      .reply(200, {
-        items: [
-          {
-            id: 'ord_1',
-            status: 'paid',
-            net_amount: 5000,
-            customer_id: 'cust_1',
-            customer: {
-              id: 'cust_1',
-              metadata: { sponsor_approved: true },
-            },
-            created_at: '2026-01-01T00:00:00Z',
-            custom_field_data: { sponsor_name: 'Cached Sponsor' },
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_1',
+          status: 'paid',
+          net_amount: 5000,
+          customer_id: 'cust_1',
+          customer: {
+            id: 'cust_1',
+            metadata: { sponsor_approved: true },
           },
-        ],
-        pagination: { max_page: 1 },
-      });
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Cached Sponsor' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
 
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toContain('max-age=600');
 
-    // Second request should be served from cache without triggering another fetchMock intercept
+    // Second request should be served from cache without another request to Polar
     const cachedRes = await app.fetch(new Request('https://test/api/sponsors?extra=query'), testEnv);
     expect(cachedRes.status).toBe(200);
     const body = (await cachedRes.json()) as any;

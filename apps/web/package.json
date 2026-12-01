@@ -13,8 +13,10 @@
   },
   "dependencies": {
     "@openmeet/protocol": "workspace:*",
-    "next": "^16.4.3",
+    "@sentry/nextjs": "^11.17.0",
+    "next": "^16.4.6",
     "pdfjs-dist": "6.4.299",
+    "posthog-js": "^1.454.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

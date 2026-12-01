@@ -1,0 +1,38 @@
+// Error reporting (Sentry) and page-view analytics (PostHog). Both are off unless the build
+// sets their variable, so an instance sends nothing to anyone until its operator opts in.
+// See "Error reporting and analytics" in the README.
+import * as Sentry from '@sentry/nextjs';
+import posthog from 'posthog-js';
+import { scrub } from '@/lib/telemetry';
+
+const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+if (sentryDsn) {
+  Sentry.init({
+    dsn: sentryDsn,
+    tracesSampleRate: process.env.NODE_ENV === 'development' ? 1.0 : 0.1,
+    // Nobody signs in to openMeet, so there is no user to attach, and no IP address is kept.
+    dataCollection: { userInfo: false },
+    beforeSend: (event) => scrub(event),
+    beforeSendTransaction: (event) => scrub(event),
+    beforeSendSpan: (span) => scrub(span),
+    beforeBreadcrumb: (breadcrumb) => scrub(breadcrumb),
+  });
+}
+
+const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
+if (posthogToken) {
+  posthog.init(posthogToken, {
+    // Left unset, posthog-js uses its US host.
+    ...(process.env.NEXT_PUBLIC_POSTHOG_HOST ? { api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST } : {}),
+    defaults: '2026-08-30',
+    // Page views only. A call shows names, chat and faces, so nothing drawn on the page is
+    // captured: no click capture and no session replay.
+    autocapture: false,
+    disable_session_recording: true,
+    // The page's Content-Security-Policy runs scripts from this site only.
+    disable_external_dependency_loading: true,
+    before_send: (event) => (event ? scrub(event) : event),
+  });
+}
+
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
