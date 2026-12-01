@@ -7,7 +7,7 @@
 # Clones the repo, installs everything it needs (pnpm included), logs you in to
 # Cloudflare, creates the database, deploys the Worker and the site, and offers
 # to store a TURN key. All you need is a Cloudflare account (free tier is
-# enough), plus git and Node >= 20.11 on the machine.
+# enough), plus git and Node >= 22.12 on the machine.
 #
 # --local skips Cloudflare entirely and just sets up a checkout you can run on
 # localhost.
@@ -49,7 +49,7 @@ openMeet installer
   install.sh [--local] [--project NAME] [--dir PATH]
 
 By default: clone, install, log in to Cloudflare, and deploy your own instance.
-You need a Cloudflare account (free tier is fine), git, and Node >= 20.11.
+You need a Cloudflare account (free tier is fine), git, and Node >= 22.12.
 
   --local          Set up a checkout to run on localhost. No Cloudflare, no
                    account, nothing deployed.
@@ -132,10 +132,10 @@ ask() {
 step "Checking prerequisites"
 
 have git || die "git is required."
-have node || die "Node.js >= 20.11 is required — https://nodejs.org"
+have node || die "Node.js >= 22.12 is required — https://nodejs.org"
 
-node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a>20||(a===20&&b>=11))?0:1)' \
-  || die "Node $(node -v) is too old — openMeet needs >= 20.11"
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a>22||(a===22&&b>=12))?0:1)' \
+  || die "Node $(node -v) is too old — openMeet needs >= 22.12"
 say "  node $(node -v)"
 
 # Newer Node releases no longer bundle corepack, and `corepack enable` fails

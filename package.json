@@ -22,10 +22,10 @@
   ],
   "packageManager": "pnpm@9.12.0",
   "engines": {
-    "node": ">=20.11"
+    "node": ">=22.12"
   },
   "scripts": {
-    "build": "pnpm -r --filter './packages/**' --filter './apps/**' build",
+    "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "dev:worker": "pnpm --filter @openmeet/worker dev",
@@ -38,6 +38,18 @@
     "overrides": {
       "source-map-js": "^1.2.2",
       "baseline-browser-mapping": "^2.11.0"
+    },
+    "packageExtensions": {
+      "@testing-library/jest-dom": {
+        "peerDependencies": {
+          "vitest": "*"
+        },
+        "peerDependenciesMeta": {
+          "vitest": {
+            "optional": true
+          }
+        }
+      }
     }
   }
 }

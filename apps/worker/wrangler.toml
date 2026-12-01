@@ -24,17 +24,13 @@ bindings = [
 tag = "v1"
 new_sqlite_classes = ["Room"]
 
-# wrangler 3.x only emits rate-limit bindings via unsafe.bindings; switch to
-# a top-level [[ratelimits]] table after upgrading to wrangler 4.
-[[unsafe.bindings]]
+[[ratelimits]]
 name = "ROOM_CREATE_LIMITER"
-type = "ratelimit"
 namespace_id = "1001"
 simple = { limit = 10, period = 60 }
 
-[[unsafe.bindings]]
+[[ratelimits]]
 name = "TURN_CRED_LIMITER"
-type = "ratelimit"
 namespace_id = "1002"
 simple = { limit = 20, period = 60 }
 
@@ -70,7 +66,7 @@ POLAR_API_BASE = ""
 # Every value here is a public identifier, not a secret. The demo's secrets
 # live on the Worker, set with `wrangler secret put <NAME> --env demo`.
 #
-# wrangler does not inherit vars, d1_databases, durable_objects or unsafe into
+# wrangler does not inherit vars, d1_databases, durable_objects or ratelimits into
 # a named environment, so they are repeated here. [[migrations]] and
 # [observability] are inherited from the top level.
 [env.demo]
@@ -87,15 +83,13 @@ bindings = [
   { name = "ROOM_DO", class_name = "Room" }
 ]
 
-[[env.demo.unsafe.bindings]]
+[[env.demo.ratelimits]]
 name = "ROOM_CREATE_LIMITER"
-type = "ratelimit"
 namespace_id = "1001"
 simple = { limit = 10, period = 60 }
 
-[[env.demo.unsafe.bindings]]
+[[env.demo.ratelimits]]
 name = "TURN_CRED_LIMITER"
-type = "ratelimit"
 namespace_id = "1002"
 simple = { limit = 20, period = 60 }
 

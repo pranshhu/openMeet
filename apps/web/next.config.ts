@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 // NEXT_PUBLIC_API_BASE is INLINED into the bundle at build time, so a
 // production build that forgets it ships a site pointing at localhost:8787.
@@ -30,4 +31,6 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '172.16.*.*', '172.17.*.*', '172.18.*.*'],
 };
 
-export default nextConfig;
+// Uploads source maps so a production stack trace is readable, and only when the build has
+// SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT. Without them it changes nothing.
+export default withSentryConfig(nextConfig, { silent: !process.env.CI });

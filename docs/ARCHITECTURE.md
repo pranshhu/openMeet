@@ -11,7 +11,7 @@ account (Pages + Worker + Durable Object + D1). MIT licensed.
 
 ## Monorepo layout
 
-pnpm workspace (`pnpm@9.12.0`, node ≥ 20.11). Workspaces: `apps/*`, `packages/*`.
+pnpm workspace (`pnpm@9.12.0`, node ≥ 22.12). Workspaces: `apps/*`, `packages/*`.
 
 | Package | What |
 |---|---|
@@ -37,6 +37,14 @@ pnpm --filter @openmeet/worker run db:migrate:demo # D1 migrations on the demo d
 ```
 `NEXT_PUBLIC_API_BASE` (default `http://localhost:8787`) points web at the Worker; `WS_BASE`
 is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
+
+**Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
+(`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
+`NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views, no autocapture, no
+replay) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set; with neither, both stay idle. Every
+outgoing event passes through `scrub` in `lib/telemetry.ts`, which replaces room slugs and
+drops query strings. `withSentryConfig` in `next.config.ts` uploads source maps only when the
+build has `SENTRY_AUTH_TOKEN`. The Worker reports nowhere.
 
 ---
 
@@ -1658,8 +1666,8 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   only thing that closes the file handle. CallStage plays two short beeps and, if the tab is
   hidden and notifications are permitted, shows a system notification so the problem is noticed
   right away.
-- Worker vitest `isolatedStorage:false` is intentional (SQLite DO + live WS hold SHM locks);
-  reset DB state manually in tests.
+- Worker tests run on `@cloudflare/vitest-plugin`, which gives each test file its own storage
+  but shares it between the tests in a file; reset DB state manually in tests.
 - `@openmeet/protocol` resolves via tsconfig `paths` + vitest `alias` — breaking either breaks all
   consumers.
 - **WAV master padding (`lib/pcm-recorder.ts`)**: `PcmRecorder` pads silence only for whole frames that

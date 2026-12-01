@@ -11,7 +11,7 @@ Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT
 
 | | |
 |---|---|
-| Node | ≥ 20.11 |
+| Node | ≥ 22.12 |
 | pnpm | 9.12.0 (pinned via `packageManager`) |
 | Browser | **A Chromium browser** for anything touching recording |
 

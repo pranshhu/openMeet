@@ -12,6 +12,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- Optional error reporting to your own Sentry project and page-view analytics to your own
+  PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
+  `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
+  everything sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
@@ -346,6 +350,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
+  The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
+  also enforces locally.
 - Chat messages and private messages go directly between the browsers in the call, over
   its encrypted connection; the server does not see them.
 - A guest's camera file and WAV master carry that guest's name, like the host's:
