@@ -15,7 +15,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent.
+  everything sent. When either is on, the lobby and the home page footer say so, with a
+  link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the

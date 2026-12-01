@@ -18,7 +18,7 @@ Never sent to either: audio, video, screen shares, recordings, chat, files, disp
 
 ## Findings open for the human
 
-- **No consent or notice in the product.** The pre-join disclosure covers recording only. An operator who turns telemetry on has to tell participants themselves; the product does not.
+- **Notice, but no consent.** With either key set, the lobby and the home page footer say what is reported and link here. Nothing asks for consent or offers an opt-out: Sentry stores nothing in the browser, but PostHog keeps an anonymous id in local storage, which some jurisdictions treat as needing consent.
 - **PostHog keeps IP addresses by default.** The product cannot turn that off from the browser; it is a PostHog project setting.
 - **An error message is free text.** `scrub` removes room links and query strings from it, but a future error that puts a display name or chat text in its message would send it. Nothing checks for that.
 - **No data processing agreement or region is recorded** for the maintainers' own Sentry and PostHog projects. Sentry's DSN is on the EU (`de`) ingest host; PostHog's region is not chosen yet.

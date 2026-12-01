@@ -452,9 +452,10 @@ visitor's IP address unless "Discard client IP data" is on in its project settin
 For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
 `SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
 
-If you turn either on for an instance other people use, tell them where you tell them
-about recording. What each one stores is listed in
-[docs/privacy/data-map.md](docs/privacy/data-map.md).
+With either on, the lobby (under the recording notice) and the home page footer tell
+visitors what is reported and link to
+[docs/privacy/data-map.md](docs/privacy/data-map.md), which lists what each one stores.
+Neither asks for consent, so check that this is enough where you run the instance.
 
 ### Ready sounds of your own (optional)
 
