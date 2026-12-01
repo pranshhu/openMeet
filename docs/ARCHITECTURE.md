@@ -459,7 +459,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   replacement has not arrived (`micStoppedRef`), and the person presses Join again once the
   preview is back; Try again asks for the microphone alone when Microphone only is on.
   `Lobby` **requires a name** (Join gated; the name field is a
-  form, so Enter joins). Directly under it the main join form has an optional **title** field
+  form, so Enter joins). The name is kept for the tab in session storage (`lib/join-name.ts`,
+  `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
+  another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
   (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
   the form on the check page); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
   `deviceId`, new-stream-before-stop-old). Under the name the join panel asks **Headphones or speakers?**
@@ -578,7 +580,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the record-alone link (the plain link plus `?producer=1`, `?present=1`, `?audio=1`,
   `?view=host`, `?view=stage` or `?solo=1`, the flags `RoomView` reads) and says what each is.
   The panel is placed from the row it sits in (the
-  caller's `menuClassName`), not from the arrow, so it stays on a phone's screen. The lobby preview and the
+  caller's `menuClassName`), not from the arrow, so it stays on a phone's screen. In a window
+  too short for it on that side (`fitPanel`, `opensUp`) it opens on the roomier side and
+  scrolls inside what room it has, so no entry is left above the top of the window. The lobby preview and the
   local camera tile (WaitingRoom and call) are mirrored via `VideoTile` `mirror` — display only, the
   recordings are not; a rear camera, a screen or a remote tile never is. Producers get no mic/cam
   controls and no media board in the call.
@@ -603,6 +607,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   no devices to switch) and, last and focused, **Cancel**, and only one row is swapped at a
   time. A `role="status"` line below the list then says "Asked <name>.
   They answer on their own screen." or, when the send failed, "Could not ask <name>. Try again."
+  This line, like the one about a copied view link, goes after eight seconds (`ASKED_LINE_MS`): it
+  says what happened, not what is true from now on.
   A guest who has a camera tile and a name also has **View link**, before **Remove**: it copies
   the plain link plus `?view=guest&name=` and the name through `encodeURIComponent`, and the
   same status line says "View link for <name> copied." or "Couldn’t copy the view link for
@@ -656,7 +662,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `components/BackupNotice.tsx` shows returned backups in the same flow above the stage: the
   host's Save to folder / Not now on an offer, the percent and a Stop while bytes move, a stalled
   transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
-  held back while a take records or saves.
+  held back while a take records or saves. A saved verdict goes by itself when a take starts or
+  an offer arrives after it, so its count is never read as part of the next offer; an offer
+  that was already there when it was saved leaves it on screen.
   `components/KnockNotice.tsx` is the host's row for each person at the door of a room with a
   waiting room, right after `FileNotice`: the name in a `<bdi>` that truncates ("Guest" when empty,
   with " (Producer)" or " (Presenting)" as the People panel writes them), "wants to join", **Let
@@ -1079,7 +1087,8 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   (`recipients`, from `CallStage`: everyone else but present-only devices). Each reads as the
   page's own words first, `Host: Ana`, `Guest 1: Bob` or `Producer 2: Pat`, then the name the
   person chose, cut to 16 characters. A number is given the first time the page meets a person
-  and stays with that id for as long as the page is in the room (`chatNumbers` in `RoomView`,
+  (people are numbered in the order the Room lists them, by `numberPeers` in `CallStage`, not in the
+  order they first write) and stays with that id for as long as the page is in the room (`chatNumbers` in `RoomView`,
   handed to `CallStage`, which is unmounted while the page shows "Everyone else left"), so
   no one else is given it when someone leaves or reconnects; a person who reconnects arrives under
   a new id and gets a new number. The name sits in a `<bdi>` element wherever other words follow
@@ -1388,7 +1397,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   cannot record. A guest's copy starts when that guest's camera recording channel arrives for the
   take, because a guest opens that channel from the handler that shows it the recording notice: the
   channel arriving is the proof the guest was told, and there is no second notice. It adds no video
-  encoder, and its failures are logged, never raised as a recording error.
+  encoder, and its failures are logged, never raised as a recording error. A copy has no backup
+  and no crash copy, and a file stream reaches its file only on close, so a running copy is
+  committed every `CALL_COPY_CHECKPOINT_MS` (a minute, `FileWriter.checkpoint`: close and reopen
+  with the data kept): a browser that is killed leaves the file as of the last commit, not empty.
   Sender↔recorder backpressure cycle broken via `recorderRef` box. `rolePicker` defaults unknown
   role → `host`.
 - `media-board.ts` `MediaBoard`: mic + pads mixed in Web Audio. Once opened, the mix replaces the
@@ -1505,7 +1517,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. `FileWriter.close` closes the stream once and gives every caller that one result,
-   so the channel's close and the end of the take can both ask for it.
+   so the channel's close and the end of the take can both ask for it. A guest that was not told to
+   stop (the Room was down when the host pressed End & save) may still send afterwards: a receiver
+   whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
+   reads incomplete, its own backup holding the rest.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    A take needs no guest: with nobody connected `startRecording` records the host's own
@@ -1773,6 +1788,11 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
 - **A file whose crash copy stopped on a commit that never answered still looks resumable.** Only
   a journal that gave up as a whole is marked; that file's guest was acknowledged from the folder
   write after the stop, so a resume of it cannot continue past the crash copy's end.
+- **A crash copy trails the take by up to about two timeslices.** A guest's file is committed to it
+  when a fragment arrives at least `CHUNK_TIMESLICE_MS` after the window that began with the first
+  fragment, so a browser killed in the first seconds keeps little: measured with test cameras, a
+  guest's WAV of a take killed at 5 s came back 0.5 to 3.4 s long, and its MP4 (one chunk every
+  two seconds) not at all. Later in a take the same lag is a few seconds.
 - **A crash copy can only be reached from the lobby of its own room.** If the room has expired
   the copy stays in browser storage until the site's data is cleared.
 - **For a moment after Record, a lobby in another tab can remove an empty crash copy.** The take
