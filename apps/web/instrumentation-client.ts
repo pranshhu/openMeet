@@ -11,9 +11,9 @@ if (sentryDsn) {
     dsn: sentryDsn,
     tracesSampleRate: process.env.NODE_ENV === 'development' ? 1.0 : 0.1,
     // Nobody signs in to openMeet, so there is no user to attach, and no IP address is kept.
-    dataCollection: { userInfo: false },
+    // A view link carries a name in its query string, so no query string is collected at all.
+    dataCollection: { userInfo: false, urlQueryParams: false },
     beforeSend: (event) => scrub(event),
-    beforeSendTransaction: (event) => scrub(event),
     beforeSendSpan: (span) => scrub(span),
     beforeBreadcrumb: (breadcrumb) => scrub(breadcrumb),
   });

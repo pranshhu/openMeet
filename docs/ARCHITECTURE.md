@@ -41,7 +41,7 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 **Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
-replay, heatmaps, feature flags or cookie) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set;
+replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set;
 with neither, both stay idle. Every outgoing event passes through `scrub` in
 `lib/telemetry.ts`, which replaces room slugs, drops query strings, and blanks the
 `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's

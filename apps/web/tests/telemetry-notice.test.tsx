@@ -20,7 +20,7 @@ describe('TelemetryNotice', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('tells the visitor about Sentry, and what it never gets, when the DSN is set', () => {
+  it('tells the visitor about Sentry, and what is not sent, when the DSN is set', () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
     render(<TelemetryNotice />);
     expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toHaveTextContent(
@@ -48,6 +48,7 @@ describe('TelemetryNotice', () => {
     expect(
       screen.getByText(/to Sentry so problems can be fixed\. It also counts page views with PostHog, which keeps an anonymous visitor id in this browser\. Room links are removed first/),
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toBeInTheDocument();
   });
 
   it('has a one-line form for the footer', () => {

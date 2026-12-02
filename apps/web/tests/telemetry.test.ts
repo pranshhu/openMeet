@@ -38,7 +38,8 @@ describe('telemetry is opt-in per build', () => {
       expect.objectContaining({
         autocapture: false,
         disable_session_recording: true,
-        // Heatmap events and the flags request carry the raw room link and skip before_send.
+        // Heatmap data is keyed by the raw page address, which scrub never rewrites, and the
+        // flags request skips before_send.
         capture_heatmaps: false,
         advanced_disable_flags: true,
         // No cookie: the anonymous id and the session's entry page stay in this browser.
@@ -49,6 +50,12 @@ describe('telemetry is opt-in per build', () => {
     );
   });
 
+  it('keeps Sentry from collecting user info or URL query strings', async () => {
+    await boot({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
+    expect(sentryInit).toHaveBeenCalledWith(
+      expect.objectContaining({ dataCollection: { userInfo: false, urlQueryParams: false } }),
+    );
+  });
 });
 
 describe('scrub', () => {

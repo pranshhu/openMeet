@@ -449,7 +449,7 @@ to join a room and carries no name from a view link. Sentry is told to keep no I
 or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
 with click capture, heatmaps, session replay and feature flags off, keeps its anonymous
-visitor id in the browser's local storage (no cookie), and records the visitor's IP
+visitor id in the browser's local storage rather than a cookie, and records the visitor's IP
 address unless "Discard client IP data" is on in its project settings.
 
 For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
