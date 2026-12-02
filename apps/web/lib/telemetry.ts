@@ -4,16 +4,20 @@
 const QUERY = /(\/[^\s?#"']*)\?[^\s#"']*/g;
 // `[slug]` and its encoded form are the route's own name in a stack frame, not a room.
 const ROOM = /\/(r|rooms)\/(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/g;
+// Sentry describes a clicked or shifting element by these attributes, and here they can hold a
+// guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
+// `s`: a video tile's title is the name, a line break, then the name-tag title.
+const LABEL = /\[(aria-label|name|title|alt)=".*?"\]/gs;
 
 function isPlain(value: object): boolean {
   const proto: unknown = Object.getPrototypeOf(value);
   return Array.isArray(value) || proto === Object.prototype || proto === null;
 }
 
-/** Scrubs every string inside `value` in place and returns it. */
+/** Scrubs every string value inside `value` in place and returns it. Object keys are left alone. */
 export function scrub<T>(value: T, seen = new WeakSet<object>()): T {
   if (typeof value === 'string') {
-    return value.replace(QUERY, '$1').replace(ROOM, '/$1/[slug]') as T;
+    return value.replace(QUERY, '$1').replace(ROOM, '/$1/[slug]').replace(LABEL, '[$1]') as T;
   }
   // An SDK event can hold class instances that point back at themselves; only data is walked.
   if (value && typeof value === 'object' && isPlain(value) && !seen.has(value)) {

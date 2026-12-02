@@ -7,6 +7,7 @@ import { storeHostToken } from '@/lib/host-token';
 import { Logo } from '@/components/Logo';
 import { NamedRoom } from '@/components/NamedRoom';
 import { SponsorWall } from '@/components/SponsorWall';
+import { TelemetryNotice } from '@/components/TelemetryNotice';
 
 export default function Landing() {
   const [busy, setBusy] = useState(false);
@@ -97,6 +98,7 @@ export default function Landing() {
             open-source
           </a>
           {' · self-hostable · MIT licensed'}
+          <TelemetryNotice short className="mt-1" />
         </footer>
       </div>
     );
@@ -170,6 +172,7 @@ export default function Landing() {
         >
           Sponsor openMeet
         </a>
+        <TelemetryNotice short className="mt-1" />
       </footer>
     </div>
   );

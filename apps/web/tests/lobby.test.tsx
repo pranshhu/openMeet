@@ -1027,6 +1027,65 @@ describe('Lobby', () => {
     }
   });
 
+  it('tells the guest about error reporting before they join, on a build with a Sentry DSN', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
+      expect(screen.getByText(/The host can record this call/).nextElementSibling).toBe(notice);
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('tells a producer about error reporting too', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
+      expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('tells a present-only screen about error reporting, under its recording notice', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
+      const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
+      expect(screen.getByText(/shared screen and chat are/).nextElementSibling).toBe(notice);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ['solo recording', { solo: true }],
+    ['the check-your-setup link', { checkOnly: true }],
+  ])('tells the visitor about error reporting on %s too', async (_page, props) => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
+      expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('says nothing about error reporting on a build without telemetry keys', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('copyLink copies origin and pathname without query string', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

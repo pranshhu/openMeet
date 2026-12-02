@@ -66,6 +66,7 @@ import { LISTENING_HINT, LISTENING_LABEL, chooseListening } from '@/lib/listenin
 import { chooseTitle } from '@/lib/name-tag';
 import { recallName, rememberName } from '@/lib/join-name';
 import { setSingleKeys, useSingleKeys } from '@/hooks/use-single-keys';
+import { TelemetryNotice } from '@/components/TelemetryNotice';
 
 export function RecordingDisclosure({ isHost, presenting = false }: { isHost: boolean; presenting?: boolean }) {
   return (
@@ -767,6 +768,7 @@ export function Lobby({
               Join now
             </button>
           </form>
+          <TelemetryNotice />
           {invite}
           {keysSwitch}
         </div>
@@ -817,6 +819,7 @@ export function Lobby({
             )}
           </form>
           <RecordingDisclosure isHost={isHost} presenting />
+          <TelemetryNotice />
           {invite}
           {keysSwitch}
         </div>
@@ -1184,6 +1187,7 @@ export function Lobby({
               guest is already being captured — consent has to be offered while
               declining still costs nothing. */}
           {!solo && <RecordingDisclosure isHost={isHost} />}
+          <TelemetryNotice />
           {invite}
           {/* Beside Join, not under the checklist: a guest back after a crash may
               hold the only copy of their part, and has to see it without scrolling. */}
