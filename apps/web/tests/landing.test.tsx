@@ -264,10 +264,11 @@ describe.each([
 
   it('says what is reported, with a link, when the build has a Sentry DSN', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
     await showPage();
     const footer = screen.getByRole('contentinfo');
     expect(footer).toHaveTextContent('Error reports and page-load timings go to Sentry. No room links or media are sent.');
-    expect(within(footer).getByRole('link', { name: 'What is sent' })).toBeInTheDocument();
+    expect(within(footer).getByRole('link', { name: /^What is sent to Sentry/ })).toBeInTheDocument();
   });
 
   it('says nothing on a build without telemetry keys', async () => {

@@ -447,17 +447,16 @@ recordings still go nowhere but the host's disk. Before anything leaves the brow
 room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
 to join a room and carries no name from a view link. Sentry is told to keep no IP address
 or user identity, and the labels it uses to describe a clicked element (`aria-label`,
-`title`, `name`, `alt`) are blanked, since they can hold a guest's name.
-PostHog runs with click capture, heatmaps, session replay and feature flags off, keeps an
-anonymous visitor id in a cookie, and records the visitor's IP address unless "Discard
-client IP data" is on in its project settings.
+`title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
+with click capture, heatmaps, session replay and feature flags off, keeps its anonymous
+visitor id in the browser's local storage (no cookie), and records the visitor's IP
+address unless "Discard client IP data" is on in its project settings.
 
 For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
 `SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
 
-With either on, the lobby (beside the recording notice where there is one) and the home
-page footer tell
-visitors what is reported and link to
+With either on, the lobby (under the recording notice where there is one) and the home
+page footer tell visitors what is reported and link to
 [docs/privacy/data-map.md](docs/privacy/data-map.md), which lists what each one stores.
 Neither asks for consent, so check that this is enough where you run the instance.
 

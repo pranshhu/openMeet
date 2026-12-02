@@ -1032,8 +1032,7 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
-      const disclosure = screen.getByText(/The host can record this call/);
-      expect(disclosure.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByText(/The host can record this call/).nextElementSibling).toBe(notice);
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -1055,8 +1054,21 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
       const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
-      const disclosure = screen.getByText(/shared screen and chat are/);
-      expect(disclosure.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByText(/shared screen and chat are/).nextElementSibling).toBe(notice);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ['solo recording', { solo: true }],
+    ['the check-your-setup link', { checkOnly: true }],
+  ])('tells the visitor about error reporting on %s too', async (_page, props) => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
+      expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
     }

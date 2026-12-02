@@ -41,6 +41,10 @@ describe('telemetry is opt-in per build', () => {
         // Heatmap events and the flags request carry the raw room link and skip before_send.
         capture_heatmaps: false,
         advanced_disable_flags: true,
+        // No cookie: the anonymous id and the session's entry page stay in this browser.
+        persistence: 'localStorage',
+        save_referrer: false,
+        save_campaign_params: false,
       }),
     );
   });
@@ -54,6 +58,8 @@ describe('scrub', () => {
     );
     expect(scrub('input[name="Asha"] img[alt="Asha"] a[title="Copy link to my-show"]')).toBe('input[name] img[alt] a[title]');
     expect(scrub('button[aria-label="Remove "AR" Rao"]')).toBe('button[aria-label]');
+    // A video tile's tooltip is the name, a line break, then the name-tag title.
+    expect(scrub('div.tile > span[title="Asha Rao\nProducer"]')).toBe('div.tile > span[title]');
   });
 
   it('reaches the selector attributes of a streamed span', () => {
