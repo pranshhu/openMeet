@@ -35,12 +35,32 @@ describe('telemetry is opt-in per build', () => {
     await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     expect(posthogInit).toHaveBeenCalledWith(
       'phc_test',
-      expect.objectContaining({ autocapture: false, disable_session_recording: true }),
+      expect.objectContaining({
+        autocapture: false,
+        disable_session_recording: true,
+        // Heatmap events and the flags request carry the raw room link and skip before_send.
+        capture_heatmaps: false,
+        advanced_disable_flags: true,
+      }),
     );
   });
+
 });
 
 describe('scrub', () => {
+  it('blanks the labels in an element description, as click breadcrumbs and interaction spans carry them', () => {
+    expect(scrub('div.panel > button.chip[aria-label="Let Asha Rao in"][type="button"]')).toBe(
+      'div.panel > button.chip[aria-label][type="button"]',
+    );
+    expect(scrub('input[name="Asha"] img[alt="Asha"] a[title="Copy link to my-show"]')).toBe('input[name] img[alt] a[title]');
+    expect(scrub('button[aria-label="Remove "AR" Rao"]')).toBe('button[aria-label]');
+  });
+
+  it('reaches the selector attributes of a streamed span', () => {
+    const span = { name: 'ui.interaction.click', attributes: { 'browser.web_vital.inp.target': 'button[aria-label="Remove Asha"]' } };
+    expect(scrub(span).attributes['browser.web_vital.inp.target']).toBe('button[aria-label]');
+  });
+
   it('removes the room slug and the query string from a room link', () => {
     expect(scrub('https://openmeet.example/r/dpf-luri-pag/?view=guest&name=Asha%20Rao')).toBe(
       'https://openmeet.example/r/[slug]/',

@@ -15,9 +15,22 @@ export function TelemetryNotice({
   const posthog = Boolean(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN);
   if (!sentry && !posthog) return null;
 
-  const text = short
-    ? `${sentry && posthog ? 'Error reports go to Sentry and page views to PostHog' : sentry ? 'Error reports go to Sentry' : 'Page views go to PostHog'}, without room links or media.`
-    : `${sentry && posthog ? 'This site sends error reports to Sentry so problems can be fixed, and counts page views with PostHog.' : sentry ? 'This site sends error reports to Sentry so problems can be fixed.' : 'This site counts page views with PostHog.'} Room links are removed first, and audio, video, chat and files are never included.`;
+  const text = (
+    short
+      ? [
+          sentry && 'Error reports and page-load timings go to Sentry.',
+          posthog && 'Page views go to PostHog, which sets an anonymous id cookie.',
+          'No room links or media are sent.',
+        ]
+      : [
+          sentry && 'This site sends error reports and page-load timings to Sentry so problems can be fixed.',
+          posthog &&
+            `${sentry ? 'It also counts' : 'This site counts'} page views with PostHog, which keeps an anonymous visitor id in a cookie.`,
+          'Room links are removed first, and no audio, video, chat or files are sent.',
+        ]
+  )
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <p className={className}>

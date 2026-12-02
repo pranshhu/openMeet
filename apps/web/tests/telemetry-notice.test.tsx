@@ -23,8 +23,8 @@ describe('TelemetryNotice', () => {
   it('tells the visitor about Sentry, and what it never gets, when the DSN is set', () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
     render(<TelemetryNotice />);
-    expect(screen.getByText(/sends error reports to Sentry/)).toHaveTextContent(
-      'Room links are removed first, and audio, video, chat and files are never included.',
+    expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toHaveTextContent(
+      'Room links are removed first, and no audio, video, chat or files are sent.',
     );
     expect(screen.queryByText(/PostHog/)).toBeNull();
     expect(screen.getByRole('link', { name: 'What is sent' })).toHaveAttribute(
@@ -36,7 +36,7 @@ describe('TelemetryNotice', () => {
   it('names PostHog alone when only the PostHog token is set', () => {
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
     render(<TelemetryNotice />);
-    expect(screen.getByText(/counts page views with PostHog/)).toBeInTheDocument();
+    expect(screen.getByText(/This site counts page views with PostHog, which keeps an anonymous visitor id in a cookie\./)).toBeInTheDocument();
     expect(screen.queryByText(/Sentry/)).toBeNull();
   });
 
@@ -45,14 +45,14 @@ describe('TelemetryNotice', () => {
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
     render(<TelemetryNotice />);
     expect(
-      screen.getByText(/sends error reports to Sentry so problems can be fixed, and counts page views with PostHog\./),
+      screen.getByText(/to Sentry so problems can be fixed\. It also counts page views with PostHog, which keeps an anonymous visitor id in a cookie\. Room links are removed first/),
     ).toBeInTheDocument();
   });
 
   it('has a one-line form for the footer', () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', DSN);
     render(<TelemetryNotice short />);
-    expect(screen.getByText(/Error reports go to Sentry, without room links or media\./)).toBeInTheDocument();
+    expect(screen.getByText(/Error reports and page-load timings go to Sentry\. No room links or media are sent\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'What is sent' })).toBeInTheDocument();
   });
 });

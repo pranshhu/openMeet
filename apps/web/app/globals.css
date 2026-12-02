@@ -71,6 +71,8 @@ body {
 .page .foot { grid-area: foot; padding: 0 56px 28px; font-size: 13px; color: var(--ink-2); }
 .page .foot a { text-decoration: none; }
 .page .foot a:hover { text-decoration: underline; }
+/* The error-reporting notice link sits in running text, so it needs more than colour to read as a link. */
+.page .foot p a { text-decoration: underline; }
 .page .foot .sponsor-link { color: var(--blue); font-weight: 500; white-space: nowrap; }
 
 .page .side { grid-area: side; padding: 20px 20px 20px 0; display: flex; min-height: 0; }

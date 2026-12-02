@@ -29,6 +29,10 @@ if (posthogToken) {
     // captured: no click capture and no session replay.
     autocapture: false,
     disable_session_recording: true,
+    // Heatmap events and the feature-flags request carry the raw room link and never pass
+    // through before_send; the app uses no flags.
+    capture_heatmaps: false,
+    advanced_disable_flags: true,
     // The page's Content-Security-Policy runs scripts from this site only.
     disable_external_dependency_loading: true,
     before_send: (event) => (event ? scrub(event) : event),

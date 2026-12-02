@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import Landing from '@/app/page';
 
 class MockResizeObserver {
@@ -239,5 +239,41 @@ describe.each([
     fireEvent.click(screen.getByRole('button', { name: /New Room/i }));
     await waitFor(() => expect(roomCalls()).toHaveLength(1));
     expect(roomCalls().map(([, init]) => init.body)).toEqual([undefined]);
+  });
+});
+
+describe.each([
+  ['plain layout', null],
+  ['sponsor layout', 'https://buy.polar.sh/openmeet'],
+])('Error-reporting notice in the footer, %s', (_layout, checkoutUrl) => {
+  beforeEach(() => {
+    globalThis.ResizeObserver = MockResizeObserver as any;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ checkoutUrl, sponsors: [], available: 1 }), { status: 200 })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  async function showPage() {
+    render(<Landing />);
+    if (checkoutUrl) await screen.findByLabelText('Sponsors');
+    else await screen.findByRole('heading', { name: /Studio-quality remote recording/i });
+  }
+
+  it('says what is reported, with a link, when the build has a Sentry DSN', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    await showPage();
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).toHaveTextContent('Error reports and page-load timings go to Sentry. No room links or media are sent.');
+    expect(within(footer).getByRole('link', { name: 'What is sent' })).toBeInTheDocument();
+  });
+
+  it('says nothing on a build without telemetry keys', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+    await showPage();
+    expect(screen.getByRole('contentinfo')).not.toHaveTextContent(/Sentry|PostHog/);
   });
 });

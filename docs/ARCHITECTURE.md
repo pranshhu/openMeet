@@ -41,9 +41,11 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 **Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views, no autocapture, no
-replay) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set; with neither, both stay idle. Every
+replay, no heatmaps, no feature flags) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set; with neither, both stay idle. Every
 outgoing event passes through `scrub` in `lib/telemetry.ts`, which replaces room slugs and
-drops query strings. `withSentryConfig` in `next.config.ts` uploads source maps only when the
+drops query strings, and blanks the `aria-label`, `title`, `name` and `alt` values in the
+element descriptions Sentry's click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby and the home
+footer whenever either key is set. `withSentryConfig` in `next.config.ts` uploads source maps only when the
 build has `SENTRY_AUTH_TOKEN`. The Worker reports nowhere.
 
 ---
