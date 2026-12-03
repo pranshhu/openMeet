@@ -594,6 +594,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   of measurement, got an alignment offset in `sync.json` wrong by half the correction,
   which can be seconds. That guest gets the estimate from before the correction, or
   none, and the file then says to align by waveform.
+- After the room's server restarted during a call of three or more, "Connection lost —
+  retrying…" could stay on screen over a call that had come back. A connection closed
+  before it connected no longer raises it.
 
 ### Security
 

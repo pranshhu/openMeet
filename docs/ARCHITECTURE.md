@@ -1580,7 +1580,9 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    detection / `iceTransportPolicy:'relay'`** — relies on native ICE fallback to the relay
    candidate; in stub mode (no relay) symmetric-NAT calls can't connect. Each connection gets one
    `restartIce()`: from the connect watchdog (`startConnectWatchdog`, ~10 s without `connected`) or
-   the first `failed` state, whichever comes first (re-armed once connected). A second `failed`
+   the first `failed` state, whichever comes first (re-armed once connected). The watchdog leaves a
+   connection closed in the meantime alone, such as one replaced while two joins overlap after a
+   Room restart, so it never raises a warning over a call that has recovered. A second `failed`
    shows a can't-connect warning, worded by whether the TURN cred carries a `turn:`/`turns:` URL.
    The warning is cleared when the mesh empties, so it never greets the next person to join.
 
