@@ -2374,7 +2374,7 @@ export async function collectGuestReports(
     const name0 = (peerId0 ? getPeerName?.(peerId0) : undefined) || h.slotNames?.get(0);
     const abandoned0 = Boolean(h.receiver?.isAbandoned || h.wavReceiver?.isAbandoned);
     const timedOut0 = Boolean(h.receiver?.isTimedOut || h.wavReceiver?.isTimedOut);
-    const endedEarly0 = abandoned0 || timedOut0;
+    const endedEarly0 = Boolean(h.receiver?.endedEarly || h.wavReceiver?.endedEarly);
     // This tab hashed only the part that arrived after the crash, so a resumed
     // file has no digest that can stand for the whole file.
     const writtenSha0 = h.receiver && !h.receiver.resumed ? await h.receiver.digestHex() : undefined;
@@ -2413,7 +2413,7 @@ export async function collectGuestReports(
     const name = getPeerName?.(peerId) || h.slotNames?.get(slot);
     const abandoned = Boolean(mp4Entry?.receiver.isAbandoned || wavEntry?.receiver.isAbandoned);
     const timedOut = Boolean(mp4Entry?.receiver.isTimedOut || wavEntry?.receiver.isTimedOut);
-    const endedEarly = abandoned || timedOut;
+    const endedEarly = Boolean(mp4Entry?.receiver.endedEarly || wavEntry?.receiver.endedEarly);
     const writtenSha = mp4Entry && !mp4Entry.receiver.resumed ? await mp4Entry.receiver.digestHex() : undefined;
 
     out.push({

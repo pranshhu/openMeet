@@ -2785,3 +2785,56 @@ describe('a guest file still opening when the take ends', () => {
     await bound;
   });
 });
+
+describe('a guest whose channel closed before its finish signal', () => {
+  const finish = JSON.stringify({
+    type: 'recording-finalized',
+    recordingId: 'rec',
+    totalBytes: 0,
+    sha256: 'a'.repeat(64),
+  });
+
+  /**
+   * Two guests, each sending a camera file and a WAV master, and every channel
+   * closed by the time the take is saved. All finished first except `unfinished`.
+   */
+  async function save(unfinished?: string) {
+    const h = await hostHandles([], [], []);
+    const channels = new Map<string, ReturnType<typeof fakeChannel>>();
+    for (const peer of ['peer-a', 'peer-b']) {
+      const camera = fakeChannel();
+      const wav = fakeChannel();
+      await bindHostGuestChannel(camera, h, peer);
+      await bindHostAudioChannel(wav, h, peer);
+      channels.set(`${peer}:mp4`, camera).set(`${peer}:wav`, wav);
+    }
+    for (const [file, channel] of channels) {
+      if (file !== unfinished) await channel.deliver(finish);
+      (channel as unknown as { readyState: string }).readyState = 'closed';
+    }
+    await endHostRecording(h);
+    return collectGuestReports(h);
+  }
+
+  // Removal that must fail this test: a closed channel leaving no mark on its
+  // receiver, or a guest's entry that reads only some of that guest's files. Slot
+  // 0 and a later guest are read in different places, so each gets its own row.
+  it.each([
+    { file: 'peer-a:mp4', endedEarly: [true, undefined] },
+    { file: 'peer-a:wav', endedEarly: [true, undefined] },
+    { file: 'peer-b:mp4', endedEarly: [undefined, true] },
+    { file: 'peer-b:wav', endedEarly: [undefined, true] },
+  ])('marks the guest ended early when only $file never finished', async ({ file, endedEarly }) => {
+    const guests = await save(file);
+
+    expect(guests.map((g) => g.endedEarly)).toEqual(endedEarly);
+    // The wait was cut short, not timed out, and the guest did not give up.
+    expect(guests.some((g) => g.abandoned || g.timedOut)).toBe(false);
+  });
+
+  it('leaves a guest whose files all finished with no endedEarly, closed channel or not', async () => {
+    const guests = await save();
+
+    expect(guests.map((g) => g.endedEarly)).toEqual([undefined, undefined]);
+  });
+});
