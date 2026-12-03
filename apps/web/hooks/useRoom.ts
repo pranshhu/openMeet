@@ -655,7 +655,9 @@ export function startConnectWatchdog(
 ): ReturnType<typeof setTimeout> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   return setTimeout(() => {
+    // A closed connection (replaced or dropped) reads null: a warning now would outlive every live one.
     if (
+      peer.connectionState !== null &&
       peer.connectionState !== 'connected' &&
       peer.connectionState !== 'closed' &&
       !opts.iceRestarted()
