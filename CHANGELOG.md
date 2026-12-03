@@ -399,6 +399,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest whose tab closed during a take is marked `endedEarly` in `sync_<id>.json`, as a
+  guest whose recording gave up or timed out already was.
 - A producer or view link opened in the browser that made the room joins as a producer
   and leaves the host's tab, and its recording, alone.
 - A WAV audio master longer than about 4 hours in stereo (8 in mono) opens at its full
