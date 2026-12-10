@@ -194,7 +194,7 @@ for (const [n, b] of [['rec-desk-bg', 'drecBg'], ['ok-desk-bg', 'dokBg'], ['warn
   add('Desk text', 'ink-3', n, C('ink3'), C(b), 4.5, 'not used: no ink-3 on a tint', false);
 }
 
-describe('contrast of the design-system palette (README section 4)', () => {
+describe('contrast of the design-system palette', () => {
   it('keeps every pair of ds/contrast.cjs: 101 of them, 12 marked not used', () => {
     expect(rows).toHaveLength(101);
     expect(rows.filter((r) => !r.inUse)).toHaveLength(12);
