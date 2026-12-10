@@ -336,7 +336,7 @@ export function Teleprompter({
               setSent(null);
             }}
             placeholder="Paste your script or talking points…"
-            className="h-48 w-full resize-none bg-transparent p-3 text-base text-white outline-none placeholder:text-white/60 sm:text-sm"
+            className="h-48 w-full resize-none bg-transparent p-3 text-base text-white outline-hidden placeholder:text-white/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:text-sm"
           />
           {/* Under the script, where it is written. Its own dark strip, like the
               header's, so it stays readable however far the backdrop fades. */}
