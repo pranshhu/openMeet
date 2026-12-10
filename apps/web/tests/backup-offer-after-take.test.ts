@@ -350,6 +350,58 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.backupInMemory).toBe(true);
   });
 
+  // heldInTab: closing the tab would lose the only copy of what the host did not get.
+  it('holds nothing in this tab when the whole take reached the host, though its backup is in memory only', async () => {
+    ended = { drained: true, backup: new Blob([new Uint8Array([1, 2, 3, 4])]) };
+    cameraOnDisk = false;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.backupInMemory).toBe(true);
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  it('holds its backup in this tab when the take did not all reach the host and the backup is in memory only', async () => {
+    ended = { drained: false, backup: new Blob([new Uint8Array([1, 2, 3, 4])]) };
+    cameraOnDisk = false;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('holds nothing in this tab when the take did not all reach the host but its backup has a copy on the disk', async () => {
+    ended = { drained: false, backup: backupFile(CAMERA) };
+    cameraOnDisk = true;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.drained).toBe(false);
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  it('holds its backup in this tab when the take failed to end and the backup is in memory only', async () => {
+    held = new Blob([new Uint8Array([1, 2, 3, 4])]);
+    ended = new Error('storage');
+    cameraOnDisk = false;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.recordingError).toContain('Sending your recording didn’t finish');
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('holds nothing in this tab when the take failed to end but its backup has a copy on the disk', async () => {
+    held = backupFile(CAMERA);
+    ended = new Error('storage');
+    cameraOnDisk = true;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.recordingError).toContain('Sending your recording didn’t finish');
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
   it('offers nothing when the guest leaves during the take', async () => {
     ended = { drained: false, backup: backupFile(CAMERA), wavBackup: backupFile(WAV) };
     const result = await recordingGuest();

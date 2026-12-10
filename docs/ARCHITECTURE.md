@@ -443,8 +443,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
   **Download your WAV backup** when this tab holds the backup of a recording it saved, drawn by
   the same `FileLinks` as the `left` screen's), `left` (Rejoin + Back to home, plus
-  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; a host
-  holding those gets a `beforeunload` prompt, since Rejoin reloads), `error`; the terminal ones
+  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
+  or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
+  reloads), `error`; the terminal ones
   release camera/mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
@@ -934,7 +935,20 @@ backups, shown as offers on the host), `remoteScreens` (one screen per presenter
 first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
-`countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null).
+`countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
+`heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
+The writers are the three `endRecording` setStates and `newTake`. A host's take that ended well sets it
+when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
+earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
+last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
+and its camera Backup has no copy in OPFS (`backupInMemory`). `takeTroubleRef` is sticky, so a host whose
+Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
+queued Backup the host accepted, until its next take ends. `RoomView` calls `useLeaveGuard`
+(`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
+role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
+closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
+uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's answer to "headphones or speakers" reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
 every `recording-capability` this tab sends (`listeningField`); `capabilities` keeps each
