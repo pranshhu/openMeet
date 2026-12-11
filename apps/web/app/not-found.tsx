@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { DeskPage } from '@/components/ui/DeskPage';
 
 // The static export turns this into out/404.html, which Pages serves for any unknown path.
@@ -11,12 +12,9 @@ export default function NotFound() {
           </h1>
           <p className="text-fg-2">Check the address, or start a new room.</p>
         </div>
-        <a
-          href="/"
-          className="inline-flex min-h-12 items-center justify-center rounded-lg border border-transparent bg-primary px-6 text-base/6 font-semibold text-primary-fg hover:bg-primary-hover"
-        >
+        <Button href="/" size="lg">
           Go to openMeet
-        </a>
+        </Button>
       </div>
     </DeskPage>
   );

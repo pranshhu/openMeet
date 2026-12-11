@@ -36,7 +36,6 @@
   "components/SoloTake.tsx": [14, 0],
   "components/SpeakerRow.tsx": [2, 1],
   "components/Stage.tsx": [10, 2],
-  "components/StatusScreen.tsx": [10, 0],
   "components/TelemetryNotice.tsx": [1, 0],
   "components/Teleprompter.tsx": [5, 0],
   "components/VideoTile.tsx": [2, 0],

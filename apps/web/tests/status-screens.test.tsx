@@ -240,6 +240,70 @@ describe('terminal status screens', () => {
   });
 });
 
+describe('terminal screens on the dark theme', () => {
+  function onDarkPage(container: HTMLElement) {
+    expect(container.firstElementChild).toHaveClass('theme-dark');
+    expect(screen.getByRole('link', { name: 'openMeet home' })).toHaveAttribute('href', '/');
+  }
+
+  it('room not found: the heading takes focus, and Go to openMeet stays a link', async () => {
+    const api = await import('@/lib/api');
+    vi.mocked(api.getRoom).mockResolvedValue(null as never);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Room not found or expired' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    onDarkPage(container);
+    expect(screen.getByRole('link', { name: 'Go to openMeet' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('checking: a status with no heading, on the dark page', async () => {
+    const api = await import('@/lib/api');
+    vi.mocked(api.getRoom).mockReturnValue(new Promise(() => {}) as never);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Checking room…');
+    expect(screen.queryByRole('heading')).toBeNull();
+    onDarkPage(container);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('left: the heading takes focus; Rejoin stays a button and Back to home a link', async () => {
+    fakeTracks();
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Join now' }));
+    await waitFor(() => expect(handlers['role-assigned']).toBeDefined());
+    roleAssigned();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    });
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'You left the call' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    onDarkPage(container);
+    expect(screen.getByRole('button', { name: 'Rejoin' })).toHaveAttribute('type', 'button');
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('removed: the heading takes focus; Back to the lobby stays a button and Back to home a link', async () => {
+    fakeTracks();
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Join now' }));
+    await waitFor(() => expect(handlers['role-assigned']).toBeDefined());
+    act(() => signalOpts!.onFatalClose(4007));
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'The host removed you from this call' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    onDarkPage(container);
+    expect(screen.getByRole('button', { name: 'Back to the lobby' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
 describe('unknown addresses', () => {
   const REPO = 'https://github.com/pranshhu/openMeet';
 
