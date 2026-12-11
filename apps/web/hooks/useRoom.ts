@@ -261,6 +261,7 @@ export interface RoomState {
    * storage was unavailable or filled part way. In memory only: never sent.
    * False at join and after a clean save.
    */
+  // shortcut: a guest whose channel never opened counts as drained and is not guarded; fix in OM-47
   heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;

@@ -946,7 +946,13 @@ and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`:
 OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
 part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
 Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
-queued Backup the host accepted, until its next take ends. `RoomView` calls `useLeaveGuard`
+queued Backup the host accepted, until its next take ends. A guest whose recording channel to the host
+never opened is not guarded, during the take or after it: its connection dropped before Record, or it
+joined mid-take and had not connected yet. `phase` becomes `recording` only once that channel opens, and
+`endGuestRecording` reports `drained` as true when there is no sender, so `heldInTab` stays false and its
+page reads "Sent to the host." With no OPFS (Safari 15.2 to 25, a private window) its in-tab Backup is
+then the only copy and closing the tab loses it; this is an accepted limit, and the fix is OM-47.
+`RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
 role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
 closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
