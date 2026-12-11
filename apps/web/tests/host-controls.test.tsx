@@ -788,9 +788,11 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Couldn’t copy the view link for Ana Lee.');
   });
 
-  it('says so when there is no clipboard', () => {
+  it('says so when there is no clipboard', async () => {
     draw();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy view link for Ana Lee' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy view link for Ana Lee' }));
+    });
     expect(screen.getByRole('status')).toHaveTextContent('Couldn’t copy the view link for Ana Lee.');
   });
 });
