@@ -793,6 +793,31 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `REACTION_SHOWN_MS` (3 s) after that time with a timer of its own, so a tile drawn again
   shows what is left of a reaction or nothing. The pictures are elements of the page: no
   recorder, file or crash copy holds one.
+- **The control bar's keyboard** (`components/ui/Menu.tsx`) — the pill row is a
+  `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels, camera
+  settings, slides and rundown strips stay outside). Every bar button stays a Tab stop, with no
+  roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
+  buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
+  **M** and **N** still work on a focused button. It is off while a deck is shown, because
+  `SlideControls` owns the arrows then, and it ignores keys from inside a menu. The microphone,
+  camera, present and record menus are each a `Menu`: the caller keeps the open state, the trigger
+  and the `data-picker-container` around both, and its close-the-others rule. While open, a
+  `Menu` closes on a click outside every `data-picker-container` (HelpAsk's box is one, so the
+  press that opens a menu is not read as a click outside it), and on Escape, or Tab from an item,
+  after it has put focus on the trigger (the container's `aria-haspopup` button, else its first
+  button) when focus was in the container; Tab is not prevented, so it goes on from the trigger.
+  Opened while its trigger has focus (Enter or Space, and a click in Chromium) it focuses its
+  first enabled item; opened with nothing in its container focused, as **Choose microphone**
+  does, it leaves focus to `CallStage`, which puts it on the arrow. `menuKeyDown` moves among the
+  enabled `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
+  typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
+  next entry after the current one whose name starts with it; Space is left to the entry), and
+  stops every printable key there, so no
+  single-key shortcut fires from inside a menu. The Present menu's two file pickers are
+  `<label role="menuitem">` and are focused through their hidden inputs. The microphone menu's
+  Speaker `<select>` is not an entry and keeps its own keys; Up from the first microphone reaches
+  it, and Tab from it lands on the first microphone. `ReactionMenu` keeps its own dismissal and
+  uses `menuKeyDown` on its row, with focus on the first reaction when the keyboard opened it.
 - **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
   whether the field is open for the take that is running and listens for **N** (ignored while
   typing, as **M** is); the pencil button beside the marker button opens it too. `MarkerNote` is

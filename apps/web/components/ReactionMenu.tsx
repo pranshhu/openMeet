@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { REACTIONS } from '@openmeet/protocol';
 import { Icon } from './Icon';
 import { REACTION_FACE } from './ReactionBadge';
+import { menuKeyDown } from './ui/Menu';
 import type { Reaction } from '@/lib/reactions';
 
 const LABEL = 'Reactions';
@@ -25,6 +26,8 @@ export function ReactionMenu({ onReact }: { onReact: (reaction: Reaction) => voi
 
   useEffect(() => {
     if (!open) return;
+    // A keyboard open enters the row.
+    if (document.activeElement === arrow.current) row.current?.querySelector('button')?.focus();
     const onClick = (e: MouseEvent) => {
       const target = e.target as Node;
       if (!arrow.current?.contains(target) && !row.current?.contains(target)) setOpen(false);
@@ -63,6 +66,7 @@ export function ReactionMenu({ onReact }: { onReact: (reaction: Reaction) => voi
           ref={row}
           role="menu"
           aria-label={LABEL}
+          onKeyDown={menuKeyDown}
           className="absolute bottom-full right-0 z-30 mb-2 hidden gap-1 rounded-full bg-[#202124] p-1.5 shadow-2xl ring-1 ring-white/10 sm:flex"
         >
           {REACTIONS.map((r) => (

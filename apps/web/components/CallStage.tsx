@@ -50,6 +50,7 @@ import { SpeakerRow } from './SpeakerRow';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { ReactionBadge } from './ReactionBadge';
 import { ReactionMenu } from './ReactionMenu';
+import { Menu, toolbarKeyDown } from './ui/Menu';
 import { OWN_REACTION, type Reaction, type ShownReactions } from '@/lib/reactions';
 import { screenLabelOf, type RemoteScreen } from '@/lib/remote-screens';
 
@@ -422,35 +423,6 @@ export function CallStage({
       navigator.mediaDevices.removeEventListener?.('devicechange', updateDevices);
     };
   }, []);
-
-  useEffect(() => {
-    if (!micMenuOpen && !camMenuOpen && !presentMenuOpen && !recordMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('[data-picker-container]')) return;
-      setMicMenuOpen(false);
-      setCamMenuOpen(false);
-      setPresentMenuOpen(false);
-      setRecordMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Hand focus back to the menu's trigger; otherwise it falls to <body>
-      // when the item it was on unmounts.
-      const picker = (document.activeElement as HTMLElement | null)?.closest('[data-picker-container]');
-      (picker?.querySelector<HTMLElement>('[aria-haspopup]') ?? picker?.querySelector<HTMLElement>('button'))?.focus();
-      setMicMenuOpen(false);
-      setCamMenuOpen(false);
-      setPresentMenuOpen(false);
-      setRecordMenuOpen(false);
-    };
-    window.addEventListener('click', onDocClick);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('click', onDocClick);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [micMenuOpen, camMenuOpen, presentMenuOpen, recordMenuOpen]);
 
   const currentMicId = activeMicId ?? localStream?.getAudioTracks()[0]?.getSettings?.().deviceId;
   const currentCamSettings = localStream?.getVideoTracks()[0]?.getSettings?.();
@@ -1336,7 +1308,13 @@ export function CallStage({
                 pixels: with a take running a recorded guest has nine buttons and
                 Leave, and at 360 px they fill two rows only at this spacing. At the
                 wider one Leave drops to a third row. */}
-            <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] bg-[#2a2b2e]/80 px-1 py-2 shadow-2xl ring-1 ring-white/5 backdrop-blur min-[384px]:gap-2 min-[384px]:px-3 sm:gap-3">
+            <div
+              role="toolbar"
+              aria-label="Call controls"
+              // SlideControls owns the arrows while a deck is shown.
+              onKeyDown={slides ? undefined : toolbarKeyDown}
+              className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] bg-[#2a2b2e]/80 px-1 py-2 shadow-2xl ring-1 ring-white/5 backdrop-blur min-[384px]:gap-2 min-[384px]:px-3 sm:gap-3"
+            >
               {/* A producer joins with no camera or mic, so these would only
                   show red and do nothing. */}
               {!companion && role !== 'producer' && (
@@ -1371,11 +1349,11 @@ export function CallStage({
                     >
                       <Icon name={micMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
                     </button>
-                    {micMenuOpen && (
-                      <div
-                        role="menu"
-                        className="absolute bottom-full mb-2 left-0 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                      >
+                    <Menu
+                      open={micMenuOpen}
+                      onClose={() => setMicMenuOpen(false)}
+                      className="absolute bottom-full mb-2 left-0 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+                    >
                         <SpeakerRow devices={devices} />
                         <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
                           Microphone
@@ -1404,8 +1382,7 @@ export function CallStage({
                             );
                           })
                         )}
-                      </div>
-                    )}
+                    </Menu>
                   </div>
 
                   {/* Camera button + device picker */}
@@ -1439,11 +1416,11 @@ export function CallStage({
                     >
                       <Icon name={camMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
                     </button>
-                    {camMenuOpen && (
-                      <div
-                        role="menu"
-                        className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                      >
+                    <Menu
+                      open={camMenuOpen}
+                      onClose={() => setCamMenuOpen(false)}
+                      className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+                    >
                         {onSetIncomingVideoOff && (
                           <button
                             type="button"
@@ -1558,8 +1535,7 @@ export function CallStage({
                             )}
                           </>
                         )}
-                      </div>
-                    )}
+                    </Menu>
                   </div>
                 </>
               )}
@@ -1623,12 +1599,12 @@ export function CallStage({
                         <Icon name={presentMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
                       </button>
                     )}
-                    {!screenSharing && canPresentFile && presentMenuOpen && (
-                      <div
-                        role="menu"
-                        aria-label="Present options"
-                        className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-48 overflow-hidden rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                      >
+                    <Menu
+                      open={!screenSharing && canPresentFile && presentMenuOpen}
+                      onClose={() => setPresentMenuOpen(false)}
+                      label="Present options"
+                      className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-48 overflow-hidden rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+                    >
                         <label
                           role="menuitem"
                           className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
@@ -1680,8 +1656,7 @@ export function CallStage({
                             <span>Rear camera</span>
                           </button>
                         )}
-                      </div>
-                    )}
+                    </Menu>
                   </div>
                 );
               })()}
@@ -1815,12 +1790,12 @@ export function CallStage({
                       >
                         <Icon name={recordMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
                       </button>
-                      {recordMenuOpen && (
-                        <div
-                          role="menu"
-                          aria-label="Who is recorded"
-                          className="absolute bottom-full right-0 z-30 mb-2 max-h-60 min-w-56 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                        >
+                      <Menu
+                        open={recordMenuOpen}
+                        onClose={() => setRecordMenuOpen(false)}
+                        label="Who is recorded"
+                        className="absolute bottom-full right-0 z-30 mb-2 max-h-60 min-w-56 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+                      >
                           <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
                             Who is recorded
                           </div>
@@ -1837,8 +1812,7 @@ export function CallStage({
                               {!p.notRecorded && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
                             </button>
                           ))}
-                        </div>
-                      )}
+                      </Menu>
                     </>
                   )}
                 </div>
