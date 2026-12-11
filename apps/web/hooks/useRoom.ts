@@ -256,8 +256,10 @@ export interface RoomState {
   /**
    * A file of the last take lives only in this tab, so closing it loses the file:
    * sync.json or the chapters not written to the folder, a Backup that is the
-   * only complete copy, or a guest's Backup with no copy in OPFS that did not
-   * all reach the host. In memory only: never sent. False at join and after a clean save.
+   * only complete copy, or a guest's camera or WAV Backup that did not all reach
+   * the host and is not whole in OPFS: some of it stayed in memory, because
+   * storage was unavailable or filled part way. In memory only: never sent.
+   * False at join and after a clean save.
    */
   heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
@@ -3194,6 +3196,9 @@ export function useRoom(slug: string) {
             }
           }
           const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+          // Whole in OPFS, not only started there: a disk that filled part way keeps the first chunks, and the complete copy is this tab's.
+          const heldInTab =
+            !drained && ((!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk));
           setState((s) => ({
             ...s,
             // A removed tab has no call to go back to. Its take is saved, so
@@ -3206,7 +3211,7 @@ export function useRoom(slug: string) {
             drained,
             backupQueued,
             backupInMemory,
-            heldInTab: backupInMemory && !drained,
+            heldInTab,
             backupBlobUrl,
             wavBackupBlobUrl,
           }));
@@ -3392,6 +3397,7 @@ export function useRoom(slug: string) {
         const reason = e instanceof Error ? e.message : String(e);
         const backupInMemory = !!backup && !h.backup?.wroteToDisk;
         const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
+        const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
         setState((s) => ({
           ...s,
           phase: 'done',
@@ -3400,7 +3406,7 @@ export function useRoom(slug: string) {
           wavBackupBlobUrl,
           // A host keeps what an earlier take left only in this tab: its sync.json is still there.
           ...(guest
-            ? { drained: false, backupQueued: false, backupInMemory, heldInTab: backupInMemory }
+            ? { drained: false, backupQueued: false, backupInMemory, heldInTab: guestHeld }
             : { heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`

@@ -5,7 +5,7 @@ import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { presetById } from '@/lib/quality';
 import type { FrameSource, PcmFrame } from '@/lib/pcm-recorder';
-import { FakeDirectoryHandle, FakeFileHandle, FullDirectoryHandle, heldStorage } from './fake-opfs';
+import { FakeDirectoryHandle, FakeFileHandle, FillingDirectoryHandle, FullDirectoryHandle, heldStorage } from './fake-opfs';
 
 function fakeFrame(samples: number[], sampleRate = 48000, channels = 1): PcmFrame {
   const data = Float32Array.from(samples);
@@ -505,6 +505,35 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     FakeMR.last!.emit(150);
     await open.stop();
     expect(open.wroteToDisk).toBe(true);
+  });
+
+  const recorderOver = (root: FakeDirectoryHandle) =>
+    new BackupRecorder({
+      stream: new EventTarget() as unknown as MediaStream,
+      mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+      mimeType: 'video/mp4',
+      opfsRoot: async () => root as never,
+    });
+
+  it('says the whole backup is on the disk once every chunk was written there', async () => {
+    const br = recorderOver(new FakeDirectoryHandle('root'));
+    br.start();
+    await br.whenOpen();
+    expect(br.wholeOnDisk).toBe(false);
+    for (let i = 0; i < 10; i++) FakeMR.last!.emit(1000);
+    await br.stop();
+    expect(br.wholeOnDisk).toBe(true);
+  });
+
+  it('does not say so when the disk filled part way through the take, though some chunks reached it', async () => {
+    const br = recorderOver(new FillingDirectoryHandle('root', { writes: 3 }));
+    br.start();
+    await br.whenOpen();
+    for (let i = 0; i < 10; i++) FakeMR.last!.emit(1000);
+    const backup = await br.stop();
+    expect(br.wroteToDisk).toBe(true);
+    expect(br.wholeOnDisk).toBe(false);
+    expect(backup?.size).toBe(10_000);
   });
 
   it('returns a WAV held in memory under the backup’s name when its directory took no chunk', async () => {

@@ -13,6 +13,10 @@ let ended: { drained: boolean; backup: Blob | null; wavBackup?: Blob | null } | 
 let screens: { stop: () => Promise<Blob | null> }[] = [];
 /** Whether any chunk of the camera backup reached the disk. */
 let cameraOnDisk = true;
+/** Whether part of the camera backup stayed in memory because the disk took no more. */
+let cameraPartInMemory = false;
+/** The take's WAV backup recorder, when it had one. */
+let wavRecorder: { stop: () => Promise<Blob | null>; wholeOnDisk: boolean } | undefined;
 /** What the recorder hands over when the take's ending threw before it could. */
 let held: Blob | null = null;
 
@@ -108,7 +112,8 @@ vi.mock('@/hooks/recording-controller', async () => {
         giveUp: vi.fn(),
       },
       screenBackups: screens,
-      backup: { stop: async () => held, wroteToDisk: cameraOnDisk },
+      backup: { stop: async () => held, wroteToDisk: cameraOnDisk, wholeOnDisk: cameraOnDisk && !cameraPartInMemory },
+      wavBackup: wavRecorder,
     })),
     endGuestRecording: vi.fn().mockImplementation(async () => {
       if (ended instanceof Error) throw ended;
@@ -190,6 +195,8 @@ describe('a guest whose take did not all reach the host', () => {
     signalHandlers = {};
     screens = [];
     cameraOnDisk = true;
+    cameraPartInMemory = false;
+    wavRecorder = undefined;
     held = null;
     ended = { drained: true, backup: null };
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
@@ -370,13 +377,49 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.heldInTab).toBe(true);
   });
 
-  it('holds nothing in this tab when the take did not all reach the host but its backup has a copy on the disk', async () => {
+  it('holds its backup in this tab when the take did not all reach the host and the disk took only the first part of it', async () => {
+    ended = { drained: false, backup: backupFile(CAMERA) };
+    cameraPartInMemory = true;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('holds nothing in this tab when the take did not all reach the host but its backup is whole on the disk', async () => {
     ended = { drained: false, backup: backupFile(CAMERA) };
     cameraOnDisk = true;
     const result = await recordingGuest();
     await hostStops('rec-host-1');
 
     expect(result.current.state.drained).toBe(false);
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  it('holds its WAV backup in this tab when the take did not all reach the host and the WAV is in memory, though the camera backup is whole on the disk', async () => {
+    ended = { drained: false, backup: backupFile(CAMERA), wavBackup: new Blob([new Uint8Array([1, 2, 3, 4])]) };
+    wavRecorder = { stop: async () => null, wholeOnDisk: false };
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('holds nothing in this tab when the take did not all reach the host but both its backups are whole on the disk', async () => {
+    ended = { drained: false, backup: backupFile(CAMERA), wavBackup: backupFile(WAV) };
+    wavRecorder = { stop: async () => null, wholeOnDisk: true };
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  it('holds nothing in this tab when the take did not all reach the host and left no backup', async () => {
+    ended = { drained: false, backup: null };
+    cameraOnDisk = false;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
     expect(result.current.state.heldInTab).toBe(false);
   });
 
@@ -391,10 +434,51 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.heldInTab).toBe(true);
   });
 
-  it('holds nothing in this tab when the take failed to end but its backup has a copy on the disk', async () => {
+  it('holds its backup in this tab when the take failed to end and the disk took only the first part of it', async () => {
+    held = backupFile(CAMERA);
+    ended = new Error('storage');
+    cameraPartInMemory = true;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.recordingError).toContain('Sending your recording didn’t finish');
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('holds nothing in this tab when the take failed to end but its backup is whole on the disk', async () => {
     held = backupFile(CAMERA);
     ended = new Error('storage');
     cameraOnDisk = true;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.recordingError).toContain('Sending your recording didn’t finish');
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  it('holds its WAV backup in this tab when the take failed to end and the WAV is in memory, though the camera backup is whole on the disk', async () => {
+    held = backupFile(CAMERA);
+    wavRecorder = { stop: async () => new Blob([new Uint8Array([1, 2, 3, 4])]), wholeOnDisk: false };
+    ended = new Error('storage');
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('holds nothing in this tab when the take failed to end but both its backups are whole on the disk', async () => {
+    held = backupFile(CAMERA);
+    wavRecorder = { stop: async () => backupFile(WAV), wholeOnDisk: true };
+    ended = new Error('storage');
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  it('holds nothing in this tab when the take failed to end and left no backup', async () => {
+    ended = new Error('storage');
+    cameraOnDisk = false;
     const result = await recordingGuest();
     await hostStops('rec-host-1');
 

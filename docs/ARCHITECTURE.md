@@ -942,7 +942,9 @@ when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
 last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
-and its camera Backup has no copy in OPFS (`backupInMemory`). `takeTroubleRef` is sticky, so a host whose
+and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`: every chunk reached
+OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
+part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
 Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
 queued Backup the host accepted, until its next take ends. `RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every

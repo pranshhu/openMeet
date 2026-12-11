@@ -142,6 +142,32 @@ export class FullDirectoryHandle extends FakeDirectoryHandle {
   }
 }
 
+/** Storage that takes `room.writes` writes and then has no room: the disk fills part way through a take. */
+export class FillingDirectoryHandle extends FakeDirectoryHandle {
+  constructor(
+    name: string,
+    private readonly room: { writes: number },
+  ) {
+    super(name);
+  }
+
+  override async getDirectoryHandle(name: string): Promise<FakeDirectoryHandle> {
+    const dir = new FillingDirectoryHandle(name, this.room);
+    this.entries.set(name, dir);
+    return dir;
+  }
+
+  override async getFileHandle(name: string, opts?: { create?: boolean }): Promise<FakeFileHandle> {
+    const file = await super.getFileHandle(name, opts);
+    const createWritable = file.createWritable.bind(file);
+    file.createWritable = async () => {
+      if (this.room.writes-- <= 0) throw Object.assign(new Error('no room'), { name: 'QuotaExceededError' });
+      return createWritable();
+    };
+    return file;
+  }
+}
+
 /** Storage whose answer is held until the test gives it, so a slow or silent browser can be played. */
 export function heldStorage() {
   let release!: (dir: FakeDirectoryHandle) => void;
