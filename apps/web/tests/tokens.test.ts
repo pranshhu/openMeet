@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 /**
  * The design-system tokens, checked where they live: app/globals.css. jsdom loads no stylesheet, so this reads
  * the file and follows its var() chains the way a browser would inside each scope, then holds every colour pairing
- * the design system uses to WCAG contrast (its contrast.cjs, ported).
+ * the design system uses to WCAG contrast (its contrast.cjs, ported), by palette name and again through the roles
+ * each scope assigns, which is what a screen paints with. axe's contrast rule is off (tests/helpers/axe.ts), so this
+ * file is the only contrast guard.
  */
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'globals.css'), 'utf8');
 
@@ -205,6 +207,27 @@ describe('contrast of the design-system palette', () => {
   });
 });
 
+// The pairs above hold the palette by name. A screen paints with the roles a scope assigns to it, so these resolve each
+// role inside each scope: a role pointed at the wrong colour fails here even while every palette pair still passes.
+const surfaces = ['--bg', '--surface', '--control', '--float'];
+type RolePair = [fg: string, bg: string, min: number];
+const onSurfaces = (fgs: string[], min: number, minOnBg = min): RolePair[] =>
+  fgs.flatMap((fg) => surfaces.map((bg): RolePair => [fg, bg, bg === '--bg' ? minOnBg : min]));
+const rolePairs: RolePair[] = [
+  ...onSurfaces(['--fg', '--fg-2', '--fg-3', '--c-link'], 4.5),
+  ...onSurfaces(['--ring', '--edge'], 3),
+  ...onSurfaces(['--c-rec', '--c-warn', '--c-ok'], 3, 4.5),
+  ['--primary-fg', '--primary', 4.5],
+  ['--on-fill', '--c-rec-fill', 4.5],
+];
+
+describe.each(['.theme-dark', '.theme-light'])('contrast of the roles in %s', (selector) => {
+  const rgb = (role: string) => colour(resolve(role, selector)).rgb;
+  it.each(rolePairs)('%s on %s is at least %s:1', (fg, bg, min) => {
+    expect(ratio(rgb(fg), rgb(bg))).toBeGreaterThanOrEqual(min);
+  });
+});
+
 describe('Tailwind names for the roles', () => {
   const colours = [
     'bg', 'surface', 'control', 'hover', 'hairline', 'edge', 'float', 'gap', 'fg', 'fg-2', 'fg-3', 'link', 'ring',
@@ -218,6 +241,12 @@ describe('Tailwind names for the roles', () => {
     for (const selector of ['.theme-dark', '.theme-light']) {
       expect(() => colour(resolveValue(theme[`--color-${name}`]!, selector))).not.toThrow();
     }
+  });
+
+  // Resolving to some colour is not enough: --color-fg-2 reading --fg-3 passes every check above.
+  it.each(colours)('maps --color-%s to the role of that name', (name) => {
+    const role = /^(link|rec|warn|ok)(-|$)/.test(name) ? `--c-${name}` : `--${name}`;
+    expect(theme[`--color-${name}`]).toBe(`var(${role})`);
   });
 
   it('has the elevation shadow, which is never "none" on the light scope (Tailwind joins shadows with commas)', () => {
@@ -249,6 +278,83 @@ describe('scopes', () => {
     expect(scope(':root')['--line']).toBe('#e1e5ea');
     expect(resolve('--desk-ink', '.theme-light')).toBe('#111214');
     expect(resolve('--fg', '.theme-light')).toBe('#111214');
+  });
+
+  // Contrast cannot see --fg pointed at --fg-3 or --hover at --bg, since both still read, so every role's value is pinned.
+  // A role changed on purpose means updating this snapshot (vitest -u) in the same PR.
+  it('give every role the value pinned here', () => {
+    const roles = (selector: string) =>
+      Object.fromEntries(
+        Object.keys(scope(selector))
+          .filter((name) => /^--(?!font-)/.test(name))
+          .map((name) => [name, resolve(name, selector)]),
+      );
+    expect({ dark: roles('.theme-dark'), light: roles('.theme-light') }).toMatchInlineSnapshot(`
+      {
+        "dark": {
+          "--bg": "#0F1012",
+          "--c-link": "#7CB4FF",
+          "--c-ok": "#32D17A",
+          "--c-ok-line": "rgba(50, 209, 122, .4)",
+          "--c-ok-tint": "rgba(50, 209, 122, .14)",
+          "--c-rec": "#FF453A",
+          "--c-rec-fill": "#D63A31",
+          "--c-rec-line": "rgba(255, 69, 58, .4)",
+          "--c-rec-tint": "rgba(255, 69, 58, .14)",
+          "--c-warn": "#FFB340",
+          "--c-warn-line": "rgba(255, 179, 64, .4)",
+          "--c-warn-tint": "rgba(255, 179, 64, .14)",
+          "--control": "#212327",
+          "--edge": "#6A707A",
+          "--elev": "0 12px 32px rgba(0, 0, 0, .5)",
+          "--fg": "#F3F4F6",
+          "--fg-2": "#B4B9C1",
+          "--fg-3": "#8A9099",
+          "--float": "#212327",
+          "--gap": "#0F1012",
+          "--hairline": "#2F3237",
+          "--hover": "#2C2F34",
+          "--on-fill": "#FFFFFF",
+          "--primary": "#FFFFFF",
+          "--primary-fg": "#0F1012",
+          "--primary-hover": "#F3F4F6",
+          "--primary-line": "#E4E6EA",
+          "--ring": "#7CB4FF",
+          "--surface": "#17181B",
+        },
+        "light": {
+          "--bg": "#FFFFFF",
+          "--c-link": "#1F5FD6",
+          "--c-ok": "#137A3A",
+          "--c-ok-line": "rgba(19, 122, 58, .3)",
+          "--c-ok-tint": "#E7F6EC",
+          "--c-rec": "#D7261E",
+          "--c-rec-fill": "#D7261E",
+          "--c-rec-line": "rgba(215, 38, 30, .3)",
+          "--c-rec-tint": "#FCEEED",
+          "--c-warn": "#8A5A00",
+          "--c-warn-line": "rgba(138, 90, 0, .3)",
+          "--c-warn-tint": "#FFF4DB",
+          "--control": "#FFFFFF",
+          "--edge": "#868C95",
+          "--elev": "0 0 #0000",
+          "--fg": "#111214",
+          "--fg-2": "#4A5059",
+          "--fg-3": "#6B717A",
+          "--float": "#FFFFFF",
+          "--gap": "#FFFFFF",
+          "--hairline": "#E4E6EA",
+          "--hover": "#F5F6F8",
+          "--on-fill": "#FFFFFF",
+          "--primary": "#111214",
+          "--primary-fg": "#FFFFFF",
+          "--primary-hover": "#4A5059",
+          "--primary-line": "#4A5059",
+          "--ring": "#1F5FD6",
+          "--surface": "#F5F6F8",
+        },
+      }
+    `);
   });
 });
 
