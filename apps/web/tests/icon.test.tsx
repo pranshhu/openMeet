@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import { Icon, type IconName } from '@/components/Icon';
+import { axe } from './helpers/axe';
 
 afterEach(cleanup);
 
@@ -32,8 +33,16 @@ describe('Icon', () => {
     expect(render(<Icon name="stop" />).container.querySelector('svg > rect')).not.toBeNull();
   });
 
-  it('adds the 47 names the screens draw', () => {
+  it('adds the 47 names the screens draw, each hidden from assistive technology', async () => {
     expect(new Set(ADDED).size).toBe(47);
+    const { container } = render(
+      <button type="button" aria-label="Every added icon">
+        {ADDED.map((name) => (
+          <Icon key={name} name={name} />
+        ))}
+      </button>,
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it.each(ADDED)('%s draws a shape', (name) => {
