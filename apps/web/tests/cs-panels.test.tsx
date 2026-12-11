@@ -1,0 +1,366 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { CallStage } from '@/components/CallStage';
+import { baseProps, doneProps, bobPeer, patPeer, fromPat } from './helpers/call-stage';
+
+describe('CallStage layout', () => {
+  it('returns focus to the Chat button when chat is closed with Escape', async () => {
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Chat')).toHaveFocus());
+  });
+
+  // The mobile chat sheet is `absolute inset-0`: it fills whichever box is its
+  // positioned ancestor. That box must not be the one holding the Recording
+  // pill, or opening chat hides the only on-screen sign of the recording.
+  it('keeps the Recording pill outside the box the mobile chat sheet fills', () => {
+    render(<CallStage {...baseProps} role="guest" roomRecording />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    const sheetBox = screen.getByTestId('chat-column').parentElement!.closest('.relative')!;
+    expect(sheetBox.contains(screen.getByText('Recording'))).toBe(false);
+  });
+
+  it('scopes the floating control bar to the stage column, not the chat column, so it stays centred over the stage when chat is open', () => {
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+
+    const stageColumn = screen.getByTestId('stage-column');
+    const chatColumn = screen.getByTestId('chat-column');
+    const leaveButton = screen.getByLabelText('Leave call');
+
+    expect(stageColumn.contains(leaveButton)).toBe(true);
+    expect(chatColumn.contains(leaveButton)).toBe(false);
+    expect(stageColumn.contains(chatColumn)).toBe(false);
+  });
+});
+
+describe('CallStage chat unread indicator', () => {
+  const msg = (text: string) => ({ from: 'guest' as const, text, ts: 1 });
+
+  it('counts messages that arrive while chat is closed and clears on open', () => {
+    const { rerender } = render(<CallStage {...baseProps} />);
+    expect(screen.getByLabelText('Chat')).toBeInTheDocument();
+
+    rerender(<CallStage {...baseProps} messages={[msg('a'), msg('b')]} />);
+    const button = screen.getByLabelText('Chat, 2 unread');
+    expect(button.querySelector('[data-testid="badge"]')).not.toBeNull();
+
+    fireEvent.click(button);
+    expect(screen.getByLabelText('Chat').querySelector('[data-testid="badge"]')).toBeNull();
+
+    // Seen while open, so closing doesn't bring them back; only new ones count.
+    rerender(<CallStage {...baseProps} messages={[msg('a'), msg('b'), msg('c')]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Chat')).toBeInTheDocument();
+    rerender(<CallStage {...baseProps} messages={[msg('a'), msg('b'), msg('c'), msg('d')]} />);
+    expect(screen.getByLabelText('Chat, 1 unread')).toBeInTheDocument();
+  });
+});
+
+describe('CallStage after a take', () => {
+  // The summary replaced the whole stage while the call carried on, so the
+  // host couldn't see the guest between takes, or tell that they had left.
+  it('shows the summary beside the stage, not instead of it, and closes back to the call', async () => {
+    render(<CallStage {...doneProps} />);
+    expect(screen.getByTestId('stage-main')).toBeInTheDocument();
+    expect(screen.getByText('Bob')).toBeInTheDocument();
+    expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+    expect(screen.queryByTestId('summary-column')).toBeNull();
+    expect(screen.getByTestId('stage-main')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show session summary' })).toHaveFocus());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+  });
+
+  it('never shows chat and the summary side by side', () => {
+    render(<CallStage {...doneProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByTestId('chat-column')).toBeInTheDocument();
+    expect(screen.queryByTestId('summary-column')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+  });
+
+  // Closing chat when the take ended threw away whatever was being typed.
+  it('leaves chat and its draft open when the take ends, with the summary a click away', () => {
+    const { rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'one more thing' } });
+    rerender(<CallStage {...doneProps} />);
+    expect(screen.getByLabelText('Message')).toHaveValue('one more thing');
+    expect(screen.queryByTestId('summary-column')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+  });
+
+  it('opens the summary when the take ends with chat closed', () => {
+    const { rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
+    rerender(<CallStage {...doneProps} />);
+    expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+  });
+});
+
+describe('CallStage media board', () => {
+  // Only the take running when the board is first opened misses the pads.
+  it('says the pads miss this take only when the board is first opened mid-take', () => {
+    const { rerender } = render(<CallStage {...baseProps} phase="recording" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    expect(screen.getByText(/This take keeps your mic only/)).toBeInTheDocument();
+
+    rerender(<CallStage {...baseProps} phase="finalizing" />);
+    expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
+  });
+
+  it('says nothing about it when opened between takes', () => {
+    render(<CallStage {...baseProps} phase="in-call" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
+  });
+});
+
+describe('CallStage: a chat message for one person', () => {
+  const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' as const };
+  const pat = { peerId: 'p-pat', name: 'Pat', stream: null, role: 'producer' as const };
+  const nameless = { peerId: 'p-anon', name: null, stream: null, role: 'host' as const };
+  const secondScreen = { peerId: 'p-screen', name: 'Bob', stream: null, role: 'guest' as const, companion: true };
+  const fromPat = {
+    from: 'producer' as const,
+    text: 'two minutes',
+    ts: 1,
+    fromName: 'Pat',
+    fromPeerId: 'p-pat',
+    private: true,
+  };
+  const toAll = { from: 'guest' as const, text: 'hello all', ts: 2, fromName: 'Bob', fromPeerId: 'p-bob' };
+  const to = () => screen.getByLabelText('To') as HTMLSelectElement;
+  const say = (text: string) => {
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.submit(screen.getByTestId('chat-form'));
+  };
+
+  it('lists the people in the call under To and hands the choice to the room', () => {
+    const onSendChat = vi.fn();
+    render(<CallStage {...baseProps} remotePeers={[bob, pat, nameless, secondScreen]} onSendChat={onSendChat} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+
+    // A present-only device is someone's second screen, not a person to write to.
+    expect(Array.from(to().options).map((o) => [o.value, o.textContent])).toEqual([
+      ['', 'Everyone'],
+      ['p-bob', 'Guest 1: Bob'],
+      ['p-pat', 'Producer 2: Pat'],
+      ['p-anon', 'Host: Host'],
+    ]);
+
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+    expect(to().value).toBe('p-pat');
+    say('two minutes');
+    expect(onSendChat).toHaveBeenLastCalledWith('two minutes', 'p-pat');
+  });
+
+  it('keeps the person chosen while chat is closed, also when a message for everyone arrives meanwhile', () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, remotePeers: [bob, pat], onSendChat };
+    const { rerender } = render(<CallStage {...props} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+
+    rerender(<CallStage {...props} messages={[toAll]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 1 unread'));
+    expect(to().value).toBe('p-pat');
+    say('wrap up');
+    expect(onSendChat).toHaveBeenLastCalledWith('wrap up', 'p-pat');
+  });
+
+  it('opens chat addressed to the sender of a private message that arrived while it was closed', () => {
+    const props = { ...baseProps, remotePeers: [bob, pat] };
+    const { rerender } = render(<CallStage {...props} />);
+    rerender(<CallStage {...props} messages={[fromPat]} />);
+
+    // From the pop-up: the commonest way to answer.
+    fireEvent.click(screen.getByRole('button', { name: /Private · from Producer 2\s*Pat/ }));
+    expect(to().value).toBe('p-pat');
+    expect(document.getElementById('chat-to-note')?.textContent).toBe(
+      'Only Producer 2 (Pat) gets it. It is left out of the recorded chat.'
+    );
+  });
+
+  it('does the same from the Chat button, once: a choice made after reading it is left alone', () => {
+    const props = { ...baseProps, remotePeers: [bob, pat] };
+    const { rerender } = render(<CallStage {...props} />);
+    rerender(<CallStage {...props} messages={[fromPat]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 1 unread'));
+    expect(to().value).toBe('p-pat');
+
+    fireEvent.change(to(), { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(to().value).toBe('');
+  });
+
+  const goneNote = 'That person left the call or reconnected. Choose who to send to.';
+
+  it('keeps the person chosen after a message is sent to them', () => {
+    const onSendChat = vi.fn();
+    render(<CallStage {...baseProps} remotePeers={[bob, pat]} onSendChat={onSendChat} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+    say('one');
+    expect(to().value).toBe('p-pat');
+    say('two');
+    expect(onSendChat.mock.calls).toEqual([
+      ['one', 'p-pat'],
+      ['two', 'p-pat'],
+    ]);
+  });
+
+  it('keeps the person chosen when chat is closed from the panel, by its button or by Escape', () => {
+    render(<CallStage {...baseProps} remotePeers={[bob, pat]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(to().value).toBe('p-pat');
+
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(to().value).toBe('p-pat');
+  });
+
+  it('sends nothing once the person chosen has left, and never turns the choice into everyone', () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, onSendChat };
+    const { rerender } = render(<CallStage {...props} remotePeers={[bob, pat, nameless]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+
+    // Pat leaves, or comes back under a new id.
+    rerender(<CallStage {...props} remotePeers={[bob, nameless]} />);
+    expect(to().value).toBe('p-pat');
+    expect(screen.getByText(goneNote)).toBeInTheDocument();
+    say('for Pat only');
+    expect(onSendChat).not.toHaveBeenCalled();
+
+    // Closed and opened again, it is still held back.
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(to().value).toBe('p-pat');
+    say('for Pat only');
+    expect(onSendChat).not.toHaveBeenCalled();
+  });
+
+  it('addresses the sender of an unread private message when a message for everyone arrived after it', () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, remotePeers: [bob, pat], onSendChat };
+    const { rerender } = render(<CallStage {...props} />);
+    rerender(<CallStage {...props} messages={[fromPat]} />);
+    rerender(<CallStage {...props} messages={[fromPat, toAll]} />);
+
+    fireEvent.click(screen.getByLabelText('Chat, 2 unread'));
+    expect(to().value).toBe('p-pat');
+    say('on it');
+    expect(onSendChat).toHaveBeenLastCalledWith('on it', 'p-pat');
+  });
+});
+
+describe('CallStage: a private mark no name can draw, and a recipient that stays', () => {
+  const secondScreen = { peerId: 'p-screen', name: 'Bob', stream: null, role: 'guest' as const, companion: true };
+  const to = () => screen.getByLabelText('To') as HTMLSelectElement;
+  const say = (text: string) => {
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.submit(screen.getByTestId('chat-form'));
+  };
+
+  it('keeps the person you chose when someone else writes privately', () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, remotePeers: [bobPeer, patPeer], onSendChat };
+    const { rerender } = render(<CallStage {...props} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-bob' } });
+    fireEvent.click(screen.getByLabelText('Chat'));
+
+    rerender(<CallStage {...props} messages={[fromPat]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 1 unread'));
+    expect(to().value).toBe('p-bob');
+    say('on it');
+    expect(onSendChat).toHaveBeenLastCalledWith('on it', 'p-bob');
+  });
+
+  it('keeps a chosen person who has left as the choice when someone else writes privately, and sends nothing', () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, remotePeers: [bobPeer, patPeer], onSendChat };
+    const { rerender } = render(<CallStage {...props} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-bob' } });
+    fireEvent.click(screen.getByLabelText('Chat'));
+
+    rerender(<CallStage {...props} remotePeers={[patPeer]} messages={[fromPat]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 1 unread'));
+    expect(to().selectedOptions[0]?.textContent).toBe('Not available');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That person left the call or reconnected. Choose who to send to.'
+    );
+    say('on it');
+    expect(onSendChat).not.toHaveBeenCalled();
+  });
+
+  it('does not address a sender who has left, or a present-only device', () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, remotePeers: [bobPeer, patPeer, secondScreen], onSendChat };
+    const fromSomeoneGone = { ...fromPat, fromPeerId: 'p-left' };
+    const fromSecondScreen = { ...fromPat, fromPeerId: 'p-screen' };
+    const { rerender } = render(<CallStage {...props} />);
+    rerender(<CallStage {...props} messages={[fromSomeoneGone]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 1 unread'));
+    expect(to().value).toBe('');
+    say('hello');
+    expect(onSendChat).toHaveBeenLastCalledWith('hello');
+
+    fireEvent.click(screen.getByLabelText('Chat'));
+    rerender(<CallStage {...props} messages={[fromSomeoneGone, fromSecondScreen]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 1 unread'));
+    expect(to().value).toBe('');
+  });
+
+  it('answers the newest of several people who wrote privately', () => {
+    const fromBob = { from: 'guest' as const, text: 'psst', ts: 3, fromName: 'Bob', fromPeerId: 'p-bob', private: true };
+    const props = { ...baseProps, remotePeers: [bobPeer, patPeer] };
+    const { rerender } = render(<CallStage {...props} />);
+    rerender(<CallStage {...props} messages={[fromPat, fromBob]} />);
+    fireEvent.click(screen.getByLabelText('Chat, 2 unread'));
+    expect(to().value).toBe('p-bob');
+  });
+
+  it('lists a person whose role the Room did not give as a guest under To', () => {
+    const dee = { peerId: 'p-dee', name: 'Dee', stream: null, role: undefined };
+    render(<CallStage {...baseProps} remotePeers={[bobPeer, dee]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(Array.from(to().options).map((o) => o.textContent)).toEqual(['Everyone', 'Guest 1: Bob', 'Guest 2: Dee']);
+  });
+
+  it('keeps a label with its person when someone who reads the same reconnects', () => {
+    const other = { peerId: 'p-other', name: 'Bob', stream: null, role: 'guest' as const };
+    const bobAgain = { ...bobPeer, peerId: 'p-bob-again' };
+    const options = () => Array.from(to().options).map((o) => o.textContent);
+    const { rerender } = render(<CallStage {...baseProps} remotePeers={[bobPeer, other]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(options()).toEqual(['Everyone', 'Guest 1: Bob', 'Guest 2: Bob']);
+    fireEvent.click(screen.getByLabelText('Chat'));
+
+    rerender(<CallStage {...baseProps} remotePeers={[other, bobAgain]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(options()).toEqual(['Everyone', 'Guest 2: Bob', 'Guest 3: Bob']);
+  });
+});

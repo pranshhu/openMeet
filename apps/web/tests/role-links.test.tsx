@@ -229,7 +229,7 @@ describe('WaitingRoom: role links', () => {
   });
 });
 
-// What tests/call-stage.test.tsx renders a call with.
+// What tests/helpers/call-stage.ts renders a call with.
 const callProps = {
   role: 'host' as const,
   phase: 'in-call' as const,
