@@ -68,6 +68,13 @@ const item = (name: string) =>
   screen.getByRole('menuitemradio', { name });
 const trigger = () => screen.getByRole('button', { name: 'Select microphone' });
 
+// Focus as a mouse click leaves it: focused, but not :focus-visible.
+function pointerFocused(el: HTMLElement) {
+  const matches = el.matches.bind(el);
+  el.matches = (selector: string) => selector !== ':focus-visible' && matches(selector);
+  el.focus();
+}
+
 // The typeahead buffer outlives a test, so each test starts well after the last letter typed.
 let clock = Date.now();
 beforeEach(() => {
@@ -207,6 +214,15 @@ describe('Menu', () => {
     trigger().focus();
     fireEvent.click(trigger());
     expect(document.activeElement).toBe(item('Camera settings'));
+  });
+
+  it('opened by a pointer that focuses its trigger, leaves focus on the trigger', () => {
+    render(<Picker />);
+    // Chromium focuses a clicked button but does not make it :focus-visible; jsdom always does.
+    pointerFocused(trigger());
+    fireEvent.click(trigger());
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger());
   });
 
   it('opened with nothing in its container focused, leaves focus where it is', () => {
@@ -549,6 +565,14 @@ describe('ReactionMenu keys', () => {
 
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menu', { name: 'Reactions' })).toBeNull();
+    expect(document.activeElement).toBe(arrow());
+  });
+
+  it('opened by a pointer that focuses the arrow, leaves focus on the arrow', () => {
+    render(<ReactionMenu onReact={vi.fn()} />);
+    pointerFocused(arrow());
+    fireEvent.click(arrow());
+    expect(screen.getByRole('menu', { name: 'Reactions' })).toBeInTheDocument();
     expect(document.activeElement).toBe(arrow());
   });
 

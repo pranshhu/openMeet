@@ -26,8 +26,8 @@ export function ReactionMenu({ onReact }: { onReact: (reaction: Reaction) => voi
 
   useEffect(() => {
     if (!open) return;
-    // A keyboard open enters the row.
-    if (document.activeElement === arrow.current) row.current?.querySelector('button')?.focus();
+    // A keyboard open enters the row; a pointer open (focused, but not :focus-visible) does not.
+    if (arrow.current?.matches(':focus-visible')) row.current?.querySelector('button')?.focus();
     const onClick = (e: MouseEvent) => {
       const target = e.target as Node;
       if (!arrow.current?.contains(target) && !row.current?.contains(target)) setOpen(false);

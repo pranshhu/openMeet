@@ -38,11 +38,12 @@ export function Menu({
 }): ReactNode {
   const panel = useRef<HTMLDivElement>(null);
 
-  // A keyboard open enters the menu. Opened with nothing in its container focused (HelpAsk's
+  // A keyboard open enters the menu: a clicked trigger has focus too, but not :focus-visible, and
+  // a pointer open keeps focus on it. Opened with nothing in its container focused (HelpAsk's
   // Choose microphone), focus stays where its caller puts it.
   useEffect(() => {
     if (!open || !panel.current) return;
-    if (document.activeElement !== triggerOf(panel.current.closest('[data-picker-container]'))) return;
+    if (!triggerOf(panel.current.closest('[data-picker-container]'))?.matches(':focus-visible')) return;
     const first = Array.from(panel.current.querySelectorAll(ITEM)).find(enabled);
     if (first) focusable(first)?.focus();
   }, [open]);

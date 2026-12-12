@@ -806,9 +806,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   press that opens a menu is not read as a click outside it), and on Escape, or Tab from an item,
   after it has put focus on the trigger (the container's `aria-haspopup` button, else its first
   button) when focus was in the container; Tab is not prevented, so it goes on from the trigger.
-  Opened while its trigger has focus (Enter or Space, and a click in Chromium) it focuses its
-  first enabled item; opened with nothing in its container focused, as **Choose microphone**
-  does, it leaves focus to `CallStage`, which puts it on the arrow. `menuKeyDown` moves among the
+  Opened from the keyboard (Enter or Space on its focused trigger, which leaves the trigger
+  `:focus-visible`) it focuses its first enabled item; a click or tap keeps focus on the trigger,
+  so no ring shows and the single keys still work. Opened with nothing in its container focused,
+  as **Choose microphone** does, it leaves focus to `CallStage`, which puts it on the arrow.
+  `menuKeyDown` moves among the
   enabled `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
   typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
   next entry after the current one whose name starts with it; Space is left to the entry), and
