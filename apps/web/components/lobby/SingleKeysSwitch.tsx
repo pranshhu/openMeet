@@ -4,10 +4,7 @@ import type { ReactNode } from 'react';
 import { setSingleKeys, useSingleKeys } from '@/hooks/use-single-keys';
 import { focusRing } from './classes';
 
-// The call's list of shortcuts has this box too, but its button is not shown
-// on a window narrower than 640px. Everyone enters the call through one of
-// the three lobby screens, so the box is on each of them. The check page
-// joins no call and leaves it out.
+// The call's list of shortcuts has this box too, but its button is hidden under 640px.
 export function SingleKeysSwitch(): ReactNode {
   const singleKeys = useSingleKeys();
   return (

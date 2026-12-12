@@ -3,9 +3,6 @@ import type { DeviceList } from '@/lib/media';
 import type { BitrateLevel, QualityPreset } from '@/lib/quality';
 import type { TakeJournal } from '@/lib/take-journal';
 
-// Shared by the lobby's leaves, which cannot import Lobby.tsx (a cycle). The state, both
-// fetch effects and the handlers stay in Lobby: it builds these each render and passes them down.
-
 export interface PreviewError {
   title: string;
   body: string;
@@ -34,7 +31,6 @@ export interface LobbyBackups {
   removeUnsaved(j: TakeJournal): Promise<void>;
 }
 
-/** Names as in Lobby.tsx; the derived values are computed each render, where Lobby computes them. */
 export interface LobbyCapture {
   stream: MediaStream | null;
   previewError: PreviewError | null;
@@ -83,5 +79,6 @@ export interface LobbyCapture {
   changeStereo(on: boolean): void;
   changeListening(value: string): void;
   setError(message: string | null): void;
+  /** Marks the capture live and writes the ref reacquire checks, so a record-alone take is never replaced; never pass React's raw setter. */
   setLive(on: boolean): void;
 }
