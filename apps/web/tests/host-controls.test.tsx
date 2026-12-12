@@ -279,7 +279,6 @@ describe('PeoplePanel: the host asks a person for help', () => {
     { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' },
     { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', companion: true },
   ];
-  // Beside the page's two live regions, as the layout draws them: the line below the list is spoken through them.
   const panel = (onAsk?: (peerId: string, ask: HelpAsk) => boolean) => (
     <>
       <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} onClose={vi.fn()} />
@@ -306,13 +305,12 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(onAsk).toHaveBeenCalledWith('p-ana', 'reconnect');
     expect(screen.queryByText('Ask Ana to:')).toBeNull();
     expect(screen.getByRole('button', { name: 'Help Ana' })).toBeInTheDocument();
-    // The line has no live role of its own: the polite region says it once, in the same words.
     expect(screen.getByText('Asked Ana. They answer on their own screen.', onScreen)).not.toHaveAttribute('role');
     expect(liveRegion().textContent).toBe('Asked Ana. They answer on their own screen.');
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
-  it('takes the line away after a while: it says what happened, not what is true now', () => {
+  it('takes the line away after 8 s, its region after 5 s: it says what happened, not what is true now', () => {
     // Removal that must fail this test: the timer on askedLine in PeoplePanel.
     vi.useFakeTimers();
     try {
@@ -324,7 +322,6 @@ describe('PeoplePanel: the host asks a person for help', () => {
       act(() => {
         vi.advanceTimersByTime(7_000);
       });
-      // The region was emptied at 5 s; the line on screen stays until 8 s.
       expect(liveRegion()).toBeEmptyDOMElement();
       expect(screen.getByText(/^Asked Ana\./, onScreen)).toBeInTheDocument();
       act(() => {
@@ -356,7 +353,7 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(liveRegion()).toBeEmptyDOMElement();
   });
 
-  it('keeps only the line of the latest ask', () => {
+  it('keeps only the line of the latest ask, and says each ask when it is made', () => {
     render(panel(vi.fn().mockReturnValueOnce(false).mockReturnValue(true)));
 
     fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
@@ -365,7 +362,6 @@ describe('PeoplePanel: the host asks a person for help', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
     expect(screen.getAllByText(/^(Asked|Could not ask) /, onScreen)).toHaveLength(1);
     expect(screen.getByText('Asked Di. They answer on their own screen.', onScreen)).toBeInTheDocument();
-    // What was said of the first, the failure, is not taken back: each ask is spoken when it is made.
     expect(liveRegion('assertive').textContent).toBe('Could not ask Ana. Try again.');
     expect(liveRegion().textContent).toBe('Asked Di. They answer on their own screen.');
   });
@@ -448,7 +444,6 @@ describe('the person asked to restart their connection', () => {
     Object.assign(state, { role: 'guest', helpAsk: 'reconnect' });
   });
 
-  // Beside the page's two live regions, as the layout draws them: the question is spoken through them.
   const page = () => (
     <>
       <RoomView slug="abc-defg-hij" />
@@ -462,7 +457,6 @@ describe('the person asked to restart their connection', () => {
     render(page());
 
     expect(screen.getByText(question, onScreen)).toBeInTheDocument();
-    // The box has no live role: the polite region says the question, once. It stays part of the device menus.
     const box = screen.getByText(question, onScreen).closest('[data-picker-container]')!;
     expect(box).not.toHaveAttribute('role');
     expect(liveRegion().textContent).toBe(question);
@@ -777,7 +771,6 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
     window.history.pushState({}, '', '/');
   });
 
-  // Beside the page's two live regions, as the layout draws them: the line below the list is spoken through them.
   function draw() {
     render(
       <>
@@ -871,7 +864,6 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy view link for Ana Lee' }));
     });
     expect(screen.getByText('Couldn’t copy the view link for Ana Lee.', onScreen)).not.toHaveAttribute('role');
-    // A failure is said assertively, and the polite region is left alone.
     expect(liveRegion('assertive').textContent).toBe('Couldn’t copy the view link for Ana Lee.');
     expect(liveRegion()).toBeEmptyDOMElement();
   });

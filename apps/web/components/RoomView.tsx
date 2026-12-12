@@ -153,9 +153,7 @@ export function RoomView({ slug }: { slug: string }) {
   // screen is unmounted while everyone else is away and the chat lines are
   // not: a line kept from before must still show the number it showed.
   const [chatNumbers] = useState(() => new Map<string, number>());
-  // The people at the door already said to the host, held here because the waiting screen and
-  // the call each draw a KnockNotice: a guest still waiting is not said again when the call
-  // replaces the screen.
+  // The waiting screen and the call each draw a KnockNotice: one set, so a guest still waiting is not said twice.
   const [heardKnocks] = useState(() => new Set<string>());
   // Who the next chat message is for, held here for the same reason: a
   // person chosen before everyone left is still the choice when the call

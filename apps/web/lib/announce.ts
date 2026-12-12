@@ -1,6 +1,5 @@
 export type Politeness = 'polite' | 'assertive';
 
-/** The two regions `components/Announcer.tsx` mounts. Tests read them by these ids. */
 export const ANNOUNCER_IDS: Readonly<Record<Politeness, string>> = {
   polite: 'om-announce-polite',
   assertive: 'om-announce-assertive',
@@ -8,10 +7,9 @@ export const ANNOUNCER_IDS: Readonly<Record<Politeness, string>> = {
 
 const EMPTIES_AFTER_MS = 5000;
 // Not read aloud, but it makes a repeat differ from the text before it.
-const NO_BREAK_SPACE = String.fromCodePoint(0xa0);
+const NO_BREAK_SPACE = '\u00a0';
 
-// What each region was last given and the one timer that will empty it. Kept per element, not per
-// politeness: a region that is mounted again starts clean.
+// Keyed by element, not by politeness: a region that is mounted again starts clean.
 const regions = new WeakMap<HTMLElement, { last: string; timer?: ReturnType<typeof setTimeout> }>();
 
 /**

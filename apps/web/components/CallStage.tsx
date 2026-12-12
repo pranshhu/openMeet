@@ -354,7 +354,6 @@ export function CallStage({
   onRoomAccess?: (change: { locked?: boolean; waitingRoom?: boolean; passcode?: string | null }) => void;
   /** Host: let one waiting person in, or refuse them. */
   onAdmit?: (peerId: string, admit: boolean) => void;
-  /** The people at the door that were already said to the host, kept by whoever outlives this screen. */
   heardKnocks?: Set<string> | undefined;
   /** When the countdown before a take ends, on this tab's own clock; null while none runs. */
   countdownEndsAt?: number | null;
@@ -394,7 +393,6 @@ export function CallStage({
     if (phase === 'recording') setMicDismissed((d) => (d.length ? [] : d));
   }, [phase]);
   const micNote = micWarning && !micDismissed.includes(micWarning) ? micWarning : null;
-  // The status bar around the button is a live region, so its label change is already spoken.
   const inviteCopy = useCopy({ say: false });
   const isTakeActive = phase === 'recording' || phase === 'finalizing';
   // A guest who is not recorded has nothing of its own to hold back.
@@ -579,7 +577,7 @@ export function CallStage({
           text,
         };
         setPopup(shown);
-        // The pop-up's own words, in the order the page reads them: its mark, which no name can draw, comes first.
+        // The mark goes first, so a sender's name cannot pass for it.
         announce(
           `${shown.privateDetail ? `Private · ${shown.privateDetail}: ` : 'To everyone: '}${shown.sender}: ${shown.text}`
         );

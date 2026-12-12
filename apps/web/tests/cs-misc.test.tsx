@@ -47,8 +47,7 @@ describe('CallStage layout', () => {
       });
       expect(writeText).toHaveBeenCalledWith(`${location.origin}${location.pathname}`);
       expect(screen.getByText('Link copied')).toBeInTheDocument();
-      // The status bar around the button is a live region, so the label change is already spoken:
-      // the announcer must not say it a second time.
+      // The status bar is a live region and says the new label: the announcer must not say it again.
       expect(liveRegion()).toBeEmptyDOMElement();
       expect(liveRegion('assertive')).toBeEmptyDOMElement();
 
@@ -71,7 +70,6 @@ describe('CallStage layout', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
     expect(await screen.findByText('Couldn’t copy — use the address bar')).toBeInTheDocument();
-    // Again the status bar says it, not the announcer.
     expect(liveRegion()).toBeEmptyDOMElement();
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
 

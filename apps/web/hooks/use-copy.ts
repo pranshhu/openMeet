@@ -6,7 +6,6 @@ import { copyText } from '@/lib/copy';
 
 export type CopyState = 'idle' | 'copied' | 'failed';
 
-/** What a copy says to a screen reader, when the button's own words are not enough. */
 export type CopyWords = { copied: string; failed: string };
 
 // A refusal stays longer: it says what to do instead.

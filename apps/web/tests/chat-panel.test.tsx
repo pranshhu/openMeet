@@ -26,7 +26,6 @@ describe('ChatPanel', () => {
     expect(screen.queryByText(/the other participant/i)).not.toBeInTheDocument();
   });
 
-  // A screen reader reads each line that is added to a log, so a message that arrives while the panel is open is heard.
   it('makes the list of messages a log, which holds the messages and the composer is not in', () => {
     render(
       <ChatPanel

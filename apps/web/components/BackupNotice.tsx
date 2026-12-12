@@ -28,7 +28,6 @@ function files(n: number): string {
   return `${n} backup file${n === 1 ? '' : 's'}`;
 }
 
-/** `silent`: no live role, for a row that is spoken through `announce()` (the knock rows). */
 export function Row({
   tone,
   silent,

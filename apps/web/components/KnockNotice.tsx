@@ -17,8 +17,7 @@ function labelOf(p: WaitingPerson): string {
 /**
  * The people at the door of a room with a waiting room, for its host: one row
  * each, with Let in and Refuse. Its own component so the rows stay out of the
- * stage's body. A knock is spoken once through `announce()`, so the rows are
- * not live regions.
+ * stage's body.
  */
 export function KnockNotice({
   role,
@@ -29,16 +28,10 @@ export function KnockNotice({
   role: Role | null;
   waiting: WaitingPerson[];
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
-  /**
-   * The peer ids already spoken. The waiting screen and the call each mount a
-   * notice, so whoever outlives both passes the same set to both and a person
-   * still at the door is not spoken again when the call replaces the screen.
-   */
   heard?: Set<string> | undefined;
 }): ReactNode {
   const [own] = useState(() => new Set<string>());
   const spoken = heard ?? own;
-  // The call mounts this for every role, and only the host is told about the door.
   // shortcut: people who knock in the same update are announced back to back, so a screen reader may speak only the last; say them in one sentence if that proves real.
   useEffect(() => {
     if (role !== 'host') return;

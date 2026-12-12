@@ -6,10 +6,13 @@ import { ANNOUNCER_IDS, announce } from '@/lib/announce';
 import { Announcer } from '@/components/Announcer';
 import { NBSP } from './helpers/announce';
 
-// The layout loads its font through Next's compiler, which a test does not run.
-vi.mock('next/font/google', () => ({ Roboto: () => ({ variable: 'font-roboto' }) }));
+// The layout loads its fonts through Next's compiler, which a test does not run; `then` stays unset, as vitest awaits the mock.
+vi.mock(
+  'next/font/google',
+  () =>
+    new Proxy({}, { has: () => true, get: (_, name) => (name === 'then' ? undefined : () => ({ variable: 'font-stub' })) })
+);
 
-// The ids are spelled out here on purpose: they are what a screen reader's page and every other test read.
 const polite = () => document.getElementById('om-announce-polite')!;
 const assertive = () => document.getElementById('om-announce-assertive')!;
 
@@ -18,7 +21,6 @@ afterEach(() => {
 });
 
 describe('the root layout', () => {
-  // Without these two regions in the page nothing is ever spoken, and no other test would notice.
   it('puts the two empty regions in <body>, after the page', () => {
     const html = renderToStaticMarkup(
       <RootLayout>
@@ -46,7 +48,6 @@ describe('Announcer', () => {
     for (const region of [polite(), assertive()]) {
       expect(region).toBeEmptyDOMElement();
       expect(region).toHaveAttribute('aria-atomic', 'true');
-      // Out of sight and in the accessibility tree: a screen reader still reads what it takes.
       expect(region).toHaveClass('sr-only');
     }
   });
@@ -73,7 +74,6 @@ describe('announce', () => {
     expect(polite().textContent).toBe('Copied');
     announce('Copied');
     expect(polite().textContent).toBe(`Copied${NBSP}`);
-    // Differs from the text before it, so it stays as it is.
     announce('Copied');
     expect(polite().textContent).toBe('Copied');
     announce('Copied');
@@ -86,7 +86,6 @@ describe('announce', () => {
     vi.useFakeTimers();
     render(<Announcer />);
     announce('Copied');
-    // The same words in the other region are not a repeat of anything.
     announce('Copied', 'assertive');
     expect(assertive().textContent).toBe('Copied');
 
@@ -116,33 +115,20 @@ describe('announce', () => {
     announce('urgent', 'assertive');
     expect(vi.getTimerCount()).toBe(2);
 
-    // 5 s after `one`: its timer would have emptied the region here.
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(4999);
     expect(polite().textContent).toBe('two');
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(1);
     expect(polite()).toBeEmptyDOMElement();
     expect(assertive()).toBeEmptyDOMElement();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('leaves the other region’s timer alone', () => {
-    vi.useFakeTimers();
-    render(<Announcer />);
-    announce('polite words');
-    vi.advanceTimersByTime(4000);
-    announce('assertive words', 'assertive');
-    vi.advanceTimersByTime(1000);
-    expect(polite()).toBeEmptyDOMElement();
-    expect(assertive().textContent).toBe('assertive words');
-  });
-
-  it('does nothing, and does not throw, with no region in the document', () => {
+  it('does nothing, does not throw and keeps nothing for later, with no region in the document', () => {
     vi.useFakeTimers();
     expect(() => announce('Copied')).not.toThrow();
     expect(() => announce('Couldn’t copy', 'assertive')).not.toThrow();
     expect(vi.getTimerCount()).toBe(0);
 
-    // Nothing was kept to be said later.
     render(<Announcer />);
     expect(polite()).toBeEmptyDOMElement();
     expect(assertive()).toBeEmptyDOMElement();

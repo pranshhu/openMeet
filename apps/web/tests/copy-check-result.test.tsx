@@ -35,7 +35,6 @@ const COPIED =
   'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.';
 const FAILED = 'Couldn’t copy. Select the checks above and copy them by hand.';
 
-/** The component beside the page's two live regions, as the layout draws them. */
 const withRegions = (stream: MediaStream | null) => (
   <>
     <CopyCheckResult checks={CHECKS} stream={stream} />
@@ -63,7 +62,6 @@ describe('CopyCheckResult', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
     render(withRegions(streamWith({ mic: 'USB Mic', cam: 'Webcam' })));
-    // Nothing is said, and no line is drawn, until the button is pressed.
     expect(liveRegion()).toBeEmptyDOMElement();
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
     expect(screen.queryByText(/^Result copied/)).toBeNull();
@@ -74,7 +72,6 @@ describe('CopyCheckResult', () => {
     expect(writeText).toHaveBeenCalledWith(
       resultText(CHECKS, ['Microphone: USB Mic', 'Camera: Webcam, 1280x720 @ 30fps'])
     );
-    // The line is drawn without a live role of its own: the polite region says it, once, in the same words.
     const line = await screen.findByText(COPIED, onScreen);
     expect(line).not.toHaveAttribute('role');
     expect(liveRegion().textContent).toBe(COPIED);
@@ -97,7 +94,6 @@ describe('CopyCheckResult', () => {
     });
     const { unmount } = render(withRegions(null));
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-    // The recovery instruction is on screen with no role, and the assertive region speaks all of it.
     const line = await screen.findByText(FAILED, onScreen);
     expect(line).not.toHaveAttribute('role');
     expect(liveRegion('assertive').textContent).toBe(FAILED);
@@ -139,7 +135,6 @@ describe('CopyCheckResult', () => {
         vi.advanceTimersByTime(60_000);
       });
       expect(screen.getByText(FAILED, onScreen)).toBeInTheDocument();
-      // The region has long been emptied: the line on screen is what stays.
       expect(liveRegion('assertive')).toBeEmptyDOMElement();
 
       await act(async () => {

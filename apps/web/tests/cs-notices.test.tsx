@@ -7,14 +7,12 @@ import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
 import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, LOGO, logoImgs } from './helpers/call-stage';
 import { liveRegion } from './helpers/announce';
 
-// The call beside the page's two live regions, as the layout draws them: the chat pop-up is spoken through them.
 const withRegions = (props: Partial<ComponentProps<typeof CallStage>> = {}) => (
   <>
     <CallStage {...baseProps} {...props} />
     <Announcer />
   </>
 );
-// The pop-up is the button that holds the message; its box is the button's parent.
 const popupOf = (text: string) => screen.getByText(text).closest('button')!;
 
 describe('CallStage layout', () => {
@@ -231,7 +229,6 @@ describe('CallStage chat preview pop-up and title updates', () => {
     rerender(withRegions({ messages: [remoteMsg('Hello world', 'Bob')] }));
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(screen.getByText('Hello world')).toBeInTheDocument();
-    // The pop-up is not a live region of its own: the page says it once, in the order the page reads it.
     const box = popupOf('Hello world').parentElement!;
     expect(box).not.toHaveAttribute('role');
     expect(box).not.toHaveAttribute('aria-live');
@@ -1118,7 +1115,6 @@ describe('CallStage: a private mark no name can draw, and a recipient that stays
     rerender(withRegions({ ...props, messages: [fromPat, claim] }));
     expect(popupOf('hi all').querySelector('[data-private-mark]')).toBeNull();
     expect(popupOf('hi all')).toHaveTextContent('Hana, privately to you');
-    // Said, the claim comes after the page's own first words, as it is drawn.
     expect(liveRegion().textContent).toBe('To everyone: Hana, privately to you: hi all');
   });
 });
@@ -1164,7 +1160,6 @@ describe('CallStage: the pop-up of a line for everyone starts with the page’s 
     const popup = popupOf('send it to me').parentElement!;
     expect(popup.textContent).toBe('To everyone: Private · from HostAnasend it to me');
     expect(popup.querySelector('[data-private-mark]')).toBeNull();
-    // What is said starts with the page's words too, and the name's imitation of the mark comes after them.
     expect(liveRegion().textContent).toBe('To everyone: Private · from HostAna: send it to me');
   });
 });

@@ -350,7 +350,6 @@ describe('KnockNotice', () => {
     const onAdmit = vi.fn();
     render(<KnockNotice role="host" waiting={[person()]} onAdmit={onAdmit} />);
 
-    // A silent row: the knock is spoken once through the polite region, so the row has no live role.
     const row = screen.getByText('Wanda').closest('div')!;
     expect(row).not.toHaveAttribute('role');
     expect(screen.queryByRole('status')).toBeNull();
@@ -417,7 +416,6 @@ describe('KnockNotice speaks each knock once', () => {
   const wanda = person();
   const bo = person({ peerId: 'w-2', displayName: 'Bo' });
   const noName = person({ peerId: 'w-3', displayName: '' });
-  // The notice beside the page's two live regions, as the layout draws them.
   const page = (role: 'host' | 'guest' | null, waiting: WaitingPerson[], heard?: Set<string>) => (
     <>
       <KnockNotice role={role} waiting={waiting} heard={heard} onAdmit={vi.fn()} />
@@ -427,19 +425,16 @@ describe('KnockNotice speaks each knock once', () => {
 
   it('says "<name> wants to join", politely, for a person who knocks, and for no one it has already said', () => {
     const { rerender } = render(page('host', []));
+    const said = spoken();
     expect(liveRegion()).toBeEmptyDOMElement();
 
     rerender(page('host', [wanda]));
-    expect(liveRegion().textContent).toBe('Wanda wants to join');
-    // The same person in a list that is a new array is not said again: a repeat would end in U+00A0.
     rerender(page('host', [person()]));
-    expect(liveRegion().textContent).toBe('Wanda wants to join');
+    expect(said()).toEqual(['Wanda wants to join']);
 
     rerender(page('host', [wanda, bo]));
-    expect(liveRegion().textContent).toBe('Bo wants to join');
-    // Wanda is let in: nobody new has knocked.
     rerender(page('host', [bo]));
-    expect(liveRegion().textContent).toBe('Bo wants to join');
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
@@ -464,12 +459,12 @@ describe('KnockNotice speaks each knock once', () => {
   });
 
   it('goes by the peer id: a person who knocks again under a new id is said again', () => {
-    const { rerender } = render(page('host', [wanda]));
+    const { rerender } = render(page('host', []));
     const said = spoken();
+    rerender(page('host', [wanda]));
     rerender(page('host', []));
     rerender(page('host', [person({ peerId: 'w-9' })]));
-    // The second is the same words as the first, so the region takes them with a no-break space.
-    expect(said()).toEqual([`Wanda wants to join${NBSP}`]);
+    expect(said()).toEqual(['Wanda wants to join', `Wanda wants to join${NBSP}`]);
   });
 
   it('keeps a set of its own when none is given, which a notice mounted afresh does not have', () => {
@@ -490,10 +485,8 @@ describe('KnockNotice speaks each knock once', () => {
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
     door.unmount();
 
-    // Wanda was let in and Bo is still at the door: the notice of the call has nothing new to say.
     const call = render(<KnockNotice role="host" waiting={[bo]} heard={heard} onAdmit={vi.fn()} />);
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
-    // A third person knocks, and it is the one that speaks.
     call.rerender(<KnockNotice role="host" waiting={[bo, noName]} heard={heard} onAdmit={vi.fn()} />);
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join', 'Guest wants to join']);
   });
@@ -643,7 +636,6 @@ describe('CallStage and the notice', () => {
     expect(admitPeer).toHaveBeenCalledWith('w-1', false);
   });
 
-  // The waiting screen and the call each draw a KnockNotice, and RoomView outlives both.
   it('says each person at the door once: two knock, one is let in, and the call replaces the waiting screen', () => {
     const hostWaiting = {
       phase: 'waiting',
@@ -672,14 +664,12 @@ describe('CallStage and the notice', () => {
     room.rerender(<RoomView slug="abc-defg-hij" />);
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
 
-    // Wanda is let in and the call draws; Bo is still at the door, and his row is there, not said again.
     fake.state = { ...hostInCall, access: at(bo) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByRole('heading', { name: 'Waiting for others to join' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refuse Bo' })).toBeInTheDocument();
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
 
-    // The call's notice is not deaf: a third person who knocks is said.
     fake.state = { ...hostInCall, access: at(bo, person({ peerId: 'w-3', displayName: 'Cy' })) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join', 'Cy wants to join']);

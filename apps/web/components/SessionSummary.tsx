@@ -47,7 +47,6 @@ function CommandRow({ label, cmd }: { label: string; cmd: string }) {
           <Icon name={state === 'copied' ? 'check' : 'copy'} size={16} />
         </button>
       </div>
-      {/* Inserted by the press with its text, so it has no live role: `useCopy` speaks it. */}
       {state === 'failed' && <p className="mt-1 text-xs text-white/70">{COPY_FAILED}</p>}
     </li>
   );

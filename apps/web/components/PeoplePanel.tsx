@@ -54,10 +54,8 @@ export function PeoplePanel({
   // The person the host is choosing an ask for, by peer id, and the line that
   // says what became of the last ask. Only one row is swapped at a time.
   const [helping, setHelping] = useState<string | null>(null);
-  // `failed` is kept beside the words: a failure is said assertively, and the words are never parsed for it.
   const [askedLine, setAskedLine] = useState<{ text: string; failed: boolean } | null>(null);
   const questionId = useId();
-  // The line is inserted with its text, so it is spoken from here and carries no live role.
   useEffect(() => {
     if (!askedLine) return;
     announce(askedLine.text, askedLine.failed ? 'assertive' : 'polite');

@@ -34,7 +34,6 @@ export function HelpAsk({
   const sentence = device
     ? `The host asks you to switch ${device}.`
     : `The host asks you to restart your connection. The call drops for a few seconds.${recording ? ' Your recording goes on.' : ''}`;
-  // Said politely, not as a question that takes focus: it must not interrupt a person who is speaking or typing.
   useEffect(() => {
     announce(sentence);
   }, [sentence]);

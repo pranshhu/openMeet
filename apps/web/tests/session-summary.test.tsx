@@ -351,7 +351,6 @@ describe('SessionSummary', () => {
       window.getSelection()?.removeAllRanges();
     });
 
-    // The page's two live regions are in the document, as the layout draws them.
     const withRegions = () =>
       render(
         <>
@@ -375,7 +374,6 @@ describe('SessionSummary', () => {
       expect(button.innerHTML).not.toBe(iconAtRest);
       expect(screen.queryByText(FAILED, onScreen)).toBeNull();
       expect(window.getSelection()?.toString()).toBe('');
-      // The icon turns to a check and nothing else on screen changes: the page says the word.
       expect(liveRegion().textContent).toBe('Copied');
       expect(liveRegion('assertive')).toBeEmptyDOMElement();
     });
@@ -392,7 +390,6 @@ describe('SessionSummary', () => {
 
       await press(commands[1]!.label);
 
-      // The line is drawn with no role of its own: the assertive region speaks all of its sentence.
       const line = screen.getByText(FAILED, onScreen);
       expect(line).not.toHaveAttribute('role');
       // In the row that was pressed, and in no other.

@@ -5,7 +5,6 @@ import { describeTrack } from '@/lib/quality';
 import { useCopy } from '@/hooks/use-copy';
 import { Icon } from './Icon';
 
-// The line's two sentences, which the announcer speaks as they are written.
 const COPIED =
   'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.';
 const FAILED = 'Couldn’t copy. Select the checks above and copy them by hand.';
@@ -40,7 +39,6 @@ export function CopyCheckResult({ checks, stream }: { checks: Check[]; stream: M
         <Icon name="copy" size={18} />
         Copy result
       </button>
-      {/* Inserted by the press with its text, so it has no live role: `useCopy` speaks it. */}
       {state !== 'idle' && (
         <p className={state === 'failed' ? 'text-[#b3261e]' : 'text-[#5f6368]'}>
           {state === 'failed' ? FAILED : COPIED}

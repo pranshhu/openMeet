@@ -198,7 +198,6 @@ describe('useCopy', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  // The page's two live regions are in the document, as the layout puts them there.
   describe('speaking', () => {
     beforeEach(() => {
       render(createElement(Announcer));
