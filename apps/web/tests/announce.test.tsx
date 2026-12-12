@@ -1,8 +1,13 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import RootLayout from '@/app/layout';
 import { ANNOUNCER_IDS, announce } from '@/lib/announce';
 import { Announcer } from '@/components/Announcer';
 import { NBSP } from './helpers/announce';
+
+// The layout loads its font through Next's compiler, which a test does not run.
+vi.mock('next/font/google', () => ({ Roboto: () => ({ variable: 'font-roboto' }) }));
 
 // The ids are spelled out here on purpose: they are what a screen reader's page and every other test read.
 const polite = () => document.getElementById('om-announce-polite')!;
@@ -10,6 +15,25 @@ const assertive = () => document.getElementById('om-announce-assertive')!;
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('the root layout', () => {
+  // Without these two regions in the page nothing is ever spoken, and no other test would notice.
+  it('puts the two empty regions in <body>, after the page', () => {
+    const html = renderToStaticMarkup(
+      <RootLayout>
+        <main>the page</main>
+      </RootLayout>
+    );
+    const body = new DOMParser().parseFromString(html, 'text/html').body;
+    expect(Array.from(body.children).map((el) => el.id || el.tagName)).toEqual([
+      'MAIN',
+      'om-announce-polite',
+      'om-announce-assertive',
+    ]);
+    expect(body.querySelector('#om-announce-polite')!.innerHTML).toBe('');
+    expect(body.querySelector('#om-announce-assertive')!.innerHTML).toBe('');
+  });
 });
 
 describe('Announcer', () => {
