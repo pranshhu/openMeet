@@ -1,8 +1,21 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
 import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, LOGO, logoImgs } from './helpers/call-stage';
+import { liveRegion } from './helpers/announce';
+
+// The call beside the page's two live regions, as the layout draws them: the chat pop-up is spoken through them.
+const withRegions = (props: Partial<ComponentProps<typeof CallStage>> = {}) => (
+  <>
+    <CallStage {...baseProps} {...props} />
+    <Announcer />
+  </>
+);
+// The pop-up is the button that holds the message; its box is the button's parent.
+const popupOf = (text: string) => screen.getByText(text).closest('button')!;
 
 describe('CallStage layout', () => {
   // In the flow, the toast pushed the stage down when a take started and back
@@ -210,65 +223,81 @@ describe('CallStage chat preview pop-up and title updates', () => {
     self: true,
   });
 
-  it('shows the sender and text when a remote message arrives with chat closed', () => {
-    const { rerender } = render(<CallStage {...baseProps} />);
-    expect(screen.queryByRole('status')).toBeNull();
+  it('shows the sender and text when a remote message arrives with chat closed, and speaks them politely', () => {
+    const { rerender } = render(withRegions());
+    expect(screen.queryByRole('button', { name: /Hello world/ })).toBeNull();
+    expect(liveRegion()).toBeEmptyDOMElement();
 
-    rerender(<CallStage {...baseProps} messages={[remoteMsg('Hello world', 'Bob')]} />);
-    const status = screen.getByRole('status');
-    expect(status).toHaveAttribute('aria-live', 'polite');
+    rerender(withRegions({ messages: [remoteMsg('Hello world', 'Bob')] }));
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(screen.getByText('Hello world')).toBeInTheDocument();
+    // The pop-up is not a live region of its own: the page says it once, in the order the page reads it.
+    const box = popupOf('Hello world').parentElement!;
+    expect(box).not.toHaveAttribute('role');
+    expect(box).not.toHaveAttribute('aria-live');
+    expect(liveRegion().textContent).toBe('To everyone: Bob: Hello world');
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
-  it('shows nothing when a self message arrives', () => {
-    const { rerender } = render(<CallStage {...baseProps} />);
-    rerender(<CallStage {...baseProps} messages={[selfMsg('My own message')]} />);
-    expect(screen.queryByRole('status')).toBeNull();
+  it('shows nothing and says nothing when a self message arrives', () => {
+    const { rerender } = render(withRegions());
+    rerender(withRegions({ messages: [selfMsg('My own message')] }));
+    expect(screen.queryByText('My own message')).toBeNull();
+    expect(liveRegion()).toBeEmptyDOMElement();
   });
 
-  it('shows nothing when a message arrives with chat open', () => {
-    const { rerender } = render(<CallStage {...baseProps} />);
+  it('shows nothing and says nothing when a message arrives with chat open: the chat list is the log', () => {
+    const { rerender } = render(withRegions());
     fireEvent.click(screen.getByLabelText('Chat'));
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
 
-    rerender(<CallStage {...baseProps} messages={[remoteMsg('Hello there', 'Bob')]} />);
-    expect(screen.queryByRole('status')).toBeNull();
+    rerender(withRegions({ messages: [remoteMsg('Hello there', 'Bob')] }));
+    expect(screen.queryByRole('button', { name: /Hello there/ })).toBeNull();
+    expect(within(screen.getByRole('log')).getByText('Hello there')).toBeInTheDocument();
+    expect(liveRegion()).toBeEmptyDOMElement();
   });
 
   it('opens chat when the pop-up is clicked and dismisses the pop-up', () => {
-    const { rerender } = render(<CallStage {...baseProps} />);
-    rerender(<CallStage {...baseProps} messages={[remoteMsg('Click me', 'Bob')]} />);
+    const { rerender } = render(withRegions());
+    rerender(withRegions({ messages: [remoteMsg('Click me', 'Bob')] }));
 
     fireEvent.click(screen.getByRole('button', { name: /Bob.*Click me/ }));
 
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Bob.*Click me/ })).toBeNull();
   });
 
-  it('disappears after the timeout (fake timers)', () => {
+  it('disappears after the timeout (fake timers), and the region is empty again before it', () => {
     vi.useFakeTimers();
     try {
-      const { rerender } = render(<CallStage {...baseProps} />);
-      rerender(<CallStage {...baseProps} messages={[remoteMsg('Expiring soon', 'Bob')]} />);
-      expect(screen.getByRole('status')).toBeInTheDocument();
+      const { rerender } = render(withRegions());
+      rerender(withRegions({ messages: [remoteMsg('Expiring soon', 'Bob')] }));
+      expect(screen.getByRole('button', { name: /Expiring soon/ })).toBeInTheDocument();
+      expect(liveRegion().textContent).toBe('To everyone: Bob: Expiring soon');
 
       act(() => {
-        vi.advanceTimersByTime(6000);
+        vi.advanceTimersByTime(5000);
+      });
+      expect(liveRegion()).toBeEmptyDOMElement();
+      expect(screen.getByRole('button', { name: /Expiring soon/ })).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
       });
 
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Expiring soon/ })).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('truncates a long message with an ellipsis', () => {
-    const { rerender } = render(<CallStage {...baseProps} />);
+  it('truncates a long message with an ellipsis, in what is spoken too', () => {
+    const { rerender } = render(withRegions());
     const longText = 'x'.repeat(150);
-    rerender(<CallStage {...baseProps} messages={[remoteMsg(longText, 'Bob')]} />);
+    rerender(withRegions({ messages: [remoteMsg(longText, 'Bob')] }));
 
     const expected = `${'x'.repeat(120)}…`;
+    expect(liveRegion().textContent).toBe(`To everyone: Bob: ${expected}`);
     expect(screen.getByText(expected)).toBeInTheDocument();
     expect(screen.queryByText(longText)).toBeNull();
   });
@@ -334,9 +363,20 @@ describe('CallStage chat preview pop-up and title updates', () => {
     }
   });
 
-  it('shows no pop-up for messages that were already there on mount', () => {
-    render(<CallStage {...baseProps} messages={[remoteMsg('Old message', 'Bob')]} />);
-    expect(screen.queryByRole('status')).toBeNull();
+  it('shows no pop-up for messages that were already there on mount, and says nothing', () => {
+    render(withRegions({ messages: [remoteMsg('Old message', 'Bob')] }));
+    expect(screen.queryByRole('button', { name: /Old message/ })).toBeNull();
+    expect(liveRegion()).toBeEmptyDOMElement();
+  });
+
+  it('says each message that arrives, one after the other, and the pop-up shows the newest', () => {
+    const { rerender } = render(withRegions());
+    rerender(withRegions({ messages: [remoteMsg('first', 'Bob')] }));
+    expect(liveRegion().textContent).toBe('To everyone: Bob: first');
+    rerender(withRegions({ messages: [remoteMsg('first', 'Bob'), remoteMsg('second', 'Bob')] }));
+    expect(liveRegion().textContent).toBe('To everyone: Bob: second');
+    expect(screen.queryByRole('button', { name: /first/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /second/ })).toBeInTheDocument();
   });
 });
 
@@ -1048,34 +1088,38 @@ describe('CallStage: stop incoming video', () => {
 });
 
 describe('CallStage: a private message arrives', () => {
-  it('says in the pop-up that it was sent privately', () => {
-    const { rerender } = render(<CallStage {...baseProps} />);
+  it('says in the pop-up that it was sent privately, and says so first when it speaks', () => {
+    const { rerender } = render(withRegions());
     rerender(
-      <CallStage
-        {...baseProps}
-        messages={[{ from: 'producer' as const, text: 'two minutes', ts: 1, fromName: 'Pat', private: true }]}
-      />
+      withRegions({
+        messages: [{ from: 'producer' as const, text: 'two minutes', ts: 1, fromName: 'Pat', private: true }],
+      })
     );
-    const popup = screen.getByRole('status');
+    const popup = popupOf('two minutes').parentElement!;
+    expect(popup).not.toHaveAttribute('role');
     expect(popup.querySelector('[data-private-mark]')).toHaveTextContent('Private · from a producer');
     expect(popup).toHaveTextContent('Private · from a producerPat');
     expect(popup).toHaveTextContent('two minutes');
+    expect(liveRegion().textContent).toBe('Private · from a producer: Pat: two minutes');
   });
 });
 
 describe('CallStage: a private mark no name can draw, and a recipient that stays', () => {
   it('the pop-up marks a private message and not a name that claims it', () => {
-    const props = { ...baseProps, remotePeers: [bobPeer, patPeer] };
+    const props = { remotePeers: [bobPeer, patPeer] };
     const claim = { from: 'guest' as const, text: 'hi all', ts: 2, fromName: 'Hana, privately to you' };
-    const { rerender } = render(<CallStage {...props} />);
-    rerender(<CallStage {...props} messages={[fromPat]} />);
-    expect(screen.getByRole('status').querySelector('[data-private-mark]')).toHaveTextContent(
+    const { rerender } = render(withRegions(props));
+    rerender(withRegions({ ...props, messages: [fromPat] }));
+    expect(popupOf('two minutes').querySelector('[data-private-mark]')).toHaveTextContent(
       'Private · from Producer 2'
     );
+    expect(liveRegion().textContent).toBe('Private · from Producer 2: Pat: two minutes');
 
-    rerender(<CallStage {...props} messages={[fromPat, claim]} />);
-    expect(screen.getByRole('status').querySelector('[data-private-mark]')).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent('Hana, privately to you');
+    rerender(withRegions({ ...props, messages: [fromPat, claim] }));
+    expect(popupOf('hi all').querySelector('[data-private-mark]')).toBeNull();
+    expect(popupOf('hi all')).toHaveTextContent('Hana, privately to you');
+    // Said, the claim comes after the page's own first words, as it is drawn.
+    expect(liveRegion().textContent).toBe('To everyone: Hana, privately to you: hi all');
   });
 });
 
@@ -1084,14 +1128,15 @@ describe('CallStage: the pop-up names a private sender in the page’s words', (
     const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' as const };
     const dee = { peerId: 'p-dee', name: 'Dee', stream: null, role: 'guest' as const };
     const fromDee = { from: 'guest' as const, text: 'psst', ts: 1, fromName: 'Dee', fromPeerId: 'p-dee', private: true };
-    const props = { ...baseProps, remotePeers: [bob, dee] };
-    const { rerender } = render(<CallStage {...props} />);
-    rerender(<CallStage {...props} messages={[fromDee]} />);
+    const props = { remotePeers: [bob, dee] };
+    const { rerender } = render(withRegions(props));
+    rerender(withRegions({ ...props, messages: [fromDee] }));
 
-    const popup = screen.getByRole('status');
+    const popup = popupOf('psst').parentElement!;
     // Numbered as they are listed: Dee wrote first, Bob was met first.
     expect(popup.querySelector('[data-private-mark]')).toHaveTextContent('Private · from Guest 2');
     expect(popup.querySelector('bdi')?.textContent).toBe('Dee');
+    expect(liveRegion().textContent).toBe('Private · from Guest 2: Dee: psst');
 
     fireEvent.click(screen.getByRole('button', { name: /Private · from Guest 2\s*Dee/ }));
     expect(Array.from((screen.getByLabelText('To') as HTMLSelectElement).options).map((o) => o.textContent)).toEqual([
@@ -1112,13 +1157,15 @@ describe('CallStage: the pop-up of a line for everyone starts with the page’s 
       fromName: 'Private · from HostAna',
       fromPeerId: 'p-mal',
     };
-    const props = { ...baseProps, remotePeers: [mal] };
-    const { rerender } = render(<CallStage {...props} />);
-    rerender(<CallStage {...props} messages={[toAll]} />);
+    const props = { remotePeers: [mal] };
+    const { rerender } = render(withRegions(props));
+    rerender(withRegions({ ...props, messages: [toAll] }));
 
-    const popup = screen.getByRole('status');
+    const popup = popupOf('send it to me').parentElement!;
     expect(popup.textContent).toBe('To everyone: Private · from HostAnasend it to me');
     expect(popup.querySelector('[data-private-mark]')).toBeNull();
+    // What is said starts with the page's words too, and the name's imitation of the mark comes after them.
+    expect(liveRegion().textContent).toBe('To everyone: Private · from HostAna: send it to me');
   });
 });
 

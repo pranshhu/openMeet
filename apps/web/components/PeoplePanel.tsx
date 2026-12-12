@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { HelpAsk } from '@openmeet/protocol';
 import type { RemotePeer } from '@/hooks/useRoom';
 import { isStagePeer } from '@/lib/stage-peers';
+import { announce } from '@/lib/announce';
 import { copyText } from '@/lib/copy';
 import { Icon } from './Icon';
 
@@ -53,18 +54,23 @@ export function PeoplePanel({
   // The person the host is choosing an ask for, by peer id, and the line that
   // says what became of the last ask. Only one row is swapped at a time.
   const [helping, setHelping] = useState<string | null>(null);
-  const [askedLine, setAskedLine] = useState<string | null>(null);
+  // `failed` is kept beside the words: a failure is said assertively, and the words are never parsed for it.
+  const [askedLine, setAskedLine] = useState<{ text: string; failed: boolean } | null>(null);
   const questionId = useId();
+  // The line is inserted with its text, so it is spoken from here and carries no live role.
   useEffect(() => {
     if (!askedLine) return;
+    announce(askedLine.text, askedLine.failed ? 'assertive' : 'polite');
     const t = setTimeout(() => setAskedLine(null), ASKED_LINE_MS);
     return () => clearTimeout(t);
   }, [askedLine]);
+  const setLine = (ok: boolean, done: string, notDone: string) =>
+    setAskedLine({ text: ok ? done : notDone, failed: !ok });
 
   function copyViewLink(name: string) {
     // origin+pathname is the plain invite link, whatever query this page has.
     void copyText(`${location.origin}${location.pathname}?view=guest&name=${encodeURIComponent(name)}`).then((ok) =>
-      setAskedLine(ok ? `View link for ${name} copied.` : `Couldn’t copy the view link for ${name}.`)
+      setLine(ok, `View link for ${name} copied.`, `Couldn’t copy the view link for ${name}.`)
     );
   }
 
@@ -148,10 +154,10 @@ export function PeoplePanel({
                       aria-describedby={questionId}
                       onClick={() => {
                         setHelping(null);
-                        setAskedLine(
-                          onAsk(p.peerId, ask)
-                            ? `Asked ${name}. They answer on their own screen.`
-                            : `Could not ask ${name}. Try again.`
+                        setLine(
+                          onAsk(p.peerId, ask),
+                          `Asked ${name}. They answer on their own screen.`,
+                          `Could not ask ${name}. Try again.`
                         );
                       }}
                       className={`${rowButton} hover:bg-white/10`}
@@ -227,11 +233,7 @@ export function PeoplePanel({
           );
         })}
       </ul>
-      {askedLine && (
-        <p role="status" className="mt-1 text-xs text-[#fdd663] wrap-anywhere">
-          {askedLine}
-        </p>
-      )}
+      {askedLine && <p className="mt-1 text-xs text-[#fdd663] wrap-anywhere">{askedLine.text}</p>}
     </section>
   );
 }

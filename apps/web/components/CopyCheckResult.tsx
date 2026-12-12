@@ -5,13 +5,18 @@ import { describeTrack } from '@/lib/quality';
 import { useCopy } from '@/hooks/use-copy';
 import { Icon } from './Icon';
 
+// The line's two sentences, which the announcer speaks as they are written.
+const COPIED =
+  'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.';
+const FAILED = 'Couldn’t copy. Select the checks above and copy them by hand.';
+
 /**
  * Copies what the readiness panel shows as plain text, for a guest to paste
  * into a message to the host. The text goes to the clipboard and nowhere else.
  */
 export function CopyCheckResult({ checks, stream }: { checks: Check[]; stream: MediaStream | null }) {
   // The line stays until the next press: it says what the last copy did.
-  const { state, copy } = useCopy({ persist: true });
+  const { state, copy } = useCopy({ persist: true, say: { copied: COPIED, failed: FAILED } });
 
   // Built at the click, so the text is what the panel shows at that moment.
   function copyResult() {
@@ -35,15 +40,10 @@ export function CopyCheckResult({ checks, stream }: { checks: Check[]; stream: M
         <Icon name="copy" size={18} />
         Copy result
       </button>
-      {/* Inserted by the press, not rendered empty: a screen reader announces it. */}
+      {/* Inserted by the press with its text, so it has no live role: `useCopy` speaks it. */}
       {state !== 'idle' && (
-        <p
-          role={state === 'failed' ? 'alert' : 'status'}
-          className={state === 'failed' ? 'text-[#b3261e]' : 'text-[#5f6368]'}
-        >
-          {state === 'failed'
-            ? 'Couldn’t copy. Select the checks above and copy them by hand.'
-            : 'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.'}
+        <p className={state === 'failed' ? 'text-[#b3261e]' : 'text-[#5f6368]'}>
+          {state === 'failed' ? FAILED : COPIED}
         </p>
       )}
     </div>
