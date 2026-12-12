@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { SessionSummary, type SummaryFile } from '@/components/SessionSummary';
 import { buildSyncReport } from '@/lib/sync-report';
 
@@ -332,5 +332,58 @@ describe('SessionSummary', () => {
         name: 'Copy: Bob: aligned copy of the video (starts 1.500 s in)',
       })
     ).toBeInTheDocument();
+  });
+
+  describe('copying an ffmpeg command', () => {
+    const commands = [
+      { label: 'Make the host file seekable (lossless)', cmd: 'ffmpeg -i host_r.mp4 -c copy host_r_seekable.mp4' },
+      { label: 'Mix every WAV into one', cmd: 'ffmpeg -i host_r.wav -i guest_r.wav -filter_complex amix mix.wav' },
+    ];
+    const press = async (label: string) =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: `Copy: ${label}` }));
+      });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.getSelection()?.removeAllRanges();
+    });
+
+    it('copies the command of the row pressed, and selects nothing', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
+      render(<SessionSummary {...baseProps} commands={commands} />);
+      const button = screen.getByRole('button', { name: `Copy: ${commands[1]!.label}` });
+      const iconAtRest = button.innerHTML;
+
+      await press(commands[1]!.label);
+
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith(commands[1]!.cmd);
+      expect(button.innerHTML).not.toBe(iconAtRest);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(window.getSelection()?.toString()).toBe('');
+    });
+
+    // The command is on screen already, so on a refusal it is selected, ready for Ctrl+C.
+    it.each([
+      ['there is no clipboard', { userAgent: 'test' }],
+      ['the browser refuses the write', { userAgent: 'test', clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
+    ])('says to select and copy it by hand, and selects it: %s', async (_why, nav) => {
+      vi.stubGlobal('navigator', nav);
+      render(<SessionSummary {...baseProps} commands={commands} />);
+      const button = screen.getByRole('button', { name: `Copy: ${commands[1]!.label}` });
+      const iconAtRest = button.innerHTML;
+
+      await press(commands[1]!.label);
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Couldn’t copy. Select the command and copy it yourself.');
+      // In the row that was pressed, and in no other.
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(within(button.closest('li')!).getByRole('alert')).toBe(alert);
+      expect(button.innerHTML).toBe(iconAtRest);
+      expect(window.getSelection()?.toString()).toBe(commands[1]!.cmd);
+    });
   });
 });

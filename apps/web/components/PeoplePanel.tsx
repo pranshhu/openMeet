@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { HelpAsk } from '@openmeet/protocol';
 import type { RemotePeer } from '@/hooks/useRoom';
 import { isStagePeer } from '@/lib/stage-peers';
+import { copyText } from '@/lib/copy';
 import { Icon } from './Icon';
 
 const rowButton =
@@ -62,17 +63,8 @@ export function PeoplePanel({
 
   function copyViewLink(name: string) {
     // origin+pathname is the plain invite link, whatever query this page has.
-    const write = navigator.clipboard?.writeText(
-      `${location.origin}${location.pathname}?view=guest&name=${encodeURIComponent(name)}`
-    );
-    const done = (ok: boolean) =>
-      setAskedLine(ok ? `View link for ${name} copied.` : `Couldn’t copy the view link for ${name}.`);
-    // No clipboard (plain-http self-host) or permission denied: say so, so the
-    // click never does nothing.
-    if (!write) return done(false);
-    write.then(
-      () => done(true),
-      () => done(false)
+    void copyText(`${location.origin}${location.pathname}?view=guest&name=${encodeURIComponent(name)}`).then((ok) =>
+      setAskedLine(ok ? `View link for ${name} copied.` : `Couldn’t copy the view link for ${name}.`)
     );
   }
 
