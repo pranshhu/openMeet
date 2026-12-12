@@ -453,8 +453,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` for `waiting`, `connecting` and `peer-left` too, drawn as `in-call`, so
   Record, the countdown, the teleprompter and the media board are there with nobody else in
   the room. The hook's phase is not changed by it.
-  `Lobby` uses a `handedOffRef` so unmount doesn't stop the MediaStream handed to `useRoom`
-  (ownership transfer — load-bearing).
+  `Lobby` keeps the hand-off, and the capture lives in `useLobbyCapture` (`hooks/use-lobby-capture.ts`),
+  which runs in `Lobby` above every early return and opens nothing for a producer or a Present only
+  device. Its `handedOffRef`, which the hand-off sets, keeps unmount from stopping the MediaStream
+  handed to `useRoom` (ownership transfer — load-bearing).
   A capture that `reacquire` was still opening when the stream was handed over is stopped as
   it arrives and the handed-over stream is left alone, and Join hands over the capture the
   `MediaManager` holds at that moment, so the call never gets a stream the lobby stops and no
