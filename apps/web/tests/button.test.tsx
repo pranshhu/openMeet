@@ -46,6 +46,25 @@ describe('Button', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it.each<[string, React.ReactNode]>(
+    (['primary', 'secondary', 'ghost', 'danger', 'link'] as const).flatMap((kind): [string, React.ReactNode][] => [
+      [kind, <Button kind={kind}>Go</Button>],
+      [`disabled ${kind}`, <Button kind={kind} disabled>Go</Button>],
+    ]).concat([['quiet link', <Button kind="link" quiet>Go</Button>]]),
+  )('a %s Button carries at most one border colour', (_, ui) => {
+    inDark(ui);
+    const tokens = screen.getByRole('button', { name: 'Go' }).className.split(' ');
+    const colours = tokens.filter((t) => /^border-(?!(?:solid|dashed|dotted|double|hidden|none)$)[a-z]/.test(t));
+    expect(colours.length).toBeLessThanOrEqual(1);
+  });
+
+  it('an enabled secondary draws its hairline border, not a transparent one', () => {
+    inDark(<Button kind="secondary">Cancel</Button>);
+    const tokens = screen.getByRole('button', { name: 'Cancel' }).className.split(' ');
+    expect(tokens).toContain('border-hairline');
+    expect(tokens).not.toContain('border-transparent');
+  });
+
   it('is primary when no kind is given', () => {
     inDark(<Button>Go</Button>);
     expect(screen.getByRole('button', { name: 'Go' }).className).toMatch(/\bbg-primary\b/);

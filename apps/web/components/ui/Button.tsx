@@ -36,22 +36,23 @@ const LINK_SIZES: Record<ButtonSize, string> = {
 
 // The Desk draws a secondary Button on the surface fill; a dark scope inside a light one (a Dialog) keeps its own.
 const DESK_SURFACE = '[.theme-light_&:not(.theme-dark_*)]:bg-surface';
-const LINK = 'bg-transparent underline decoration-1 underline-offset-[3px]';
+const LINK = 'border-transparent bg-transparent underline decoration-1 underline-offset-[3px]';
 
+// One border colour per state: two in the same layer resolve by Tailwind's emit order, not by their order here.
 const KINDS: Record<ButtonKind, string> = {
-  primary: 'bg-primary text-primary-fg hover:bg-primary-hover',
+  primary: 'border-transparent bg-primary text-primary-fg hover:bg-primary-hover',
   secondary: `border-hairline bg-control text-fg hover:bg-hover ${DESK_SURFACE}`,
-  ghost: 'bg-transparent text-fg hover:bg-hover',
-  danger: 'bg-rec-fill text-on-fill',
+  ghost: 'border-transparent bg-transparent text-fg hover:bg-hover',
+  danger: 'border-transparent bg-rec-fill text-on-fill',
   link: `${LINK} text-link`,
 };
 
 // "Off" is never white: a disabled Button takes the control fill, or none for a ghost or a link.
 const DISABLED: Record<ButtonKind, string> = {
-  primary: `bg-control text-fg-3 ${DESK_SURFACE}`,
-  secondary: `bg-control text-fg-3 ${DESK_SURFACE}`,
-  ghost: 'bg-transparent text-fg-3',
-  danger: `bg-control text-fg-3 ${DESK_SURFACE}`,
+  primary: `border-transparent bg-control text-fg-3 ${DESK_SURFACE}`,
+  secondary: `border-transparent bg-control text-fg-3 ${DESK_SURFACE}`,
+  ghost: 'border-transparent bg-transparent text-fg-3',
+  danger: `border-transparent bg-control text-fg-3 ${DESK_SURFACE}`,
   link: `${LINK} text-fg-3`,
 };
 
@@ -65,7 +66,7 @@ export function Button(props: ButtonProps): ReactNode {
   const look = disabled ? DISABLED[kind] : kind === 'link' && quiet ? `${LINK} text-fg-2` : KINDS[kind];
   const className = [
     block ? 'flex w-full' : 'inline-flex',
-    'items-center justify-center gap-2 rounded-lg border border-transparent text-center font-semibold whitespace-nowrap',
+    'items-center justify-center gap-2 rounded-lg border text-center font-semibold whitespace-nowrap',
     kind === 'link' ? LINK_SIZES[size] : SIZES[size],
     look,
     disabled ? 'cursor-not-allowed' : 'cursor-pointer',
