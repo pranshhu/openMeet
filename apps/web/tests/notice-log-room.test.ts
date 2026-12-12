@@ -353,6 +353,27 @@ describe('the record of who was told, in a take', () => {
     expect(resumed.announcedAtMs).toBe(200_000);
     expect(resumed.people).toEqual([{ name: 'Bob', role: 'guest', listedAtMs: 200_000, confirmedAtMs: null }]);
   });
+
+  // The host's badge reads the number of the take that runs.
+  it('puts each take’s number in state as it records, from 0 before any', async () => {
+    const result = await hostIn([ROOM[0]!]);
+    expect(result.current.state.take).toBe(0);
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    expect(result.current.state.take).toBe(1);
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    act(() => {
+      result.current.newTake();
+    });
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.take).toBe(2);
+  });
 });
 
 describe('the record of who was told, after an interrupted take is resumed', () => {
@@ -433,5 +454,24 @@ describe('the record of who was told, after an interrupted take is resumed', () 
       { name: 'Bob', file: 'guest_rec-1.mp4' },
       { name: 'Gail', file: 'guest2_rec-1.mp4' },
     ]);
+  });
+
+  it('puts the resumed take’s number in state', async () => {
+    const journal = {
+      dirName: 'openmeet-take-3',
+      notes: { room: 'abc-defg-hij', recordingId: 'rec-3', take: 3, hostStartMs: 1_000_000, files: [], backups: [], markers: [] },
+      notesOk: true,
+      dead: false,
+      bytes: 0,
+    } as unknown as TakeJournal;
+    vi.mocked(findTakeJournals).mockResolvedValue([journal]);
+    vi.mocked(resumeHostRecording).mockResolvedValue({ recordingId: 'rec-3', take: 3, hostStartMs: 1_000_000 } as never);
+    const result = await hostIn([ROOM[0]!]);
+    expect(result.current.state.take).toBe(0);
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.take).toBe(3);
   });
 });

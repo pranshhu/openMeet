@@ -10,6 +10,7 @@ import {
   type TrackMemory,
 } from '@/components/RecordingHealth';
 import type { TrackReading } from '@/hooks/recording-controller';
+import { axe } from './helpers/axe';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -554,11 +555,11 @@ describe('RecordingHealth', () => {
     expect(panel.className).toMatch(/\babsolute\b/);
   });
 
-  it('opens on summary click and closes only on Escape', () => {
+  it('opens on summary click and closes only on Escape', async () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    const { container } = render(<RecordingHealth read={read} />);
     const details = screen.getByTestId('track-health') as HTMLDetailsElement;
     const summary = details.querySelector('summary')!;
 
@@ -566,6 +567,7 @@ describe('RecordingHealth', () => {
 
     fireEvent.click(summary);
     expect(details.open).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
 
     fireEvent.keyDown(details, { key: 'Tab' });
     expect(details.open).toBe(true);
@@ -629,13 +631,18 @@ describe('RecordingHealth', () => {
     expect(screen.getByText('!')).toBeInTheDocument();
   });
 
-  it('paints the backlog warning like the other warnings', () => {
+  it('paints the backlog warning like the other warnings', async () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 18_200_000, acked: 0 },
+      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 500_000, stopped: true },
+      { key: 'g1:mp4', who: 'Ana', track: 'camera', bytes: 500_000 },
     ]);
 
-    render(<RecordingHealth read={read} />);
-    expect(screen.getByText('18.2 MB still to send').className).toContain('text-[#fdd663]');
+    const { container } = render(<RecordingHealth read={read} />);
+    const backlog = screen.getByText('18.2 MB still to send').className;
+    expect(backlog).toBe(screen.getByText('Stopped. Their backup has the rest.').className);
+    expect(backlog).not.toBe(screen.getByText('Starting…').className);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('says a guest’s own abandoned track is in their backup', () => {

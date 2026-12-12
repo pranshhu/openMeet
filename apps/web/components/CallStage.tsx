@@ -15,25 +15,23 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import type { LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
+import type { CallPhase, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
-import { formatTimecode, type SyncReportData } from '@/lib/sync-report';
+import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { PresenceBadge } from './PresenceBadge';
 import { ControlButton } from './ControlButton';
 import { Icon } from './Icon';
-import { RecordingHealth } from './RecordingHealth';
 import { RecordingCountdown, RecordingNotice } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Rundown } from './Rundown';
 import { BackupNotice } from './BackupNotice';
-import { Shortcuts } from './Shortcuts';
+import { StatusBar } from './StatusBar';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import { FileNotice } from './FileNotice';
 import { KnockNotice } from './KnockNotice';
 import type { BackupTransfer } from '@/hooks/backup-return';
-import { Logo } from './Logo';
 import { RoleLinks } from './RoleLinks';
 import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
 import { LISTENING_TAG } from '@/lib/listening';
@@ -79,23 +77,6 @@ function nameWithCapability(
   if (!isHost || !peerId) return name;
   const note = capabilityNote(capabilities[peerId]);
   return note ? `${name} — ${note}` : name;
-}
-
-/** How long this take has run. Mounts with the take, so its clock starts there. */
-function Elapsed() {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  // aria-live off: the status bar is a live region, and a clock read out
-  // every second would drown out the announcements that matter.
-  return (
-    <span role="timer" aria-live="off" className="tabular-nums text-white/80">
-      {formatTimecode(now - start)}
-    </span>
-  );
 }
 
 export function CallStage({
@@ -201,9 +182,11 @@ export function CallStage({
   onAdmit,
   heardKnocks,
   countdownEndsAt = null,
+  take,
+  afterTake,
 }: {
   role: Role | null;
-  phase: 'in-call' | 'recording' | 'finalizing' | 'done';
+  phase: CallPhase;
   companion?: boolean | undefined;
   finalizingGuests?: string[];
   localStream: MediaStream | null;
@@ -357,6 +340,10 @@ export function CallStage({
   heardKnocks?: Set<string> | undefined;
   /** When the countdown before a take ends, on this tab's own clock; null while none runs. */
   countdownEndsAt?: number | null;
+  /** Host: the number of the take that runs; a guest is not told it. */
+  take?: number | undefined;
+  /** A take has run while this page was in the room. */
+  afterTake?: boolean | undefined;
 }) {
   const [micOn, setMicOn] = useState(
     () => (localStream ? localStream.getAudioTracks().some((t) => t.enabled) : true)
@@ -851,52 +838,57 @@ export function CallStage({
 
   return (
     <div
-      className="relative flex h-[100dvh] flex-col overflow-hidden bg-[#202124] text-white [color-scheme:dark]"
+      className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden bg-[#202124] text-white [color-scheme:dark]"
       style={look?.accent ? ({ '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } as React.CSSProperties) : undefined}
     >
-      {/* Top status bar. aria-live so a screen-reader user is told when
-          recording starts, stops, or fails — for a recording tool, "am I
-          recording" is the one status that must not be silent. */}
-      <div
-        data-testid="status-bar"
-        className="relative flex items-center gap-3 px-4 py-3.5 text-sm min-[861px]:px-14"
-        aria-live="polite"
-      >
-        {/* Top-left at the waiting room's inset, so the mark stays put when the
-            call connects. self-start: stays on the first line when the done
-            line wraps on a phone. Not a link: going home would drop the call. */}
-        <Logo tone="dark" className="shrink-0 self-start" />
-        {(phase === 'recording' || roomRecording) && (
-          <span className="flex items-center gap-2 font-medium text-[#f28b82]">
-            <span
-              className="h-2.5 w-2.5 rounded-full bg-[#ea4335]"
-              style={{ animation: 'om-rec-pulse 1.4s ease-in-out infinite' }}
-            />
-            Recording
-          </span>
-        )}
-        {phase === 'recording' && <Elapsed />}
-        {/* Announced from here, a live region that is always mounted: many
-            screen readers skip one inserted along with its text, like the toast. */}
-        {phase === 'finalizing' && <span className="sr-only">{finalizingCopy}</span>}
-        {/* A present-only device has no teleprompter to take it into. */}
-        {incomingScript !== null && !companion && (
-          <span className="sr-only">The host sent a script. Use it or ignore it in the teleprompter.</span>
-        )}
-        {phase === 'recording' && markerCount > 0 && (
-          <span className="text-white/70">
-            {markerCount} marker{markerCount === 1 ? '' : 's'}
-          </span>
-        )}
-        {phase === 'recording' && unprotectedRecording && (
-          <span role="status" className="text-[#fdd663]">This take isn’t protected if the browser crashes.</span>
-        )}
-        {phase === 'recording' && readTrackHealth && <RecordingHealth read={readTrackHealth} />}
-        {/* A mark on a tile is silent, so the names are said from this live region. */}
-        {raisedNames.length > 0 && <span className="sr-only">{`Hand raised: ${raisedNames.join(', ')}`}</span>}
-        {/* The host's downloads live in the summary; here is only the verdict.
-            A guest has no summary, so its backups stay on this line. */}
-        {phase === 'done' && !roomRecording && (
+      <StatusBar
+        role={role}
+        slug={slug}
+        phase={phase}
+        roomRecording={roomRecording}
+        canRecord={canRecord}
+        companion={companion}
+        // Why there is no Record button, when that is just how the room works (a guest or producer).
+        hint={!canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
+        take={take}
+        afterTake={afterTake}
+        peopleCount={1 + remotePeers.filter((p) => !p.companion).length}
+        markerCount={markerCount}
+        unprotectedRecording={unprotectedRecording}
+        readTrackHealth={readTrackHealth}
+        spoken={[
+          // Said from the bar, a live region that is always mounted: many screen readers skip one inserted with its text.
+          ...(phase === 'finalizing' ? [finalizingCopy] : []),
+          // A present-only device has no teleprompter to take it into.
+          ...(incomingScript !== null && !companion ? ['The host sent a script. Use it or ignore it in the teleprompter.'] : []),
+          // A mark on a tile is silent, so the names are said here.
+          ...(raisedNames.length > 0 ? [`Hand raised: ${raisedNames.join(', ')}`] : []),
+        ]}
+        invite={
+          isHost &&
+          phase === 'in-call' && (
+            <>
+              {/* 44px tall for touch; the negative margin keeps the bar from growing when a take starts. */}
+              <button
+                type="button"
+                onClick={copyInvite}
+                className="-my-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-fg-2 transition-colors hover:bg-hover hover:text-fg"
+              >
+                <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={16} />
+                {inviteCopy.state === 'copied'
+                  ? 'Link copied'
+                  : inviteCopy.state === 'failed'
+                    ? 'Couldn’t copy — use the address bar'
+                    : 'Copy invite link'}
+              </button>
+              <RoleLinks className="-my-2 -ml-2" menuClassName="left-4 top-full min-[861px]:left-14" />
+            </>
+          )
+        }
+        // The host's downloads live in the summary; here is only the verdict. A guest has no summary, so its backups stay here.
+        verdict={
+          phase === 'done' &&
+          !roomRecording && (
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
             {/* Only where the take is closed and saved. Over a save that did not
                 finish, or a recorder that still runs, the word would be false. */}
@@ -936,34 +928,9 @@ export function CallStage({
               </a>
             )}
           </span>
-        )}
-        {/* 44px tall for touch; the negative margin keeps the bar from growing
-            and then shrinking back the moment a take starts. */}
-        {isHost && phase === 'in-call' && (
-          <button
-            type="button"
-            onClick={copyInvite}
-            className="-my-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-          >
-            <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={16} />
-            {inviteCopy.state === 'copied'
-              ? 'Link copied'
-              : inviteCopy.state === 'failed'
-                ? 'Couldn’t copy — use the address bar'
-                : 'Copy invite link'}
-          </button>
-        )}
-        {isHost && phase === 'in-call' && (
-          <RoleLinks className="-my-2 -ml-2" menuClassName="left-4 top-full min-[861px]:left-14" />
-        )}
-        {/* Why there is no Record button, when that is just how the room works
-            (a guest or producer). A real problem gets the yellow line below. */}
-        {!canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked && (
-          <span className="min-w-0 text-xs leading-snug text-white/70 sm:text-sm">{recordUnavailableReason}</span>
-        )}
-        {/* Last in the bar and there in every phase, so nothing moves when a take starts. */}
-        <Shortcuts />
-      </div>
+          )
+        }
+      />
 
       {/* Real capture problems live up here, in the flow, so they never cover
           the Recording pill, a name tag or the PiP. */}

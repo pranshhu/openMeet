@@ -128,6 +128,8 @@ export type RoomPhase =
   | 'refused'
   | 'error';
 
+export type CallPhase = Extract<RoomPhase, 'in-call' | 'recording' | 'finalizing' | 'done'>;
+
 export type { ChatMessage };
 
 export interface PeerPresence {
@@ -267,6 +269,8 @@ export interface RoomState {
    * capture started.
    */
   peerRecording: boolean;
+  /** Host: the number of the take that runs or ran last, 0 until one starts. A guest is not told it and keeps 0. */
+  take: number;
   /**
    * The host set THIS peer as not recorded, so its own capture never starts.
    * It stays in the call as before, and `peerRecording` still drives the pill.
@@ -721,6 +725,7 @@ export function useRoom(slug: string) {
     summary: null,
     takes: [],
     peerRecording: false,
+    take: 0,
     notRecorded: false,
     refusal: null,
     access: null,
@@ -2421,6 +2426,7 @@ export function useRoom(slug: string) {
         ...s,
         phase: 'recording',
         peerRecording: true,
+        take: takeRef.current,
         resumeOffer: null,
         markers: markersRef.current,
         // Added to whatever the resume itself reported, never in its place.
@@ -3073,6 +3079,7 @@ export function useRoom(slug: string) {
       ...s,
       phase: 'recording',
       peerRecording: true,
+      take: takeRef.current,
       unprotectedRecording: recordingRef.current?.unprotected === true,
     }));
     } catch (e) {
