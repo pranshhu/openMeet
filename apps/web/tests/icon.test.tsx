@@ -7,7 +7,6 @@ afterEach(cleanup);
 
 const markup = (name: IconName) => render(<Icon name={name} />).container.innerHTML;
 
-// The names the redesigned screens draw that Icon.tsx lacked (thoughts/redesign/ds/icons.js).
 const ADDED: IconName[] = [
   'add', 'add_photo_alternate', 'arrow_back', 'arrow_forward', 'cast', 'check_circle', 'cloud_off', 'description',
   'download', 'error', 'event', 'expand_less', 'expand_more', 'flip', 'graphic_eq', 'hourglass_empty', 'info', 'key',
