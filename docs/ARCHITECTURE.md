@@ -432,9 +432,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and any connection warning, and for `peer-left`; while `state.door` is `'waiting'` it reads
   "Waiting for the host to let you in", without a spinner, in `connecting`, `waiting` and
   `peer-left`; while it is `'passcode'` or `'wrong-passcode'` it reads "This room needs a
-  passcode" with `PasscodeForm` as the `extra`, in the same three phases) / CallStage, plus light
+  passcode" with `PasscodeForm` as the `extra`, in the same three phases) / CallStage, plus dark
   status screens
-  (`components/StatusScreen.tsx`: SiteHeader, message, next step) `not-found`, `full` (4001),
+  (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
+  with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
   `replaced` (4006: another tab/device took the host seat), `refused` (4008: the room is locked,
   "This room is locked" with Try again + Back to home; `refused` reads "The host didn’t let you
   in", `busy` "Too many people are waiting" and `passcode` "Too many wrong passcodes"; a reason
