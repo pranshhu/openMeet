@@ -89,6 +89,23 @@ describe('scrub', () => {
     expect(scrub('wss://api.example/ws/r/my-show?producer=1')).toBe('wss://api.example/ws/r/[slug]');
   });
 
+  it('removes the slug from an address in another case or with repeated slashes', () => {
+    expect(scrub('https://openmeet.example/R/my-show/')).toBe('https://openmeet.example/r/[slug]/');
+    expect(scrub('https://openmeet.example/r//my-show/')).toBe('https://openmeet.example/r/[slug]/');
+    expect(scrub('https://openmeet.example//r/my-show')).toBe('https://openmeet.example/r/[slug]');
+    expect(scrub('GET https://api.example/api/ROOMS/x')).toBe('GET https://api.example/api/rooms/[slug]');
+  });
+
+  it('removes an off-pattern slug from a breadcrumb and a page-view property', () => {
+    const breadcrumb = { category: 'navigation', data: { from: '/R/my-show/', to: '/r//my-show/' } };
+    expect(scrub(breadcrumb).data).toEqual({ from: '/r/[slug]/', to: '/r/[slug]/' });
+    const pageview = {
+      event: '$pageview',
+      properties: { $current_url: 'http://localhost:3000//r/my-show', $pathname: '/ROOMS/x' },
+    };
+    expect(scrub(pageview).properties).toEqual({ $current_url: 'http://localhost:3000/r/[slug]', $pathname: '/rooms/[slug]' });
+  });
+
   it('reaches strings nested anywhere in an event', () => {
     const event = { request: { url: 'http://localhost:3000/r/abc-defg-hij/' }, breadcrumbs: [{ data: { to: '/r/abc-defg-hij/' } }] };
     expect(scrub(event)).toEqual({ request: { url: 'http://localhost:3000/r/[slug]/' }, breadcrumbs: [{ data: { to: '/r/[slug]/' } }] });
