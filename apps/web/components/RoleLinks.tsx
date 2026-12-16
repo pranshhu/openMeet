@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { copyText } from '@/lib/copy';
 import { Icon } from './Icon';
 
 // `query` is the flag RoomView reads from the address.
@@ -138,14 +139,7 @@ export function RoleLinks({
 
   function copy(link: Link) {
     // origin+pathname is the plain invite link, whatever query this page has.
-    const write = navigator.clipboard?.writeText(`${location.origin}${location.pathname}?${link.query}`);
-    // No clipboard (plain-http self-host) or permission denied: say how to
-    // build the link by hand, so the click never does nothing.
-    if (!write) return setResult({ link, ok: false });
-    write.then(
-      () => setResult({ link, ok: true }),
-      () => setResult({ link, ok: false })
-    );
+    void copyText(`${location.origin}${location.pathname}?${link.query}`).then((ok) => setResult({ link, ok }));
   }
 
   return (

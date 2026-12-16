@@ -163,7 +163,25 @@ describe('check link', () => {
     expect(copy.className).toMatch(/(^|\s)min-h-11(\s|$)/);
     fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/${SLUG}/?check=1`);
-    expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+  });
+
+  // No clipboard at all (a plain-http self-host) and a refused write read the same.
+  it.each([
+    ['there is no clipboard', {}],
+    ['the browser refuses the write', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
+  ])('says how to build the check link by hand when it cannot be copied: %s', async (_why, clipboard) => {
+    Object.assign(navigator, clipboard);
+    localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Couldn’t copy. Add ?check=1 to this page’s address.' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
   });
 
@@ -195,19 +213,24 @@ describe('check link', () => {
         <Lobby slug={SLUG} onJoin={vi.fn()} checkOnly={word === 'check'} producer={word === 'producer'} />
       );
       await settle();
-      fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
+      });
       expect(writeText).toHaveBeenLastCalledWith(`${location.origin}/r/${SLUG}/?check=1`);
       view.unmount();
     }
   });
 
   it('reads Copy check link again a second and a half after a press', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await settle();
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
+      });
       expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(1499);

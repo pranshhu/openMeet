@@ -54,7 +54,7 @@ describe('CallStage layout', () => {
   it('tells the host when the invite link could not be copied', async () => {
     render(<CallStage {...baseProps} role="host" />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
-    expect(screen.getByText('Couldn’t copy — use the address bar')).toBeInTheDocument();
+    expect(await screen.findByText('Couldn’t copy — use the address bar')).toBeInTheDocument();
 
     cleanup();
     const writeText = vi.fn(() => Promise.reject(new Error('denied')));

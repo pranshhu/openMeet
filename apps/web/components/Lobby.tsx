@@ -66,6 +66,7 @@ import { LISTENING_HINT, LISTENING_LABEL, chooseListening } from '@/lib/listenin
 import { chooseTitle } from '@/lib/name-tag';
 import { recallName, rememberName } from '@/lib/join-name';
 import { setSingleKeys, useSingleKeys } from '@/hooks/use-single-keys';
+import { useCopy } from '@/hooks/use-copy';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
 
 export function RecordingDisclosure({ isHost, presenting = false }: { isHost: boolean; presenting?: boolean }) {
@@ -192,8 +193,8 @@ export function Lobby({
   const [name, setName] = useState(recallName);
   // Typed per visit: nothing keeps it for the next one.
   const [title, setTitle] = useState('');
-  const [copied, setCopied] = useState(false);
-  const [checkCopied, setCheckCopied] = useState(false);
+  const inviteCopy = useCopy();
+  const checkCopy = useCopy();
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [devices, setDevices] = useState<DeviceList>(EMPTY_DEVICES);
@@ -608,16 +609,12 @@ export function Lobby({
   }
 
   function copyLink() {
-    void navigator.clipboard?.writeText(`${location.origin}${location.pathname}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    void inviteCopy.copy(`${location.origin}${location.pathname}`);
   }
 
   /** The room link with ?check=1: the lobby's checks, with no way into the room. */
   function copyCheckLink() {
-    void navigator.clipboard?.writeText(`${location.origin}${location.pathname}?check=1`);
-    setCheckCopied(true);
-    setTimeout(() => setCheckCopied(false), 1500);
+    void checkCopy.copy(`${location.origin}${location.pathname}?check=1`);
   }
 
   /**
@@ -697,8 +694,12 @@ export function Lobby({
         onClick={copyLink}
         className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focusRing}`}
       >
-        <Icon name={copied ? 'check' : 'copy'} size={18} />
-        {copied ? 'Link copied' : 'Copy invite link'}
+        <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={18} />
+        {inviteCopy.state === 'copied'
+          ? 'Link copied'
+          : inviteCopy.state === 'failed'
+            ? 'Couldn’t copy — use the address bar'
+            : 'Copy invite link'}
       </button>
       {isHost && (
         <div className="flex flex-col items-center">
@@ -708,8 +709,12 @@ export function Lobby({
             aria-describedby="check-link-hint"
             className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focusRing}`}
           >
-            <Icon name={checkCopied ? 'check' : 'copy'} size={18} />
-            {checkCopied ? 'Link copied' : 'Copy check link'}
+            <Icon name={checkCopy.state === 'copied' ? 'check' : 'copy'} size={18} />
+            {checkCopy.state === 'copied'
+              ? 'Link copied'
+              : checkCopy.state === 'failed'
+                ? 'Couldn’t copy. Add ?check=1 to this page’s address.'
+                : 'Copy check link'}
           </button>
           <span id="check-link-hint" className="text-xs text-[#5f6368]">
             A guest opens it to test their camera and mic before the call, without joining.
