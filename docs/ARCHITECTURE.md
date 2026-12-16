@@ -472,6 +472,25 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` for `waiting`, `connecting` and `peer-left` too, drawn as `in-call`, so
   Record, the countdown, the teleprompter and the media board are there with nobody else in
   the room. The hook's phase is not changed by it.
+  **The tab title and the link preview.** `RoomView` is the one writer of `document.title`:
+  `useDocumentTitle` (`hooks/use-document-title.ts`) sets `roomTitle(phase, slug)` while the page
+  is visible and `hiddenTitle(...)` while it is hidden, on every change and on `visibilitychange`,
+  and puts back the title it found when it unmounts. `roomTitle` reads "Get ready · <room> ·
+  openMeet" in the lobby, "Waiting · <room> · openMeet" in `waiting`, `connecting` and
+  `peer-left`, "In <room> · openMeet" in the call and plain "openMeet" on every status screen;
+  `<room>` is the slug only when `isRoomName` says a host chose it, so a random slug gives "Get
+  ready · openMeet", "Waiting · openMeet" and "In a call · openMeet". `hiddenTitle` puts `● REC `
+  in front during a take (`recording` or `finalizing`), then `(n) ` for the unread chat messages
+  (`CallStage` reports them through `onUnread`, and 0 when it unmounts) plus the host's people at
+  the door, then the base, or "<name> wants to join" for one knock and "<n> people want to join"
+  for several. A knock in a hidden tab also plays one 660 Hz chime (`useChime`, below). The title
+  names the room, so it reaches the browser's history and tab strip, and PostHog's `before_send`
+  deletes `properties.title` from every event before `scrub`. The link preview is static:
+  `app/r/[slug]/layout.tsx`, a Server Component (the page is `'use client'`, and `metadata` works
+  only in a Server Component), exports `metadata` with the title "Join the call · openMeet" and
+  the description "You’ve been invited to a call on openMeet. The host may record it.", the same
+  pair as Open Graph, no image. The export serves one `/r/placeholder/` shell for every room, so
+  every room's preview shows the same words and names no room.
   `Lobby` uses a `handedOffRef` so unmount doesn't stop the MediaStream handed to `useRoom`
   (ownership transfer — load-bearing).
   A capture that `reacquire` was still opening when the stream was handed over is stopped as
@@ -678,8 +697,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
-  wake lock, prefixes the tab title with `● REC ` while hidden, and surfaces calm notices if the
-  tab was backgrounded or the battery drops to 10%. `useOverloadWatch` polls `useRoom().readLoad`
+  wake lock and surfaces calm notices if the tab was backgrounded or the battery drops to 10%;
+  the tab title's `● REC ` while hidden is `RoomView`'s, which composes the whole title (above).
+  `useOverloadWatch` polls `useRoom().readLoad`
   every 5 s while a take records (audio the WAV recorder had to pad, and whether the browser
   reports a live encoder as limited by the CPU) and shows a notice for the rest of the take once
   the device is not keeping up; the notice offers low-power mode (`useRoom().setLowPower`), which
@@ -706,6 +726,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   too, and for no one but a host. The two buttons answer with `admitPeer`. Every row is silent
   (`Row`'s `silent`: no `role`): an effect on `waiting` calls `announce("<name> wants to join")`
   once for each peer id not yet in the set of ids it has spoken, then adds them, for a host only.
+  While the tab is hidden the same effect plays one chime for such a run of new knocks, never
+  again for a person already in the set (`useChime` in `hooks/use-problem-alert.ts`: one 660 Hz
+  tone of a quarter second at the recording alarm's gain, through the alarm's `playTones`, on an
+  `AudioContext` of the notice's own, made on first use and closed on unmount; without
+  `AudioContext` it does nothing, and it never throws).
   The waiting screen and the call each mount a `KnockNotice`, so `RoomView` holds that set
   (`heardKnocks`, beside `chatNumbers`) and gives it to both (`heard`, and `CallStage`'s
   `heardKnocks`): a guest still at the door is not spoken again when the call replaces the screen.

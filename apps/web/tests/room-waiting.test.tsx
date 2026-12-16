@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, renderHook, act, within } from '@testing-library/react';
 import { isServerMessage, isClientMessage, type WaitingPerson } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
@@ -627,6 +627,18 @@ describe('CallStage and the notice', () => {
     drained: true,
     sidecarsSaved: false,
   };
+  const hostWaiting = {
+    phase: 'waiting',
+    door: null,
+    role: 'host',
+    companion: false,
+    localStream: null,
+    localName: 'Ana',
+    connectionWarning: null,
+    takes: [],
+    remotePeers: [],
+    remoteStream: null,
+  };
 
   it('is reached from the call screen: RoomView hands the host’s answer to admitPeer', () => {
     const admitPeer = vi.fn();
@@ -637,18 +649,6 @@ describe('CallStage and the notice', () => {
   });
 
   it('says each person at the door once: two knock, one is let in, and the call replaces the waiting screen', () => {
-    const hostWaiting = {
-      phase: 'waiting',
-      door: null,
-      role: 'host',
-      companion: false,
-      localStream: null,
-      localName: 'Ana',
-      connectionWarning: null,
-      takes: [],
-      remotePeers: [],
-      remoteStream: null,
-    };
     const wanda = person();
     const bo = person({ peerId: 'w-2', displayName: 'Bo' });
     const at = (...waiting: WaitingPerson[]) => ({ ...access, waiting });
@@ -673,5 +673,110 @@ describe('CallStage and the notice', () => {
     fake.state = { ...hostInCall, access: at(bo, person({ peerId: 'w-3', displayName: 'Cy' })) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join', 'Cy wants to join']);
+  });
+
+  describe('a knock in a hidden tab', () => {
+    let hidden = false;
+    let tones: number[] = [];
+    // What the chime uses of Web Audio; each tone is its frequency, at the moment it starts.
+    class ChimeContext {
+      currentTime = 0;
+      destination = {};
+      resume = () => Promise.resolve();
+      close = () => Promise.resolve();
+      createGain = () => ({ gain: { value: 0, setValueAtTime: vi.fn() }, connect: vi.fn() });
+      createOscillator = () => {
+        const osc = {
+          type: 'sine',
+          frequency: { value: 0 },
+          connect: vi.fn(),
+          stop: vi.fn(),
+          start: () => tones.push(osc.frequency.value),
+        };
+        return osc;
+      };
+    }
+    const show = (visible: boolean) =>
+      act(() => {
+        hidden = !visible;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    const at = (...waiting: WaitingPerson[]) => ({ ...access, waiting });
+    const wanda = person();
+    const bo = person({ peerId: 'w-2', displayName: 'Bo' });
+    const cy = person({ peerId: 'w-3', displayName: 'Cy' });
+    const dee = person({ peerId: 'w-4', displayName: 'Dee' });
+
+    let room: ReturnType<typeof render> | null = null;
+
+    beforeEach(() => {
+      hidden = false;
+      tones = [];
+      room = null;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      vi.stubGlobal('AudioContext', ChimeContext);
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'hidden');
+      vi.unstubAllGlobals();
+    });
+
+    async function knocks(hostState: Record<string, unknown>, ...waiting: WaitingPerson[]) {
+      fake = { state: { ...hostState, access: at(...waiting) }, hook: {} };
+      if (!room) room = render(<RoomView slug="abc-defg-hij" />);
+      else room.rerender(<RoomView slug="abc-defg-hij" />);
+      await act(async () => {});
+    }
+
+    it('chimes once per run of new knocks and names them in the title: two knock, one is let in, the call replaces the screen', async () => {
+      hidden = true;
+      await knocks(hostWaiting, wanda);
+      expect(tones).toEqual([660]);
+      expect(document.title).toBe('(1) Wanda wants to join');
+
+      await knocks(hostWaiting, wanda, bo);
+      expect(tones).toEqual([660, 660]);
+      expect(document.title).toBe('(2) 2 people want to join');
+
+      await knocks(hostInCall, bo);
+      expect(screen.getByRole('button', { name: 'Refuse Bo' })).toBeInTheDocument();
+      expect(tones).toEqual([660, 660]);
+      expect(document.title).toBe('(1) Bo wants to join');
+
+      await knocks(hostInCall, bo, cy, dee);
+      expect(tones).toEqual([660, 660, 660]);
+      expect(document.title).toBe('(3) 3 people want to join');
+
+      show(true);
+      expect(document.title).toBe('In a call · openMeet');
+    });
+
+    it('never chimes in a visible tab, nor when that tab is hidden later', async () => {
+      await knocks(hostWaiting, wanda);
+      await knocks(hostWaiting, wanda, bo);
+      await knocks(hostInCall, bo, cy);
+      expect(document.title).toBe('In a call · openMeet');
+      show(false);
+      await act(async () => {});
+      expect(tones).toEqual([]);
+      expect(document.title).toBe('(2) 2 people want to join');
+    });
+
+    it('never chimes for a guest whose call holds a waiting list', async () => {
+      hidden = true;
+      render(<CallStage {...stage} role="guest" roomAccess={at(wanda, bo)} onAdmit={vi.fn()} />);
+      await act(async () => {});
+      expect(tones).toEqual([]);
+    });
+  });
+
+  it('tells the host on the waiting screen whether guests wait at the door', () => {
+    fake = { state: { ...hostWaiting, access: { ...access, waiting: [] } }, hook: {} };
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Share the invite link. Guests wait here until you let them in.')).toBeInTheDocument();
+
+    fake.state = { ...hostWaiting, access: { ...access, waitingRoom: false, waiting: [] } };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
   });
 });
