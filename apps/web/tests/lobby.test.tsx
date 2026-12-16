@@ -1093,9 +1093,44 @@ describe('Lobby', () => {
 
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
     const copyBtn = screen.getByRole('button', { name: /copy invite link/i });
-    fireEvent.click(copyBtn);
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
 
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/xyz-abcd-pqr/`);
+    expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+  });
+
+  // A plain-http self-host has no clipboard, and a denied permission rejects:
+  // either way the button says what to do instead, and never "Link copied".
+  it.each([
+    ['there is no clipboard', {}],
+    ['the browser refuses the write', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
+  ])('says so when the invite link cannot be copied: %s', async (_why, clipboard) => {
+    Object.assign(navigator, clipboard);
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+
+    expect(await screen.findByRole('button', { name: 'Couldn’t copy — use the address bar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
+  });
+
+  it('says how to build the check link by hand when the browser refuses it', async () => {
+    localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+    try {
+      Object.assign(navigator, { clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Copy check link' }));
+
+      expect(
+        await screen.findByRole('button', { name: 'Couldn’t copy. Add ?check=1 to this page’s address.' })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
+      // The two buttons keep a state each.
+      expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('om_host_xyz-abcd-pqr');
+    }
   });
 
   it('producer copy in lobby says watching and not recorded, with no recording claim or quality picker', async () => {

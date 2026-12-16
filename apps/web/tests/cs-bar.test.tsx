@@ -1,0 +1,606 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { CallStage } from '@/components/CallStage';
+import { baseProps, doneProps } from './helpers/call-stage';
+
+// The host can't tell who is actually being captured until it's too
+// late (playback). This label is that warning, shown before Record is pressed.
+describe('CallStage recording-capability labels', () => {
+  it('renders "Mark this moment" for guests during recording, but not "End & save recording"', () => {
+    render(<CallStage {...baseProps} role="guest" phase="recording" />);
+    expect(screen.getByLabelText(/Mark this moment/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('End & save recording')).toBeNull();
+  });
+
+  it('renders "End & save recording" for host during recording', () => {
+    render(<CallStage {...baseProps} role="host" phase="recording" />);
+    expect(screen.getByLabelText(/Mark this moment/)).toBeInTheDocument();
+    expect(screen.getByLabelText('End & save recording')).toBeInTheDocument();
+  });
+
+  // Record was a red circle beside the red Leave button, and both Record and
+  // End & save were the same unlabeled disc, so neither said what it did.
+  it('labels Record in words and keeps it out of the red Leave skin', () => {
+    render(<CallStage {...baseProps} role="host" phase="in-call" />);
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    expect(record).toHaveTextContent('Record');
+    expect(record.className).not.toMatch(/bg-\[#ea4335\]/);
+    expect(screen.getByRole('button', { name: 'Leave call' }).className).toMatch(/bg-\[#ea4335\]/);
+  });
+
+  it('shows End & save in words with a stop square, not the record dot', () => {
+    render(<CallStage {...baseProps} role="host" phase="recording" />);
+    const end = screen.getByRole('button', { name: 'End & save recording' });
+    expect(end).toHaveTextContent('End & save');
+    expect(end.querySelector('svg rect')).not.toBeNull();
+    expect(end.querySelector('svg circle')).toBeNull();
+  });
+
+  it("gives the guest's recovery button the words its banner tells them to press", () => {
+    render(
+      <CallStage
+        {...baseProps}
+        role="guest"
+        phase="recording"
+        recordingError="The connection to the room ended. Press Stop and save my recording to keep this recording."
+      />
+    );
+    const stop = screen.getByRole('button', { name: 'Stop and save my recording' });
+    expect(stop).toHaveTextContent('Stop and save');
+    expect(stop.querySelector('svg rect')).not.toBeNull();
+  });
+
+  it('without getDisplayMedia the Present control offers photo/video and rear camera options', () => {
+    const onToggleScreen = vi.fn();
+    render(<CallStage {...baseProps} screenShareSupported={false} onToggleScreen={onToggleScreen} />);
+
+    // Present button is enabled (not disabled with phones can't present message),
+    // and says what a phone can actually present.
+    const presentBtn = screen.getByLabelText(/Present/i);
+    expect(presentBtn).not.toBeDisabled();
+    expect(presentBtn).toHaveAccessibleName('Present a photo, video or your rear camera');
+    expect(screen.queryByText('A photo or video')).toBeNull();
+    expect(screen.queryByText('Rear camera')).toBeNull();
+
+    // Clicking opens menu
+    fireEvent.click(presentBtn);
+    expect(screen.getByText('A photo or video')).toBeInTheDocument();
+    expect(screen.getByText('Rear camera')).toBeInTheDocument();
+
+    const fileInput = document.querySelector('input[type="file"][accept*="image/"][accept*="video/"]') as HTMLInputElement;
+    expect(fileInput).not.toBeNull();
+
+    // Selecting a file triggers onToggleScreen with the file
+    const file = new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    expect(onToggleScreen).toHaveBeenCalledWith(file);
+
+    // Clean up and test clicking Rear camera option
+    cleanup();
+    const onToggleScreen2 = vi.fn();
+    render(<CallStage {...baseProps} screenShareSupported={false} onToggleScreen={onToggleScreen2} />);
+    const presentBtn2 = screen.getByLabelText(/Present/i);
+    fireEvent.click(presentBtn2);
+    const rearBtn = screen.getByText('Rear camera');
+    fireEvent.click(rearBtn);
+    expect(onToggleScreen2).toHaveBeenCalledWith('rear-camera');
+  });
+
+  it('with getDisplayMedia present, Present control toggles directly with no menu', () => {
+    const onToggleScreen = vi.fn();
+    render(<CallStage {...baseProps} screenShareSupported={true} onToggleScreen={onToggleScreen} />);
+
+    const presentBtn = screen.getByLabelText('Present screen');
+    fireEvent.click(presentBtn);
+    expect(onToggleScreen).toHaveBeenCalled();
+    expect(screen.queryByText('A photo or video')).toBeNull();
+    expect(screen.queryByText('Rear camera')).toBeNull();
+  });
+
+  it('with getDisplayMedia, the arrow beside Present offers a photo or video and no rear camera', () => {
+    const onToggleScreen = vi.fn();
+    render(<CallStage {...baseProps} onToggleScreen={onToggleScreen} />);
+    const arrow = screen.getByRole('button', { name: 'Choose what to present' });
+    expect(arrow).toHaveAttribute('aria-haspopup', 'menu');
+    expect(arrow).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('A photo or video')).toBeNull();
+
+    fireEvent.click(arrow);
+    expect(arrow).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('menu', { name: 'Present options' })).toBeInTheDocument();
+    expect(screen.getByText('A photo or video')).toBeInTheDocument();
+    expect(screen.queryByText('Rear camera')).toBeNull();
+    // The file input is visually hidden, so its label shows the keyboard focus.
+    expect(screen.getByText('A photo or video').closest('label')?.className).toMatch(/focus-within:ring-2/);
+    // Opening the menu presents nothing by itself.
+    expect(onToggleScreen).not.toHaveBeenCalled();
+
+    const fileInput = document.querySelector('input[type="file"][accept*="image/"][accept*="video/"]') as HTMLInputElement;
+    const file = new File(['test'], 'clip.mp4', { type: 'video/mp4' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    expect(onToggleScreen).toHaveBeenCalledTimes(1);
+    expect(onToggleScreen).toHaveBeenCalledWith(file);
+    expect(screen.queryByText('A photo or video')).toBeNull();
+  });
+
+  it('presenting the screen from the button closes the photo or video menu', () => {
+    const onToggleScreen = vi.fn();
+    render(<CallStage {...baseProps} onToggleScreen={onToggleScreen} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Present screen' }));
+    expect(onToggleScreen).toHaveBeenCalledWith();
+    expect(screen.queryByText('A photo or video')).toBeNull();
+  });
+
+  // Kept in place while presenting, so the bar does not move under the pointer.
+  it('switches the arrow off and hides its menu while presenting, and has no arrow where the button opens the menu', () => {
+    const { rerender } = render(<CallStage {...baseProps} />);
+    const arrow = screen.getByRole('button', { name: 'Choose what to present' });
+    expect(arrow).toBeEnabled();
+    fireEvent.click(arrow);
+    expect(screen.getByText('A photo or video')).toBeInTheDocument();
+
+    rerender(<CallStage {...baseProps} screenSharing />);
+    expect(screen.getByRole('button', { name: 'Choose what to present' })).toBeDisabled();
+    expect(screen.queryByText('A photo or video')).toBeNull();
+
+    rerender(<CallStage {...baseProps} screenShareSupported={false} />);
+    expect(screen.queryByRole('button', { name: 'Choose what to present' })).toBeNull();
+  });
+
+  // The arrow is a split pill like the mic and camera arrows, and its menu sits
+  // above the control, centred on it. A phone has neither.
+  it('draws the present arrow as a split pill with its menu above the control', () => {
+    const { rerender } = render(<CallStage {...baseProps} />);
+    const arrow = screen.getByRole('button', { name: 'Choose what to present' });
+    expect(arrow.className).toMatch(/h-12 w-11/);
+    expect(arrow.className).toMatch(/sm:w-9/);
+    expect(arrow.parentElement?.className).toMatch(/rounded-full bg-\[#3c4043\]/);
+
+    fireEvent.click(arrow);
+    const menu = screen.getByRole('menu', { name: 'Present options' });
+    expect(menu.className).toMatch(/bottom-full/);
+    expect(menu.className).toMatch(/left-1\/2 -translate-x-1\/2/);
+
+    rerender(<CallStage {...baseProps} screenShareSupported={false} />);
+    expect(
+      screen.getByRole('button', { name: 'Present a photo, video or your rear camera' }).parentElement?.className
+    ).not.toMatch(/rounded-full/);
+  });
+
+  it('closes the photo or video menu on Escape and hands focus back to its arrow', () => {
+    render(<CallStage {...baseProps} />);
+    const arrow = screen.getByRole('button', { name: 'Choose what to present' });
+    fireEvent.click(arrow);
+    (document.querySelector('input[type="file"][accept*="image/"]') as HTMLInputElement).focus();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText('A photo or video')).toBeNull();
+    expect(document.activeElement).toBe(arrow);
+  });
+
+  // Two menus open at once sit on top of each other above the bar.
+  it('closes the photo or video menu when the microphone, camera or record menu opens', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        remotePeers={[{ peerId: 'g1', name: 'Bob', role: 'guest', stream: null }]}
+        onSetPeerRecorded={vi.fn()}
+      />
+    );
+    for (const other of ['Select microphone', 'Select camera', 'Choose who is recorded']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
+      expect(screen.getByText('A photo or video')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: other }));
+      expect(screen.queryByText('A photo or video')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: other }));
+    }
+  });
+
+  it('opening the photo or video menu closes the microphone, camera and record menus', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        remotePeers={[{ peerId: 'g1', name: 'Bob', role: 'guest', stream: null }]}
+        onSetPeerRecorded={vi.fn()}
+      />
+    );
+    for (const other of ['Select microphone', 'Select camera', 'Choose who is recorded']) {
+      const arrow = screen.getByRole('button', { name: other });
+      fireEvent.click(arrow);
+      expect(arrow).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
+      expect(arrow).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
+    }
+  });
+});
+
+describe('CallStage initial device state from stream', () => {
+  it('initializes mic control as off when local stream audio track is disabled', () => {
+    const disabledAudioTrack = { kind: 'audio', enabled: false } as MediaStreamTrack;
+    const stream = Object.assign(new EventTarget(), {
+      getAudioTracks: () => [disabledAudioTrack],
+      getVideoTracks: () => [],
+    }) as unknown as MediaStream;
+
+    render(<CallStage {...baseProps} localStream={stream} />);
+
+    const micBtn = screen.getByLabelText('Turn on microphone');
+    expect(micBtn).toBeInTheDocument();
+    expect(screen.queryByLabelText('Turn off microphone')).toBeNull();
+
+    // Clicking turns it on with a single click
+    fireEvent.click(micBtn);
+    expect(baseProps.onToggleMic).toHaveBeenCalledWith(true);
+    expect(screen.getByLabelText('Turn off microphone')).toBeInTheDocument();
+  });
+
+  it('initializes cam control as off when local stream video track is disabled', () => {
+    const disabledVideoTrack = { kind: 'video', enabled: false } as MediaStreamTrack;
+    const stream = Object.assign(new EventTarget(), {
+      getAudioTracks: () => [],
+      getVideoTracks: () => [disabledVideoTrack],
+    }) as unknown as MediaStream;
+
+    render(<CallStage {...baseProps} localStream={stream} />);
+
+    const camBtn = screen.getByLabelText('Turn on camera');
+    expect(camBtn).toBeInTheDocument();
+    expect(screen.queryByLabelText('Turn off camera')).toBeNull();
+
+    // Clicking turns it on with a single click
+    fireEvent.click(camBtn);
+    expect(baseProps.onToggleCam).toHaveBeenCalledWith(true);
+    expect(screen.getByLabelText('Turn off camera')).toBeInTheDocument();
+  });
+
+  // A producer joins with no tracks: the toggles showed red and did nothing,
+  // and the media board opened empty with no mic to mix into.
+  it('producer client has no mic or camera buttons and no media board', () => {
+    render(<CallStage {...baseProps} role="producer" canRecord={false} />);
+    expect(screen.queryByRole('button', { name: /turn (on|off) microphone/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /turn (on|off) camera/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /select (microphone|camera)/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Media board' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Leave call' })).toBeInTheDocument();
+  });
+
+  it('companion client has no mic or camera buttons but keeps present, chat, leave', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        companion={true}
+      />
+    );
+
+    expect(screen.queryByLabelText(/microphone/i)).toBeNull();
+    expect(screen.queryByLabelText(/camera/i)).toBeNull();
+    expect(screen.getByLabelText(/present screen/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/chat/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/leave call/i)).toBeInTheDocument();
+  });
+});
+
+describe('CallStage after a take', () => {
+  // It used to only reset the take and drop the host back on the call, not
+  // recording, while its label said otherwise.
+  it('really records when Record another take is pressed', () => {
+    const onNewTake = vi.fn();
+    const onRecord = vi.fn();
+    render(<CallStage {...doneProps} onNewTake={onNewTake} onRecord={onRecord} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Record another take' }));
+    expect(onNewTake).toHaveBeenCalledTimes(1);
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(onNewTake.mock.invocationCallOrder[0]!).toBeLessThan(onRecord.mock.invocationCallOrder[0]!);
+  });
+
+  it('keeps a Record button in the bar between takes', () => {
+    const onNewTake = vi.fn();
+    const onRecord = vi.fn();
+    render(<CallStage {...doneProps} onNewTake={onNewTake} onRecord={onRecord} />);
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    expect(record).toHaveTextContent('Record');
+    fireEvent.click(record);
+    expect(onNewTake).toHaveBeenCalledTimes(1);
+    expect(onRecord).toHaveBeenCalledTimes(1);
+  });
+
+  // A take needs no guest, so nobody left to record is no reason to stop.
+  it('records another take when everyone else has left', () => {
+    const onNewTake = vi.fn();
+    const onRecord = vi.fn();
+    render(
+      <CallStage {...doneProps} remoteStream={null} remotePeers={[]} onNewTake={onNewTake} onRecord={onRecord} />
+    );
+    expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Record another take' }));
+    expect(onNewTake).toHaveBeenCalledTimes(1);
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(onNewTake.mock.invocationCallOrder[0]!).toBeLessThan(onRecord.mock.invocationCallOrder[0]!);
+  });
+
+  // A reconnect lists the guest again before their camera is back.
+  it('keeps Record and Record another take while a person who can be on camera is listed', () => {
+    render(<CallStage {...doneProps} remoteStream={null} remotePeers={[{ peerId: 'p-bob', name: 'Bob', stream: null }]} />);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Record another take' })).toBeInTheDocument();
+  });
+});
+
+describe('CallStage: who is recorded', () => {
+  const carol = { peerId: 'p-carol', name: 'Carol', stream: null, role: 'guest' as const };
+  const dan = { peerId: 'p-dan', name: 'Dan', stream: null, role: 'guest' as const, notRecorded: true };
+  const withGuests = { ...baseProps, remoteStream: new EventTarget() as MediaStream, remotePeers: [carol, dan] };
+
+  it('lists the guests and asks the Room to record or drop each one', () => {
+    const onSetPeerRecorded = vi.fn();
+    render(<CallStage {...withGuests} onSetPeerRecorded={onSetPeerRecorded} />);
+
+    const arrow = screen.getByRole('button', { name: 'Choose who is recorded' });
+    expect(arrow).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(arrow);
+    expect(arrow).toHaveAttribute('aria-expanded', 'true');
+
+    const menu = screen.getByRole('menu', { name: 'Who is recorded' });
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Carol' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Dan' })).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'Carol' }));
+    expect(onSetPeerRecorded).toHaveBeenLastCalledWith('p-carol', false);
+    expect(screen.getByRole('menu', { name: 'Who is recorded' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Dan' }));
+    expect(onSetPeerRecorded).toHaveBeenLastCalledWith('p-dan', true);
+    expect(screen.getByRole('menu', { name: 'Who is recorded' })).toBeInTheDocument();
+  });
+
+  it('offers no arrow to a guest, while the room records, with no choosable guest, or with no host wiring', () => {
+    render(<CallStage {...withGuests} role="guest" canRecord={false} onSetPeerRecorded={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+    cleanup();
+
+    render(<CallStage {...withGuests} roomRecording onSetPeerRecorded={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
+    cleanup();
+
+    render(
+      <CallStage
+        {...baseProps}
+        remoteStream={new EventTarget() as MediaStream}
+        remotePeers={[
+          { peerId: 'p-prod', name: 'Pia', stream: null, role: 'producer' },
+          { peerId: 'p-view', name: 'Vic', stream: null, role: 'guest', companion: true },
+        ]}
+        onSetPeerRecorded={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
+    cleanup();
+
+    render(<CallStage {...withGuests} />);
+    expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
+    cleanup();
+  });
+
+  it('offers a Present-only guest that is already set, so the host can tick it back', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        remoteStream={new EventTarget() as MediaStream}
+        remotePeers={[
+          { peerId: 'p-view', name: 'Vic', stream: null, role: 'guest', companion: true, notRecorded: true },
+        ]}
+        onSetPeerRecorded={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose who is recorded' }));
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Vic' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('offers the arrow between takes, beside the Record button', () => {
+    render(<CallStage {...withGuests} phase="done" onSetPeerRecorded={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose who is recorded' })).toBeInTheDocument();
+  });
+
+  it('keeps the arrow closed while a resume or a save runs', () => {
+    render(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} recoveryBusy />);
+
+    const arrow = screen.getByRole('button', { name: 'Choose who is recorded' });
+    expect(arrow).toBeDisabled();
+    fireEvent.click(arrow);
+    expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+  });
+
+  it('offers no arrow while an interrupted take can still be resumed or saved', () => {
+    // After a host reload the guests are still capturing that take; who is
+    // recorded must not change under them.
+    const { rerender } = render(
+      <CallStage {...withGuests} onSetPeerRecorded={vi.fn()} resumeOffer={{ take: 1, canResume: true }} />
+    );
+    expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+
+    rerender(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} resumeOffer={{ take: 1, canResume: false }} />);
+    expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+
+    rerender(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} resumeOffer={null} />);
+    expect(screen.getByRole('button', { name: 'Choose who is recorded' })).toBeInTheDocument();
+  });
+
+  it('closes on Escape back to the arrow, on Record, and when another menu opens', () => {
+    const onRecord = vi.fn();
+    render(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} onRecord={onRecord} onSwitchMic={vi.fn()} />);
+
+    const arrow = screen.getByRole('button', { name: 'Choose who is recorded' });
+    fireEvent.click(arrow);
+    const row = screen.getByRole('menuitemcheckbox', { name: 'Carol' });
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+    expect(arrow).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(arrow);
+
+    fireEvent.click(arrow);
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+    expect(onRecord).toHaveBeenCalled();
+    expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+
+    fireEvent.click(arrow);
+    expect(screen.getByRole('menu', { name: 'Who is recorded' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Select microphone' }));
+    expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+  });
+});
+
+describe('CallStage: stop incoming video', () => {
+  it('offers it in the camera menu, ticked while it is on, and asks for the other state', () => {
+    const spy = vi.fn();
+    const { rerender } = render(<CallStage {...baseProps} onSetIncomingVideoOff={spy} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    const item = screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' });
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    // First in the menu, above the cameras: a phone's list can be longer than the menu.
+    expect(screen.getByRole('menu').firstElementChild).toBe(item);
+    fireEvent.click(item);
+    expect(spy).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Stop incoming video' })).toBeNull();
+
+    rerender(<CallStage {...baseProps} incomingVideoOff onSetIncomingVideoOff={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    const ticked = screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' });
+    expect(ticked).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(ticked);
+    expect(spy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('the menu item shows its tick only while it is on', () => {
+    const spy = vi.fn();
+    const { rerender } = render(<CallStage {...baseProps} onSetIncomingVideoOff={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' }).querySelector('svg')).toBeNull();
+
+    rerender(<CallStage {...baseProps} incomingVideoOff onSetIncomingVideoOff={spy} />);
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' }).querySelector('svg')).not.toBeNull();
+  });
+
+  it('offers no such item without a way to change it', () => {
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Stop incoming video' })).toBeNull();
+  });
+});
+
+describe('CallStage: camera settings', () => {
+  function streamWith(capabilities: Record<string, unknown> | null) {
+    const mic = { kind: 'audio', enabled: true, getSettings: () => ({}) };
+    const cam = {
+      kind: 'video',
+      enabled: true,
+      readyState: 'live',
+      getSettings: () => ({ deviceId: 'cam1' }),
+      getCapabilities: () => capabilities ?? {},
+      getConstraints: () => ({}),
+      applyConstraints: vi.fn().mockResolvedValue(undefined),
+    };
+    return Object.assign(new EventTarget(), {
+      getTracks: () => (capabilities ? [mic, cam] : [mic]),
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => (capabilities ? [cam] : []),
+    }) as unknown as MediaStream;
+  }
+
+  it('offers it above the cameras when the camera lists a setting, and opens the panel', () => {
+    render(<CallStage {...baseProps} localStream={streamWith({ exposureTime: { min: 1, max: 9 } })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+
+    const item = screen.getByRole('menuitem', { name: 'Camera settings' });
+    expect(item.className).toMatch(/\bmin-h-11\b/);
+    expect(screen.getByText('Camera').compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+
+    fireEvent.click(item);
+    expect(screen.queryByRole('menu')).toBeNull();
+    const panel = screen.getByRole('region', { name: 'Camera settings' });
+    expect(within(panel).getByRole('slider', { name: 'Exposure time' })).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+  });
+
+  it('starts the panel over on the new camera after a change of camera', () => {
+    const stream = streamWith({ zoom: { min: 1, max: 9, step: 1 } });
+    const settings = { zoom: 2 };
+    (stream.getVideoTracks()[0] as unknown as { getSettings: () => object }).getSettings = () => settings;
+    const { rerender } = render(<CallStage {...baseProps} localStream={stream} activeCamId="cam1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Camera settings' }));
+    expect((screen.getByRole('slider', { name: 'Zoom' }) as HTMLInputElement).value).toBe('2');
+
+    settings.zoom = 7;
+    rerender(<CallStage {...baseProps} localStream={stream} activeCamId="cam2" />);
+    expect((screen.getByRole('slider', { name: 'Zoom' }) as HTMLInputElement).value).toBe('7');
+  });
+
+  it('is absent for a camera that lists none of the settings', () => {
+    render(<CallStage {...baseProps} localStream={streamWith({ width: { min: 1, max: 9 } })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Camera settings' })).toBeNull();
+  });
+
+  it('is absent for a person who joined without a camera', () => {
+    render(<CallStage {...baseProps} localStream={streamWith(null)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    expect(screen.getByText(/You joined without a camera/)).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Camera settings' })).toBeNull();
+  });
+
+  it('reads the camera only while the menu is open', () => {
+    const stream = streamWith({ zoom: { min: 1, max: 3 } });
+    const spy = vi.spyOn(stream.getVideoTracks()[0]!, 'getCapabilities');
+    const { rerender } = render(<CallStage {...baseProps} localStream={stream} />);
+    rerender(<CallStage {...baseProps} localStream={stream} messages={[]} />);
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe('CallStage: background blur', () => {
+  function streamWith(capabilities: Record<string, unknown>) {
+    const mic = { kind: 'audio', enabled: true, getSettings: () => ({}) };
+    const cam = {
+      kind: 'video',
+      enabled: true,
+      readyState: 'live',
+      getSettings: () => ({ deviceId: 'cam1' }),
+      getCapabilities: () => capabilities,
+      getConstraints: () => ({}),
+      applyConstraints: vi.fn().mockResolvedValue(undefined),
+    };
+    return Object.assign(new EventTarget(), {
+      getTracks: () => [mic, cam],
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => [cam],
+    }) as unknown as MediaStream;
+  }
+
+  it('offers Camera settings for a camera whose only setting is the blur, with a tick box for it', () => {
+    render(<CallStage {...baseProps} localStream={streamWith({ backgroundBlur: [false, true] })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Camera settings' }));
+
+    const panel = screen.getByRole('region', { name: 'Camera settings' });
+    expect((within(panel).getByRole('checkbox', { name: 'Background blur' }) as HTMLInputElement).checked).toBe(false);
+  });
+});

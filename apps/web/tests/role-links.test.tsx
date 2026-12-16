@@ -90,7 +90,9 @@ describe('RoleLinks', () => {
     fireEvent.click(screen.getByRole('button', { name: ARROW }));
 
     // No clipboard at all: a plain-http self-host.
-    fireEvent.click(screen.getByRole('button', { name: /^Copy producer link/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Copy producer link/ }));
+    });
     expect(screen.getByRole('status')).toHaveTextContent(
       'Couldn’t copy. Add ?producer=1 to this page’s address.'
     );
@@ -229,7 +231,7 @@ describe('WaitingRoom: role links', () => {
   });
 });
 
-// What tests/call-stage.test.tsx renders a call with.
+// What tests/helpers/call-stage.ts renders a call with.
 const callProps = {
   role: 'host' as const,
   phase: 'in-call' as const,
@@ -356,7 +358,9 @@ describe('RoleLinks: view links', () => {
     render(<RoleLinks menuClassName="" />);
     fireEvent.click(screen.getByRole('button', { name: ARROW }));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Copy host view link/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Copy host view link/ }));
+    });
     expect(screen.getByRole('status')).toHaveTextContent('Couldn’t copy. Add ?view=host to this page’s address.');
 
     withClipboard(vi.fn(() => Promise.reject(new Error('denied'))));
