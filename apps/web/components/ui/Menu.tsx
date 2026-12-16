@@ -3,7 +3,6 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 const ITEM = '[role^="menuitem"]';
-const FIELD = 'input, textarea, select, [contenteditable]';
 
 // A label cannot take focus, so a <label role="menuitem"> (a file picker) is focused through its input.
 const focusable = (item: Element) => (item.tagName === 'LABEL' ? item.querySelector('input') : item) as HTMLElement | null;
@@ -81,8 +80,8 @@ export function Menu({
   );
 }
 
-let typed = '';
-let typedAt = 0;
+// Per menu, so letters typed in two menus never join; an unmounted menu takes its letters with it.
+const typedIn = new WeakMap<Element, { typed: string; at: number }>();
 
 /**
  * Up, Down, Home, End and typeahead over a menu's enabled items. Every printable key stops
@@ -111,19 +110,19 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
     e.stopPropagation();
     if (e.key === ' ') return;
     const now = Date.now();
-    typed = now - typedAt > 500 ? e.key : typed + e.key;
-    typedAt = now;
+    const last = typedIn.get(menu);
+    const typed = last && now - last.at <= 500 ? last.typed + e.key : e.key;
+    typedIn.set(menu, { typed, at: now });
     const word = typed.toLowerCase();
     // After the current item, wrapping round to it last.
     const order = [...items.slice(at + 1), ...items.slice(0, at + 1)];
     next = order.find((item) =>
       (item.getAttribute('aria-label') ?? item.textContent ?? '').trim().toLowerCase().startsWith(word)
     );
-    e.preventDefault();
   } else return;
   if (!next) return;
   e.preventDefault();
-  (next.tagName === 'SELECT' ? (next as HTMLElement) : focusable(next))?.focus();
+  focusable(next)?.focus();
 }
 
 /**
@@ -135,7 +134,6 @@ export function toolbarKeyDown(e: KeyboardEvent<HTMLElement>): void {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
   const target = e.target as Element;
-  if (target.closest('[role="menu"]') || target.closest(FIELD)) return;
   const buttons = Array.from(e.currentTarget.querySelectorAll('button')).filter(
     (b) => !b.disabled && !b.closest('[role="menu"]') && b.checkVisibility?.() !== false
   );
