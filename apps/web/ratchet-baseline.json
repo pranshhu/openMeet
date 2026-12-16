@@ -17,7 +17,6 @@
   "components/MediaBoardPanel.tsx": [9, 3],
   "components/MicTest.tsx": [4, 0],
   "components/NamedRoom.tsx": [9, 0],
-  "components/PasscodeForm.tsx": [5, 1],
   "components/PeoplePanel.tsx": [7, 2],
   "components/PreflightPanel.tsx": [12, 0],
   "components/PresenceBadge.tsx": [2, 0],
@@ -38,5 +37,5 @@
   "components/TelemetryNotice.tsx": [1, 0],
   "components/Teleprompter.tsx": [5, 0],
   "components/VideoTile.tsx": [2, 0],
-  "components/WaitingRoom.tsx": [9, 1]
+  "components/WaitingRoom.tsx": [7, 1]
 }

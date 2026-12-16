@@ -1,21 +1,196 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import type { Role } from '@openmeet/protocol';
 import { WaitingRoom } from '@/components/WaitingRoom';
+import { Announcer } from '@/components/Announcer';
+import { axe } from './helpers/axe';
+import { spoken } from './helpers/announce';
+
+const QUIET = 'Did you create this room? You can host it only in the browser where you made it.';
+
+afterEach(() => {
+  vi.useRealTimers();
+  window.history.replaceState({}, '', '/');
+});
 
 describe('WaitingRoom', () => {
-  it('renders host copy for host', () => {
-    render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
+  it('renders host copy for host, on the dark theme, with no badge and no quiet line', async () => {
+    const { container } = render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
+    expect(container.firstElementChild).toHaveClass('theme-dark');
     expect(screen.getByText('Waiting for others to join')).toBeInTheDocument();
     expect(
       screen.getByText(/Share the invite link\. You’ll connect automatically as people arrive\./i)
     ).toBeInTheDocument();
     expect(screen.queryByText(/your guest/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/The host (may )?records? this call/)).toBeNull();
+    expect(screen.queryByText(QUIET)).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('renders guest copy for guest', () => {
+  it('renders guest copy for guest: the host has not started the call yet, with no quiet line', async () => {
+    const { container } = render(<WaitingRoom role="guest" localStream={null} localName="Guest" onLeave={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'The host hasn’t started the call yet' })).toBeInTheDocument();
+    expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toBeInTheDocument();
+    expect(screen.queryByText(QUIET)).toBeNull();
+    expect(screen.queryByText(/Hang tight|Waiting for the host to join/)).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('draws the heading at 28 px and the text at 16 px', () => {
     render(<WaitingRoom role="guest" localStream={null} localName="Guest" onLeave={vi.fn()} />);
-    expect(screen.getByText('Waiting for the host to join')).toBeInTheDocument();
-    expect(screen.getByText(/Hang tight — the call starts as soon as the host arrives\./i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-[length:var(--fs-28)]');
+    expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toHaveClass('text-base/6');
+  });
+
+  describe('the recording badge in the top bar', () => {
+    const badge = () => within(screen.getByRole('banner')).queryByText(/^The host (may record|records) this call$/);
+
+    it.each<[Role | null, boolean]>([
+      ['guest', true],
+      ['host', false],
+      ['producer', false],
+      [null, false],
+    ])('for role %s: %s', (role, shown) => {
+      render(<WaitingRoom role={role} localStream={null} localName="Bo" onLeave={vi.fn()} />);
+      if (shown) expect(badge()).toHaveTextContent('The host may record this call');
+      else expect(badge()).toBeNull();
+    });
+
+    it('says the host records this call once a take has run', async () => {
+      const { container } = render(
+        <WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={vi.fn()} afterTake />
+      );
+      expect(badge()).toHaveTextContent('The host records this call');
+      expect(within(screen.getByRole('banner')).getByRole('link', { name: 'openMeet home' })).toHaveAttribute('href', '/');
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  describe('Leave', () => {
+    it('is a quiet 48 px link button after what a guest is given to do', () => {
+      const onLeave = vi.fn();
+      render(
+        <WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={onLeave} extra={<button type="button">Join</button>} />
+      );
+      const leave = screen.getByRole('button', { name: 'Leave' });
+      expect(leave).toHaveClass('min-h-12', 'underline', 'text-fg-2');
+      const join = screen.getByRole('button', { name: 'Join' });
+      expect(join.compareDocumentPosition(leave) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(leave);
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays in the host’s row, before what is drawn under it', () => {
+      render(
+        <WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} extra={<button type="button">Room controls</button>} />
+      );
+      const leave = screen.getByRole('button', { name: 'Leave' });
+      expect(leave).toHaveClass('min-h-12');
+      expect(leave.parentElement).toBe(screen.getByRole('button', { name: 'Copy invite link' }).parentElement);
+      const extra = screen.getByRole('button', { name: 'Room controls' });
+      expect(leave.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+  });
+
+  it('waiting for the host: says so, with the quiet line at once and no callout', async () => {
+    vi.useFakeTimers();
+    const { container } = render(
+      <WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={vi.fn()} waitingFor="host" />
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'The host hasn’t started the call yet' })).toBeInTheDocument();
+    expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toBeInTheDocument();
+    expect(screen.getByText(QUIET)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.queryByText('Still waiting?')).toBeNull();
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  describe('waiting to be let in', () => {
+    const letIn = () => (
+      <WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={vi.fn()} waitingFor="let-in" />
+    );
+
+    it('says the host was told, and breaks the heading and the text where a phone does', () => {
+      render(letIn());
+      const heading = screen.getByRole('heading', { level: 1, name: 'Waiting for the host to let you in' });
+      expect(heading).toHaveTextContent(/^Waiting for the host to let you in$/);
+      expect(heading.querySelector('br')).toHaveClass('sm:hidden');
+      const text = screen.getByText(/^The host has been told you’re here\. Keep this tab open\.$/);
+      expect(text.querySelector('br')).toHaveClass('sm:hidden');
+    });
+
+    it('after 45 s, and not before, offers a message for the host, says so, and adds the quiet line', async () => {
+      vi.useFakeTimers();
+      render(<Announcer />);
+      const said = spoken();
+      const { container } = render(letIn());
+      expect(screen.queryByText(QUIET)).toBeNull();
+
+      act(() => vi.advanceTimersByTime(44_999));
+      expect(screen.queryByText('Still waiting?')).toBeNull();
+      expect(said()).toEqual([]);
+
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByText('Still waiting?')).toBeInTheDocument();
+      expect(screen.getByText('The host may not have seen your request.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy a message for the host' })).toHaveClass('min-h-10', 'bg-control');
+      expect(screen.getByText(QUIET)).toBeInTheDocument();
+      expect(said()).toEqual(['Still waiting? The host may not have seen your request.']);
+      vi.useRealTimers();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('copies the door message with the room link and no query, and says Copied', async () => {
+      vi.useFakeTimers();
+      window.history.replaceState({}, '', '/r/xyz-abcd-pqr/?producer=1');
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      try {
+        render(letIn());
+        act(() => vi.advanceTimersByTime(45_000));
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Copy a message for the host' }));
+        });
+        expect(writeText).toHaveBeenCalledWith(
+          `Hi, I’m Bo at the door of ${location.origin}/r/xyz-abcd-pqr/. Could you let me in?`
+        );
+        expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      } finally {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    });
+
+    it('says it could not copy when the browser refuses', async () => {
+      vi.useFakeTimers();
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+        configurable: true,
+      });
+      try {
+        render(letIn());
+        act(() => vi.advanceTimersByTime(45_000));
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Copy a message for the host' }));
+        });
+        expect(screen.getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
+      } finally {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    });
+
+    it('starts the 45 s again when a guest comes back to the door', () => {
+      vi.useFakeTimers();
+      const { rerender } = render(letIn());
+      act(() => vi.advanceTimersByTime(45_000));
+      expect(screen.getByText('Still waiting?')).toBeInTheDocument();
+      rerender(<WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={vi.fn()} title="Connecting…" />);
+      expect(screen.queryByText('Still waiting?')).toBeNull();
+      rerender(letIn());
+      expect(screen.queryByText('Still waiting?')).toBeNull();
+      act(() => vi.advanceTimersByTime(45_000));
+      expect(screen.getByText('Still waiting?')).toBeInTheDocument();
+    });
   });
 
   it('tells a host whose room has a waiting room that guests wait for them', () => {
@@ -36,7 +211,7 @@ describe('WaitingRoom', () => {
 
   it('keeps the guest’s sentence whatever the waiting room', () => {
     render(<WaitingRoom role="guest" localStream={null} localName="Guest" onLeave={vi.fn()} waitingRoom />);
-    expect(screen.getByText('Hang tight — the call starts as soon as the host arrives.')).toBeInTheDocument();
+    expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toBeInTheDocument();
     expect(screen.queryByText(/Guests wait here/)).toBeNull();
   });
 

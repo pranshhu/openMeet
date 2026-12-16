@@ -449,14 +449,19 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - `RoomView` switches on `state.phase` → Lobby / WaitingRoom (also for `connecting`, with a spinner
   and any connection warning, and for `peer-left`; while `state.door` is `'waiting'` it reads
   "Waiting for the host to let you in", without a spinner, in `connecting`, `waiting` and
-  `peer-left`; while it is `'passcode'` or `'wrong-passcode'` it reads "This room needs a
-  passcode" with `PasscodeForm` as the `extra`, in the same three phases) / CallStage, plus dark
+  `peer-left`, and after 45 s adds a Callout "Still waiting?" with **Copy a message for the host**
+  (`lib/host-message.ts`: a name and the room link, never a passcode); while it is `'passcode'` or
+  `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
+  three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
+  waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
+  taken from the link until the Room gives one) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
   with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
   `replaced` (4006: another tab/device took the host seat), `refused` (4008: the room is locked,
   "This room is locked" with Try again + Back to home; `refused` reads "The host didn’t let you
-  in", `busy` "Too many people are waiting" and `passcode` "Too many wrong passcodes"; a reason
+  in", `busy` "Too many people are waiting" and `passcode` "Too many wrong tries", with a key glyph,
+  **Copy a message for the host**, Try again and Leave; a reason
   other than these reads "You
   can’t join this room right now"), `removed` (4007: the host removed
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
@@ -1937,9 +1942,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   in `sync.json` shows it: align by waveform a clip that sits wrong by a second or more.
   A clock set between a guest's two estimates does not move the offset of that guest's
   camera file and WAV.
-- **A room's passcode is given at the door and shown nowhere.** The host cannot read it back: a
-  host who forgot it removes it and sets another. After 20 wrong tries everyone new, also someone
-  with the right passcode, reads "Too many wrong passcodes" for up to ten minutes; the host and
+- **A room's passcode is given at the door and shown nowhere else.** The host cannot read it back: a
+  host who forgot it removes it and sets another; the person at the door sees what they type only
+  after pressing Show. After 20 wrong tries everyone new, also someone
+  with the right passcode, reads "Too many wrong tries" for up to ten minutes; the host and
   the people in the call are not affected, and the host can remove the passcode to let people in
   at once. The invite link does not carry the passcode, so the host sends it separately. A person
   asked for the passcode during their own running capture (their id was forgotten) keeps the call
