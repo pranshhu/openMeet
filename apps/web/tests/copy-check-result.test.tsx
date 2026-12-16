@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { CopyCheckResult } from '@/components/CopyCheckResult';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { resultText, type Check } from '@/lib/preflight';
@@ -90,7 +90,7 @@ describe('CopyCheckResult', () => {
     vi.stubGlobal('navigator', { userAgent: 'test' });
     render(<CopyCheckResult checks={CHECKS} stream={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t copy.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t copy.');
   });
 
   it('says a later copy worked after one that did not', async () => {
@@ -103,6 +103,34 @@ describe('CopyCheckResult', () => {
     fireEvent.click(button);
     expect(await screen.findByRole('status')).toHaveTextContent('Result copied:');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // The invite buttons give a moment's feedback; this line says what the last copy did.
+  it('keeps saying what the last copy did until the next press', async () => {
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
+    render(<CopyCheckResult checks={CHECKS} stream={null} />);
+    const button = screen.getByRole('button', { name: 'Copy result' });
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t copy.');
+
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('Result copied:');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

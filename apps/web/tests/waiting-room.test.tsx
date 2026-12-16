@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { WaitingRoom } from '@/components/WaitingRoom';
 
 describe('WaitingRoom', () => {
@@ -18,16 +18,37 @@ describe('WaitingRoom', () => {
     expect(screen.getByText(/Hang tight — the call starts as soon as the host arrives\./i)).toBeInTheDocument();
   });
 
-  it('copyLink copies origin and pathname without query string', () => {
+  it('copyLink copies origin and pathname without query string', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     window.history.pushState({}, '', '/r/xyz-abcd-pqr/?producer=1');
 
     render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
     const copyBtn = screen.getByRole('button', { name: /copy invite link/i });
-    fireEvent.click(copyBtn);
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
 
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/xyz-abcd-pqr/`);
+    expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+  });
+
+  // A plain-http self-host has no clipboard, and a denied permission rejects:
+  // either way the button says what to do instead, and never "Link copied".
+  it.each([
+    ['there is no clipboard', undefined],
+    ['the browser refuses the write', { writeText: () => Promise.reject(new Error('denied')) }],
+  ])('says so when the invite link cannot be copied: %s', async (_why, clipboard) => {
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    try {
+      render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+
+      expect(await screen.findByRole('button', { name: 'Couldn’t copy — use the address bar' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 
   it('a camera turned off in the lobby shows the initial, and the mic can be muted while waiting', () => {

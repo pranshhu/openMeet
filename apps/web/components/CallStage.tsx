@@ -42,6 +42,7 @@ import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
 import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
 import { useTakeGuard } from '@/hooks/use-take-guard';
+import { useCopy } from '@/hooks/use-copy';
 import { downloadNamesFor } from '@/lib/file-names';
 import { isStagePeer } from '@/lib/stage-peers';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
@@ -389,7 +390,7 @@ export function CallStage({
     if (phase === 'recording') setMicDismissed((d) => (d.length ? [] : d));
   }, [phase]);
   const micNote = micWarning && !micDismissed.includes(micWarning) ? micWarning : null;
-  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
+  const inviteCopy = useCopy();
   const isTakeActive = phase === 'recording' || phase === 'finalizing';
   // A guest who is not recorded has nothing of its own to hold back.
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
@@ -400,15 +401,7 @@ export function CallStage({
   // that as soon as the first guest arrives. origin+pathname drops ?producer=1
   // and ?present=1, so this always invites a recorded guest.
   function copyInvite() {
-    const show = (result: 'copied' | 'failed') => {
-      setCopied(result);
-      setTimeout(() => setCopied(null), result === 'copied' ? 1500 : 4000);
-    };
-    // No clipboard (plain-http self-host) or permission denied: say so, so the
-    // click never does nothing.
-    const write = navigator.clipboard?.writeText(`${location.origin}${location.pathname}`);
-    if (!write) return show('failed');
-    write.then(() => show('copied'), () => show('failed'));
+    void inviteCopy.copy(`${location.origin}${location.pathname}`);
   }
 
   useEffect(() => {
@@ -944,10 +937,10 @@ export function CallStage({
             onClick={copyInvite}
             className="-my-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
           >
-            <Icon name={copied === 'copied' ? 'check' : 'copy'} size={16} />
-            {copied === 'copied'
+            <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={16} />
+            {inviteCopy.state === 'copied'
               ? 'Link copied'
-              : copied === 'failed'
+              : inviteCopy.state === 'failed'
                 ? 'Couldn’t copy — use the address bar'
                 : 'Copy invite link'}
           </button>
