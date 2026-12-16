@@ -1,0 +1,92 @@
+import { vi } from 'vitest';
+import { screen } from '@testing-library/react';
+
+export const baseProps = {
+  role: 'host' as const,
+  phase: 'in-call' as const,
+  localStream: null,
+  remoteStream: null,
+  remotePeers: [],
+  remoteScreenStream: null,
+  localScreenStream: null,
+  localName: 'Alice',
+  peerName: 'Bob',
+  screenSharing: false,
+  canRecord: true,
+  roomRecording: false,
+  recordBlocked: false,
+  messages: [],
+  peerPresence: null,
+  screenShareSupported: true,
+  backupUrl: null,
+  wavBackupUrl: null,
+  syncReportUrl: null,
+  recordingError: null,
+  recordUnavailableReason: null,
+  onToggleMic: vi.fn(),
+  onToggleCam: vi.fn(),
+  onRecord: vi.fn(),
+  onEnd: vi.fn(),
+  onLeave: vi.fn(),
+  onSendChat: vi.fn(),
+  slug: 'abc-defg-hij',
+  onMark: vi.fn(),
+  markerCount: 0,
+  chaptersUrl: null,
+  summary: null,
+  takes: [],
+  onNewTake: vi.fn(),
+  onDiscardTake: vi.fn(),
+  onOpenMediaBoard: vi.fn(() => null),
+  onToggleScreen: vi.fn(),
+  capabilities: {},
+};
+
+export const remoteMsg = (text: string, fromName?: string) => ({
+  from: 'guest' as const,
+  text,
+  ts: 1,
+  ...(fromName ? { fromName } : {}),
+});
+
+export const takeSummary = {
+  files: { host: 'host_1.mp4', guest: 'guest_1.mp4' },
+  fileList: [
+    { name: 'host_1.mp4', kind: 'video' as const },
+    { name: 'guest_1.mp4', kind: 'video' as const },
+  ],
+  audioMasters: { host: null },
+  screenFiles: [],
+  alignment: '',
+  backupNote: '',
+  integrity: { ok: true, text: 'Integrity verified' },
+  warnings: [],
+  markers: [],
+  commands: [],
+};
+const bob = Object.assign(new EventTarget(), { id: 'stream-bob' }) as unknown as MediaStream;
+export const doneProps = {
+  ...baseProps,
+  role: 'host' as const,
+  phase: 'done' as const,
+  summary: takeSummary,
+  takes: [{ take: 2, durationMs: 60_000, discarded: false }],
+  syncReportUrl: 'blob:sync',
+  backupUrl: 'blob:backup',
+  remoteStream: bob,
+  remotePeers: [{ peerId: 'p-bob', name: 'Bob', stream: bob }],
+};
+
+export const bobPeer = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' as const };
+export const patPeer = { peerId: 'p-pat', name: 'Pat', stream: null, role: 'producer' as const };
+export const fromPat = {
+  from: 'producer' as const,
+  text: 'two minutes',
+  ts: 1,
+  fromName: 'Pat',
+  fromPeerId: 'p-pat',
+  private: true,
+};
+
+export const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+export const logoImgs = () => Array.from(screen.getByTestId('stage-main').querySelectorAll('img'));
