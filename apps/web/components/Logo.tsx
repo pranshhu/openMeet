@@ -1,12 +1,26 @@
 'use client';
 
+/**
+ * With no `tone` the name and its red dot take the tokens of the scope they sit in (`.theme-dark` or
+ * `.theme-light`). A given `tone` keeps its fixed colours until the screen that draws it moves to a scope.
+ */
 export function Logo({
-  tone = 'dark',
+  tone,
   className = '',
 }: {
-  tone?: 'light' | 'dark';
-  className?: string;
+  tone?: 'light' | 'dark' | undefined;
+  className?: string | undefined;
 }) {
+  if (tone === undefined) {
+    return (
+      <span
+        className={`inline-flex items-center gap-2 whitespace-nowrap text-xl/6 font-semibold tracking-[-0.02em] text-fg ${className}`}
+      >
+        <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-rec" />
+        openMeet
+      </span>
+    );
+  }
   const isDark = tone === 'dark';
   return (
     <span
