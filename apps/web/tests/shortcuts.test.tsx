@@ -3,7 +3,9 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { CallStage } from '@/components/CallStage';
 import { ControlButton } from '@/components/ControlButton';
 import { Shortcuts } from '@/components/Shortcuts';
+import { Dialog } from '@/components/ui/Dialog';
 import { setSingleKeys, singleKeysOn } from '@/hooks/use-single-keys';
+import { axe } from './helpers/axe';
 
 const callProps = {
   role: 'host' as const,
@@ -181,6 +183,31 @@ describe('Shortcuts', () => {
     render(<Shortcuts />);
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
     expect(screen.getByText('Keyboard shortcuts').parentElement).toHaveAttribute('aria-live', 'off');
+  });
+
+  it('presses nothing while a dialog is open, a single key or a chord', async () => {
+    const onMic = vi.fn();
+    const onRecord = vi.fn();
+    const { container } = render(
+      <>
+        <Shortcuts />
+        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onMic} />
+        <button type="button" aria-keyshortcuts="Alt+R" onClick={onRecord}>
+          Start recording
+        </button>
+        <Dialog title="Delete this backup?" onClose={vi.fn()}>
+          <button type="button" data-autofocus>
+            Cancel
+          </button>
+        </Dialog>
+      </>
+    );
+    // Left to the browser, which hands it to the dialog.
+    expect(press('a')).toBe(true);
+    expect(press('r', { altKey: true, keyCode: 82 })).toBe(true);
+    expect(onMic).not.toHaveBeenCalled();
+    expect(onRecord).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

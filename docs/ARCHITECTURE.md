@@ -472,8 +472,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` for `waiting`, `connecting` and `peer-left` too, drawn as `in-call`, so
   Record, the countdown, the teleprompter and the media board are there with nobody else in
   the room. The hook's phase is not changed by it.
-  `Lobby` uses a `handedOffRef` so unmount doesn't stop the MediaStream handed to `useRoom`
-  (ownership transfer — load-bearing).
+  `Lobby` keeps the hand-off, and the capture lives in `useLobbyCapture` (`hooks/use-lobby-capture.ts`),
+  which runs in `Lobby` above every early return and opens nothing for a producer or a Present only
+  device. Its `handedOffRef`, which the hand-off sets, keeps unmount from stopping the MediaStream
+  handed to `useRoom` (ownership transfer — load-bearing).
   A capture that `reacquire` was still opening when the stream was handed over is stopped as
   it arrives and the handed-over stream is left alone, and Join hands over the capture the
   `MediaManager` holds at that moment, so the call never gets a stream the lobby stops and no
@@ -535,7 +537,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   to folder and Delete; both are disabled while a save runs, and a save that left something out
   says so in an alert and keeps the row.
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** in the
-  lobby builds it) renders the same `Lobby` with `checkOnly`: preview, pickers and readiness
+  lobby builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
   panel, with the join form hidden and the backup and unsaved-recording lists left out, so a
   guest can test a device ahead of the call. It never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
@@ -573,7 +575,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   cell added later plays with sound. A guest the host set as not recorded (`notRecorded` exactly
   `true`) is left out, and so is a screen they present. With no cell it reads "Waiting for someone
   to join".
-  `?solo=1` (`isSoloLink`) renders the same `Lobby` with `checkOnly` and `solo`, so a guest
+  `?solo=1` (`isSoloLink`) renders `Lobby` with `checkOnly` and `solo`, which draws `SoloLobby`, so a guest
   records themselves alone: the heading reads "Record on your own", the lobby draws no
   `RecordingDisclosure`, no recording notice and no **Audio channels** picker, and nothing joins
   the room and no socket opens beyond the room lookup. `SoloTake`, drawn in the join panel, owns
