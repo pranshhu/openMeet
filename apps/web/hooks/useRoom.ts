@@ -1096,6 +1096,8 @@ export function useRoom(slug: string) {
       wavBackup.start();
     }
     recordingRef.current = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
+    // Until the channel opens, this tab's Backup is the take's only copy; End & save sets it again by its rule.
+    setState((s) => ({ ...s, heldInTab: true }));
 
     try {
       // Chrome never negotiates a DataChannel created before this

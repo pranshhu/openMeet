@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
 import { PeerConnection } from '@/lib/peer';
+import { endGuestRecording } from '@/hooks/recording-controller';
 import { fakeChannel, flush } from './backup-fakes';
 import type { FakeChannel } from './backup-fakes';
 
@@ -19,6 +20,8 @@ let cameraPartInMemory = false;
 let wavRecorder: { stop: () => Promise<Blob | null>; wholeOnDisk: boolean } | undefined;
 /** What the recorder hands over when the take's ending threw before it could. */
 let held: Blob | null = null;
+/** Whether the connection to the host is up. Down, the guest's recording channel never opens. */
+let hostConnected = true;
 
 vi.mock('@/lib/api', () => ({
   getTurnCred: vi.fn().mockResolvedValue({ iceServers: [] }),
@@ -63,10 +66,12 @@ vi.mock('@/lib/peer', () => ({
     addTransceiver: vi.fn(),
     restartIce: vi.fn(),
     addTrack: vi.fn(),
-    connectionState: 'connected',
+    get connectionState() {
+      return hostConnected ? 'connected' : 'disconnected';
+    },
     rawConnection: null,
     setPeerCount: vi.fn(),
-    whenConnected: vi.fn().mockResolvedValue(undefined),
+    whenConnected: vi.fn(() => (hostConnected ? Promise.resolve() : new Promise(() => {}))),
     createRecordingChannel: vi.fn().mockReturnValue({
       readyState: 'open',
       addEventListener: vi.fn(),
@@ -89,8 +94,14 @@ vi.mock('@/lib/backup-recorder', async () => {
     ...actual,
     BackupRecorder: vi.fn().mockImplementation(() => ({
       start: vi.fn(),
-      stop: vi.fn().mockResolvedValue(null),
+      stop: vi.fn(async () => held),
       markFinalized: vi.fn().mockResolvedValue(undefined),
+      get wroteToDisk() {
+        return cameraOnDisk;
+      },
+      get wholeOnDisk() {
+        return cameraOnDisk && !cameraPartInMemory;
+      },
     })),
   };
 });
@@ -162,8 +173,8 @@ async function hostStops(recordingId: string) {
   });
 }
 
-/** A guest in a take the host started: joined, told its role, and recording. */
-async function recordingGuest() {
+/** A guest in a take the host started: joined, told its role, and capturing. */
+async function guestInTake() {
   const { result } = renderHook(() => useRoom(ROOM));
   const audio = { id: 'a1', kind: 'audio', enabled: true } as unknown as MediaStreamTrack;
   const video = { id: 'v1', kind: 'video', enabled: true } as unknown as MediaStreamTrack;
@@ -186,6 +197,12 @@ async function recordingGuest() {
     });
   });
   await hostStarts('rec-host-1');
+  return result;
+}
+
+/** A guest in a take the host started, whose recording channel opened. */
+async function recordingGuest() {
+  const result = await guestInTake();
   expect(result.current.state.phase).toBe('recording');
   return result;
 }
@@ -198,6 +215,7 @@ describe('a guest whose take did not all reach the host', () => {
     cameraPartInMemory = false;
     wavRecorder = undefined;
     held = null;
+    hostConnected = true;
     ended = { drained: true, backup: null };
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
     globalThis.URL.revokeObjectURL = vi.fn();
@@ -484,6 +502,31 @@ describe('a guest whose take did not all reach the host', () => {
 
     expect(result.current.state.recordingError).toContain('Sending your recording didn’t finish');
     expect(result.current.state.heldInTab).toBe(false);
+  });
+
+  // The connection dropped before Record: only the Backup in this tab holds the take.
+  it('holds its Backup in this tab while its recording channel waits for the connection', async () => {
+    hostConnected = false;
+    const result = await guestInTake();
+
+    expect(result.current.state.phase).not.toBe('recording');
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('offers its Backup to the host, and is not told the take reached it, when its recording channel never opened', async () => {
+    hostConnected = false;
+    held = backupFile(CAMERA);
+    cameraPartInMemory = true;
+    const actual = await vi.importActual<typeof import('@/hooks/recording-controller')>('@/hooks/recording-controller');
+    vi.mocked(endGuestRecording).mockImplementationOnce(actual.endGuestRecording);
+    const result = await guestInTake();
+    await hostStops('rec-host-1');
+
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.drained).toBe(false);
+    expect(result.current.state.backupQueued).toBe(true);
+    expect(result.current.state.backupTransfers.map((t) => [t.id, t.status])).toEqual([[CAMERA, 'offered']]);
+    expect(result.current.state.heldInTab).toBe(true);
   });
 
   it('offers nothing when the guest leaves during the take', async () => {
