@@ -17,11 +17,15 @@ export function Dialog({
   title,
   onClose,
   role,
+  dismissible,
+  width,
   children,
 }: {
   title: string;
   onClose: (returnValue: string) => void;
   role?: 'alertdialog' | undefined;
+  dismissible?: boolean | undefined;
+  width?: number | undefined;
   children: ReactNode;
 }): ReactNode {
   const ref = useRef<HTMLDialogElement>(null);
@@ -33,6 +37,11 @@ export function Dialog({
     if (!dialog.open) dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
   }, []);
+  const heading = (
+    <h1 id={titleId} className="text-xl/7 font-semibold tracking-[-0.006em] text-fg">
+      {title}
+    </h1>
+  );
   return (
     <dialog
       ref={ref}
@@ -44,11 +53,19 @@ export function Dialog({
         e.currentTarget.returnValue = '';
         onClose(value);
       }}
-      className="theme-dark m-auto w-110 max-w-[calc(100%-2rem)] flex-col gap-4 rounded-2xl border border-hairline bg-float p-6 text-fg shadow-elev open:flex"
+      style={width ? { width } : undefined}
+      className={`theme-dark m-auto ${width ? '' : 'w-110 '}max-w-[calc(100%-2rem)] flex-col gap-4 rounded-2xl border border-hairline bg-float p-6 text-fg shadow-elev open:flex`}
     >
-      <h1 id={titleId} className="text-xl/7 font-semibold tracking-[-0.006em] text-fg">
-        {title}
-      </h1>
+      {dismissible ? (
+        <div className="flex items-center justify-between gap-4">
+          {heading}
+          <Button kind="ghost" size="sm" onClick={() => ref.current?.close('close')}>
+            Close
+          </Button>
+        </div>
+      ) : (
+        heading
+      )}
       {children}
     </dialog>
   );

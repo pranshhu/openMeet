@@ -871,7 +871,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   microphone, **V** camera, **C** chat, **T** teleprompter), so a button that is disabled or not on
   screen has no key; one that is in the document but not displayed is skipped (`checkVisibility`). A
   held key, and a letter pressed with Shift, Ctrl or Cmd, is left alone. The **?** button (from `sm`
-  up) and the **?** key open the list. **M** (marker) keeps its own handler in `CallStage` and
+  up) and the **?** key open the list, a modal `Dialog` ("Keyboard shortcuts", with a **Close**
+  button): 640 px and two columns ("In the call", "For the host") for the host, 480 px and one
+  column, with the two marker keys, for everyone else. While it is open the page behind it is
+  inert and A, V, C, T, Alt+R and Alt+S press nothing (`modalOpen()`), and **?** closes it again. While another modal is open
+  (a confirm), **?** opens nothing, so the list never stacks on it. A Take starting
+  (`StatusBar` passes `recording`) closes the list, so the line that says recording started is
+  seen and spoken. **M** (marker) keeps its own handler in `CallStage` and
   **N** (marker with a note) its own in `useMarkerNote`; both are only listed.
   **Alt+R** is carried by Record and **Alt+S** by the host's End & save: two chords, so
   the key that starts a take can never end one, each under whatever keeps its button off or away.
@@ -882,17 +888,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   types letters. `hooks/use-single-keys.ts` keeps one choice per browser in `localStorage` as
   `om_single_keys`: `'0'` is off, and anything else, nothing stored or a storage that refuses is on.
   Each of the three listeners (`Shortcuts`, the **M** effect in `CallStage`, `useMarkerNote`) asks
-  `singleKeysOn()` as a key arrives, so a change is in force for the next key. Escape closes the
-  list and, when the keyboard was in it, hands focus back to the **?** button. The list holds the
-  tick box (`useSingleKeys`, `setSingleKeys`), and `Lobby` has the same box last in the panel of
+  `singleKeysOn()` as a key arrives, so a change is in force for the next key. Escape, the focus
+  trap and handing focus back to the **?** button are the native dialog's. The list holds the
+  switch (`useSingleKeys`, `setSingleKeys`) with a hint that says what it does on and off, and
+  `Lobby` has its own box last in the panel of
   each of its three screens, because the **?** button is not shown below 640 px (the check
   page, `checkOnly`, joins no call and leaves the box out). While the keys
   are off, `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the
-  tooltip, the two marker buttons drop the key from their names, and the list dims its single-key
-  rows and says they are off. Alt+R and Alt+S are chords and stay on. The four slide keys
+  tooltip, the two marker buttons drop the key from their names, and the list's hint says they are
+  off. Alt+R and Alt+S are chords and stay on. The four slide keys
   (**Right** and **Page Down**, **Left** and **Page Up**) are `SlideControls`' own listener and
-  are only listed in `ROWS`, as one row; they are not single letters, so they stay on while the
-  single keys are off.
+  are only listed, as one row whose key caps (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow";
+  they are not single letters, so they stay on while the single keys are off.
 - **`components/Rundown.tsx`** — the host's running order for a show. **Show rundown** in the
   control bar (`hasRundown`: only for a host who can record, a present-only one included)
   shows a strip between the stage and the bar, where the Levels strip goes. Outside a take

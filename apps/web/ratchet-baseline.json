@@ -28,7 +28,7 @@
   "components/Rundown.tsx": [7, 3],
   "components/SendFile.tsx": [3, 0],
   "components/SessionSummary.tsx": [17, 6],
-  "components/Shortcuts.tsx": [3, 2],
+  "components/Shortcuts.tsx": [1, 1],
   "components/ShowLook.tsx": [12, 1],
   "components/SlideControls.tsx": [3, 1],
   "components/SoloTake.tsx": [14, 0],
