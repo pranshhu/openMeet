@@ -1,0 +1,218 @@
+'use client';
+
+import { useState } from 'react';
+import type { BrowserNote, Listening, Role } from '@openmeet/protocol';
+import type { StageFeed } from '@/components/Stage';
+import { PresenceBadge } from '@/components/PresenceBadge';
+import { ReactionBadge } from '@/components/ReactionBadge';
+import type { RemotePeer } from '@/hooks/useRoom';
+import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
+import { LISTENING_TAG } from '@/lib/listening';
+import { joinedTitle } from '@/lib/name-tag';
+import { OWN_REACTION, type ShownReactions } from '@/lib/reactions';
+import { screenLabelOf, type RemoteScreen } from '@/lib/remote-screens';
+import { isStagePeer } from '@/lib/stage-peers';
+
+type Capabilities = Record<string, { mp4: boolean; wav: boolean; note?: BrowserNote; listening?: Listening }>;
+
+/**
+ * Why a remote participant won't be fully captured, or null if they will be.
+ * Shown only to the host, next to that participant's name tag, BEFORE Record
+ * is pressed, not at playback.
+ */
+function capabilityNote(cap: { mp4: boolean; wav: boolean; note?: BrowserNote; listening?: Listening } | undefined): string | null {
+  if (!cap) return null;
+  const parts: string[] = [];
+  if (!cap.mp4) parts.push("won't be recorded (browser can't record MP4)");
+  if (cap.note) parts.push(BROWSER_NOTE_TEXT[cap.note]);
+  if (!cap.wav) parts.push('no WAV master');
+  if (cap.listening) parts.push(LISTENING_TAG[cap.listening]);
+  return parts.length > 0 ? parts.join('; ') : null;
+}
+
+function nameWithCapability(
+  name: string,
+  peerId: string | undefined,
+  isHost: boolean,
+  capabilities: Capabilities
+): string {
+  if (!isHost || !peerId) return name;
+  const note = capabilityNote(capabilities[peerId]);
+  return note ? `${name} — ${note}` : name;
+}
+
+export interface StageFeedsInput {
+  role: Role | null;
+  companion: boolean | undefined;
+  isHost: boolean;
+  peerFallback: string;
+  localStream: MediaStream | null;
+  localName: string;
+  camOn: boolean;
+  rearCameraEndsFace: boolean;
+  currentFacingMode: string | undefined;
+  handRaised: boolean;
+  reactions: ShownReactions | undefined;
+  remoteStream: MediaStream | null;
+  remotePeers: RemotePeer[];
+  peerName: string | null | undefined;
+  peerPresence: { micOn: boolean; camOn: boolean; screenSharing: boolean } | null | undefined;
+  capabilities: Capabilities;
+  incomingVideoOff: boolean;
+  remoteScreens: RemoteScreen[] | undefined;
+  remoteScreenStream: MediaStream | null;
+  localScreenStream: MediaStream | null;
+  presentingRearCamera: boolean;
+}
+
+export interface StageFeeds {
+  local: StageFeed;
+  remote: StageFeed | null;
+  others: StageFeed[];
+  otherScreens: { stream: MediaStream; label: string; muted: boolean }[];
+  screenLabel: string;
+  stagePeers: RemotePeer[];
+  raisedNames: string[];
+  volumes: ReadonlyMap<string, number>;
+  onVolume(peerId: string, volume: number): void;
+  turnedDown: boolean;
+}
+
+export function useStageFeeds({
+  role,
+  companion,
+  isHost,
+  peerFallback,
+  localStream,
+  localName,
+  camOn,
+  rearCameraEndsFace,
+  currentFacingMode,
+  handRaised,
+  reactions,
+  remoteStream,
+  remotePeers,
+  peerName,
+  peerPresence,
+  capabilities,
+  incomingVideoOff,
+  remoteScreens,
+  remoteScreenStream,
+  localScreenStream,
+  presentingRearCamera,
+}: StageFeedsInput): StageFeeds {
+  // A reaction is drawn on its sender's tile. Keyed by the time it was taken,
+  // so a second one from the same person is a new element and shows again.
+  const reactionOn = (key: string | undefined) => {
+    const r = key === undefined ? undefined : reactions?.get(key);
+    return r ? <ReactionBadge key={r.at} reaction={r.reaction} at={r.at} /> : null;
+  };
+
+  const local: StageFeed = {
+    stream: localStream,
+    name: localName ? `${localName} (You)` : 'You',
+    ...(joinedTitle() ? { title: joinedTitle() } : {}),
+    muted: true,
+    camOff: !camOn || rearCameraEndsFace,
+    // A self-view reads mirrored, as in the lobby; a rear camera shows the world.
+    mirror: currentFacingMode !== 'environment',
+    // The mark the others see on this tile, so a raised hand is not forgotten,
+    // and this person's own reaction, so they see that it went out.
+    presence: (
+      <>
+        {handRaised && <PresenceBadge micOn camOn screenSharing={false} handRaised />}
+        {reactionOn(OWN_REACTION)}
+      </>
+    ),
+  };
+  const stagePeers = remotePeers.filter(isStagePeer);
+  // Who has a hand raised, in tile order. Only people with a tile: a mark
+  // nobody can see is not read out either.
+  const raisedNames = stagePeers.filter((p) => p.presence?.handRaised).map((p) => p.name || 'A guest');
+  // Levels: how loud this tab plays each other person, 0 to 1 by peerId. The
+  // value goes to that person's <video> elements only, so nobody else hears
+  // it and no recorder, backup or call-audio copy reads it.
+  const [volumes, setVolumes] = useState<Map<string, number>>(() => new Map());
+  const volumeOf = (peerId: string | undefined) => volumes.get(peerId ?? '') ?? 1;
+  // Said on the button, because the panel is usually hidden: a person turned
+  // down and forgotten looks like a dead microphone.
+  const turnedDown = stagePeers.some((p) => volumeOf(p.peerId) !== 1);
+  const firstRemote = stagePeers[0];
+  const firstRemotePresence = firstRemote?.presence ?? peerPresence ?? null;
+  // With one other person the stage stays on this camera until theirs arrives.
+  // With more, everyone listed has a tile, the first one too: their initial
+  // until their own camera arrives.
+  const remote: StageFeed | null = stagePeers.length > 0 && (remoteStream || stagePeers.length > 1)
+    ? {
+        stream: remoteStream,
+        volume: volumeOf(firstRemote?.peerId),
+        name: nameWithCapability(firstRemote?.name ?? peerName ?? peerFallback, firstRemote?.peerId, isHost, capabilities),
+        ...(firstRemote?.title ? { title: firstRemote.title } : {}),
+        muted: companion ? true : false,
+        camOff: incomingVideoOff || firstRemote?.audioOnly === true || (firstRemotePresence ? !firstRemotePresence.camOn : false),
+        presence: (
+          <>
+            {firstRemotePresence && <PresenceBadge {...firstRemotePresence} />}
+            {reactionOn(firstRemote?.peerId)}
+          </>
+        ),
+      }
+    : null;
+
+  const others = stagePeers.slice(1).map((r) => {
+    const presence = r.presence;
+    return {
+      stream: r.stream,
+      volume: volumeOf(r.peerId),
+      name: nameWithCapability(r.name ?? 'Guest', r.peerId, isHost, capabilities),
+      ...(r.title ? { title: r.title } : {}),
+      muted: companion ? true : false,
+      camOff: incomingVideoOff || r.audioOnly === true || (presence ? !presence.camOn : !r.stream),
+      presence: (
+        <>
+          {presence && <PresenceBadge {...presence} />}
+          {reactionOn(r.peerId)}
+        </>
+      ),
+    };
+  });
+  const otherScreens = [
+    ...(remoteScreens ?? []).slice(1).map((r) => {
+      const peer = remotePeers.find((p) => p.peerId === r.peerId);
+      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion };
+    }),
+    ...(remoteScreenStream && localScreenStream
+      ? [
+          {
+            stream: localScreenStream,
+            label: presentingRearCamera ? 'Your rear camera' : 'What you’re presenting',
+            muted: true,
+          },
+        ]
+      : []),
+  ];
+  const screenLabel = (() => {
+    if (!remoteScreenStream) return presentingRearCamera ? 'Your rear camera' : 'What you’re presenting';
+    const shownPeer = remotePeers.find((r) => r.peerId === remoteScreens?.[0]?.peerId);
+    if (shownPeer) return screenLabelOf(shownPeer);
+    const sharingPeer =
+      remotePeers.find((r) => r.presence?.screenSharing) ??
+      remotePeers.find((r) => r.companion);
+    if (sharingPeer) return screenLabelOf(sharingPeer);
+    const name = peerName ?? remotePeers[0]?.name ?? (role === 'host' ? 'Guest' : 'Host');
+    return `${name}'s screen`;
+  })();
+
+  return {
+    local,
+    remote,
+    others,
+    otherScreens,
+    screenLabel,
+    stagePeers,
+    raisedNames,
+    volumes,
+    onVolume: (peerId, v) => setVolumes((m) => new Map(m).set(peerId, v)),
+    turnedDown,
+  };
+}

@@ -556,7 +556,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   in every phase except the ending ones (`not-found`, `full`, `replaced`, `removed`, `refused`,
   `error`, `left`), which keep their `StatusScreen`. `CleanView` is one `<video>` on black with no
   name tag and no controls; `findViewed` picks the person from `remotePeers`, and when their camera
-  is off (`viewCamOff`, the rule `CallStage` uses) their initial is drawn and the sound plays on. The
+  is off (`viewCamOff`, the rule `useStageFeeds` uses) their initial is drawn and the sound plays on. The
   person is named by role (the host) or by display name (a guest) because a peer id changes on every
   socket and a client id is never shared. A guest is never found by name when they are the host, a
   producer or a Present-only device. A browser that refuses sound to a page nobody clicked
@@ -688,7 +688,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   Switching the mode starts the readings over, and while it is on only lost audio counts.
   The camera menu's **Stop incoming video** (`useRoom().setIncomingVideoOff`,
   `state.incomingVideoOff`) is the other mode a tab keeps for itself: every connection stops
-  taking the other side's video, and `CallStage` shows the other people as initials (`camOff`)
+  taking the other side's video, and `useStageFeeds` shows the other people as initials (`camOff`)
   while it is on. The call's sound, what this tab sends and every recorder are left alone.
   While it is on a row above the stage says so with **Show video**, and `Stage` (`onShowVideo`)
   lays a note with the same button over a screen someone else presents: over the tile, not in
@@ -740,7 +740,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `hooks/` or `lib/` that records reads a media element, so no file depends on the choice.
 - **`components/LevelsPanel.tsx`** — **Levels** in the control bar (not on a present-only device,
   which plays nobody) opens a strip between the stage and the bar with a fader for each person
-  who has a tile. `CallStage` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
+  who has a tile. `useStageFeeds` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
   that person's `StageFeed.volume`; `VideoTile` sets it as the `volume` of its `<video>`. It is
   this tab's playback only: nothing is sent, and no recorder, backup or call-audio copy reads a
   tile's element. While someone is below full volume the button carries a dot.
@@ -748,20 +748,20 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   panel is on screen one `AudioContext` of its own holds a `MediaStreamAudioSourceNode` and an
   `AnalyserNode` per stream, connected to nothing else, and a 100 ms timer writes each bar
   straight to the DOM. Hiding the panel closes the context.
-- **Raise hand** — a button in the call's control bar (`CallStage`; not for a producer or a
+- **Raise hand** — a button in the call's control bar (`bar/MoreMenu`; not for a producer or a
   present-only device, which have no tile; below the `sm` width, where a phone's bar is full
   while a take runs, it is shown only while the hand is up, so that a hand can always be
   lowered). `useRoom().setHandRaised` keeps the choice in a ref and in
   `state.handRaised` and sends it with `presence` as `handRaised: true`; the field is left
   out while the hand is down. Presence is sent again to everyone who joins and after a
   reconnect, so a late joiner sees a hand that is already up. `PresenceBadge` draws the
-  mark on that person's tile, first and in the accent colour, and `CallStage` gives the
+  mark on that person's tile, first and in the accent colour, and `useStageFeeds` gives the
   person's own tile the same mark. The names of the people who have a tile and a raised
   hand are put in the status bar's live region for screen readers ("Hand raised: …").
   Nothing of it reaches a recorder, a file or the crash copy.
 - **Name tag title** — the text from the lobby's title field. `Lobby` hands it to
   `chooseTitle` (`lib/name-tag.ts`, held in a module value like `lib/listening.ts` and typed
-  per visit, kept nowhere); `joinedTitle()` gives `CallStage` the text for the person's own
+  per visit, kept nowhere); `joinedTitle()` gives `useStageFeeds` the text for the person's own
   tile, and `titleField()` is spread into the `presence` that `sendPresence` sends, so it
   goes again to everyone who joins and after a reconnect. A page keeps what it receives on
   that person's `RemotePeer.title`, read through `titleFrom` by `applyRemotePeerPresence` on
@@ -769,7 +769,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `titleFrom` turns each run of control characters and line breaks into one space, so a
   title is one line, and a title with no visible character (only zero-width or direction
   marks, say) is not a title.
-  `CallStage` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
+  `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
   tag, smaller and dimmer, and the tile is a CSS container: below 224 px wide (the corner
   picture, a phone's floating picture, the narrow side column) the line is hidden by a
@@ -798,7 +798,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
   markup.
 - **Send my recording later** — a ticked item in a guest's camera menu, under **Stop
-  incoming video** (`CallStage`; not for the host, whose files are written directly, and
+  incoming video** (`bar/DeviceKeys`; not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
   nothing of their own to hold back). It calls `useRoom().setSendLater`; while
   `state.sendLater` is on a `role="status"` row above the stage says that the recording
@@ -900,7 +900,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   following one. Starting a segment calls `onMark` with its name, the entry the marker button
   uses, so a segment has no path of its own: it is a chapter marker in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy. Nothing starts by itself when a take
-  does. `CallStage` keeps the component mounted while the strip is hidden, so the place in
+  does. `ControlBar` keeps the component mounted while the strip is hidden, so the place in
   the show survives hiding it; the place is dropped when the take ends.
   A line may end in a planned length in minutes and seconds (`Interview 20:00`), which
   `parseRundown` takes off the name, so the marker carries the name alone and the length is
@@ -965,7 +965,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   At each opening the panel asks `getRoom` for the room's `expires_at`, takes it as no later
   than `ROOM_TTL_MS` from now, and says it. A session whose hour would end after it gets a
   line saying so and no link, and so does an answer that is not a time.
-- **Pause** — the host's button beside End & save while a take records (`CallStage`). It
+- **Pause** — the host's button beside End & save while a take records (`bar/RecordKeys`). It
   is End & save by another name: it calls the same `onEnd`, so the take is closed, checked
   and saved, every guest is stopped by `recording-stop` and the Room's `recording` flag is
   cleared. `CallStage` keeps one flag (`paused`) from that press until a take records
@@ -1071,7 +1071,7 @@ or a present-only device is not given it. When the camera backup has no director
 storage the take is streamed, the choice is taken back and the recording banner says why.
 `recordWithCountdown` is the Record click: it
 asks for the folder when the session has none, counts `RECORD_COUNTDOWN_S` seconds (`CallStage`
-draws `RecordingCountdown` over the stage and keeps Record disabled), then calls `startRecording`.
+draws `RecordingCountdown` over the stage and `bar/RecordKeys` keeps Record disabled), then calls `startRecording`.
 A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
@@ -1125,7 +1125,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   off the same way, kept off in every later offer and answer, and left off when
   `setIncomingVideoOff(false)` takes the other video again. The stream still goes to
   `onRemoteStream`, so the sound plays; a video on another stream id is a shared screen and is
-  received as usual. `CallStage` draws that person as an initial whatever their presence says.
+  received as usual. `useStageFeeds` draws that person as an initial whatever their presence says.
 - `lib/ice.ts`: stub detection `username==='stub' && credential==='stub'` (or no credentials) →
   bare STUN entry. If `getTurnCred` itself fails, `join` falls back to that same STUN stub.
 - Chat: `sendChat(text, to?)` sends the line on the connections, not on the socket: to everyone,
@@ -1426,7 +1426,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   connections in `told` that the room still lists, and `saveRecoveredTake` writes the
   list alone (`crashCopyNotice`).
 - `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
-- `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, which draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
+- `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
   (asked for once a session by `useRoom.recordWithCountdown`, before the countdown; it asks itself
   only when handed none; later takes reuse it and get a `_take<n>` suffix) and opens
@@ -1756,7 +1756,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   wrapped, and its stable stream holds the audio track alone: the video generator is left out,
   because a video track that never carries a frame would keep the other side's player silent.
   That person has no camera for the whole call, so `switchCamera` opens nothing while the
-  stream has no video track and `CallStage` disables their camera button (`noCamera`).
+  stream has no video track and `bar/DeviceKeys` disables their camera button (`noCamera`).
   - Video is a persistent `MediaStreamTrackGenerator({ kind: 'video' })` fed via `MediaStreamTrackProcessor`;
     switching cameras cancels the old reader and pumps frames from the new camera without changing the stable
     video track ID or interrupting the recorder (with `avc3` carrying updated SPS/PPS across resolution changes).
