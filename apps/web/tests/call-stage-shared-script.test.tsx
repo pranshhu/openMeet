@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 
-// The starting props of tests/call-stage.test.tsx: a host in a call, nothing recording.
+// The starting props of tests/helpers/call-stage.ts: a host in a call, nothing recording.
 const baseProps = {
   role: 'host' as const,
   phase: 'in-call' as const,
