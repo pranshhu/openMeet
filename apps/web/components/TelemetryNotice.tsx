@@ -1,4 +1,4 @@
-const DATA_MAP_URL = 'https://github.com/pranshhu/openMeet/blob/main/docs/privacy/data-map.md';
+export const DATA_MAP_URL = 'https://github.com/pranshhu/openMeet/blob/main/docs/privacy/data-map.md';
 
 /**
  * Tells visitors what this build reports, if anything. The keys are inlined at

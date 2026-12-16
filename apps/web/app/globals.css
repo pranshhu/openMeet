@@ -1,4 +1,42 @@
+/* Above the Tailwind import, or Tailwind's own order line wins and `ds` has no place in it. */
+@layer theme, base, ds, components, utilities;
 @import "tailwindcss";
+
+/* The roles as Tailwind colours (bg-surface, text-fg, border-hairline). `inline` makes a utility read the role of
+   the scope its element sits in, not one resolved on :root. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-control: var(--control);
+  --color-hover: var(--hover);
+  --color-hairline: var(--hairline);
+  --color-edge: var(--edge);
+  --color-float: var(--float);
+  --color-gap: var(--gap);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-link: var(--c-link);
+  --color-ring: var(--ring);
+  --color-rec: var(--c-rec);
+  --color-rec-fill: var(--c-rec-fill);
+  --color-rec-tint: var(--c-rec-tint);
+  --color-rec-line: var(--c-rec-line);
+  --color-warn: var(--c-warn);
+  --color-warn-tint: var(--c-warn-tint);
+  --color-warn-line: var(--c-warn-line);
+  --color-ok: var(--c-ok);
+  --color-ok-tint: var(--c-ok-tint);
+  --color-ok-line: var(--c-ok-line);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-line: var(--primary-line);
+  --color-on-fill: var(--on-fill);
+  --color-scrim: var(--scrim);
+  --color-scrim-strong: var(--scrim-strong);
+  --shadow-elev: var(--elev);
+}
 
 :root {
   --font-sans: var(--font-roboto), "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -19,6 +57,93 @@
   --line: #e1e5ea;
   --cell: #e3e9f2;
   --cell-hover: #c9daf8;
+}
+
+/* The design system's palette, raw: a screen reads the roles a scope sets below, not these. The legacy palette
+   above owns --ink, --ink-2 and --line, so the design system's are --desk-ink, --desk-ink-2 and --desk-line. */
+:root {
+  --stage-0: #0F1012; --stage-1: #17181B; --stage-2: #212327; --stage-3: #2C2F34;
+  --stage-line: #2F3237;
+  --stage-edge: #6A707A;
+  --text-1: #F3F4F6; --text-2: #B4B9C1; --text-3: #8A9099;
+  --rec: #FF453A;
+  --rec-fill: #D63A31;
+  --rec-tint: rgba(255, 69, 58, .14); --rec-line: rgba(255, 69, 58, .4);
+  --warn: #FFB340; --warn-tint: rgba(255, 179, 64, .14); --warn-line: rgba(255, 179, 64, .4);
+  --ok: #32D17A; --ok-tint: rgba(50, 209, 122, .14); --ok-line: rgba(50, 209, 122, .4);
+  --link: #7CB4FF;
+  --scrim: rgba(0, 0, 0, .6);
+  --scrim-strong: rgba(15, 16, 18, .92);
+  --white: #FFFFFF;
+
+  --paper: #FFFFFF; --paper-2: #F5F6F8; --desk-line: #E4E6EA;
+  --edge-desk: #868C95;
+  --desk-ink: #111214; --desk-ink-2: #4A5059; --ink-3: #6B717A;
+  --link-desk: #1F5FD6;
+  --rec-desk: #D7261E; --rec-desk-bg: #FCEEED;
+  --warn-desk: #8A5A00; --warn-desk-bg: #FFF4DB;
+  --ok-desk: #137A3A; --ok-desk-bg: #E7F6EC;
+
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, .5);
+
+  /* Type scale in rem, so it follows the browser's font size. */
+  --fs-12: 0.75rem; --fs-14: 0.875rem; --fs-16: 1rem; --fs-20: 1.25rem; --fs-28: 1.75rem; --fs-56: 3.5rem;
+  --lh-12: 1rem; --lh-14: 1.25rem; --lh-16: 1.5rem; --lh-20: 1.75rem; --lh-28: 2.25rem; --lh-56: 3.75rem;
+}
+
+/* Under components and utilities, so a class on an element beats what a scope sets. */
+@layer ds {
+  /* A screen joins a scope on the outermost element of its own component, never on <html> or <body>: one <html>
+     serves both the light and the dark screens. */
+  .theme-dark {
+    --bg: var(--stage-0); --surface: var(--stage-1); --control: var(--stage-2); --hover: var(--stage-3);
+    --hairline: var(--stage-line); --edge: var(--stage-edge); --float: var(--stage-2); --gap: var(--stage-0);
+    --fg: var(--text-1); --fg-2: var(--text-2); --fg-3: var(--text-3);
+    --c-link: var(--link); --ring: var(--link);
+    --c-rec: var(--rec); --c-rec-fill: var(--rec-fill); --c-rec-tint: var(--rec-tint); --c-rec-line: var(--rec-line);
+    --c-warn: var(--warn); --c-warn-tint: var(--warn-tint); --c-warn-line: var(--warn-line);
+    --c-ok: var(--ok); --c-ok-tint: var(--ok-tint); --c-ok-line: var(--ok-line);
+    --primary: var(--white); --primary-fg: var(--stage-0); --primary-hover: var(--text-1);
+    --on-fill: var(--white); --primary-line: var(--desk-line);
+    --elev: var(--shadow-float);
+    color-scheme: dark;
+  }
+
+  .theme-light {
+    --bg: var(--paper); --surface: var(--paper-2); --control: var(--paper); --hover: var(--paper-2);
+    --hairline: var(--desk-line); --edge: var(--edge-desk); --float: var(--paper); --gap: var(--paper);
+    --fg: var(--desk-ink); --fg-2: var(--desk-ink-2); --fg-3: var(--ink-3);
+    --c-link: var(--link-desk); --ring: var(--link-desk);
+    --c-rec: var(--rec-desk); --c-rec-fill: var(--rec-desk); --c-rec-tint: var(--rec-desk-bg); --c-rec-line: rgba(215, 38, 30, .3);
+    --c-warn: var(--warn-desk); --c-warn-tint: var(--warn-desk-bg); --c-warn-line: rgba(138, 90, 0, .3);
+    --c-ok: var(--ok-desk); --c-ok-tint: var(--ok-desk-bg); --c-ok-line: rgba(19, 122, 58, .3);
+    --primary: var(--desk-ink); --primary-fg: var(--paper); --primary-hover: var(--desk-ink-2);
+    --on-fill: var(--white); --primary-line: var(--desk-ink-2);
+    /* Never `none`: Tailwind joins shadows with commas, and `none` among them voids the list. */
+    --elev: 0 0 #0000;
+    color-scheme: light;
+  }
+
+  /* Geist replaces Roboto only inside a scope: :root keeps Roboto for the screens that have not moved, and
+     Tailwind's --font-mono. */
+  .theme-dark,
+  .theme-light {
+    --font-sans: var(--font-geist), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-family: var(--font-sans);
+    color: var(--fg);
+  }
+
+  :where(.theme-dark, .theme-light) :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* A dark screen darkens the page behind it, so overscroll never flashes white. A Dialog carries its own
+     .theme-dark and must not flip a light page. */
+  html:has(.theme-dark:not(dialog)) {
+    background-color: var(--stage-0);
+  }
 }
 
 html,
@@ -161,3 +286,10 @@ a.tile.logo:hover { box-shadow: 0 0 0 2px var(--blue), 0 4px 12px rgba(11, 87, 2
   }
 }
 
+/* Unlayered on purpose: a layered rule loses to the outline-none utilities still in the components. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

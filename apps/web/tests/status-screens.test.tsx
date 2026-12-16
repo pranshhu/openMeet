@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, cleanup, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import Landing from '@/app/page';
 import NotFound from '@/app/not-found';
 import RoomPage from '@/app/r/[slug]/page';
+import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { axe } from './helpers/axe';
 
 /**
  * Every terminal screen says what happened, offers the next step, and lets go
@@ -115,7 +117,10 @@ beforeEach(async () => {
   });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
 
 describe('terminal status screens', () => {
   it('room full (4001): says so, offers Try again, releases camera and mic', async () => {
@@ -236,16 +241,59 @@ describe('terminal status screens', () => {
 });
 
 describe('unknown addresses', () => {
-  it('the 404 page says so and links home', () => {
-    render(<NotFound />);
-    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  const REPO = 'https://github.com/pranshhu/openMeet';
+
+  it('the 404 page says so and links home', async () => {
+    const { container } = render(<NotFound />);
+    expect(screen.getByRole('heading', { level: 1, name: 'This page doesn’t exist' })).toBeInTheDocument();
+    expect(screen.getByText('Check the address, or start a new room.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to openMeet' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('the 404 page draws the quiet links of a Desk page, each opening in a new tab', () => {
+    render(<NotFound />);
+    const header = within(screen.getByRole('banner'));
+    const footer = within(screen.getByRole('contentinfo'));
+    const links = [
+      [header.getByRole('link', { name: 'Source' }), REPO],
+      [header.getByRole('link', { name: 'Self-host' }), `${REPO}#self-hosting`],
+      [footer.getByRole('link', { name: 'Privacy' }), DATA_MAP_URL],
+      [footer.getByRole('link', { name: 'Source on GitHub' }), REPO],
+      [footer.getByRole('link', { name: 'Self-host on Cloudflare' }), `${REPO}#self-hosting`],
+    ] as const;
+    for (const [link, href] of links) {
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  it('the 404 footer tells a visitor what the build reports, with a link to the data map', () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
+    render(<NotFound />);
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
+    expect(
+      footer.getByText(/Page views go to PostHog, which keeps an anonymous id in this browser\. No room links or media are sent\./),
+    ).toBeInTheDocument();
+    expect(footer.getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toHaveAttribute('href', DATA_MAP_URL);
+  });
+
+  it('the 404 footer says nothing about reporting in a build with neither key', () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+    render(<NotFound />);
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.queryByText(/Sentry|PostHog/)).toBeNull();
+    expect(footer.queryByRole('link', { name: /^What is sent to/ })).toBeNull();
   });
 
   it('a room address with no slug shows the 404 page instead of a blank one', async () => {
     window.history.pushState({}, '', '/r/');
     render(<RoomPage />);
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This page doesn’t exist' })).toBeInTheDocument();
   });
 });
 
