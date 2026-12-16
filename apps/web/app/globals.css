@@ -139,9 +139,9 @@
     outline-offset: 2px;
   }
 
-  /* A dark screen darkens the page behind it, so overscroll never flashes white. A Dialog carries its own
-     .theme-dark and must not flip a light page. */
-  html:has(.theme-dark:not(dialog)) {
+  /* A dark screen darkens the page behind it, so overscroll never flashes white. A dialog (a Dialog, or the
+     Camera settings popover) carries its own .theme-dark and must not flip a light page. */
+  html:has(.theme-dark:not(dialog, [role="dialog"])) {
     background-color: var(--stage-0);
   }
 
@@ -154,6 +154,210 @@
     overflow: hidden;
     overscroll-behavior: contain;
     background: var(--scrim, rgb(0 0 0 / 0.6));
+  }
+
+  /* Native controls on the tokens. Only a control that carries its ds- class is restyled: an element rule would
+     also restyle every range, select and checkbox of a screen not yet moved to the tokens. */
+  .ds-range {
+    appearance: none;
+    inline-size: 100%;
+    block-size: 24px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  /* WebKit has no fill part, so React sets --p (the value as a percentage) inline. */
+  .ds-range::-webkit-slider-runnable-track {
+    block-size: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--fg) var(--p, 0%), var(--edge) var(--p, 0%));
+  }
+  .ds-range::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: 20px;
+    block-size: 20px;
+    margin-block-start: -8px;
+    border: 3px solid var(--bg);
+    border-radius: 50%;
+    background: var(--fg);
+  }
+  .ds-range::-moz-range-track {
+    block-size: 4px;
+    border-radius: 999px;
+    background: var(--edge);
+  }
+  .ds-range::-moz-range-progress {
+    block-size: 4px;
+    border-radius: 999px;
+    background: var(--fg);
+  }
+  .ds-range::-moz-range-thumb {
+    box-sizing: border-box;
+    inline-size: 20px;
+    block-size: 20px;
+    border: 3px solid var(--bg);
+    border-radius: 50%;
+    background: var(--fg);
+  }
+
+  /* The knob is a border, not a fill, so forced colours keep it. */
+  .ds-switch {
+    appearance: none;
+    position: relative;
+    flex: none;
+    inline-size: 44px;
+    block-size: 24px;
+    margin: 0;
+    border: 2px solid var(--edge);
+    border-radius: 999px;
+    background: var(--hover);
+    cursor: pointer;
+  }
+  .ds-switch::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 16px;
+    block-size: 16px;
+    border: 8px solid var(--fg-2);
+    border-radius: 50%;
+  }
+  .ds-switch:checked {
+    border-color: var(--fg);
+    background: var(--fg);
+  }
+  .ds-switch:checked::before {
+    inset-inline-start: 22px;
+    border-color: var(--bg);
+  }
+
+  /* The tick is two borders, so forced colours keep it. */
+  .ds-check {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    inline-size: 24px;
+    block-size: 24px;
+    margin: 0;
+    border: 2px solid var(--edge);
+    border-radius: 8px;
+    background: var(--control);
+    cursor: pointer;
+  }
+  .ds-check:checked {
+    border-color: var(--fg);
+    background: var(--fg);
+  }
+  .ds-check:checked::before {
+    content: "";
+    inline-size: 6px;
+    block-size: 11px;
+    margin-block-start: -3px;
+    border: solid var(--bg);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .ds-select {
+    appearance: none;
+    min-block-size: 40px;
+    padding-block: 0;
+    padding-inline: 16px 40px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background-color: var(--control);
+    /* The chevron, drawn from the tokens: an SVG file cannot read them. */
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--fg-2) 50%),
+      linear-gradient(135deg, var(--fg-2) 50%, transparent 50%);
+    background-position: calc(100% - 22px) 50%, calc(100% - 17px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    color: var(--fg);
+    font-size: var(--fs-14);
+    line-height: var(--lh-14);
+    cursor: pointer;
+  }
+
+  /* A radio group drawn as one row of options: <div class="ds-seg" role="radiogroup"> of <label><input type="radio">. */
+  .ds-seg {
+    display: flex;
+    min-block-size: 40px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--control);
+  }
+  .ds-seg > label {
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    padding-inline: 8px;
+    color: var(--fg-2);
+    font-size: var(--fs-14);
+    line-height: var(--lh-14);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .ds-seg > label + label {
+    border-inline-start: 1px solid var(--hairline);
+  }
+  .ds-seg > label:has(:checked) {
+    background: var(--fg);
+    color: var(--bg);
+  }
+  .ds-seg > label:has(:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .ds-seg input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .ds-range:disabled,
+  .ds-switch:disabled,
+  .ds-check:disabled,
+  .ds-select:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  /* Forced colours drop fills and keep borders: every edge and state here must be a border or a system colour. */
+  @media (forced-colors: active) {
+    .ds-range::-webkit-slider-runnable-track {
+      border: 1px solid CanvasText;
+    }
+    .ds-range::-moz-range-track {
+      border: 1px solid CanvasText;
+    }
+    .ds-switch:checked {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+    }
+    .ds-switch:checked::before {
+      border-color: HighlightText;
+    }
+    /* The chevron is a gradient, which forced colours drop. */
+    .ds-select {
+      appearance: auto;
+    }
+    .ds-seg > label:has(:checked) {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 }
 

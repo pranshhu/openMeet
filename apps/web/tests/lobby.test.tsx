@@ -2588,14 +2588,14 @@ describe('Lobby', () => {
       lobbyWith(vi.fn().mockResolvedValue(stream));
       const button = await screen.findByRole('button', { name: 'Camera settings' });
       expect(button).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
       const micOnlyButton = screen.getByRole('button', { name: 'Microphone only' });
       expect(button.compareDocumentPosition(micOnlyButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       fireEvent.click(button);
 
       expect(button).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByRole('region', { name: 'Camera settings' })).toBeInTheDocument();
+      expect(await axe(screen.getByRole('dialog', { name: 'Camera settings' }))).toHaveNoViolations();
       fireEvent.change(screen.getByRole('slider', { name: 'Exposure time' }), { target: { value: '300' } });
       await waitFor(() => expect(video.applyConstraints).toHaveBeenCalledTimes(1));
       expect(video.applyConstraints).toHaveBeenCalledWith({ frameRate: 30, advanced: [{ exposureTime: 300 }] });
@@ -2605,11 +2605,11 @@ describe('Lobby', () => {
       lobbyWith(vi.fn().mockResolvedValue(exposureOf('t1', 100).stream));
       const button = await screen.findByRole('button', { name: 'Camera settings' });
       fireEvent.click(button);
-      expect(screen.getByRole('region', { name: 'Camera settings' })).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Camera settings' })).toBeInTheDocument();
 
       fireEvent.click(button);
 
-      expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
       expect(button).toHaveAttribute('aria-expanded', 'false');
     });
 
@@ -2640,7 +2640,7 @@ describe('Lobby', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
-      expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
       expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
     });
 
@@ -2676,7 +2676,7 @@ describe('Lobby', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
 
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull());
     });
 
     it('is on the check page too', async () => {

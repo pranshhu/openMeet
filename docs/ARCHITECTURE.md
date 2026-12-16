@@ -932,8 +932,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `picture-in-picture`, which is therefore allowed, and no new document is opened.
 - **Camera settings** (`components/CameraSettings.tsx`, `lib/camera-controls.ts`) — the camera menu
   lists **Camera settings** when the camera behind the call's video track lists any of background
-  blur, exposure mode, exposure compensation, exposure time, white-balance mode, colour temperature, zoom, pan or
-  tilt in `getCapabilities()`; the list is read only while the menu is open. `cameraControls(track)`
+  blur, exposure mode, exposure compensation (shown as **Brightness**), exposure time, white-balance mode, colour
+  temperature, zoom, pan, tilt or focus mode in `getCapabilities()`; the list is read only while the menu is open. `cameraControls(track)`
   turns the capabilities and `getSettings()` into the rows (a missing, non-finite or inverted range
   draws none; a value is held inside its range). A moved slider sends ONE `applyCameraSetting` call:
   `applyConstraints` replaces everything the track was asked before, so the request is the track's
@@ -942,12 +942,23 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   arrived meanwhile; a refusal shows a line and re-reads the controls from the track. The stable
   video track's `getConstraints()` and `applyConstraints()` are delegated to the real camera
   track, so the panel works on the track the call holds and a camera switch needs no change.
-  **Background blur** is a tick box shown only when `backgroundBlur` lists both `true` and `false`,
+  The panel is a non-modal `role="dialog"` named by its heading, on its own `.theme-dark` (the page rule in
+  `app/globals.css` skips a dialog, so it never darkens the light lobby behind it). Each slider shows its value
+  beside it and in `aria-valuetext` (Brightness signed, "+0.5"; Zoom as "1.4×"); Exposure time and Colour
+  temperature stay disabled while their Auto switch is on. Background blur, **Auto exposure**, **Auto white
+  balance** and **Auto focus** (`focusMode`, `continuous` or `manual`) are `Switch`es
+  (`components/ui/Switch.tsx`, a native checkbox with `role="switch"`).
+  **Background blur** is shown only when `backgroundBlur` lists both `true` and `false`,
   and it sends the boolean itself. The blur is made by the computer before the browser gets the
   frame, so the call, the camera file and the backup all carry it.
   Nothing is stored, sent to anyone or written to a file. The lobby and the check page mount the same
   component under the preview, on the previewed video track and keyed by its `id`; that track is the
   one handed to the call, so what is set there is what the call and the recording get.
+- **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`,
+  `ds-select` and `ds-seg` draw the browser's own range, checkbox, select and radio group with
+  `appearance: none` on the scope's tokens, 24 px minimum targets and borders that survive forced colours. A control
+  is restyled only when it carries its class, so a screen not yet moved keeps its native look. The range fill reads
+  `--p`, the value as a percentage that React sets inline (no `accent-color`, `progress()` or typed `attr()`).
 - **`components/FramingGuide.tsx`** — on a computer the lobby preview carries **Framing
   guide**: a button that lays a rule-of-thirds grid over the preview while the camera is on.
   The page draws the lines over the tile and the component is given no stream, so nothing of
