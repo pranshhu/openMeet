@@ -356,6 +356,11 @@ export class BackupRecorder {
     return this.opfsWrote;
   }
 
+  /** Whether the whole backup is on the disk: a chunk reached it and none stayed in memory (false after storage filled part way). */
+  get wholeOnDisk(): boolean {
+    return this.opfsWrote && this.parts.length === 0;
+  }
+
   /** Resolves when the storage probe finished, whether or not storage was usable. */
   whenOpen(): Promise<void> {
     return (this.openPromise ?? Promise.resolve()).catch(() => {});

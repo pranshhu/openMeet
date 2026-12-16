@@ -6,6 +6,7 @@ import { BackupRecorder } from '@/lib/backup-recorder';
 import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isRecordingSupported, pickRecordingMime } from '@/lib/recorder';
 import { chooseBitrate } from '@/lib/quality';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { useTakeGuard } from '@/hooks/use-take-guard';
 import { RecordingCountdown } from './RecordingNotice';
 
@@ -62,12 +63,7 @@ export function SoloTake({
 
   const busy = phase !== 'idle';
   const unsaved = takes.some((t) => !t.saved);
-  useEffect(() => {
-    if (!busy && !unsaved) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [busy, unsaved]);
+  useLeaveGuard(busy || unsaved);
 
   useEffect(
     () => () => {

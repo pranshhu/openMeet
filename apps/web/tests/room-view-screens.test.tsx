@@ -18,6 +18,13 @@ vi.mock('@/hooks/useRoom', () => ({
 
 const empty = Object.assign(new EventTarget(), { getTracks: () => [], getAudioTracks: () => [], getVideoTracks: () => [] }) as unknown as MediaStream;
 
+/** True when closing or reloading the tab would ask "Leave site?" first. */
+function unloadAsks(): boolean {
+  const e = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(e);
+  return e.defaultPrevented;
+}
+
 beforeEach(() => {
   hook = {};
   state = {
@@ -54,40 +61,32 @@ describe('left', () => {
   });
 
   // Rejoin reloads the page, which would drop those in-memory links.
-  it('asks before the page unloads while a host still holds them, and not once there are none', () => {
-    state.syncReportUrl = 'blob:sync';
-    const { unmount } = render(<RoomView slug="abc-defg-hij" />);
-    const held = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(held);
-    expect(held.defaultPrevented).toBe(true);
-    unmount();
-
-    state.syncReportUrl = null;
+  it('asks before the page unloads while a file of the last take lives only in this tab', () => {
+    Object.assign(state, { syncReportUrl: 'blob:sync', heldInTab: true });
     render(<RoomView slug="abc-defg-hij" />);
-    const free = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(free);
-    expect(free.defaultPrevented).toBe(false);
+    expect(unloadAsks()).toBe(true);
   });
 
-  it('does not ask before unload when sidecars were saved on disk and no backups remain', () => {
-    state.syncReportUrl = 'blob:sync';
-    state.sidecarsSaved = true;
+  it('does not ask when nothing is held, the sidecars having been saved on disk', () => {
+    Object.assign(state, { syncReportUrl: 'blob:sync', sidecarsSaved: true, heldInTab: false });
     render(<RoomView slug="abc-defg-hij" />);
-    const free = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(free);
-    expect(free.defaultPrevented).toBe(false);
+    expect(unloadAsks()).toBe(false);
   });
 
   // A guest's backups live on in this browser and are listed in every lobby.
   it('tells a guest the backups stay in this browser, and does not hold the page', () => {
-    Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup' });
+    Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: false });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText(/Your backup copies stay in this browser/)).toBeInTheDocument();
     expect(screen.queryByText(/they exist only here/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Backup video' }).className).toMatch(/(^|\s)underline(\s|$)/);
-    const e = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(e);
-    expect(e.defaultPrevented).toBe(false);
+    expect(unloadAsks()).toBe(false);
+  });
+
+  it('holds a guest’s page too while its memory-only backup did not all reach the host', () => {
+    Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: true });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
   });
 
   it('names them for the room, the last take and the person, like the links in the call', () => {
@@ -685,6 +684,42 @@ const inCall = {
 };
 const copy =
   'No sound from your microphone for 10 seconds. Check it’s plugged in and not muted, or select another microphone.';
+
+describe('closing the tab in a call', () => {
+  it.each(['host', 'guest'])('asks while a %s records', (role) => {
+    Object.assign(state, inCall, { phase: 'recording', role, peerRecording: true, heldInTab: false });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it.each(['host', 'guest'])('asks while a %s saves', (role) => {
+    Object.assign(state, inCall, { phase: 'finalizing', role, heldInTab: false });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it.each(['in-call', 'done'])('asks at %s while a file of the last take lives only in this tab', (phase) => {
+    Object.assign(state, inCall, { phase, role: 'host', heldInTab: true });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it.each(['in-call', 'done'])('asks nothing at %s once nothing is held', (phase) => {
+    Object.assign(state, inCall, { phase, role: 'host', heldInTab: false });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(false);
+  });
+
+  it('stops asking when what was held is gone', () => {
+    Object.assign(state, inCall, { phase: 'done', role: 'host', heldInTab: true });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+
+    state = { ...state, heldInTab: false };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(false);
+  });
+});
 
 describe('the first person’s tile', () => {
   it('takes its name and badges from that person, not from a present-only device listed first', () => {
