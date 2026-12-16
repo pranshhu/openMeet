@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { setSpeaker } from '@/lib/speaker';
+import { axe } from './helpers/axe';
 
 const baseProps = {
   role: 'host' as const,
@@ -343,6 +344,44 @@ describe('CallStage device menus from the keyboard', () => {
     expect(micArrow).toHaveAttribute('aria-expanded', 'false');
     expect(document.activeElement).toBe(micArrow);
   });
+
+  it('opens the microphone menu on its first entry from the keyboard; arrows, a letter, Escape and Tab', async () => {
+    const onToggleMic = vi.fn();
+    const { container } = render(<CallStage {...baseProps} onToggleMic={onToggleMic} onSwitchMic={vi.fn()} />);
+    // The device list has arrived.
+    await act(async () => {});
+    const micArrow = screen.getByRole('button', { name: 'Select microphone' });
+    const entry = (name: RegExp) => screen.getByRole('menuitemradio', { name });
+
+    // Enter on a focused button is a click on it.
+    micArrow.focus();
+    fireEvent.click(micArrow);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(document.activeElement).toBe(entry(/default microphone/i));
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(entry(/usb podcast mic/i));
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(entry(/default microphone/i));
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(entry(/usb podcast mic/i));
+    // A letter jumps, and is not the microphone's A.
+    fireEvent.keyDown(document.activeElement!, { key: 'd' });
+    expect(document.activeElement).toBe(entry(/default microphone/i));
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(micArrow);
+
+    fireEvent.click(micArrow);
+    expect(document.activeElement).toBe(entry(/default microphone/i));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(micArrow);
+  });
 });
 
 describe('CallStage speaker picker', () => {
@@ -458,6 +497,33 @@ describe('CallStage speaker picker', () => {
     });
     await screen.findByRole('menuitemradio', { name: /usb podcast mic/i });
     expect(screen.queryByRole('combobox', { name: 'Speaker' })).toBeNull();
+  });
+
+  it('keeps a letter typed on the Speaker list: no jump and no shortcut', async () => {
+    const onToggleMic = vi.fn();
+    const { container } = render(<CallStage {...inCall} onToggleMic={onToggleMic} />);
+    const select = await openSpeakerSelect();
+    select.focus();
+    for (const key of ['a', 'u', 'h']) {
+      fireEvent.keyDown(select, { key });
+    }
+    expect(document.activeElement).toBe(select);
+    expect(onToggleMic).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    // shortcut: a <select> is not a menu's child (aria-required-children); 3.20 swaps it for menuitemradio rows, then drop this override.
+    expect(await axe(container, { rules: { 'aria-required-children': { enabled: false } } })).toHaveNoViolations();
+  });
+
+  it('is reached by ArrowUp from the first microphone', async () => {
+    render(<CallStage {...inCall} />);
+    await act(async () => {});
+    const micArrow = screen.getByLabelText(/select microphone/i);
+    micArrow.focus();
+    fireEvent.click(micArrow);
+    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: /default microphone/i }));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Speaker' }));
   });
 
   it('names an output the browser gives no name by its place in the list', async () => {
