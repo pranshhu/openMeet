@@ -3,8 +3,9 @@
 // string in an outgoing event loses its room slug and the query string of any URL or path.
 const QUERY = /(\/[^\s?#"']*)\?[^\s#"']*/g;
 // `[slug]` and its encoded form are the route's own name in a stack frame, not a room. Any case
-// and repeated slashes still reach the 404 page with the slug in its address.
-const ROOM = /\/+(r|rooms)\/+(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/gi;
+// and repeated slashes still reach the 404 page with the slug in its address. Route segments
+// stacked in front (`/R/r/<slug>`) are swallowed, or the real route segment is taken for the slug.
+const ROOM = /\/+(r|rooms)(?:\/+(?:r|rooms)(?=\/))*\/+(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/gi;
 // Sentry describes a clicked or shifting element by these attributes, and here they can hold a
 // guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
 // `s`: a video tile's title is the name, a line break, then the name-tag title.

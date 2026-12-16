@@ -106,6 +106,25 @@ describe('scrub', () => {
     expect(scrub(pageview).properties).toEqual({ $current_url: 'http://localhost:3000/r/[slug]', $pathname: '/rooms/[slug]' });
   });
 
+  // A route segment in front of the real one must not be taken for the room, or the slug after it stays.
+  const stacked = [
+    ['/R/r/my-show/', '/r/[slug]/'],
+    ['/Rooms/r/my-show/', '/rooms/[slug]/'],
+    ['/R/rooms/my-show/', '/r/[slug]/'],
+    ['/r/r/my-show/', '/r/[slug]/'],
+    ['/r/rooms/my-show/', '/r/[slug]/'],
+  ];
+
+  it.each(stacked)('removes the slug from %s inside a URL', (path, clean) => {
+    expect(scrub(`https://openmeet.example${path}`)).toBe(`https://openmeet.example${clean}`);
+  });
+
+  it.each(stacked)('removes the slug from %s inside a breadcrumb and a page-view property', (path, clean) => {
+    expect(scrub({ category: 'navigation', data: { from: path, to: path } }).data).toEqual({ from: clean, to: clean });
+    const pageview = { event: '$pageview', properties: { $current_url: `http://localhost:3000${path}`, $pathname: path } };
+    expect(scrub(pageview).properties).toEqual({ $current_url: `http://localhost:3000${clean}`, $pathname: clean });
+  });
+
   it('reaches strings nested anywhere in an event', () => {
     const event = { request: { url: 'http://localhost:3000/r/abc-defg-hij/' }, breadcrumbs: [{ data: { to: '/r/abc-defg-hij/' } }] };
     expect(scrub(event)).toEqual({ request: { url: 'http://localhost:3000/r/[slug]/' }, breadcrumbs: [{ data: { to: '/r/[slug]/' } }] });
