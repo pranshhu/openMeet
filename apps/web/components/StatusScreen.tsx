@@ -1,16 +1,13 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { SiteHeader } from './Logo';
-
-const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b57d0]';
-const primary = `inline-flex items-center rounded-full bg-[#0b57d0] px-6 py-3 text-[15px] font-medium text-white shadow-sm transition-colors hover:bg-[#0842a0] ${focus}`;
-const secondaryClass = `inline-flex items-center rounded-full border border-[#dadce0] bg-white px-6 py-3 text-[15px] font-medium text-[#0b57d0] transition-colors hover:bg-[#f8fafd] ${focus}`;
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Logo } from './Logo';
+import { Button } from './ui/Button';
 
 /**
- * Every light status screen: the site header (logo top-left, linking home),
- * what happened, and the next step. An action without an href reloads, which
- * lands back in the lobby with fresh devices.
+ * Every Room screen that ends a visit, on the dark theme: the logo top-left (linking home), what happened, and the
+ * next step. The heading takes focus when it appears, so a screen reader starts at what happened. An action without
+ * an href reloads, which lands back in the lobby with fresh devices.
  */
 export function StatusScreen({
   children,
@@ -27,35 +24,55 @@ export function StatusScreen({
   spinner?: boolean;
   secondary?: { label: string; href: string };
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // RoomView keeps this instance from one ended phase to the next, so a new title focuses again.
+  useEffect(() => heading.current?.focus(), [title]);
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-white text-[#202124]">
-      <SiteHeader />
-      <main className="flex flex-1 items-center justify-center px-4 pb-[12vh] pt-10 text-center sm:px-6">
-        <div className="flex w-full max-w-md flex-col items-center" role={spinner ? 'status' : undefined}>
+    <div className="theme-dark flex min-h-dvh flex-col bg-bg text-fg">
+      <header className="flex h-14 shrink-0 items-center px-4 sm:h-18 sm:px-6">
+        <a href="/" aria-label="openMeet home" className="inline-flex rounded-lg">
+          <Logo />
+        </a>
+      </header>
+      <main className="flex flex-1 items-center justify-center px-4 pb-14 text-center sm:pb-18">
+        <div className="flex w-full max-w-120 flex-col items-center gap-6" role={spinner ? 'status' : undefined}>
           {spinner && (
             <span
               aria-hidden
-              className="mb-6 h-8 w-8 animate-spin rounded-full border-[3px] border-[#0b57d0]/25 border-t-[#0b57d0] motion-reduce:animate-none"
+              className="size-8 animate-spin rounded-full border-[3px] border-hairline border-t-fg motion-reduce:animate-none"
             />
           )}
-          {title && <h1 className="text-[28px] font-normal leading-tight tracking-tight">{title}</h1>}
-          <div className={`text-balance text-[15px] leading-relaxed text-[#5f6368] ${title ? 'mt-3' : ''}`}>{children}</div>
+          <div className="flex flex-col gap-3">
+            {title && (
+              <h1
+                ref={heading}
+                tabIndex={-1}
+                className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] outline-hidden"
+              >
+                {title}
+              </h1>
+            )}
+            {/* FileLinks (RoomView) still draws its links in the light theme's blue: the link colour and ring here. */}
+            <div className="text-base/6 text-balance text-fg-2 [&_a]:text-link [&_a:focus-visible]:outline-ring">
+              {children}
+            </div>
+          </div>
           {(action || secondary) && (
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <div className="flex w-full flex-col items-center gap-3">
               {action &&
                 (href ? (
-                  <a className={primary} href={href}>
+                  <Button size="lg" href={href}>
                     {action}
-                  </a>
+                  </Button>
                 ) : (
-                  <button type="button" className={primary} onClick={() => window.location.reload()}>
+                  <Button size="lg" onClick={() => window.location.reload()}>
                     {action}
-                  </button>
+                  </Button>
                 ))}
               {secondary && (
-                <a className={secondaryClass} href={secondary.href}>
+                <Button kind="link" quiet href={secondary.href}>
                   {secondary.label}
-                </a>
+                </Button>
               )}
             </div>
           )}
