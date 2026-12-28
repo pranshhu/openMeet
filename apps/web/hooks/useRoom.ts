@@ -253,6 +253,16 @@ export interface RoomState {
   backupQueued: boolean;
   /** Guest: the last take's camera backup is held in memory only, under no name. */
   backupInMemory: boolean;
+  /**
+   * A file of the last take lives only in this tab, so closing it loses the file:
+   * sync.json or the chapters not written to the folder, a Backup that is the
+   * only complete copy, or a guest's camera or WAV Backup that did not all reach
+   * the host and is not whole in OPFS: some of it stayed in memory, because
+   * storage was unavailable or filled part way. In memory only: never sent.
+   * False at join and after a clean save.
+   */
+  // shortcut: a guest whose channel never opened counts as drained and is not guarded; fix in OM-47
+  heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
   sidecarsSaved: boolean;
@@ -714,6 +724,7 @@ export function useRoom(slug: string) {
     drained: true,
     backupQueued: false,
     backupInMemory: false,
+    heldInTab: false,
     syncReportUrl: null,
     sidecarsSaved: false,
     markers: [],
@@ -2508,6 +2519,8 @@ export function useRoom(slug: string) {
       summary: null,
       backupBlobUrl: null,
       wavBackupBlobUrl: null,
+      // The Backups go with the take; sync.json and the chapters stay in this tab until a take saves them.
+      heldInTab: !s.sidecarsSaved && Boolean(s.syncReportUrl || s.chaptersUrl),
       unprotectedRecording: false,
       resumeOffer: null,
       takeNotice: null,
@@ -3183,6 +3196,10 @@ export function useRoom(slug: string) {
               // Send to host in the lobby does the same by hand.
             }
           }
+          const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+          // Whole in OPFS, not only started there: a disk that filled part way keeps the first chunks, and the complete copy is this tab's.
+          const heldInTab =
+            !drained && ((!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk));
           setState((s) => ({
             ...s,
             // A removed tab has no call to go back to. Its take is saved, so
@@ -3194,7 +3211,8 @@ export function useRoom(slug: string) {
               : {}),
             drained,
             backupQueued,
-            backupInMemory: !!backup && !h.backup?.wroteToDisk,
+            backupInMemory,
+            heldInTab,
             backupBlobUrl,
             wavBackupBlobUrl,
           }));
@@ -3330,6 +3348,10 @@ export function useRoom(slug: string) {
 
           await patchPromise;
           recordingRef.current = null;
+          // Read now: the updater runs later, and takeTroubleRef may have moved by then.
+          const heldInTab =
+            !sidecarsSaved ||
+            ((takeTroubleRef.current || hostFileEmpty) && Boolean(backupBlobUrl || wavBackupBlobUrl));
           setState((s) => ({
             ...s,
             phase: 'done',
@@ -3343,6 +3365,7 @@ export function useRoom(slug: string) {
             syncReportUrl,
             chaptersUrl,
             sidecarsSaved,
+            heldInTab,
             summary: report.data,
             takes: [
               ...s.takes,
@@ -3373,15 +3396,19 @@ export function useRoom(slug: string) {
         backupUrlRef.current = backupBlobUrl;
         wavBackupUrlRef.current = wavBackupBlobUrl;
         const reason = e instanceof Error ? e.message : String(e);
+        const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+        const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
+        const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
         setState((s) => ({
           ...s,
           phase: 'done',
           finalizingGuests: [],
           backupBlobUrl,
           wavBackupBlobUrl,
+          // A host keeps what an earlier take left only in this tab: its sync.json is still there.
           ...(guest
-            ? { drained: false, backupQueued: false, backupInMemory: !!backup && !h.backup?.wroteToDisk }
-            : {}),
+            ? { drained: false, backupQueued: false, backupInMemory, heldInTab: guestHeld }
+            : { heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`
             : `Saving didn’t finish (${reason}). Some files in your recording folder may be incomplete.`,
