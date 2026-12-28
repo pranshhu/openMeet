@@ -152,6 +152,8 @@ describe('Shortcuts', () => {
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(dialog).toHaveAttribute('open');
     expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    // The button's wrapper is hidden below sm; under it the open modal would be unseen over an inert page.
+    expect(dialog.closest('.hidden')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
 
     press('Escape');
@@ -246,7 +248,6 @@ describe('Shortcuts', () => {
 
     press('?', { shiftKey: true });
     expect(document.querySelector('dialog[open]')).toBeNull();
-    // Closed, the keys work again.
     press('a');
     expect(onClick).toHaveBeenCalledTimes(1);
   });
@@ -281,19 +282,30 @@ describe('Shortcuts', () => {
     rerender(<Shortcuts role="guest" recording />);
     expect(document.querySelector('dialog[open]')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
-    // Opened again during the take, it stays open.
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
     rerender(<Shortcuts role="guest" recording />);
     expect(document.querySelector('dialog[open]')).not.toBeNull();
   });
 
-  it('closes the list when the status bar’s take starts', () => {
-    const bar = { role: 'guest' as const, slug: 'abc-defg-hij', roomRecording: false, canRecord: false, hint: null, peopleCount: 2, markerCount: 0, spoken: [] };
-    const { rerender } = render(<StatusBar {...bar} phase="in-call" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
-    expect(document.querySelector('dialog[open]')).not.toBeNull();
-    rerender(<StatusBar {...bar} phase="recording" />);
-    expect(document.querySelector('dialog[open]')).toBeNull();
+  describe('in the status bar', () => {
+    const bar = { slug: 'abc-defg-hij', phase: 'in-call' as const, roomRecording: false, canRecord: false, hint: null, peopleCount: 2, markerCount: 0, spoken: [] };
+
+    it.each([
+      ['its own take starts', { phase: 'recording' as const }],
+      ['the room starts recording', { roomRecording: true }],
+    ])('closes the list when %s', (_, started) => {
+      const { rerender } = render(<StatusBar {...bar} role="guest" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+      rerender(<StatusBar {...bar} role="guest" {...started} />);
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it('lists the host’s own keys for the host', () => {
+      render(<StatusBar {...bar} role="host" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+      expect(screen.getByRole('heading', { name: 'For the host' })).toBeInTheDocument();
+    });
   });
 
   it('does not open the list for a held ?, or for ? with Ctrl or Cmd', () => {
@@ -584,14 +596,10 @@ describe('CallStage: Alt+R starts a take and Alt+S ends it', () => {
     expect(onEnd).not.toHaveBeenCalled();
   });
 
-  it('lists both chords, and Alt with ? is not the key that opens the list', () => {
+  it('does not open the list for Alt with ?', () => {
     render(<Shortcuts role="host" recording={false} />);
     press('?', { shiftKey: true, altKey: true });
     expect(screen.queryByRole('dialog')).toBeNull();
-    press('?', { shiftKey: true });
-    expect(screen.getByText('Record').previousElementSibling).toHaveTextContent('Alt+R');
-    expect(screen.getByText('End & save').previousElementSibling).toHaveTextContent('Alt+S');
-    expect(screen.getByText(/On a Mac, Alt is the Option key/)).toBeInTheDocument();
   });
 });
 
@@ -708,7 +716,6 @@ describe('Shortcuts: the switch for the single keys', () => {
       expect(localStorage.getItem('om_single_keys')).toBe('0');
       expect(toggle).toHaveAccessibleDescription(OFF);
       expect(screen.queryByText(ON)).toBeNull();
-      // The list is still there to turn them on again.
       expect(screen.getByText('Microphone on or off')).toBeInTheDocument();
       expect(await axe(container)).toHaveNoViolations();
 

@@ -53,8 +53,8 @@ export function Dialog({
         e.currentTarget.returnValue = '';
         onClose(value);
       }}
-      style={width ? { width } : undefined}
-      className={`theme-dark m-auto ${width ? '' : 'w-110 '}max-w-[calc(100%-2rem)] flex-col gap-4 rounded-2xl border border-hairline bg-float p-6 text-fg shadow-elev open:flex`}
+      style={{ width }}
+      className="theme-dark m-auto w-110 max-w-[calc(100%-2rem)] flex-col gap-4 rounded-2xl border border-hairline bg-float p-6 text-fg shadow-elev open:flex"
     >
       {dismissible ? (
         <div className="flex items-center justify-between gap-4">

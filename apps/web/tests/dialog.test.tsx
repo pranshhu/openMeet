@@ -190,7 +190,6 @@ describe('Dialog', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(dialog.style.width).toBe('640px');
-    expect(dialog).not.toHaveClass('w-110');
     expect(dialog).toHaveClass('max-w-[calc(100%-2rem)]');
   });
 

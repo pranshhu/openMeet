@@ -8,8 +8,6 @@ import { Dialog, modalOpen } from '@/components/ui/Dialog';
 import { Kbd } from '@/components/ui/Kbd';
 import { Switch } from '@/components/ui/Switch';
 
-// What the list shows. M is handled by CallStage and N by useMarkerNote; they
-// are listed so the list is whole.
 type Row = [keys: ReactNode, does: string];
 const ARROWS = (
   <>
@@ -49,7 +47,7 @@ function Column({ title, rows, children }: { title: string; rows: Row[]; childre
       <dl>
         {rows.map(([keys, does]) => (
           <div key={does} className="flex min-h-10 items-center gap-3 text-sm/5 text-fg">
-            <dt className="flex w-16 shrink-0 items-center gap-1">
+            <dt className="flex w-18 shrink-0 items-center gap-1">
               {typeof keys === 'string' ? <Kbd>{keys}</Kbd> : keys}
             </dt>
             <dd className="min-w-0">{does}</dd>
@@ -71,18 +69,17 @@ function Column({ title, rows, children }: { title: string; rows: Row[]; childre
 export function Shortcuts({ role, recording }: { role: Role | null; recording: boolean }): ReactNode {
   const [open, setOpen] = useState(false);
   const singleKeys = useSingleKeys();
-  const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
-  // Its own list closes; another modal open (a confirm) keeps the list from stacking on it.
   const toggle = () => {
-    const own = root.current?.querySelector('dialog');
+    const own = list.current?.closest('dialog');
     if (own) own.close();
     else if (!modalOpen()) setOpen(true);
   };
 
   // A modal makes the page inert, so the line that says recording started would be neither seen nor spoken.
   useEffect(() => {
-    if (recording) root.current?.querySelector('dialog')?.close();
+    if (recording) list.current?.closest('dialog')?.close();
   }, [recording]);
 
   useEffect(() => {
@@ -91,7 +88,7 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       // Typing is never a shortcut; the list's own switch is an input, but nobody types in it.
       const el = e.target as Element | null;
-      if (el?.closest?.('input, textarea, select, [contenteditable]') && !root.current?.contains(el)) return;
+      if (el?.closest?.('input, textarea, select, [contenteditable]') && !list.current?.contains(el)) return;
       // Speech input types letters, so a person who dictates turns the single
       // keys off. Asked as the key arrives: this listener is added once. A
       // chord with Alt is not a single key and stays.
@@ -127,9 +124,9 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
 
   const host = role === 'host';
   return (
-    <div ref={root} className="contents">
+    <>
       {/* Not below sm: a phone has no keyboard, and its top bar has no room. */}
-      <div className="relative -my-2 ml-auto hidden shrink-0 sm:block">
+      <div className="-my-2 ml-auto hidden shrink-0 sm:block">
         <button
           type="button"
           onClick={toggle}
@@ -145,7 +142,7 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
       {open && (
         <Dialog title="Keyboard shortcuts" dismissible width={host ? 640 : 480} onClose={() => setOpen(false)}>
           {/* aria-live off: the status bar is a live region, and the list is not news. */}
-          <div aria-live="off" className="flex flex-col gap-6">
+          <div ref={list} aria-live="off" className="flex flex-col gap-6">
             <Switch
               label="Single-key shortcuts"
               hint={
@@ -178,6 +175,6 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }
