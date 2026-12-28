@@ -424,7 +424,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   regions that are always mounted, `#om-announce-polite` (`role="status"`) and
   `#om-announce-assertive` (`role="alert"`), both `aria-atomic` and `sr-only`. A live region that
   is inserted together with its text is not reliably spoken, so the page speaks by writing into
-  these two. `announce(text, politeness = 'polite')` sets the text of one of them. A text identical
+  these two. `announce(text, politeness = 'polite')` sets the text of one of them; a second text in the
+  same tick is added after the first, a later one replaces it. A text identical
   to the last one that region held gets a trailing U+00A0, because VoiceOver skips an identical
   repeat, also after the region was emptied; a region is emptied 5 s after its last announcement
   (one restartable timer per region); with no region in the document it does nothing. **Contract:
@@ -729,14 +730,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
-  control bar, or at the top on a phone while chat or the summary covers that bar. It is `z-30`,
-  and `z-50` while it holds an alert. The lines above the stage that are not in it (not recorded,
+  control bar, or at the top on a phone while chat or the summary covers that bar.
+  There it starts them under that sheet's header, so its close button stays in reach. The tray has
+  no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
+  bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
+  take started). The lines above the stage that are not in it (not recorded,
   muted by the host, low power and so on) are still in the flow.
   `components/RecordingNotice.tsx` is the first toast: the consent text. It is drawn in the render
   that learns a take runs, assertively spoken, 16 px, for 8 s, and again for the next take. It says
   what of this viewer's is saved and where, the first that is true: set as not recorded, a browser
   that cannot record, a Present-only device, a producer, the host (the folder's name), a guest who
-  sends the recording later, any other guest. The host's first name comes from `CallStage`
+  sends the recording later (the host saves their call audio during the take), any other guest. The host's first name comes from `CallStage`
   (`hostName`), and "the host" stands in for a missing one. A viewer set as not recorded also reads
   a line above the stage for as long as that is true.
   `components/BackupNotice.tsx` shows returned backups as notices in that tray: the

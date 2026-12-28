@@ -5,6 +5,7 @@ import { RoomView } from '@/components/RoomView';
 import { WaitingRoom } from '@/components/WaitingRoom';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 /**
  * What a host sees while alone: the people at the door and the room controls,
@@ -80,7 +81,7 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
   it('sees who is waiting and the room controls, and answers them through the hook', async () => {
     const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByText('Wanda wants to join')).toBeInTheDocument();
+    expect(notice('knock')).toHaveTextContent('Wanda wants to join');
     // Inline in the waiting screen's column: the tray belongs to the call.
     expect(screen.queryByTestId('notice-tray')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();

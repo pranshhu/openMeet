@@ -2,9 +2,10 @@ import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
+import { Icon } from '@/components/Icon';
 import { Notice, type NoticeAction, type NoticeKind } from '@/components/ui/Notice';
 import { NoticeTray } from '@/components/ui/NoticeTray';
-import { liveRegion, onScreen, spoken } from './helpers/announce';
+import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 const page = (children: ReactNode) => (
@@ -18,13 +19,14 @@ const action = (label: string, over: Partial<NoticeAction> = {}): NoticeAction =
 const boxOf = (text: string) => screen.getByText(text, onScreen).closest('[data-kind]')!;
 
 describe('Notice speaks', () => {
-  it('its title and text once when it appears, not on a re-render, and again when the words change', () => {
+  it('its title and text once when it appears, not on a re-render, and again when the words change', async () => {
     const { rerender } = render(page(null));
     const said = spoken();
     rerender(notice({ text: 'One file.' }));
     rerender(notice({ text: 'One file.' }));
     expect(said()).toEqual(['Saved One file.']);
 
+    await laterTick();
     rerender(notice({ text: 'Two files.' }));
     expect(said()).toEqual(['Saved One file.', 'Saved Two files.']);
     expect(boxOf('Saved')).not.toHaveAttribute('role');
@@ -80,6 +82,21 @@ describe('Notice speaks', () => {
     expect(liveRegion(other).textContent).toBe('Saved');
     expect(liveRegion(politeness)).toBeEmptyDOMElement();
   });
+
+  it.each<[NoticeKind, 'polite' | 'assertive']>([
+    ['offer', 'polite'],
+    ['alert', 'assertive'],
+  ])('both of two that appear in one update: %s, %s', (kind, politeness) => {
+    render(
+      page(
+        <>
+          <Notice kind={kind} title="A backup." />
+          <Notice kind={kind} title="A file." />
+        </>
+      )
+    );
+    expect(liveRegion(politeness).textContent).toBe('A backup. A file.');
+  });
 });
 
 describe('Notice draws', () => {
@@ -123,6 +140,21 @@ describe('Notice draws', () => {
     expect(boxOf('Saved').querySelector('svg')).not.toBeNull();
     rerender(notice({ kind: 'knock', avatar: 'Ana Ortiz' }));
     expect(boxOf('Saved')).toHaveTextContent(/^AOSaved$/);
+    expect(boxOf('Saved').querySelector('svg')).toBeNull();
+  });
+
+  it('a knock with the first action filled and the second plain', () => {
+    render(notice({ kind: 'knock', actions: [action('Let in'), action('Refuse')] }));
+    expect(screen.getByRole('button', { name: 'Let in' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: 'Refuse' })).toHaveClass('bg-transparent');
+  });
+
+  it('a check for something that worked, and no icon on another toast', () => {
+    const { container } = render(<Icon name="check_circle" />);
+    const check = container.querySelector('path')!.getAttribute('d');
+    const { rerender } = render(notice({ tone: 'ok' }));
+    expect(boxOf('Saved').querySelector('svg path')).toHaveAttribute('d', check);
+    rerender(notice());
     expect(boxOf('Saved').querySelector('svg')).toBeNull();
   });
 
@@ -206,6 +238,16 @@ describe('Notice fades', () => {
 });
 
 describe('NoticeTray', () => {
+  it('lets a press through to the stage, except on a notice', () => {
+    render(
+      <NoticeTray covered={false}>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    expect(screen.getByTestId('notice-tray')).toHaveClass('pointer-events-none');
+    expect(boxOf('Saved')).toHaveClass('pointer-events-auto');
+  });
+
   // jsdom lays nothing out: the room between the warnings and the toasts is what puts the toasts above the bar.
   it('puts the toasts at the top on a phone while the bar is covered', () => {
     const { rerender } = render(

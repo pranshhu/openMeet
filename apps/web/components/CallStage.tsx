@@ -874,7 +874,8 @@ export function CallStage({
         >
           {notRecorded && (
             <span className="text-base">
-              {`${hostName ?? 'The host'} set you as not recorded. Your camera, microphone, screen and chat are left out.`}
+              {hostName ? <bdi>{hostName}</bdi> : 'The host'} set you as not recorded. Your camera, microphone, screen and
+              chat are left out.
             </span>
           )}
           {notRecorded && notRecordedNames.length > 0 && ' '}
@@ -1084,7 +1085,6 @@ export function CallStage({
                 onStop={onStopBackup}
               />
               <KnockNotice role={role} waiting={roomAccess?.waiting ?? []} onAdmit={onAdmit} heard={heardKnocks} />
-              {/* Last: the announcer keeps the last words of an update, and these are the ones nobody may miss. */}
               <RecordingNotice
                 recording={roomRecording}
                 role={role}
@@ -1096,8 +1096,7 @@ export function CallStage({
                 folderName={folderName}
               />
             </NoticeTray>
-            {/* With the teleprompter open (Record is its main moment) the top band is its controls, so on desktop
-                these two drop to the stage's bottom centre, clear of the name tag and the PiP. */}
+            {/* An open teleprompter has its controls in the top band, so on desktop these two go to the bottom centre. */}
             <RecordingCountdown endsAt={countdownEndsAt} className={toastPlace} />
             {/* Saving takes up to ~45 s while the last seconds arrive. Leave is
                 off until it finishes, so this says why and what to do. */}

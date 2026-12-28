@@ -15,11 +15,7 @@ export function knockLabel(p: WaitingPerson): string {
   return p.role === 'producer' ? `${name} (Producer)` : p.companion ? `${name} (Presenting)` : name;
 }
 
-/**
- * The people at the door of a room with a waiting room, for its host: one notice
- * each, with Let in and Refuse. The waiting screen and the call each draw one, so
- * the names are said here, once per update, and not by the notices.
- */
+/** The waiting screen and the call each draw this, so the names are said here, once, and not by each Notice. */
 export function KnockNotice({
   role,
   waiting,
@@ -55,7 +51,11 @@ export function KnockNotice({
             kind="knock"
             speak={false}
             avatar={p.displayName || 'Guest'}
-            title={`${label} wants to join`}
+            title={
+              <>
+                <bdi>{label}</bdi> wants to join
+              </>
+            }
             actions={[
               { label: 'Let in', name: `Let ${label} in`, onClick: () => onAdmit?.(p.peerId, true) },
               { label: 'Refuse', name: `Refuse ${label}`, onClick: () => onAdmit?.(p.peerId, false) },

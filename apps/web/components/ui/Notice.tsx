@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { announce, type Politeness } from '@/lib/announce';
 import { Avatar } from './Avatar';
@@ -10,11 +10,10 @@ export type NoticeKind = 'alert' | 'warn' | 'toast' | 'knock' | 'offer';
 export type NoticeAction = {
   label: string;
   onClick: () => void;
-  /** The accessible name when it is longer than the label: "Let Wanda in" on "Let in". */
+  /** For a screen reader, which can meet a button without the title beside it. */
   name?: string | undefined;
   disabled?: boolean | undefined;
 };
-/** At most two. */
 export type NoticeActions = readonly [NoticeAction] | readonly [NoticeAction, NoticeAction];
 
 const BOXES: Record<NoticeKind, string> = {
@@ -33,11 +32,7 @@ const FIRST_ACTION: Record<NoticeKind, ButtonKind> = {
   toast: 'link',
 };
 
-/**
- * One message over the call. It has no live role: it says its title and text through `announce()` when it appears and
- * when those words change, without what is `aria-hidden`, so a percentage ticks in silence. Its owner decides whether
- * it exists; `onDismiss` tells the owner it was sent away, by the × or, with `fadeMs`, by time.
- */
+/** No live role: one that is inserted with its text is not reliably spoken, so an effect calls `announce()`. */
 export function Notice({
   kind,
   title,
@@ -55,13 +50,10 @@ export function Notice({
   kind: NoticeKind;
   title: ReactNode;
   text?: ReactNode;
-  /** Something worked: a green check. */
   tone?: 'ok' | undefined;
-  /** A person's own name, whose initials take the icon's place. */
   avatar?: string | undefined;
   actions?: NoticeActions | undefined;
   onDismiss?: (() => void) | undefined;
-  /** Calls `onDismiss` after this long, not while the notice is hovered or holds the focus. */
   fadeMs?: number | undefined;
   speak?: Politeness | false | undefined;
   busy?: boolean | undefined;
@@ -85,16 +77,15 @@ export function Notice({
 
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const dismiss = useRef(onDismiss);
-  useEffect(() => {
-    dismiss.current = onDismiss;
-  });
+  const dismiss = useEffectEvent(() => onDismiss?.());
   useEffect(() => {
     if (!fadeMs || hovered || focused) return;
-    const timer = setTimeout(() => dismiss.current?.(), fadeMs);
+    const timer = setTimeout(() => dismiss(), fadeMs);
     return () => clearTimeout(timer);
   }, [fadeMs, hovered, focused]);
 
+  // What interrupts a screen reader also draws over an open menu of the control bar, which is z-35.
+  const layer = speak === 'assertive' ? 'z-50' : 'z-30';
   const icon = kind === 'alert' ? 'error' : kind === 'warn' ? 'warning' : tone === 'ok' ? 'check_circle' : null;
   return (
     <div
@@ -107,7 +98,7 @@ export function Notice({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
-      className={`pointer-events-auto mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
+      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
       {avatar !== undefined ? (
         <Avatar name={avatar} />

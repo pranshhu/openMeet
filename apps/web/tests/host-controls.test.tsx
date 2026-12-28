@@ -7,7 +7,7 @@ import { Announcer } from '@/components/Announcer';
 import { parseViewLink } from '@/lib/view-link';
 import type { RemotePeer } from '@/hooks/useRoom';
 import type { HelpAsk } from '@openmeet/protocol';
-import { NBSP, liveRegion, onScreen } from './helpers/announce';
+import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 /**
@@ -380,9 +380,10 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
-  it('says an ask to the same person again, with the no-break space that makes it differ', () => {
+  it('says an ask to the same person again, with the no-break space that makes it differ', async () => {
     render(panel(vi.fn().mockReturnValue(true)));
     for (let i = 0; i < 2; i++) {
+      await laterTick();
       fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
       fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
     }
@@ -491,18 +492,20 @@ describe('the person asked to restart their connection', () => {
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
-  it('says the sentence again when a take starts while the question is on screen', () => {
+  it('says the sentence again when a take starts while the question is on screen', async () => {
     const { rerender } = render(page());
     expect(liveRegion().textContent).toBe(question);
+    await laterTick();
 
     Object.assign(state, { phase: 'recording' });
     rerender(page());
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
-  it('says the question again when the host asks again after Not now', () => {
+  it('says the question again when the host asks again after Not now', async () => {
     const { rerender } = render(page());
     expect(liveRegion().textContent).toBe(question);
+    await laterTick();
 
     Object.assign(state, { helpAsk: null });
     rerender(page());

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-/** The first letter of the first and of the last word, skipping what is in brackets: "Lee Park (Producer)" is LP. */
+/** Round brackets hold the page's own mark, "(Producer)" or "(You)", which is no part of the name. */
 export function initials(name: string): string {
   const letters = name
     .replace(/\([^)]*\)/g, ' ')
@@ -9,7 +9,6 @@ export function initials(name: string): string {
   return `${letters[0] ?? ''}${letters.slice(1).pop() ?? ''}`.toUpperCase();
 }
 
-/** A person's initials on a 40 px disc. Hidden from a screen reader: the text beside it carries the name. */
 export function Avatar({ name }: { name: string }): ReactNode {
   return (
     <span

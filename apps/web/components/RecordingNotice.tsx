@@ -4,16 +4,10 @@ import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import { Notice } from './ui/Notice';
 
-/** How long the consent line stays up before it collapses to the REC pill. */
+/** After it the REC pill alone says that a take runs. */
 export const NOTICE_MS = 8000;
 
-/**
- * Tell everyone in the room that a take started, and what of theirs is saved and where.
- *
- * Two parts on purpose. This line is the announcement: it has to be unmissable at the moment recording starts, so it
- * interrupts a screen reader. The persistent pill in the top bar is the actual disclosure: a notice someone looked
- * away from is not consent, so the state has to stay visible for the whole recording.
- */
+/** The announcement only: a notice someone looked away from is not consent, so the REC pill stays up for the take. */
 export function RecordingNotice({
   recording,
   role,
@@ -26,13 +20,10 @@ export function RecordingNotice({
 }: {
   recording: boolean;
   role: Role | null;
-  /** A Present-only device. */
   companion?: boolean | undefined;
   /** The host set this viewer as not recorded. */
   notRecorded?: boolean | undefined;
-  /** A guest's browser that has no way to record. */
   cannotRecord?: boolean | undefined;
-  /** A guest's recording stays here during the take and goes to the host after it. */
   sendLater?: boolean | undefined;
   hostName: string | null;
   folderName?: string | null | undefined;
@@ -42,28 +33,27 @@ export function RecordingNotice({
   if (!recording && faded) setFaded(false);
   if (!recording || faded) return null;
 
-  const computer = `${hostName ?? 'the host'}’s computer`;
-  // Consent text: the first that is true of this viewer.
+  const computer = <>{hostName ? <bdi>{hostName}</bdi> : 'the host'}’s computer</>;
   const line = notRecorded
     ? 'Your camera, microphone, screen and chat are left out.'
     : cannotRecord
-      ? `Your browser can’t record, so your camera, microphone and screen are not saved. Your chat is saved on ${computer}, not on a server.`
+      ? <>Your browser can’t record, so your camera, microphone and screen are not saved. Your chat is saved on {computer}, not on a server.</>
       : companion
-        ? `Your shared screen and chat are saved on ${computer}, not on a server.`
+        ? <>Your shared screen and chat are saved on {computer}, not on a server.</>
         : role === 'producer'
-          ? `Your chat is saved on ${computer}, not on a server.`
+          ? <>Your chat is saved on {computer}, not on a server.</>
           : role === 'host'
             ? `Your camera, microphone, screen and chat are saved to ${folderName ?? 'your folder'} on this computer.`
             : sendLater
-              ? `Your camera, microphone and screen stay in this browser and go to ${computer} after the take. Your chat is saved there too, not on a server.`
-              : `Your camera, microphone, screen and chat are saved on ${computer}, not on a server.`;
+              ? <>Your voice and chat are saved on {computer} now, not on a server. Your full-quality recording (camera, microphone and screen) stays in this browser and goes there after the take.</>
+              : <>Your camera, microphone, screen and chat are saved on {computer}, not on a server.</>;
   return (
     <Notice
       kind="toast"
       speak="assertive"
       fadeMs={NOTICE_MS}
       onDismiss={() => setFaded(true)}
-      title={<span className="text-base">{`Recording started. ${line}`}</span>}
+      title={<span className="text-base">Recording started. {line}</span>}
     />
   );
 }

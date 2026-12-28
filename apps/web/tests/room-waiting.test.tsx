@@ -8,8 +8,9 @@ import { CallStage } from '@/components/CallStage';
 import { Announcer } from '@/components/Announcer';
 import { useRoom } from '@/hooks/useRoom';
 import { readRoomAccess } from '@/lib/room-access';
-import { NBSP, liveRegion, onScreen, spoken } from './helpers/announce';
+import { NBSP, laterTick, liveRegion, spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 /**
  * The waiting room as the page sees it. The network (signal, peer, REST) is
@@ -409,7 +410,7 @@ describe('KnockNotice', () => {
     const onAdmit = vi.fn();
     const { container } = render(<KnockNotice role="host" waiting={[person()]} onAdmit={onAdmit} />);
 
-    expect(screen.getByText('Wanda wants to join')).toBeInTheDocument();
+    expect(notice('knock')).toHaveTextContent('Wanda wants to join');
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Let Wanda in' }));
@@ -482,7 +483,7 @@ describe('KnockNotice speaks each knock once', () => {
     </>
   );
 
-  it('says "<name> wants to join", politely, for a person who knocks, and for no one it has already said', () => {
+  it('says "<name> wants to join", politely, for a person who knocks, and for no one it has already said', async () => {
     const { rerender } = render(page('host', []));
     const said = spoken();
     expect(liveRegion()).toBeEmptyDOMElement();
@@ -490,6 +491,7 @@ describe('KnockNotice speaks each knock once', () => {
     rerender(page('host', [wanda]));
     rerender(page('host', [person()]));
     expect(said()).toEqual(['Wanda wants to join']);
+    await laterTick();
 
     rerender(page('host', [wanda, bo]));
     rerender(page('host', [bo]));
@@ -518,11 +520,12 @@ describe('KnockNotice speaks each knock once', () => {
     expect(said()).toEqual(['Wanda, Bo want to join']);
   });
 
-  it('goes by the peer id: a person who knocks again under a new id is said again', () => {
+  it('goes by the peer id: a person who knocks again under a new id is said again', async () => {
     const { rerender } = render(page('host', []));
     const said = spoken();
     rerender(page('host', [wanda]));
     rerender(page('host', []));
+    await laterTick();
     rerender(page('host', [person({ peerId: 'w-9' })]));
     expect(said()).toEqual(['Wanda wants to join', `Wanda wants to join${NBSP}`]);
   });
@@ -536,7 +539,7 @@ describe('KnockNotice speaks each knock once', () => {
     expect(liveRegion().textContent).toBe('Wanda wants to join');
   });
 
-  it('shares what it has said with the next notice given the same set: the call replacing the screen', () => {
+  it('shares what it has said with the next notice given the same set: the call replacing the screen', async () => {
     render(<Announcer />);
     const said = spoken();
     const heard = new Set<string>();
@@ -544,6 +547,7 @@ describe('KnockNotice speaks each knock once', () => {
     const door = render(<KnockNotice role="host" waiting={[wanda, bo]} heard={heard} onAdmit={vi.fn()} />);
     expect(said()).toEqual(['Wanda, Bo want to join']);
     door.unmount();
+    await laterTick();
 
     const call = render(<KnockNotice role="host" waiting={[bo]} heard={heard} onAdmit={vi.fn()} />);
     expect(said()).toEqual(['Wanda, Bo want to join']);
@@ -640,7 +644,8 @@ describe('CallStage and the notice', () => {
       </>
     );
     expect(liveRegion().textContent).toBe('Wanda wants to join');
-    const row = screen.getByText('Wanda wants to join', onScreen);
+    const row = notice('knock');
+    expect(row).toHaveTextContent('Wanda wants to join');
     expect(screen.getByTestId('notice-tray').contains(row)).toBe(true);
     expect(row.closest('[role]')).toBeNull();
   });
@@ -710,7 +715,7 @@ describe('CallStage and the notice', () => {
     expect(admitPeer).toHaveBeenCalledWith('w-1', false);
   });
 
-  it('says each person at the door once: two knock, one is let in, and the call replaces the waiting screen', () => {
+  it('says each person at the door once: two knock, one is let in, and the call replaces the waiting screen', async () => {
     const wanda = person();
     const bo = person({ peerId: 'w-2', displayName: 'Bo' });
     const at = (...waiting: WaitingPerson[]) => ({ ...access, waiting });
@@ -722,10 +727,12 @@ describe('CallStage and the notice', () => {
     expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
     expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     expect(said()).toEqual(['Wanda wants to join']);
+    await laterTick();
 
     fake.state = { ...hostWaiting, access: at(wanda, bo) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+    await laterTick();
 
     fake.state = { ...hostInCall, access: at(bo) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
