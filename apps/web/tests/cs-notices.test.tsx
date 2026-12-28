@@ -195,7 +195,7 @@ describe('what each person is told when a take starts', () => {
   const PRODUCER = 'Recording started. Your chat is saved on Maya’s computer, not on a server.';
   const HOST = 'Recording started. Your camera, microphone, screen and chat are saved to Podcast on this computer.';
   const LATER =
-    'Recording started. Your voice and chat are saved on Maya’s computer now, not on a server. Your full-quality recording (camera, microphone and screen) stays in this browser and goes there after the take.';
+    'Recording started. Your voice and chat are saved on Maya’s computer, not on a server. Your full-quality recording (camera, microphone and screen) stays in this browser and goes there after the take.';
   const GUEST =
     'Recording started. Your camera, microphone, screen and chat are saved on Maya’s computer, not on a server.';
 

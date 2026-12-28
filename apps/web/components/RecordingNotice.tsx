@@ -45,7 +45,7 @@ export function RecordingNotice({
           : role === 'host'
             ? `Your camera, microphone, screen and chat are saved to ${folderName ?? 'your folder'} on this computer.`
             : sendLater
-              ? <>Your voice and chat are saved on {computer} now, not on a server. Your full-quality recording (camera, microphone and screen) stays in this browser and goes there after the take.</>
+              ? <>Your voice and chat are saved on {computer}, not on a server. Your full-quality recording (camera, microphone and screen) stays in this browser and goes there after the take.</>
               : <>Your camera, microphone, screen and chat are saved on {computer}, not on a server.</>;
   return (
     <Notice
