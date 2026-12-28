@@ -167,6 +167,12 @@ describe('Notice draws', () => {
     expect(boxOf('Saved')).not.toHaveAttribute('data-picker-container');
   });
 
+  it('its buttons 44 px high and wide on a phone, the × too', () => {
+    const { container } = render(<Notice kind="warn" title="A warning." actions={[{ label: 'Do it', onClick: () => {} }]} onDismiss={() => {}} />);
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(container.firstElementChild).toHaveClass('max-sm:[&_button]:min-h-11', 'max-sm:[&_button]:min-w-11');
+  });
+
   it('takes at most two actions', () => {
     const three = [action('One'), action('Two'), action('Three')] as const;
     // @ts-expect-error a third action is refused by the type

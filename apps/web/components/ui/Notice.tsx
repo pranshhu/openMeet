@@ -98,7 +98,7 @@ export function Notice({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
-      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
+      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
       {avatar !== undefined ? (
         <Avatar name={avatar} />
