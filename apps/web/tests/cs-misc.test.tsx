@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { baseProps } from './helpers/call-stage';
 import { liveRegion } from './helpers/announce';
+import { axe } from './helpers/axe';
 
 describe('CallStage layout', () => {
   // A bar floating over the stage covered the PiP, name tags, the bottom of a
@@ -91,5 +92,72 @@ describe('CallStage layout', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');
     }
+  });
+});
+
+describe('Record before a folder is chosen', () => {
+  const TITLE = 'Choose where to save this recording';
+  const pressRecord = () => fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+  function setup(props: Partial<Parameters<typeof CallStage>[0]>) {
+    const onRecord = vi.fn();
+    const onChooseFolder = vi.fn(async () => {});
+    const view = render(<CallStage {...baseProps} onRecord={onRecord} onChooseFolder={onChooseFolder} {...props} />);
+    return { ...view, onRecord, onChooseFolder };
+  }
+
+  it('asks where to save first, with Cancel focused and nothing started', async () => {
+    const { container, onRecord, onChooseFolder } = setup({ folderName: null });
+    pressRecord();
+    const dialog = screen.getByRole('alertdialog', { name: TITLE });
+    expect(within(dialog).getByText('Pick a folder on this computer. openMeet uploads nothing.')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.'
+      )
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+    expect(onChooseFolder).not.toHaveBeenCalled();
+    expect(onRecord).not.toHaveBeenCalled();
+  });
+
+  it.each(['Cancel', 'Escape'])('starts nothing on %s', async (way) => {
+    const { onRecord, onChooseFolder } = setup({ folderName: null });
+    pressRecord();
+    const cancel = within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' });
+    await act(async () => {
+      if (way === 'Cancel') fireEvent.click(cancel);
+      else fireEvent.keyDown(cancel, { key: 'Escape' });
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onChooseFolder).not.toHaveBeenCalled();
+    expect(onRecord).not.toHaveBeenCalled();
+  });
+
+  it('chooses the folder, and only then records', async () => {
+    let chosen = () => {};
+    const onChooseFolder = vi.fn(() => new Promise<void>((resolve) => { chosen = resolve; }));
+    const { onRecord } = setup({ folderName: null, onChooseFolder });
+    pressRecord();
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Choose folder' }));
+    });
+    expect(onChooseFolder).toHaveBeenCalledTimes(1);
+    expect(onRecord).not.toHaveBeenCalled();
+    await act(async () => chosen());
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(onChooseFolder.mock.invocationCallOrder[0]!).toBeLessThan(onRecord.mock.invocationCallOrder[0]!);
+  });
+
+  it.each([
+    ['the folder is chosen', { folderName: 'Podcast' }],
+    ['the page says nothing about a folder', { folderName: undefined }],
+    ['the page gives no way to choose one', { folderName: null, onChooseFolder: undefined }],
+  ])('records at once when %s', (_, props) => {
+    const { onRecord, onChooseFolder } = setup(props);
+    pressRecord();
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onChooseFolder).not.toHaveBeenCalled();
   });
 });

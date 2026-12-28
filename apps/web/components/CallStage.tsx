@@ -19,6 +19,7 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
+import { useConfirm } from './ui/Dialog';
 import { RecordingCountdown, RecordingNotice } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { BackupNotice } from './BackupNotice';
@@ -73,6 +74,8 @@ export function CallStage({
   backupInMemory = false,
   onToggleMic,
   onToggleCam,
+  folderName,
+  onChooseFolder,
   onRecord,
   onEnd,
   onLeave,
@@ -194,6 +197,9 @@ export function CallStage({
   recordUnavailableReason: string | null;
   onToggleMic: (on: boolean) => void;
   onToggleCam: (on: boolean) => void;
+  /** Host: the folder the takes are saved in; null while none is chosen, and then Record asks for one first. */
+  folderName?: string | null | undefined;
+  onChooseFolder?: (() => Promise<void>) | undefined;
   onRecord: () => void;
   onEnd: () => void;
   onLeave: () => void;
@@ -673,16 +679,33 @@ export function CallStage({
 
   // "Record another take" has to record. newTake only resets the refs, and
   // startRecording reads refs and reuses the folder, so both run inside the one
-  // click: no second folder prompt, and the user activation still holds.
+  // click, with no second folder prompt.
   const canRecordNext = isHost && canRecord;
-  const handleRecord = () => {
+  const { confirm, dialog } = useConfirm();
+  const handleRecord = async () => {
     setRecordMenuOpen(false);
     requestProblemNotifications();
+    if (folderName === null && onChooseFolder) {
+      const choose = await confirm({
+        title: 'Choose where to save this recording',
+        body: (
+          <>
+            <p>Pick a folder on this computer. openMeet uploads nothing.</p>
+            <p className="mt-2">
+              Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
+            </p>
+          </>
+        ),
+        confirmLabel: 'Choose folder',
+      });
+      if (!choose) return;
+      await onChooseFolder();
+    }
     onRecord();
   };
   const recordNextTake = () => {
     onNewTake();
-    handleRecord();
+    void handleRecord();
   };
 
   // Pause is End & save by another name: the take is closed and saved, every
@@ -1303,6 +1326,7 @@ export function CallStage({
           </aside>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

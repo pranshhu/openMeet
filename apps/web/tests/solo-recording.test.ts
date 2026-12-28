@@ -150,6 +150,9 @@ describe('a host records with nobody else in the room', () => {
   it('counts down first, and the take stays up when a guest joins', async () => {
     vi.mocked(pickRecordingDirectory).mockResolvedValue({} as never);
     const { result } = await joinAs('host', []);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
     vi.useFakeTimers();
     let done = Promise.resolve();
     await act(async () => {
@@ -225,6 +228,22 @@ describe('a host presents with nobody else in the room', () => {
     });
     expect(vi.mocked(startScreenRecording)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(startScreenRecording).mock.calls[0]![1]).toBe(screenStream);
+  });
+
+  // Its camera file is open by then, so the next take must not carry its number.
+  it('keeps the number of a take whose screen file could not be opened', async () => {
+    const { result } = await joinAs('host', []);
+    await act(async () => {
+      await result.current.toggleScreenShare();
+    });
+    vi.mocked(startScreenRecording).mockRejectedValueOnce(new Error('no screen file'));
+    for (let press = 0; press < 2; press++) {
+      await act(async () => {
+        await result.current.startRecording();
+      });
+    }
+    expect(vi.mocked(startHostRecording).mock.calls.map(([o]) => o.take)).toEqual([1, 2]);
+    expect(result.current.state.take).toBe(2);
   });
 
   it('lets a guest with no connection to the host present nothing', async () => {
