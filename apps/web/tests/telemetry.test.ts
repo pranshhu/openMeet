@@ -56,6 +56,27 @@ describe('telemetry is opt-in per build', () => {
       expect.objectContaining({ dataCollection: { userInfo: false, urlQueryParams: false } }),
     );
   });
+
+  // The tab title names the room, and PostHog adds it to every page view.
+  it('drops the page title from a PostHog event and still scrubs the rest', async () => {
+    await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
+    const { before_send } = posthogInit.mock.calls[0]![1] as { before_send: (event: unknown) => unknown };
+    const pageview = {
+      uuid: 'u-1',
+      event: '$pageview',
+      properties: {
+        title: 'In my-show · openMeet',
+        $current_url: 'https://openmeet.example/r/my-show/?view=guest&name=Asha',
+        $pathname: '/r/my-show/',
+      },
+    };
+    expect(before_send(pageview)).toEqual({
+      uuid: 'u-1',
+      event: '$pageview',
+      properties: { $current_url: 'https://openmeet.example/r/[slug]/', $pathname: '/r/[slug]/' },
+    });
+    expect(before_send(null)).toBeNull();
+  });
 });
 
 describe('scrub', () => {

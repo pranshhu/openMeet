@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRoom, type CallPhase } from '@/hooks/useRoom';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
+import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
 import { detectBrowserDevice } from '@/lib/browser-guidance';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isRecordingSupported } from '@/lib/recorder';
@@ -16,7 +17,7 @@ import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
 import { WaitingRoom } from './WaitingRoom';
-import { KnockNotice } from './KnockNotice';
+import { KnockNotice, knockLabel } from './KnockNotice';
 import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
@@ -202,6 +203,18 @@ export function RoomView({ slug }: { slug: string }) {
     (state.phase === 'recording' || state.phase === 'finalizing' || state.recoveryBusy);
   useEffect(() => (hostTakeLive ? holdTakeLock(slug) : undefined), [hostTakeLive, slug]);
 
+  const [unread, setUnread] = useState(0);
+  const base = roomTitle(state.phase, slug);
+  useDocumentTitle(
+    base,
+    hiddenTitle({
+      base,
+      recording: state.phase === 'recording' || state.phase === 'finalizing',
+      unread,
+      knocks: ENDED_PHASES.includes(state.phase) ? [] : (state.access?.waiting.map(knockLabel) ?? []),
+    })
+  );
+
   if (view && !ENDED_PHASES.includes(state.phase)) {
     return (
       <CleanView
@@ -377,6 +390,7 @@ export function RoomView({ slug }: { slug: string }) {
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
+        waitingRoom={state.access?.waitingRoom}
       />
     );
   }
@@ -555,6 +569,7 @@ export function RoomView({ slug }: { slug: string }) {
       onRoomAccess={setRoomAccess}
       onAdmit={admitPeer}
       heardKnocks={heardKnocks}
+      onUnread={setUnread}
       onToggleScreen={(source) => toggleScreenShare(source)}
       presentingRearCamera={state.presentingRearCamera ?? false}
       slides={state.slides}
