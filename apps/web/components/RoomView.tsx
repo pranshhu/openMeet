@@ -217,7 +217,6 @@ export function RoomView({ slug }: { slug: string }) {
     (state.phase === 'recording' || state.phase === 'finalizing' || state.recoveryBusy);
   useEffect(() => (hostTakeLive ? holdTakeLock(slug) : undefined), [hostTakeLive, slug]);
 
-  // The call screen counts unread chat; it is away while everyone else is, and then reports 0.
   const [unread, setUnread] = useState(0);
   const base = roomTitle(state.phase, slug);
   useDocumentTitle(
@@ -226,7 +225,7 @@ export function RoomView({ slug }: { slug: string }) {
       base,
       recording: state.phase === 'recording' || state.phase === 'finalizing',
       unread,
-      knocks: state.access?.waiting.map(knockLabel) ?? [],
+      knocks: ENDED_PHASES.includes(state.phase) ? [] : (state.access?.waiting.map(knockLabel) ?? []),
     })
   );
 

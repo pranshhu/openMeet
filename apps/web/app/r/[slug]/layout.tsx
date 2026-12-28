@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 
-// The same words for every room: a link preview is seen by people outside the call, and names no room.
 const title = 'Join the call · openMeet';
 const description = 'You’ve been invited to a call on openMeet. The host may record it.';
 
