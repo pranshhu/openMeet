@@ -1193,7 +1193,7 @@ describe('the tab title', () => {
   beforeEach(() => {
     hidden = false;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-    document.title = 'openMeet';
+    document.title = 'Join the call · openMeet';
   });
   afterEach(() => {
     Reflect.deleteProperty(document, 'hidden');
@@ -1222,7 +1222,7 @@ describe('the tab title', () => {
     const { unmount } = render(<RoomView slug="my-show" />);
     expect(document.title).toBe(title);
     unmount();
-    expect(document.title).toBe('openMeet');
+    expect(document.title).toBe('Join the call · openMeet');
   });
 
   it('leaves a random slug out, the lobby too', async () => {
@@ -1285,6 +1285,24 @@ describe('the tab title', () => {
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText('Everyone else left')).toBeInTheDocument();
     expect(document.title).toBe('Waiting · openMeet');
+  });
+
+  // The Room's last list of people at the door outlives the connection.
+  it.each([
+    ['waiting', '(1) Wanda Lee wants to join'],
+    ['not-found', 'openMeet'],
+    ['full', 'openMeet'],
+    ['replaced', 'openMeet'],
+    ['removed', 'openMeet'],
+    ['refused', 'openMeet'],
+    ['error', 'openMeet'],
+    ['left', 'openMeet'],
+  ])('with a guest at the door and the tab hidden, the %s screen reads "%s"', (phase, title) => {
+    hidden = true;
+    const waiting = [{ peerId: 'p1', displayName: 'Wanda Lee', role: 'guest' }];
+    Object.assign(state, { phase, access: { locked: false, waitingRoom: true, passcode: false, waiting } });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.title).toBe(title);
   });
 });
 

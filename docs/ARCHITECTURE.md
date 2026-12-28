@@ -483,8 +483,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   in front during a take (`recording` or `finalizing`), then `(n) ` for the unread chat messages
   (`CallStage` reports them through `onUnread`, and 0 when it unmounts) plus the host's people at
   the door, then the base, or "<name> wants to join" for one knock and "<n> people want to join"
-  for several. A knock in a hidden tab also plays one 660 Hz chime (`useChime`, below). The title
-  names the room, so it reaches the browser's history and tab strip, and PostHog's `before_send`
+  for several. An ended screen (`ENDED_PHASES`) names no knock. A knock in a hidden tab also plays
+  one 660 Hz chime (`useChime`, below). The title names the room, and in a host's hidden tab a
+  guest at the door, so both reach the browser's history and tab strip, and PostHog's `before_send`
   deletes `properties.title` from every event before `scrub`. The link preview is static:
   `app/r/[slug]/layout.tsx`, a Server Component (the page is `'use client'`, and `metadata` works
   only in a Server Component), exports `metadata` with the title "Join the call · openMeet" and

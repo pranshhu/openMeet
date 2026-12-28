@@ -86,6 +86,14 @@ describe('useDocumentTitle', () => {
     expect(document.title).toBe('openMeet');
   });
 
+  it('follows a new base while the page is visible and the hidden title stays the same', () => {
+    const { rerender } = renderHook(({ visible }) => useDocumentTitle(visible, 'Sam wants to join'), {
+      initialProps: { visible: 'Waiting · openMeet' },
+    });
+    rerender({ visible: base });
+    expect(document.title).toBe(base);
+  });
+
   it('prefixes the title with the unread count while hidden and loses it when visible', () => {
     hidden = true;
     const { rerender } = renderHook(useTitle, { initialProps: { recording: false, unread: 0 } });

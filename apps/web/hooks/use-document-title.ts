@@ -4,7 +4,6 @@ import { useEffect } from 'react';
 import { isRoomName } from '@openmeet/protocol';
 import type { RoomPhase } from './useRoom';
 
-/** What the tab says while visible: the screen, and the room when a host named it (a random slug says nothing). */
 export function roomTitle(phase: RoomPhase, slug: string): string {
   const named = isRoomName(slug);
   const room = named ? ` · ${slug}` : '';
@@ -25,7 +24,6 @@ export function roomTitle(phase: RoomPhase, slug: string): string {
   }
 }
 
-/** What the tab says while hidden: a running take, how many things wait, and who is at the door. */
 export function hiddenTitle(o: { base: string; recording: boolean; unread: number; knocks: readonly string[] }): string {
   const count = o.unread + o.knocks.length;
   const rest =
@@ -37,7 +35,6 @@ export function hiddenTitle(o: { base: string; recording: boolean; unread: numbe
   return `${o.recording ? '● REC ' : ''}${count > 0 ? `(${count}) ` : ''}${rest}`;
 }
 
-/** Sets `document.title` to `base` while the page is visible and to `whileHidden` while it is hidden. */
 export function useDocumentTitle(base: string, whileHidden: string): void {
   useEffect(() => {
     const found = document.title;

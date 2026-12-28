@@ -16,7 +16,6 @@ export function requestProblemNotifications(): void {
   }
 }
 
-/** An AudioContext made on first use and closed when the component unmounts. */
 function useOwnAudioContext(): React.MutableRefObject<AudioContext | null> {
   const audioCtxRef = useRef<AudioContext | null>(null);
   useEffect(() => {
@@ -53,7 +52,7 @@ export function useProblemAlert(opts: { active: boolean; message: string | null 
   }, [active, message, audioCtxRef]);
 }
 
-/** One short tone, for a person who knocks while the tab is hidden. */
+// shortcut: the context starts at the first knock, so a browser that wants a gesture to start one (Safari) may stay silent; start it on the Join click if that proves real.
 export function useChime(): () => void {
   const audioCtxRef = useOwnAudioContext();
   return useCallback(() => playTones(audioCtxRef, CHIME), [audioCtxRef]);
