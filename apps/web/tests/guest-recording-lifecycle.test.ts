@@ -6083,7 +6083,6 @@ describe('the countdown before a take', () => {
     return { result, unmount, folder };
   }
 
-  /** The same host, with that folder chosen. */
   async function hostWithFolder() {
     const host = await hostInCall();
     await act(async () => {
@@ -6187,6 +6186,41 @@ describe('the countdown before a take', () => {
     await act(async () => {
       await result.current.endRecording();
     });
+  });
+
+  it.each(['recording', 'finalizing'])('does nothing on a press of Record while a take is %s', async (phase) => {
+    const { result } = await hostWithFolder();
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 3000);
+    await act(async () => {
+      await done;
+    });
+    const takeOne = await vi.mocked(startHostRecording).mock.results[0]!.value;
+    let saved: (r: { backup: null }) => void = () => {};
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }) as never);
+    let ending = Promise.resolve();
+    const end = () =>
+      act(async () => {
+        ending = result.current.endRecording();
+      });
+    if (phase === 'finalizing') await end();
+    expect(result.current.state.phase).toBe(phase);
+
+    signalSent = [];
+    await pressRecord(result, 3000);
+    const sent = signalSent.map((m) => m.type);
+
+    vi.useRealTimers();
+    if (phase === 'recording') await end();
+    await act(async () => {
+      saved({ backup: null });
+      await ending;
+    });
+    expect(sent).toEqual([]);
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(endHostRecording).mock.calls.map(([h]) => h)).toEqual([takeOne]);
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.takes.map((t) => t.take)).toEqual([1]);
   });
 
   it('takes its timer along when the page goes away', async () => {

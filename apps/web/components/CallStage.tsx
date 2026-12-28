@@ -197,7 +197,7 @@ export function CallStage({
   recordUnavailableReason: string | null;
   onToggleMic: (on: boolean) => void;
   onToggleCam: (on: boolean) => void;
-  /** Host: the folder the takes are saved in; null while none is chosen, and then Record asks for one first. */
+  /** Host: the folder the takes are saved in. Null makes Record ask for one first; undefined asks nothing. */
   folderName?: string | null | undefined;
   onChooseFolder?: (() => Promise<void>) | undefined;
   onRecord: () => void;
@@ -677,31 +677,37 @@ export function CallStage({
     role,
   });
 
-  // "Record another take" has to record. newTake only resets the refs, and
-  // startRecording reads refs and reuses the folder, so both run inside the one
-  // click, with no second folder prompt.
+  // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
   const { confirm, dialog } = useConfirm();
+  // One press of Record at a time: the dialog hands the focus back to Record before the picker is up.
+  const askingRef = useRef(false);
   const handleRecord = async () => {
-    setRecordMenuOpen(false);
-    requestProblemNotifications();
-    if (folderName === null && onChooseFolder) {
-      const choose = await confirm({
-        title: 'Choose where to save this recording',
-        body: (
-          <>
-            <p>Pick a folder on this computer. openMeet uploads nothing.</p>
-            <p className="mt-6">
-              Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
-            </p>
-          </>
-        ),
-        confirmLabel: 'Choose folder',
-      });
-      if (!choose) return;
-      await onChooseFolder();
+    if (askingRef.current) return;
+    askingRef.current = true;
+    try {
+      setRecordMenuOpen(false);
+      requestProblemNotifications();
+      if (folderName === null && onChooseFolder) {
+        const choose = await confirm({
+          title: 'Choose where to save this recording',
+          body: (
+            <>
+              <p>Pick a folder on this computer. openMeet uploads nothing.</p>
+              <p className="mt-6">
+                Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
+              </p>
+            </>
+          ),
+          confirmLabel: 'Choose folder',
+        });
+        if (!choose) return;
+        await onChooseFolder();
+      }
+      onRecord();
+    } finally {
+      askingRef.current = false;
     }
-    onRecord();
   };
   const recordNextTake = () => {
     onNewTake();

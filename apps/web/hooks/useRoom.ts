@@ -867,9 +867,8 @@ export function useRoom(slug: string) {
   const removedRef = useRef(false);
   const lastIceReconnectRef = useRef(0);
   const boardRef = useRef<MediaBoard | null>(null);
-  // Chosen once per session and reused: showDirectoryPicker needs transient user
-  // activation, so a second take could not prompt again from a non-click path.
-  // Written by setFolder alone.
+  // Kept for the takes that follow: showDirectoryPicker needs transient user
+  // activation, so a take could not prompt again from a non-click path.
   const dirRef = useRef<FsDirectoryHandle | null>(null);
   const backupIntakeRef = useRef<BackupIntake | null>(null);
   // The offers the host was last shown, as handed back by the intake: accept
@@ -898,11 +897,12 @@ export function useRoom(slug: string) {
     setState((s) => (s.folderName === folderName ? s : { ...s, folderName }));
   }, []);
 
+  /** By the phase: a start that failed after its files opened leaves recordingRef set with no take running. */
+  const takeRuns = useCallback(() => phaseRef.current === 'recording' || phaseRef.current === 'finalizing', []);
+
   /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError`. */
   const chooseFolder = useCallback(async () => {
-    // By the phase: a start that failed after its files opened leaves recordingRef set with no take running.
-    const takeRuns = phaseRef.current === 'recording' || phaseRef.current === 'finalizing';
-    if (startingRef.current || recoveryBusyRef.current || takeRuns) return;
+    if (startingRef.current || recoveryBusyRef.current || takeRuns()) return;
     try {
       setFolder(await pickRecordingDirectory());
     } catch (e) {
@@ -912,7 +912,7 @@ export function useRoom(slug: string) {
       if (name === 'NotAllowedError' || name === 'SecurityError') setFolder(null);
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
     }
-  }, [setFolder]);
+  }, [setFolder, takeRuns]);
 
   const sendPresence = useCallback(() => {
     signalRef.current?.send({
@@ -3053,8 +3053,7 @@ export function useRoom(slug: string) {
       // Record runs either way and the folder recording is untouched.
       let journal = false;
       try {
-        // The folder prompt that follows needs the click to be recent, and Record must never
-        // hang on a storage question: no answer within a second is no promise.
+        // Record must never hang on a storage question: no answer within a second is no promise.
         const estimate = await Promise.race([
           navigator.storage?.estimate?.(),
           new Promise<undefined>((resolve) => setTimeout(resolve, 1000)),
@@ -3134,22 +3133,16 @@ export function useRoom(slug: string) {
     }));
     } catch (e) {
       const name = (e as { name?: string })?.name;
-      // Cancelling the folder picker is a normal outcome, not a failure.
+      // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
       if (name === 'AbortError') return;
-      // A folder this page cannot write to, or that is gone, is not kept, so
-      // the next Record asks for one, as the message says.
       if (name && LOST_FOLDER.includes(name)) setFolder(null);
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
     }
   }, [beginGuestRecording, setFolder, slug]);
 
-  /**
-   * The Record click, once a folder is chosen: the seconds are counted down,
-   * and only then does the take start. With no folder nothing happens, so
-   * nobody sits through a count while the host looks for one.
-   */
+  /** The Record click. With no folder it does nothing, so nobody sits through a count while the host looks for one. */
   const recordWithCountdown = useCallback(async () => {
-    if (startingRef.current || !dirRef.current) return;
+    if (startingRef.current || !dirRef.current || takeRuns()) return;
     startingRef.current = true;
     const held = recordingRef.current;
     try {
@@ -3170,7 +3163,7 @@ export function useRoom(slug: string) {
     } finally {
       startingRef.current = false;
     }
-  }, [startRecording]);
+  }, [startRecording, takeRuns]);
 
   const endRecording = useCallback(
     async (opts?: { from?: 'recording-stop' | 'leave'; internal?: boolean } | boolean) => {

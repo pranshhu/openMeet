@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
-import { baseProps } from './helpers/call-stage';
+import { baseProps, takeSummary } from './helpers/call-stage';
 import { liveRegion } from './helpers/announce';
 import { axe } from './helpers/axe';
 
@@ -147,6 +147,49 @@ describe('Record before a folder is chosen', () => {
     await act(async () => chosen());
     expect(onRecord).toHaveBeenCalledTimes(1);
     expect(onChooseFolder.mock.invocationCallOrder[0]!).toBeLessThan(onRecord.mock.invocationCallOrder[0]!);
+  });
+
+  // The dialog hands the focus back to Record before the picker is up, so a second Enter lands on it.
+  it('takes no second press of Record until the first is answered', async () => {
+    let chosen = () => {};
+    const onChooseFolder = vi.fn(() => new Promise<void>((resolve) => { chosen = resolve; }));
+    const { container, onRecord } = setup({ folderName: null, onChooseFolder });
+    const answer = (name: string) =>
+      act(async () => {
+        fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }));
+      });
+    pressRecord();
+    await answer('Cancel');
+
+    pressRecord();
+    await answer('Choose folder');
+    pressRecord();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    await act(async () => chosen());
+    expect(onChooseFolder).toHaveBeenCalledTimes(1);
+    expect(onRecord).toHaveBeenCalledTimes(1);
+
+    pressRecord();
+    expect(screen.getByRole('alertdialog', { name: TITLE })).toBeInTheDocument();
+  });
+
+  it('asks before Record another take too', async () => {
+    const { container, onRecord, onChooseFolder } = setup({
+      folderName: null,
+      phase: 'done',
+      summary: takeSummary,
+      takes: [{ take: 1, durationMs: 60_000, discarded: false }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Record another take' }));
+    const dialog = screen.getByRole('alertdialog', { name: TITLE });
+    expect(await axe(container)).toHaveNoViolations();
+    expect(onRecord).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose folder' }));
+    });
+    expect(onChooseFolder).toHaveBeenCalledTimes(1);
+    expect(onRecord).toHaveBeenCalledTimes(1);
   });
 
   it.each([

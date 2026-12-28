@@ -1145,8 +1145,9 @@ when it has none); a resume and an accepted backup set the folder through it too
 start because its folder is refused or gone (`LOST_FOLDER`) clears both, so the next Record asks
 again; a full disk or a codec error keeps them. A take that `startHostRecording` refuses gives its
 number back.
-`recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once): it
-counts `RECORD_COUNTDOWN_S` seconds (`CallStage`
+`recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
+press while a folder is being chosen, or while a take runs, does nothing): it counts
+`RECORD_COUNTDOWN_S` seconds (`CallStage`
 draws `RecordingCountdown` over the stage and `bar/RecordKeys` keeps Record disabled), then calls `startRecording`.
 A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
