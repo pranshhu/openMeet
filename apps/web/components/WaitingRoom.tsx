@@ -21,6 +21,7 @@ export function WaitingRoom({
   busy = false,
   onContinueAlone,
   extra,
+  waitingRoom,
 }: {
   role: Role | null;
   localStream: MediaStream | null;
@@ -37,6 +38,8 @@ export function WaitingRoom({
   onContinueAlone?: () => void;
   /** Drawn under the buttons, in the same column. */
   extra?: ReactNode;
+  /** Host: the room's waiting room is on, so guests wait at the door. */
+  waitingRoom?: boolean | undefined;
 }) {
   const inviteCopy = useCopy();
   // Seeded from the tracks, so a camera turned off in the lobby stays off here
@@ -134,7 +137,9 @@ export function WaitingRoom({
             <p className="text-balance text-[15px] leading-relaxed text-white/70">
               {note ??
                 (isHost
-                  ? 'Share the invite link. You’ll connect automatically as people arrive.'
+                  ? waitingRoom
+                    ? 'Share the invite link. Guests wait here until you let them in.'
+                    : 'Share the invite link. You’ll connect automatically as people arrive.'
                   : 'Hang tight — the call starts as soon as the host arrives.')}
             </p>
           </div>
