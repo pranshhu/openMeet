@@ -1,5 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { beforeEach } from 'vitest';
+import { beforeEach, expect } from 'vitest';
+import * as matchers from 'vitest-axe/matchers';
+
+// `vitest-axe/extend-expect` is empty at run time and types the old global `Vi`, so the matcher is
+// registered here and typed in tests/vitest-axe.d.ts.
+expect.extend(matchers);
 
 // The lobby keeps the name typed in it for the tab (`lib/join-name.ts`), and the
 // storage below outlives a test: every test starts with an empty name field.
