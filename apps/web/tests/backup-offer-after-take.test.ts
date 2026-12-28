@@ -20,7 +20,6 @@ let cameraPartInMemory = false;
 let wavRecorder: { stop: () => Promise<Blob | null>; wholeOnDisk: boolean } | undefined;
 /** What the recorder hands over when the take's ending threw before it could. */
 let held: Blob | null = null;
-/** Whether the connection to the host is up. Down, the guest's recording channel never opens. */
 let hostConnected = true;
 
 vi.mock('@/lib/api', () => ({
@@ -173,7 +172,6 @@ async function hostStops(recordingId: string) {
   });
 }
 
-/** A guest in a take the host started: joined, told its role, and capturing. */
 async function guestInTake() {
   const { result } = renderHook(() => useRoom(ROOM));
   const audio = { id: 'a1', kind: 'audio', enabled: true } as unknown as MediaStreamTrack;
@@ -200,7 +198,6 @@ async function guestInTake() {
   return result;
 }
 
-/** A guest in a take the host started, whose recording channel opened. */
 async function recordingGuest() {
   const result = await guestInTake();
   expect(result.current.state.phase).toBe('recording');
@@ -504,7 +501,6 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.heldInTab).toBe(false);
   });
 
-  // The connection dropped before Record: only the Backup in this tab holds the take.
   it('holds its Backup in this tab while its recording channel waits for the connection', async () => {
     hostConnected = false;
     const result = await guestInTake();

@@ -938,8 +938,8 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
 `heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
-The writers are the three `endRecording` setStates and `newTake`. A host's take that ended well sets it
-when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
 last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
@@ -947,12 +947,16 @@ and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`:
 OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
 part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
 Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
-queued Backup the host accepted, until its next take ends. A guest whose recording channel to the host
-never opened is not guarded, during the take or after it: its connection dropped before Record, or it
-joined mid-take and had not connected yet. `phase` becomes `recording` only once that channel opens, and
-`endGuestRecording` reports `drained` as true when there is no sender, so `heldInTab` stays false and its
-page reads "Sent to the host." With no OPFS (Safari 15.2 to 25, a private window) its in-tab Backup is
-then the only copy and closing the tab loses it; this is an accepted limit, and the fix is OM-47.
+queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
+guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
+host opens, and that channel may never open: the connection dropped before Record, or the guest joined
+mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
+rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
+same for the WAV with `wavBackup`), so "Sent to the host." does not show and its Backup is offered to the
+host. With no OPFS (Safari 15.2 to 25, a private window) the Backup has no name to be offered under, so it
+stays in the tab as a download and `heldInTab` stays true. A guest whose camera arrived in full but whose
+WAV channel never opened offers both files again; the host's intake writes under a free name, so nothing
+is overwritten.
 `RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
 role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so

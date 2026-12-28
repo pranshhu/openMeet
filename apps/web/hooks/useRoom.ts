@@ -258,10 +258,10 @@ export interface RoomState {
    * sync.json or the chapters not written to the folder, a Backup that is the
    * only complete copy, or a guest's camera or WAV Backup that did not all reach
    * the host and is not whole in OPFS: some of it stayed in memory, because
-   * storage was unavailable or filled part way. In memory only: never sent.
+   * storage was unavailable or filled part way. A guest's is true from the start
+   * of its local Backup until End & save decides. In memory only: never sent.
    * False at join and after a clean save.
    */
-  // shortcut: a guest whose channel never opened counts as drained and is not guarded; fix in OM-47
   heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
@@ -1096,7 +1096,7 @@ export function useRoom(slug: string) {
       wavBackup.start();
     }
     recordingRef.current = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
-    // Until the channel opens, this tab's Backup is the take's only copy; End & save sets it again by its rule.
+    // The local Backup may be the take's only copy until End & save.
     setState((s) => ({ ...s, heldInTab: true }));
 
     try {

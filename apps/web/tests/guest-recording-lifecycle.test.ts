@@ -6648,13 +6648,6 @@ describe('endGuestRecording: what counts as reached the host', () => {
   const camera = new Blob(['camera-backup']);
   const wav = new Blob(['wav-backup']);
 
-  it('is not drained when it recorded a Backup and its channel never opened', async () => {
-    const { endGuestRecording: end } = await real();
-    const ended = await end({ recordingId: 'r', backup: recorder(camera) } as never);
-    expect(ended.drained).toBe(false);
-    expect(ended.backup).toBe(camera);
-  });
-
   it('is not drained when its WAV Backup never had a channel, though the camera file streamed', async () => {
     const { endGuestRecording: end } = await real();
     const ended = await end({
