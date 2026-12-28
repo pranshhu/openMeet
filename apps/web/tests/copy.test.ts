@@ -1,7 +1,10 @@
+import { createElement } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { copyText } from '@/lib/copy';
 import { useCopy } from '@/hooks/use-copy';
+import { Announcer } from '@/components/Announcer';
+import { NBSP, liveRegion } from './helpers/announce';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -193,5 +196,76 @@ describe('useCopy', () => {
       await done;
     });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe('speaking', () => {
+    beforeEach(() => {
+      render(createElement(Announcer));
+    });
+
+    it('says Copied, politely, once the browser has taken the text and not before', async () => {
+      const write = pendingWrite();
+      stubClipboard(() => write.promise);
+      const { result } = renderHook(() => useCopy());
+
+      let done: Promise<boolean> | undefined;
+      await act(async () => {
+        done = result.current.copy('link');
+      });
+      expect(liveRegion()).toBeEmptyDOMElement();
+
+      await act(async () => {
+        write.resolve();
+        await done;
+      });
+      expect(liveRegion().textContent).toBe('Copied');
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    });
+
+    it.each([
+      ['the browser refuses', () => stubClipboard(() => Promise.reject(new Error('denied')))],
+      ['there is no clipboard', () => vi.stubGlobal('navigator', { userAgent: 'test' })],
+    ])('says Couldn’t copy, assertively, when %s', async (_why, setUp) => {
+      setUp();
+      const { result } = renderHook(() => useCopy());
+      expect(await press(result)).toBe(false);
+      expect(liveRegion('assertive').textContent).toBe('Couldn’t copy');
+      expect(liveRegion()).toBeEmptyDOMElement();
+    });
+
+    it('says a second copy again, with the no-break space that makes it differ', async () => {
+      stubClipboard(() => Promise.resolve());
+      const { result } = renderHook(() => useCopy());
+      await press(result);
+      await press(result);
+      expect(liveRegion().textContent).toBe(`Copied${NBSP}`);
+    });
+
+    it('says nothing with say: false, whether the copy worked or not', async () => {
+      const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+      stubClipboard(writeText);
+      const { result } = renderHook(() => useCopy({ say: false }));
+
+      expect(await press(result)).toBe(true);
+      expect(await press(result)).toBe(false);
+      expect(result.current.state).toBe('failed');
+      expect(liveRegion()).toBeEmptyDOMElement();
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    });
+
+    it('says the words it is given instead of its own, politely for copied and assertively for failed', async () => {
+      const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+      stubClipboard(writeText);
+      const say = { copied: 'Result copied. Paste it into a message.', failed: 'Couldn’t copy. Select it and copy it yourself.' };
+      const { result } = renderHook(() => useCopy({ say }));
+
+      await press(result);
+      expect(liveRegion().textContent).toBe(say.copied);
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+
+      await press(result);
+      expect(liveRegion('assertive').textContent).toBe(say.failed);
+      expect(liveRegion().textContent).toBe(say.copied);
+    });
   });
 });

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { baseProps } from './helpers/call-stage';
+import { liveRegion } from './helpers/announce';
 
 describe('CallStage layout', () => {
   // A bar floating over the stage covered the PiP, name tags, the bottom of a
@@ -32,7 +34,12 @@ describe('CallStage layout', () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     try {
-      render(<CallStage {...baseProps} role="host" />);
+      render(
+        <>
+          <CallStage {...baseProps} role="host" />
+          <Announcer />
+        </>
+      );
       const invite = screen.getByRole('button', { name: 'Copy invite link' });
       expect(screen.getByTestId('status-bar').contains(invite)).toBe(true);
       await act(async () => {
@@ -40,6 +47,9 @@ describe('CallStage layout', () => {
       });
       expect(writeText).toHaveBeenCalledWith(`${location.origin}${location.pathname}`);
       expect(screen.getByText('Link copied')).toBeInTheDocument();
+      // The status bar is a live region and says the new label: the announcer must not say it again.
+      expect(liveRegion()).toBeEmptyDOMElement();
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
 
       cleanup();
       render(<CallStage {...baseProps} role="guest" canRecord={false} />);
@@ -52,19 +62,32 @@ describe('CallStage layout', () => {
   // Plain-http self-hosts have no clipboard, and a denied permission rejects:
   // either way the click must say something instead of doing nothing.
   it('tells the host when the invite link could not be copied', async () => {
-    render(<CallStage {...baseProps} role="host" />);
+    render(
+      <>
+        <CallStage {...baseProps} role="host" />
+        <Announcer />
+      </>
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
     expect(await screen.findByText('Couldn’t copy — use the address bar')).toBeInTheDocument();
+    expect(liveRegion()).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
 
     cleanup();
     const writeText = vi.fn(() => Promise.reject(new Error('denied')));
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     try {
-      render(<CallStage {...baseProps} role="host" />);
+      render(
+        <>
+          <CallStage {...baseProps} role="host" />
+          <Announcer />
+        </>
+      );
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
       });
       expect(screen.getByText('Couldn’t copy — use the address bar')).toBeInTheDocument();
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');
     }

@@ -28,12 +28,20 @@ function files(n: number): string {
   return `${n} backup file${n === 1 ? '' : 's'}`;
 }
 
-export function Row({ tone, children }: { tone: 'status' | 'saved' | 'alert'; children: ReactNode }) {
+export function Row({
+  tone,
+  silent,
+  children,
+}: {
+  tone: 'status' | 'saved' | 'alert';
+  silent?: boolean | undefined;
+  children: ReactNode;
+}): ReactNode {
   const colour =
     tone === 'alert' ? 'text-[#f6aea9]' : tone === 'saved' ? 'text-[#81c995]' : 'text-white/90';
   return (
     <div
-      role={tone === 'alert' ? 'alert' : 'status'}
+      role={silent ? undefined : tone === 'alert' ? 'alert' : 'status'}
       className={`mb-1 flex max-w-[92vw] flex-wrap items-center justify-center gap-2 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs ${colour}`}
     >
       {children}

@@ -106,12 +106,12 @@ function status(row: TrackRow): string {
 
 function indicator(rows: TrackRow[]): { text: string; mark: string; tone: string } {
   if (rows.some((r) => r.state === 'quiet' || r.state === 'behind' || r.state === 'stopped')) {
-    return { text: 'Check tracks', mark: '!', tone: 'text-[#fdd663]' };
+    return { text: 'Check tracks', mark: '!', tone: 'bg-warn' };
   }
   if (rows.some((r) => r.state === 'starting')) {
-    return { text: 'Tracks starting', mark: '…', tone: 'text-white/60' };
+    return { text: 'Tracks starting', mark: '…', tone: 'bg-fg-3' };
   }
-  return { text: 'Tracks OK', mark: '✓', tone: 'text-[#81c995]' };
+  return { text: 'Tracks OK', mark: '✓', tone: 'bg-ok' };
 }
 
 export function RecordingHealth({ read }: { read: () => TrackReading[] }): React.ReactElement | null {
@@ -154,33 +154,39 @@ export function RecordingHealth({ read }: { read: () => TrackReading[] }): React
         e.currentTarget.querySelector('summary')?.focus();
       }}
     >
-      {/* 44px to tap; the negative margin keeps the status bar from growing. */}
-      <summary className="-my-2 inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full px-2 text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:px-3 [&::-webkit-details-marker]:hidden">
-        <span aria-hidden className={`w-4 text-center font-bold ${tone}`}>{mark}</span>
+      {/* 44px to tap on a phone; the negative margin keeps the status bar from growing. */}
+      <summary className="-my-2 inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-fg hover:bg-hover sm:min-h-8 sm:px-3 [&::-webkit-details-marker]:hidden">
+        {/* The dot carries a mark too, so the state is not told by colour alone. */}
+        <span
+          aria-hidden
+          className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] leading-none font-bold text-bg ${tone}`}
+        >
+          {mark}
+        </span>
         {/* The words do not fit beside the clock on a phone; they stay for screen readers. */}
         <span className="sr-only sm:not-sr-only">{text}</span>
-        <Icon name="arrow_drop_down" size={18} className="hidden sm:block" />
+        <Icon name="expand_more" size={16} className="hidden shrink-0 sm:block" />
       </summary>
       {/* aria-live off: the status bar is a live region, and byte counts read
           out every second would drown out the announcements that matter. */}
       <div
         data-testid="track-health-panel"
         aria-live="off"
-        className="absolute left-4 top-full z-40 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl bg-[#202124] p-3 text-sm text-white shadow-2xl ring-1 ring-white/10 min-[861px]:left-14"
+        className="absolute top-full right-4 z-40 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14"
       >
         <ul className="space-y-2">
           {rows.map((row) => (
             <li key={row.key}>
               <div className="flex items-baseline gap-2">
                 <span className="min-w-0 flex-1 truncate font-medium">{row.who ?? 'You'}</span>
-                <span className="shrink-0 text-white/70">{TRACK_LABEL[row.track]}</span>
+                <span className="shrink-0 text-fg-2">{TRACK_LABEL[row.track]}</span>
                 <span className="shrink-0 tabular-nums">{size(row.bytes)}</span>
               </div>
               <div
                 className={`truncate text-xs ${
                   row.state === 'quiet' || row.state === 'behind' || row.state === 'stopped'
-                    ? 'text-[#fdd663]'
-                    : 'text-white/70'
+                    ? 'text-warn'
+                    : 'text-fg-2'
                 }`}
               >
                 {status(row)}

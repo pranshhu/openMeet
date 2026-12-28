@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useRoom } from '@/hooks/useRoom';
+import { useRoom, type CallPhase } from '@/hooks/useRoom';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
+import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
 import { detectBrowserDevice } from '@/lib/browser-guidance';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isRecordingSupported } from '@/lib/recorder';
@@ -15,7 +17,7 @@ import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
 import { WaitingRoom } from './WaitingRoom';
-import { KnockNotice } from './KnockNotice';
+import { KnockNotice, knockLabel } from './KnockNotice';
 import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
@@ -153,10 +155,15 @@ export function RoomView({ slug }: { slug: string }) {
   // screen is unmounted while everyone else is away and the chat lines are
   // not: a line kept from before must still show the number it showed.
   const [chatNumbers] = useState(() => new Map<string, number>());
+  // The waiting screen and the call each draw a KnockNotice: one set, so a guest still waiting is not said twice.
+  const [heardKnocks] = useState(() => new Set<string>());
   // Who the next chat message is for, held here for the same reason: a
   // person chosen before everyone left is still the choice when the call
   // screen is back, or a message written for them would go to everyone.
   const [chatTo, setChatTo] = useState('');
+  // A take ran in this room: held here, not in the call screen, which is away while everyone else is.
+  const [afterTake, setAfterTake] = useState(false);
+  if (!afterTake && (state.peerRecording || state.phase === 'recording')) setAfterTake(true);
   // The media board this page made, held here for the same reason: a board
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
@@ -182,20 +189,9 @@ export function RoomView({ slug }: { slug: string }) {
   // room: the call screen then stays up while they are alone, while someone
   // connects and after everyone has left.
   const [alone, setAlone] = useState(false);
-  // After a host leaves mid-take, sync.json, the chapters and the backups are
-  // in-memory links in this tab, and a finalized take's backups are deleted by
-  // the next lobby. Rejoin reloads, so ask before any way out of the page.
-  const unsavedSidecars = !state.sidecarsSaved && (state.syncReportUrl || state.chaptersUrl);
-  const unsaved =
-    state.phase === 'left' &&
-    state.role === 'host' &&
-    !!(unsavedSidecars || state.backupBlobUrl || state.wavBackupBlobUrl);
-  useEffect(() => {
-    if (!unsaved) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [unsaved]);
+  // A closed tab loses the take it is recording or saving, and any file that
+  // exists only in this tab (`heldInTab`), also after a leave: Rejoin reloads.
+  useLeaveGuard(state.phase === 'recording' || state.phase === 'finalizing' || state.heldInTab);
 
   // A second tab in this browser would take the host seat from under a live
   // take. This tab holds the room's take lock for as long as its take is, so
@@ -206,6 +202,18 @@ export function RoomView({ slug }: { slug: string }) {
     state.role === 'host' &&
     (state.phase === 'recording' || state.phase === 'finalizing' || state.recoveryBusy);
   useEffect(() => (hostTakeLive ? holdTakeLock(slug) : undefined), [hostTakeLive, slug]);
+
+  const [unread, setUnread] = useState(0);
+  const base = roomTitle(state.phase, slug);
+  useDocumentTitle(
+    base,
+    hiddenTitle({
+      base,
+      recording: state.phase === 'recording' || state.phase === 'finalizing',
+      unread,
+      knocks: ENDED_PHASES.includes(state.phase) ? [] : (state.access?.waiting.map(knockLabel) ?? []),
+    })
+  );
 
   if (view && !ENDED_PHASES.includes(state.phase)) {
     return (
@@ -324,7 +332,7 @@ export function RoomView({ slug }: { slug: string }) {
       ? {
           extra: (
             <>
-              <KnockNotice role={state.role} waiting={state.access.waiting} onAdmit={admitPeer} />
+              <KnockNotice role={state.role} waiting={state.access.waiting} onAdmit={admitPeer} heard={heardKnocks} />
               <RoomAccess access={state.access} onChange={setRoomAccess} />
             </>
           ),
@@ -382,6 +390,7 @@ export function RoomView({ slug }: { slug: string }) {
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
+        waitingRoom={state.access?.waitingRoom}
       />
     );
   }
@@ -461,16 +470,18 @@ export function RoomView({ slug }: { slug: string }) {
 
   // Only a host who went on alone gets here without a call. The call screen
   // then shows as it does before a take.
-  const callPhase =
+  const callPhase: CallPhase =
     state.phase === 'waiting' || state.phase === 'connecting' || state.phase === 'peer-left'
       ? 'in-call'
-      : (state.phase as 'in-call' | 'recording' | 'finalizing' | 'done');
+      : (state.phase as CallPhase);
   return (
     <CallStage
       slug={slug}
       role={state.role}
       companion={state.companion}
       phase={callPhase}
+      take={state.take}
+      afterTake={afterTake}
       localStream={state.localStream}
       remoteStream={state.remoteStream}
       remotePeers={state.remotePeers}
@@ -557,6 +568,8 @@ export function RoomView({ slug }: { slug: string }) {
       roomAccess={state.access}
       onRoomAccess={setRoomAccess}
       onAdmit={admitPeer}
+      heardKnocks={heardKnocks}
+      onUnread={setUnread}
       onToggleScreen={(source) => toggleScreenShare(source)}
       presentingRearCamera={state.presentingRearCamera ?? false}
       slides={state.slides}

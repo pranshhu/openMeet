@@ -18,6 +18,28 @@ describe('WaitingRoom', () => {
     expect(screen.getByText(/Hang tight — the call starts as soon as the host arrives\./i)).toBeInTheDocument();
   });
 
+  it('tells a host whose room has a waiting room that guests wait for them', () => {
+    const { rerender } = render(
+      <WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} waitingRoom />
+    );
+    expect(screen.getByText('Share the invite link. Guests wait here until you let them in.')).toBeInTheDocument();
+    expect(screen.queryByText(/You’ll connect automatically/)).toBeNull();
+
+    rerender(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} waitingRoom={false} />);
+    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
+    expect(screen.queryByText(/Guests wait here/)).toBeNull();
+
+    rerender(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} waitingRoom note="A note." />);
+    expect(screen.getByText('A note.')).toBeInTheDocument();
+    expect(screen.queryByText(/Guests wait here/)).toBeNull();
+  });
+
+  it('keeps the guest’s sentence whatever the waiting room', () => {
+    render(<WaitingRoom role="guest" localStream={null} localName="Guest" onLeave={vi.fn()} waitingRoom />);
+    expect(screen.getByText('Hang tight — the call starts as soon as the host arrives.')).toBeInTheDocument();
+    expect(screen.queryByText(/Guests wait here/)).toBeNull();
+  });
+
   it('copyLink copies origin and pathname without query string', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
