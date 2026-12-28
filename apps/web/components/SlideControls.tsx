@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { PresentedSlides } from '@/lib/slides';
+import { modalOpen } from '@/components/ui/Dialog';
 
 const BUTTON =
   'inline-flex min-h-11 items-center justify-center rounded-full bg-[#3c4043] px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#4a4d51] disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]';
@@ -29,6 +30,8 @@ export function SlideControls({ slides }: { slides: PresentedSlides }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!SLIDE_KEYS.has(e.key)) return;
+      // The page behind a modal is not the one being used.
+      if (modalOpen()) return;
       // A held key would race through the deck; Alt+Left is the browser's Back.
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]')) return;

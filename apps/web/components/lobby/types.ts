@@ -82,3 +82,12 @@ export interface LobbyCapture {
   /** Marks the capture live and writes the ref reacquire checks, so a record-alone take is never replaced; never pass React's raw setter. */
   setLive(on: boolean): void;
 }
+
+export interface LobbyBodyProps {
+  slug: string;
+  isHost: boolean;
+  capture: LobbyCapture;
+  kept: LobbyBackups;
+  onSubmitJoin(name: string, title: string): Promise<void>;
+  onPresentOnly(name: string): Promise<void>;
+}

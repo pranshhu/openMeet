@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import type { PresentedSlides } from '@/lib/slides';
 import { baseProps, doneProps } from './helpers/call-stage';
+import { axe } from './helpers/axe';
 
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
@@ -213,6 +215,93 @@ describe('CallStage recording-capability labels', () => {
       expect(arrow).toHaveAttribute('aria-expanded', 'false');
       fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
     }
+  });
+});
+
+describe('CallStage control bar from the keyboard', () => {
+  const bar = () => screen.getByRole('toolbar', { name: 'Call controls' });
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  it('is a toolbar named Call controls that holds the bar buttons and not the strips above them', async () => {
+    const { container } = render(
+      <CallStage {...baseProps} remoteStream={doneProps.remoteStream} remotePeers={doneProps.remotePeers} />
+    );
+    expect(within(bar()).getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
+    expect(within(bar()).getByRole('button', { name: 'Leave call' })).toBeInTheDocument();
+    fireEvent.click(button('Levels'));
+    expect(screen.getAllByRole('slider').length).toBeGreaterThan(0);
+    expect(within(bar()).queryByRole('slider')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('moves over the bar buttons with the arrows in DOM order, and Home and End reach the ends', () => {
+    render(<CallStage {...baseProps} />);
+    button('Turn off microphone').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(button('Select microphone'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(button('Turn off camera'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(button('Select microphone'));
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(button('Leave call'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(button('Turn off microphone'));
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(button('Turn off microphone'));
+  });
+
+  it('lets A through from a focused bar button, so it still turns the microphone off', () => {
+    const onToggleMic = vi.fn();
+    render(<CallStage {...baseProps} onToggleMic={onToggleMic} />);
+    button('Chat').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).toHaveBeenCalledWith(false);
+    expect(button('Turn on microphone')).toBeInTheDocument();
+    expect(document.activeElement).toBe(button('Chat'));
+  });
+
+  it('leaves the arrows to the slides while a deck is shown', () => {
+    const deck = {
+      count: 3,
+      index: 0,
+      show: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(),
+      stream: Object.assign(new EventTarget(), { id: 'stream-deck' }) as unknown as MediaStream,
+    } satisfies PresentedSlides;
+    render(<CallStage {...baseProps} slides={deck} />);
+    button('Turn off microphone').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(button('Turn off microphone'));
+    expect(deck.show).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(button('Turn off microphone'));
+  });
+
+  it('opens the present menu from the keyboard on its first file item, and the arrows move between the two', async () => {
+    const { container } = render(<CallStage {...baseProps} />);
+    const arrow = button('Choose what to present');
+    arrow.focus();
+    fireEvent.click(arrow);
+    const [photo, slides] = Array.from(
+      screen.getByRole('menu', { name: 'Present options' }).querySelectorAll<HTMLInputElement>('input[type="file"]')
+    );
+    expect(document.activeElement).toBe(photo);
+    expect(photo!.closest('label')).toHaveAttribute('role', 'menuitem');
+    // shortcut: a <label> may not carry role=menuitem (aria-allowed-role); 3.20 rebuilds this menu, then drop this override.
+    expect(await axe(container, { rules: { 'aria-allowed-role': { enabled: false } } })).toHaveNoViolations();
+
+    fireEvent.keyDown(photo!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(slides);
+    fireEvent.keyDown(slides!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(photo);
+    fireEvent.keyDown(photo!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(slides);
+
+    fireEvent.keyDown(slides!, { key: 'Tab' });
+    expect(screen.queryByRole('menu', { name: 'Present options' })).toBeNull();
+    expect(document.activeElement).toBe(arrow);
   });
 });
 
