@@ -1,14 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
-import { Stage, type StageFeed } from './Stage';
+import { Stage } from './Stage';
+import { ControlBar, type MenuState } from './ControlBar';
 import { Teleprompter } from './Teleprompter';
 import { SessionSummary } from './SessionSummary';
 import { MediaBoardPanel } from './MediaBoardPanel';
-import { LevelsPanel } from './LevelsPanel';
-import { CameraSettings } from './CameraSettings';
-import { SlideControls } from './SlideControls';
 import { HelpAsk } from './HelpAsk';
 import { PeoplePanel } from './PeoplePanel';
 import { RoomAccess } from './RoomAccess';
@@ -20,12 +18,9 @@ import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
-import { PresenceBadge } from './PresenceBadge';
-import { ControlButton } from './ControlButton';
 import { Icon } from './Icon';
 import { RecordingCountdown, RecordingNotice } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
-import { Rundown } from './Rundown';
 import { BackupNotice } from './BackupNotice';
 import { StatusBar } from './StatusBar';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
@@ -33,9 +28,6 @@ import { FileNotice } from './FileNotice';
 import { KnockNotice } from './KnockNotice';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
-import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
-import { LISTENING_TAG } from '@/lib/listening';
-import { joinedTitle } from '@/lib/name-tag';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
 import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
@@ -43,42 +35,12 @@ import { useTakeGuard } from '@/hooks/use-take-guard';
 import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
-import { isStagePeer } from '@/lib/stage-peers';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
-import { SpeakerRow } from './SpeakerRow';
-import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
-import { ReactionBadge } from './ReactionBadge';
-import { ReactionMenu } from './ReactionMenu';
-import { Menu, toolbarKeyDown } from './ui/Menu';
-import { OWN_REACTION, type Reaction, type ShownReactions } from '@/lib/reactions';
-import { screenLabelOf, type RemoteScreen } from '@/lib/remote-screens';
-
-/**
- * Why a remote participant won't be fully captured, or null if they will be.
- * Shown only to the host, next to that participant's name tag, BEFORE Record
- * is pressed, not at playback.
- */
-function capabilityNote(cap: { mp4: boolean; wav: boolean; note?: BrowserNote; listening?: Listening } | undefined): string | null {
-  if (!cap) return null;
-  const parts: string[] = [];
-  if (!cap.mp4) parts.push("won't be recorded (browser can't record MP4)");
-  if (cap.note) parts.push(BROWSER_NOTE_TEXT[cap.note]);
-  if (!cap.wav) parts.push('no WAV master');
-  if (cap.listening) parts.push(LISTENING_TAG[cap.listening]);
-  return parts.length > 0 ? parts.join('; ') : null;
-}
-
-function nameWithCapability(
-  name: string,
-  peerId: string | undefined,
-  isHost: boolean,
-  capabilities: Record<string, { mp4: boolean; wav: boolean; note?: BrowserNote; listening?: Listening }>
-): string {
-  if (!isHost || !peerId) return name;
-  const note = capabilityNote(capabilities[peerId]);
-  return note ? `${name} — ${note}` : name;
-}
+import { usePopOut } from '@/hooks/use-pop-out';
+import { useStageFeeds } from '@/hooks/use-stage-feeds';
+import type { Reaction, ShownReactions } from '@/lib/reactions';
+import type { RemoteScreen } from '@/lib/remote-screens';
 
 export function CallStage({
   role,
@@ -373,6 +335,20 @@ export function CallStage({
   }, [focusArrow]);
   const [presentMenuOpen, setPresentMenuOpen] = useState(false);
   const [recordMenuOpen, setRecordMenuOpen] = useState(false);
+  // Opening one of the bar's four menus closes the other three.
+  const menuSetters = [setMicMenuOpen, setCamMenuOpen, setPresentMenuOpen, setRecordMenuOpen];
+  const menuState = (open: boolean, set: Dispatch<SetStateAction<boolean>>): MenuState => ({
+    open,
+    toggle: () => {
+      set((o) => !o);
+      for (const other of menuSetters) if (other !== set) other(false);
+    },
+    close: () => set(false),
+  });
+  const micMenu = menuState(micMenuOpen, setMicMenuOpen);
+  const camMenu = menuState(camMenuOpen, setCamMenuOpen);
+  const presentMenu = menuState(presentMenuOpen, setPresentMenuOpen);
+  const recordMenu = menuState(recordMenuOpen, setRecordMenuOpen);
   const [deviceError, setDeviceError] = useState<string | null>(null);
   // A mic that gates to silence makes this note wrong for a setup that is
   // fine, so each kind can be sent away.
@@ -651,43 +627,31 @@ export function CallStage({
   const faceTrackEnded = !localStream?.getVideoTracks()[0] || localStream.getVideoTracks()[0]?.readyState === 'ended';
   const rearCameraEndsFace = !!presentingRearCamera && (phone || !!isFallbackMedia || faceTrackEnded);
 
-  // A reaction is drawn on its sender's tile. Keyed by the time it was taken,
-  // so a second one from the same person is a new element and shows again.
-  const reactionOn = (key: string | undefined) => {
-    const r = key === undefined ? undefined : reactions?.get(key);
-    return r ? <ReactionBadge key={r.at} reaction={r.reaction} at={r.at} /> : null;
-  };
-
-  const local: StageFeed = {
-    stream: localStream,
-    name: localName ? `${localName} (You)` : 'You',
-    ...(joinedTitle() ? { title: joinedTitle() } : {}),
-    muted: true,
-    camOff: !camOn || rearCameraEndsFace,
-    // A self-view reads mirrored, as in the lobby; a rear camera shows the world.
-    mirror: currentFacingMode !== 'environment',
-    // The mark the others see on this tile, so a raised hand is not forgotten,
-    // and this person's own reaction, so they see that it went out.
-    presence: (
-      <>
-        {handRaised && <PresenceBadge micOn camOn screenSharing={false} handRaised />}
-        {reactionOn(OWN_REACTION)}
-      </>
-    ),
-  };
-  const stagePeers = remotePeers.filter(isStagePeer);
-  // Who has a hand raised, in tile order. Only people with a tile: a mark
-  // nobody can see is not read out either.
-  const raisedNames = stagePeers.filter((p) => p.presence?.handRaised).map((p) => p.name || 'A guest');
-  // Levels: how loud this tab plays each other person, 0 to 1 by peerId. The
-  // value goes to that person's <video> elements only, so nobody else hears
-  // it and no recorder, backup or call-audio copy reads it.
+  const { local, remote, others, otherScreens, screenLabel, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
+    useStageFeeds({
+      role,
+      companion,
+      isHost,
+      peerFallback,
+      localStream,
+      localName,
+      camOn,
+      rearCameraEndsFace,
+      currentFacingMode,
+      handRaised,
+      reactions,
+      remoteStream,
+      remotePeers,
+      peerName,
+      peerPresence,
+      capabilities,
+      incomingVideoOff,
+      remoteScreens,
+      remoteScreenStream,
+      localScreenStream,
+      presentingRearCamera,
+    });
   const [levelsOpen, setLevelsOpen] = useState(false);
-  const [volumes, setVolumes] = useState<Map<string, number>>(() => new Map());
-  const volumeOf = (peerId: string | undefined) => volumes.get(peerId ?? '') ?? 1;
-  // Said on the button, because the panel is usually hidden: a person turned
-  // down and forgotten looks like a dead microphone.
-  const turnedDown = stagePeers.some((p) => volumeOf(p.peerId) !== 1);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
   const [popped, setPopped] = usePopOut(
@@ -695,27 +659,6 @@ export function CallStage({
     incomingVideoOff ? [] : stagePeers.map((p) => p.stream),
     () => setDeviceError('Could not open the pop-out window. Try again once you can see them.')
   );
-  const firstRemote = stagePeers[0];
-  const firstRemotePresence = firstRemote?.presence ?? peerPresence ?? null;
-  // With one other person the stage stays on this camera until theirs arrives.
-  // With more, everyone listed has a tile, the first one too: their initial
-  // until their own camera arrives.
-  const remote: StageFeed | null = stagePeers.length > 0 && (remoteStream || stagePeers.length > 1)
-    ? {
-        stream: remoteStream,
-        volume: volumeOf(firstRemote?.peerId),
-        name: nameWithCapability(firstRemote?.name ?? peerName ?? peerFallback, firstRemote?.peerId, isHost, capabilities),
-        ...(firstRemote?.title ? { title: firstRemote.title } : {}),
-        muted: companion ? true : false,
-        camOff: incomingVideoOff || firstRemote?.audioOnly === true || (firstRemotePresence ? !firstRemotePresence.camOn : false),
-        presence: (
-          <>
-            {firstRemotePresence && <PresenceBadge {...firstRemotePresence} />}
-            {reactionOn(firstRemote?.peerId)}
-          </>
-        ),
-      }
-    : null;
 
   const summaryFiles = summary?.fileList ?? [];
   const fileCount = summaryFiles.length;
@@ -1136,52 +1079,12 @@ export function CallStage({
               companion={companion}
               local={local}
               remote={remote}
-              others={stagePeers.slice(1).map((r) => {
-                const presence = r.presence;
-                return {
-                  stream: r.stream,
-                  volume: volumeOf(r.peerId),
-                  name: nameWithCapability(r.name ?? 'Guest', r.peerId, isHost, capabilities),
-                  ...(r.title ? { title: r.title } : {}),
-                  muted: companion ? true : false,
-                  camOff: incomingVideoOff || r.audioOnly === true || (presence ? !presence.camOn : !r.stream),
-                  presence: (
-                    <>
-                      {presence && <PresenceBadge {...presence} />}
-                      {reactionOn(r.peerId)}
-                    </>
-                  ),
-                };
-              })}
+              others={others}
               remoteScreen={remoteScreenStream}
-              otherScreens={[
-                ...(remoteScreens ?? []).slice(1).map((r) => {
-                  const peer = remotePeers.find((p) => p.peerId === r.peerId);
-                  return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion };
-                }),
-                ...(remoteScreenStream && localScreenStream
-                  ? [
-                      {
-                        stream: localScreenStream,
-                        label: presentingRearCamera ? 'Your rear camera' : 'What you’re presenting',
-                        muted: true,
-                      },
-                    ]
-                  : []),
-              ]}
+              otherScreens={otherScreens}
               localScreen={localScreenStream}
               localPresenting={screenSharing}
-              screenLabel={(() => {
-                if (!remoteScreenStream) return presentingRearCamera ? 'Your rear camera' : 'What you’re presenting';
-                const shownPeer = remotePeers.find((r) => r.peerId === remoteScreens?.[0]?.peerId);
-                if (shownPeer) return screenLabelOf(shownPeer);
-                const sharingPeer =
-                  remotePeers.find((r) => r.presence?.screenSharing) ??
-                  remotePeers.find((r) => r.companion);
-                if (sharingPeer) return screenLabelOf(sharingPeer);
-                const name = peerName ?? remotePeers[0]?.name ?? (role === 'host' ? 'Guest' : 'Host');
-                return `${name}'s screen`;
-              })()}
+              screenLabel={screenLabel}
               spotlight={spotlight}
               onSwapSpotlight={() => setSpotlight((s) => (s === 'remote' ? 'local' : 'remote'))}
               onStopPresenting={() => onToggleScreen()}
@@ -1229,587 +1132,120 @@ export function CallStage({
             {popupEl}
           </main>
 
-          {/* Control bar: in the flow below the stage, never over it, so the
-              stage ends where the bar begins at every width and however many
-              rows the bar wraps to. Hidden on mobile while chat or the summary
-              covers the stage. */}
-          <div
-            className={`relative z-20 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${chatOpen || showSummary ? 'hidden sm:flex' : 'flex'}`}
-          >
-            {/* In the flow above the bar, so it covers no face and no other
-                panel, and it hides with the bar while chat covers a phone. */}
-            {levelsOpen && (
-              <LevelsPanel
-                peers={stagePeers}
-                volumes={volumes}
-                onVolume={(peerId, v) => setVolumes((m) => new Map(m).set(peerId, v))}
-              />
-            )}
-            {cameraSettingsOpen && cameraTrack && (
-              <CameraSettings key={currentCamId} track={cameraTrack} onClose={() => setCameraSettingsOpen(false)} />
-            )}
-            {slides && <SlideControls key={slides.stream.id} slides={slides} />}
-            {/* Mounted while hidden too: its place in the show must survive
-                hiding the strip in the middle of a take. */}
-            {hasRundown && (
-              <Rundown slug={slug} open={rundownOpen} recording={phase === 'recording'} onMark={onMark} />
-            )}
-            {/* Below 384 px the gaps, the side padding and the buttons give up a few
-                pixels: with a take running a recorded guest has nine buttons and
-                Leave, and at 360 px they fill two rows only at this spacing. At the
-                wider one Leave drops to a third row. */}
-            <div
-              role="toolbar"
-              aria-label="Call controls"
-              // SlideControls owns the arrows while a deck is shown.
-              onKeyDown={slides ? undefined : toolbarKeyDown}
-              className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] bg-[#2a2b2e]/80 px-1 py-2 shadow-2xl ring-1 ring-white/5 backdrop-blur min-[384px]:gap-2 min-[384px]:px-3 sm:gap-3"
-            >
-              {/* A producer joins with no camera or mic, so these would only
-                  show red and do nothing. */}
-              {!companion && role !== 'producer' && (
-                <>
-                  {/* Mic button + device picker, one split pill as in Meet */}
-                  <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
-                    <ControlButton
-                      icon={micOn ? 'mic' : 'mic_off'}
-                      label={micOn ? 'Turn off microphone' : 'Turn on microphone'}
-                      shortcut="A"
-                      variant={micOn ? 'default' : 'danger'}
-                      onClick={() => {
-                        const next = !micOn;
-                        setMicOn(next);
-                        onToggleMic(next);
-                      }}
-                    />
-                    <button
-                      ref={micArrowRef}
-                      type="button"
-                      onClick={() => {
-                        setMicMenuOpen((o) => !o);
-                        setCamMenuOpen(false);
-                        setPresentMenuOpen(false);
-                        setRecordMenuOpen(false);
-                      }}
-                      aria-label="Select microphone"
-                      title="Select microphone"
-                      aria-haspopup="menu"
-                      aria-expanded={micMenuOpen}
-                      className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                    >
-                      <Icon name={micMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-                    </button>
-                    <Menu
-                      open={micMenuOpen}
-                      onClose={() => setMicMenuOpen(false)}
-                      className="absolute bottom-full mb-2 left-0 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                    >
-                        <SpeakerRow devices={devices} />
-                        <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
-                          Microphone
-                        </div>
-                        {showFallbackNotice ? (
-                          <div className="px-3 py-2 text-xs font-medium text-[#fdd663]">
-                            Switch after this take
-                          </div>
-                        ) : audioInputs.length === 0 ? (
-                          <div className="px-3 py-2 text-xs text-white/70">No microphones found</div>
-                        ) : (
-                          audioInputs.map((d, i) => {
-                            const isSelected = d.deviceId === currentMicId || (!currentMicId && i === 0);
-                            return (
-                              <button
-                                key={d.deviceId || i}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={isSelected}
-                                onClick={() => void handleSwitchMic(d.deviceId)}
-                                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10"
-                              >
-                                <span className="truncate">{d.label || `Microphone ${i + 1}`}</span>
-                                {isSelected && <Icon name="check" size={16} className="text-[#8ab4f8] shrink-0" />}
-                              </button>
-                            );
-                          })
-                        )}
-                    </Menu>
-                  </div>
-
-                  {/* Camera button + device picker */}
-                  <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
-                    <ControlButton
-                      icon={camOn ? 'videocam' : 'videocam_off'}
-                      label={noCamera ? 'No camera in this call' : camOn ? 'Turn off camera' : 'Turn on camera'}
-                      shortcut="V"
-                      variant={camOn || noCamera ? 'default' : 'danger'}
-                      disabled={noCamera}
-                      onClick={() => {
-                        const next = !camOn;
-                        setCamOn(next);
-                        onToggleCam(next);
-                      }}
-                    />
-                    <button
-                      ref={camArrowRef}
-                      type="button"
-                      onClick={() => {
-                        setCamMenuOpen((o) => !o);
-                        setMicMenuOpen(false);
-                        setPresentMenuOpen(false);
-                        setRecordMenuOpen(false);
-                      }}
-                      aria-label="Select camera"
-                      title="Select camera"
-                      aria-haspopup="menu"
-                      aria-expanded={camMenuOpen}
-                      className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                    >
-                      <Icon name={camMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-                    </button>
-                    <Menu
-                      open={camMenuOpen}
-                      onClose={() => setCamMenuOpen(false)}
-                      className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                    >
-                        {onSetIncomingVideoOff && (
-                          <button
-                            type="button"
-                            role="menuitemcheckbox"
-                            aria-checked={incomingVideoOff}
-                            onClick={() => {
-                              setCamMenuOpen(false);
-                              onSetIncomingVideoOff(!incomingVideoOff);
-                            }}
-                            className="mb-1 flex w-full items-center justify-between gap-2 rounded-lg border-b border-white/10 px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                          >
-                            <span>Stop incoming video</span>
-                            {incomingVideoOff && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                          </button>
-                        )}
-                        {onSetSendLater && sendLaterOffered && (
-                          <button
-                            type="button"
-                            role="menuitemcheckbox"
-                            aria-checked={sendLater}
-                            // A take that was deferred cannot be streamed again, and the
-                            // choice is not changed while a take is being saved.
-                            disabled={phase === 'finalizing' || (sendLater && phase === 'recording')}
-                            onClick={() => {
-                              setCamMenuOpen(false);
-                              onSetSendLater(!sendLater);
-                            }}
-                            className="mb-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border-b border-white/10 px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <span>Send my recording later</span>
-                            {sendLater && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                          </button>
-                        )}
-                        {!phone && !incomingVideoOff && canPopOut() &&
-                          stagePeers.map((p) =>
-                            p.stream ? (
-                              <button
-                                key={p.peerId}
-                                type="button"
-                                role="menuitemcheckbox"
-                                aria-checked={popped === p.stream}
-                                onClick={() => {
-                                  setCamMenuOpen(false);
-                                  setDeviceError(null);
-                                  setPopped(popped === p.stream ? null : p.stream);
-                                }}
-                                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                              >
-                                <span className="max-w-48 truncate">{`Pop out ${p.name || 'Guest'}`}</span>
-                                {popped === p.stream && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                              </button>
-                            ) : null
-                          )}
-                        {offersCameraSettings && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setCamMenuOpen(false);
-                              setCameraSettingsOpen(true);
-                            }}
-                            className="mb-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border-b border-white/10 px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                          >
-                            <span>Camera settings</span>
-                          </button>
-                        )}
-                        <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
-                          Camera
-                        </div>
-                        {noCamera ? (
-                          <div className="px-3 py-2 text-xs text-white/70">
-                            You joined without a camera. To use one, leave and join again.
-                          </div>
-                        ) : showFallbackNotice ? (
-                          <div className="px-3 py-2 text-xs font-medium text-[#fdd663]">
-                            Switch after this take
-                          </div>
-                        ) : (
-                          <>
-                            {hasFacingMode && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  const nextFacing = currentFacingMode === 'user' ? 'environment' : 'user';
-                                  void handleSwitchCamera(nextFacing);
-                                }}
-                                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-[#8ab4f8] hover:bg-white/10 border-b border-white/10 mb-1"
-                              >
-                                <span>Flip camera</span>
-                              </button>
-                            )}
-                            {videoInputs.length === 0 ? (
-                              <div className="px-3 py-2 text-xs text-white/70">No cameras found</div>
-                            ) : (
-                              videoInputs.map((d, i) => {
-                                const isSelected = d.deviceId === currentCamId || (!currentCamId && i === 0);
-                                return (
-                                  <button
-                                    key={d.deviceId || i}
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={isSelected}
-                                    onClick={() => void handleSwitchCamera(d.deviceId)}
-                                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10"
-                                  >
-                                    <span className="truncate">{d.label || `Camera ${i + 1}`}</span>
-                                    {isSelected && <Icon name="check" size={16} className="text-[#8ab4f8] shrink-0" />}
-                                  </button>
-                                );
-                              })
-                            )}
-                          </>
-                        )}
-                    </Menu>
-                  </div>
-                </>
-              )}
-              {/* Present control:
-                  With getDisplayMedia the button presents the screen in one click and
-                  the arrow beside it opens a menu with "A photo or video".
-                  Without it (phones) the button itself opens the menu, which offers
-                  "Rear camera" as well.
-                  Where neither is possible, disabled with explanation. */}
-              {(() => {
-                const canPresentFile =
-                  typeof window !== 'undefined' &&
-                  typeof HTMLCanvasElement !== 'undefined' &&
-                  typeof MediaStream !== 'undefined';
-                const fileArrow = screenShareSupported && canPresentFile;
-                return (
-                  <div
-                    data-picker-container
-                    className={`relative inline-flex items-center${fileArrow ? ' rounded-full bg-[#3c4043]' : ''}`}
-                  >
-                    <ControlButton
-                      icon="present"
-                      label={
-                        screenSharing
-                          ? 'Stop presenting'
-                          : screenShareSupported
-                            ? 'Present screen'
-                            : canPresentFile
-                              ? 'Present a photo, video or your rear camera'
-                              : 'Screen sharing isn’t available in this browser — most mobile browsers can’t share a screen. Use a desktop browser.'
-                      }
-                      variant={screenSharing ? 'active' : 'default'}
-                      disabled={!screenSharing && !screenShareSupported && !canPresentFile}
-                      onClick={() => {
-                        if (screenSharing || screenShareSupported) {
-                          setPresentMenuOpen(false);
-                          onToggleScreen();
-                        } else if (canPresentFile) {
-                          setPresentMenuOpen((o) => !o);
-                          setMicMenuOpen(false);
-                          setCamMenuOpen(false);
-                        }
-                      }}
-                    />
-                    {fileArrow && (
-                      <button
-                        type="button"
-                        disabled={screenSharing}
-                        onClick={() => {
-                          setPresentMenuOpen((o) => !o);
-                          setMicMenuOpen(false);
-                          setCamMenuOpen(false);
-                          setRecordMenuOpen(false);
-                        }}
-                        aria-label="Choose what to present"
-                        title="Choose what to present"
-                        aria-haspopup="menu"
-                        aria-expanded={presentMenuOpen}
-                        className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <Icon name={presentMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-                      </button>
-                    )}
-                    <Menu
-                      open={!screenSharing && canPresentFile && presentMenuOpen}
-                      onClose={() => setPresentMenuOpen(false)}
-                      label="Present options"
-                      className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-48 overflow-hidden rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                    >
-                        <label
-                          role="menuitem"
-                          className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
-                        >
-                          <span>A photo or video</span>
-                          <input
-                            type="file"
-                            accept="image/*,video/*"
-                            className="sr-only"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              setPresentMenuOpen(false);
-                              onToggleScreen(file);
-                            }}
-                          />
-                        </label>
-                        <label
-                          role="menuitem"
-                          className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
-                        >
-                          <span>Slides (PDF or pictures)</span>
-                          <input
-                            type="file"
-                            accept="image/*,application/pdf,.pdf"
-                            multiple
-                            className="sr-only"
-                            onChange={(e) => {
-                              const files = e.target.files;
-                              if (!files || files.length === 0) return;
-                              setPresentMenuOpen(false);
-                              setDeviceError(null);
-                              void Promise.resolve(onToggleScreen(Array.from(files))).then((reason) => {
-                                if (typeof reason === 'string') setDeviceError(reason);
-                              });
-                            }}
-                          />
-                        </label>
-                        {!screenShareSupported && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setPresentMenuOpen(false);
-                              onToggleScreen('rear-camera');
-                            }}
-                            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10"
-                          >
-                            <span>Rear camera</span>
-                          </button>
-                        )}
-                    </Menu>
-                  </div>
-                );
-              })()}
-              <ControlButton
-                icon="chat"
-                label={unread ? `Chat, ${unread} unread` : 'Chat'}
-                shortcut="C"
-                badge={unread > 0}
-                variant={chatOpen ? 'active' : 'default'}
-                onClick={() => openChat(!chatOpen)}
-              />
-              {isHost && onMutePeer && (remotePeers.length > 0 || roomAccess) && (
-                <ControlButton
-                  icon="people"
-                  label={
-                    peopleOpen
-                      ? 'Hide people'
-                      : waitingCount > 0
-                        ? `People, ${waitingCount} waiting to join`
-                        : 'People'
-                  }
-                  badge={waitingCount > 0}
-                  variant={peopleOpen ? 'active' : 'default'}
-                  onClick={() => {
-                    setPeopleOpen((o) => !o);
-                    setBoardOpen(false);
-                  }}
-                />
-              )}
-              {phase === 'done' && summary && (
-                <ControlButton
-                  icon="folder"
-                  text="Summary"
-                  label={summaryOpen ? 'Hide session summary' : 'Show session summary'}
-                  variant={summaryOpen ? 'active' : 'default'}
-                  onClick={() => {
-                    setSummaryOpen(!summaryOpen);
-                    if (!summaryOpen) setChatOpen(false);
-                  }}
-                />
-              )}
-              {!companion && (
-                <>
-                  {/* Not on a present-only device: it plays nobody. */}
-                  <ControlButton
-                    icon="levels"
-                    label={levelsOpen ? 'Hide levels' : turnedDown ? 'Levels (someone is turned down)' : 'Levels'}
-                    badge={turnedDown}
-                    variant={levelsOpen ? 'active' : 'default'}
-                    onClick={() => setLevelsOpen((o) => !o)}
-                  />
-                  <ControlButton
-                    icon="script"
-                    label={prompterOpen ? 'Hide teleprompter' : 'Show teleprompter'}
-                    shortcut="T"
-                    variant={prompterOpen ? 'active' : 'default'}
-                    onClick={() => setPrompterOpen((o) => !o)}
-                    badge={scriptWaiting}
-                  />
-                  {/* The board mixes into your mic, and a producer has none. */}
-                  {role !== 'producer' && (
-                    <ControlButton
-                      icon="board"
-                      label={boardOpen ? 'Hide media board' : 'Media board'}
-                      variant={boardOpen ? 'active' : 'default'}
-                      onClick={() => {
-                        if (!boardOpen && !board) {
-                          setBoard(onOpenMediaBoard());
-                          setBoardMidTake(phase === 'recording');
-                        }
-                        setBoardOpen((o) => !o);
-                        setPeopleOpen(false);
-                      }}
-                    />
-                  )}
-                </>
-              )}
-              {hasRundown && (
-                <ControlButton
-                  icon="list"
-                  label={rundownOpen ? 'Hide rundown' : 'Show rundown'}
-                  variant={rundownOpen ? 'active' : 'default'}
-                  onClick={() => setRundownOpen((o) => !o)}
-                />
-              )}
-              {/* Not for a producer or a present-only device: they have no tile for
-                  the mark. Below sm only while the hand is up, so that it can
-                  always be lowered: with a take running a phone's second row is
-                  full, and one more button puts Leave on a third. */}
-              {onSetHandRaised && !companion && role !== 'producer' && (
-                <div className={`relative items-center rounded-full bg-[#3c4043] ${handRaised ? 'inline-flex' : 'hidden sm:inline-flex'}`}>
-                  <ControlButton
-                    icon="hand"
-                    label={handRaised ? 'Lower hand' : 'Raise hand'}
-                    variant={handRaised ? 'active' : 'default'}
-                    onClick={() => onSetHandRaised(!handRaised)}
-                  />
-                  {onReact && <ReactionMenu onReact={onReact} />}
-                </div>
-              )}
-              {((phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext)) && (
-                <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
-                  <ControlButton
-                    icon="record"
-                    text={paused ? 'Continue' : 'Record'}
-                    label={paused ? 'Continue recording' : 'Start recording'}
-                    shortcut="Alt+R"
-                    variant="record"
-                    disabled={recoveryBusy || countdownEndsAt !== null}
-                    onClick={phase === 'done' ? recordNextTake : handleRecord}
-                  />
-                  {/* Not while an interrupted take can still be resumed or saved: the
-                      guests are still capturing it, and who is recorded must not change
-                      under a capture in progress. */}
-                  {onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={recoveryBusy}
-                        onClick={() => {
-                          setRecordMenuOpen((o) => !o);
-                          setMicMenuOpen(false);
-                          setCamMenuOpen(false);
-                          setPresentMenuOpen(false);
-                        }}
-                        aria-label="Choose who is recorded"
-                        title="Choose who is recorded"
-                        aria-haspopup="menu"
-                        aria-expanded={recordMenuOpen}
-                        className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <Icon name={recordMenuOpen ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-                      </button>
-                      <Menu
-                        open={recordMenuOpen}
-                        onClose={() => setRecordMenuOpen(false)}
-                        label="Who is recorded"
-                        className="absolute bottom-full right-0 z-30 mb-2 max-h-60 min-w-56 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
-                      >
-                          <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
-                            Who is recorded
-                          </div>
-                          {choosable.map((p) => (
-                            <button
-                              key={p.peerId}
-                              type="button"
-                              role="menuitemcheckbox"
-                              aria-checked={!p.notRecorded}
-                              onClick={() => onSetPeerRecorded(p.peerId, Boolean(p.notRecorded))}
-                              className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                            >
-                              <span className="truncate">{p.name ?? 'Guest'}</span>
-                              {!p.notRecorded && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                            </button>
-                          ))}
-                      </Menu>
-                    </>
-                  )}
-                </div>
-              )}
-              {phase === 'recording' && (
-                <>
-                  <ControlButton
-                    icon="bookmark"
-                    label={`Mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
-                    onClick={() => onMark('')}
-                  />
-                  <ControlButton
-                    icon="edit"
-                    label={`Mark with a note${singleKeys ? ' (N)' : ''}`}
-                    variant={noteOpen ? 'active' : 'default'}
-                    onClick={() => setNoteOpen(!noteOpen)}
-                  />
-                  {isHost && (
-                    <ControlButton icon="pause" text="Pause" label="Pause recording" onClick={handlePause} />
-                  )}
-                  {isHost ? (
-                    <ControlButton icon="stop" text="End & save" label="End & save recording" shortcut="Alt+S" variant="active" onClick={onEnd} />
-                  ) : (
-                    recordingError && recordingError.includes('Stop and save my recording') && (
-                      <ControlButton
-                        icon="stop"
-                        text="Stop and save"
-                        label="Stop and save my recording"
-                        variant="active"
-                        onClick={onEnd}
-                      />
-                    )
-                  )}
-                </>
-              )}
-              {/* Leaving mid-save started a second finalize and tore down the
-                  connections the guests' last seconds were still arriving on. */}
-              <ControlButton
-                icon="call_end"
-                label={phase === 'finalizing' ? 'Leave call (available when saving finishes)' : 'Leave call'}
-                variant="danger"
-                wide
-                disabled={phase === 'finalizing'}
-                onClick={onLeave}
-              />
-            </div>
-          </div>
+          <ControlBar
+            covered={chatOpen || showSummary}
+            strips={{
+              levels: levelsOpen ? { peers: stagePeers, volumes, onVolume } : null,
+              cameraSettings:
+                cameraSettingsOpen && cameraTrack
+                  ? { track: cameraTrack, key: currentCamId, onClose: () => setCameraSettingsOpen(false) }
+                  : null,
+              slides,
+              rundown: hasRundown ? { slug, open: rundownOpen, recording: phase === 'recording', onMark } : null,
+            }}
+            devices={{
+              role,
+              companion,
+              phase,
+              onDeviceError: setDeviceError,
+              mic: {
+                micOn,
+                setMicOn,
+                onToggleMic,
+                micArrowRef,
+                menu: micMenu,
+                devices,
+                showFallbackNotice,
+                audioInputs,
+                currentMicId,
+                handleSwitchMic,
+              },
+              camera: {
+                camOn,
+                setCamOn,
+                onToggleCam,
+                noCamera,
+                camArrowRef,
+                menu: camMenu,
+                incomingVideoOff,
+                onSetIncomingVideoOff,
+                sendLater,
+                sendLaterOffered,
+                onSetSendLater,
+                phone,
+                stagePeers,
+                popped,
+                setPopped,
+                offersCameraSettings,
+                setCameraSettingsOpen,
+                showFallbackNotice,
+                hasFacingMode,
+                currentFacingMode,
+                handleSwitchCamera,
+                videoInputs,
+                currentCamId,
+              },
+              present: { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu },
+            }}
+            panels={{
+              chat: { open: chatOpen, unread, onToggle: () => openChat(!chatOpen) },
+              people:
+                isHost && onMutePeer && (remotePeers.length > 0 || roomAccess)
+                  ? {
+                      open: peopleOpen,
+                      waiting: waitingCount,
+                      onToggle: () => {
+                        setPeopleOpen((o) => !o);
+                        setBoardOpen(false);
+                      },
+                    }
+                  : null,
+              summary:
+                phase === 'done' && summary
+                  ? {
+                      open: summaryOpen,
+                      onToggle: () => {
+                        setSummaryOpen(!summaryOpen);
+                        if (!summaryOpen) setChatOpen(false);
+                      },
+                    }
+                  : null,
+            }}
+            more={{
+              role,
+              companion,
+              levels: { levelsOpen, setLevelsOpen, turnedDown },
+              prompter: { prompterOpen, setPrompterOpen, scriptWaiting },
+              board: { boardOpen, setBoardOpen, board, setBoard, onOpenMediaBoard, setBoardMidTake, phase, setPeopleOpen },
+              rundown: { hasRundown, rundownOpen, setRundownOpen },
+              hand: { handRaised, onSetHandRaised, onReact },
+            }}
+            record={{
+              phase,
+              canRecord,
+              canRecordNext,
+              paused,
+              recoveryBusy,
+              countdownEndsAt,
+              recordNextTake,
+              handleRecord,
+              onSetPeerRecorded,
+              roomRecording,
+              resumeOffer,
+              choosable,
+              menu: recordMenu,
+              singleKeys,
+              markerCount,
+              onMark,
+              noteOpen,
+              setNoteOpen,
+              isHost,
+              handlePause,
+              onEnd,
+              recordingError,
+            }}
+            leave={{ phase, onLeave }}
+          />
         </div>
 
         {/* Chat: full sheet on mobile (covers the stage, not the status bar),
