@@ -462,8 +462,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
   **Download your WAV backup** when this tab holds the backup of a recording it saved, drawn by
   the same `FileLinks` as the `left` screen's), `left` (Rejoin + Back to home, plus
-  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; a host
-  holding those gets a `beforeunload` prompt, since Rejoin reloads), `error`; the terminal ones
+  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
+  or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
+  reloads), `error`; the terminal ones
   release camera/mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
@@ -472,8 +473,30 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` for `waiting`, `connecting` and `peer-left` too, drawn as `in-call`, so
   Record, the countdown, the teleprompter and the media board are there with nobody else in
   the room. The hook's phase is not changed by it.
-  `Lobby` uses a `handedOffRef` so unmount doesn't stop the MediaStream handed to `useRoom`
-  (ownership transfer — load-bearing).
+  **The tab title and the link preview.** `RoomView` is the one writer of `document.title`:
+  `useDocumentTitle` (`hooks/use-document-title.ts`) sets `roomTitle(phase, slug)` while the page
+  is visible and `hiddenTitle(...)` while it is hidden, on every change and on `visibilitychange`,
+  and puts back the title it found when it unmounts. `roomTitle` reads "Get ready · <room> ·
+  openMeet" in the lobby, "Waiting · <room> · openMeet" in `waiting`, `connecting` and
+  `peer-left`, "In <room> · openMeet" in the call and plain "openMeet" on every status screen;
+  `<room>` is the slug only when `isRoomName` says a host chose it, so a random slug gives "Get
+  ready · openMeet", "Waiting · openMeet" and "In a call · openMeet". `hiddenTitle` puts `● REC `
+  in front during a take (`recording` or `finalizing`), then `(n) ` for the unread chat messages
+  (`CallStage` reports them through `onUnread`, and 0 when it unmounts) plus the host's people at
+  the door, then the base, or "<name> wants to join" for one knock and "<n> people want to join"
+  for several. An ended screen (`ENDED_PHASES`) names no knock. A knock in a hidden tab also plays
+  one 660 Hz chime (`useChime`, below). The title names the room, and in a host's hidden tab a
+  guest at the door, so both reach the browser's history and tab strip, and PostHog's `before_send`
+  deletes `properties.title` from every event before `scrub`. The link preview is static:
+  `app/r/[slug]/layout.tsx`, a Server Component (the page is `'use client'`, and `metadata` works
+  only in a Server Component), exports `metadata` with the title "Join the call · openMeet" and
+  the description "You’ve been invited to a call on openMeet. The host may record it.", the same
+  pair as Open Graph, no image. The export serves one `/r/placeholder/` shell for every room, so
+  every room's preview shows the same words and names no room.
+  `Lobby` keeps the hand-off, and the capture lives in `useLobbyCapture` (`hooks/use-lobby-capture.ts`),
+  which runs in `Lobby` above every early return and opens nothing for a producer or a Present only
+  device. Its `handedOffRef`, which the hand-off sets, keeps unmount from stopping the MediaStream
+  handed to `useRoom` (ownership transfer — load-bearing).
   A capture that `reacquire` was still opening when the stream was handed over is stopped as
   it arrives and the handed-over stream is left alone, and Join hands over the capture the
   `MediaManager` holds at that moment, so the call never gets a stream the lobby stops and no
@@ -678,8 +701,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
-  wake lock, prefixes the tab title with `● REC ` while hidden, and surfaces calm notices if the
-  tab was backgrounded or the battery drops to 10%. `useOverloadWatch` polls `useRoom().readLoad`
+  wake lock and surfaces calm notices if the tab was backgrounded or the battery drops to 10%;
+  the tab title's `● REC ` while hidden is `RoomView`'s, which composes the whole title (above).
+  `useOverloadWatch` polls `useRoom().readLoad`
   every 5 s while a take records (audio the WAV recorder had to pad, and whether the browser
   reports a live encoder as limited by the CPU) and shows a notice for the rest of the take once
   the device is not keeping up; the notice offers low-power mode (`useRoom().setLowPower`), which
@@ -706,6 +730,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   too, and for no one but a host. The two buttons answer with `admitPeer`. Every row is silent
   (`Row`'s `silent`: no `role`): an effect on `waiting` calls `announce("<name> wants to join")`
   once for each peer id not yet in the set of ids it has spoken, then adds them, for a host only.
+  While the tab is hidden the same effect plays one chime for such a run of new knocks, never
+  again for a person already in the set (`useChime` in `hooks/use-problem-alert.ts`: one 660 Hz
+  tone of a quarter second at the recording alarm's gain, through the alarm's `playTones`, on an
+  `AudioContext` of the notice's own, made on first use and closed on unmount; without
+  `AudioContext` it does nothing, and it never throws).
   The waiting screen and the call each mount a `KnockNotice`, so `RoomView` holds that set
   (`heardKnocks`, beside `chatNumbers`) and gives it to both (`heard`, and `CallStage`'s
   `heardKnocks`): a guest still at the door is not spoken again when the call replaces the screen.
@@ -990,7 +1019,32 @@ backups, shown as offers on the host), `remoteScreens` (one screen per presenter
 first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
-`countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null).
+`countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
+`heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
+The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
+earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
+last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
+and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`: every chunk reached
+OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
+part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
+Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
+queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
+guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
+host opens, and that channel may never open: the connection dropped before Record, or the guest joined
+mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
+rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
+same for the WAV with `wavBackup`), so "Sent to the host." does not show and its Backup is offered to the
+host. With no OPFS (Safari 15.2 to 25, a private window) the Backup has no name to be offered under, so it
+stays in the tab as a download and `heldInTab` stays true. A guest whose camera arrived in full but whose
+WAV channel never opened offers both files again; the host's intake writes under a free name, so nothing
+is overwritten.
+`RoomView` calls `useLeaveGuard`
+(`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
+role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
+closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
+uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's answer to "headphones or speakers" reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
 every `recording-capability` this tab sends (`listeningField`); `capabilities` keeps each

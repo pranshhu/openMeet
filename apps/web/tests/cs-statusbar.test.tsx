@@ -2,7 +2,7 @@ import { Profiler } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, remoteMsg, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
+import { baseProps, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
 import { axe } from './helpers/axe';
 
 describe('CallStage layout', () => {
@@ -206,62 +206,6 @@ describe('CallStage initial device state from stream', () => {
     expect(screen.getByText('Download your WAV backup').getAttribute('download')).toBe(
       'openmeet-abc-defg-hij-backup-guest.wav'
     );
-  });
-});
-
-describe('CallStage chat preview pop-up and title updates', () => {
-  it('prefixes document.title with the unread count while hidden and loses it when visible', () => {
-    document.title = 'openMeet';
-    const originalHidden = document.hidden;
-    try {
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      const { rerender } = render(<CallStage {...baseProps} />);
-      rerender(<CallStage {...baseProps} messages={[remoteMsg('One'), remoteMsg('Two')]} />);
-
-      expect(document.title).toBe('(2) openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-
-      expect(document.title).toBe('openMeet');
-    } finally {
-      Object.defineProperty(document, 'hidden', { value: originalHidden, writable: true, configurable: true });
-      document.title = 'openMeet';
-    }
-  });
-
-  it('prefixes document.title with ● REC while hidden during a take, including unread count', () => {
-    document.title = 'openMeet';
-    const originalHidden = document.hidden;
-    try {
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      const { rerender, unmount } = render(<CallStage {...baseProps} phase="recording" />);
-
-      expect(document.title).toBe('● REC openMeet');
-
-      rerender(
-        <CallStage
-          {...baseProps}
-          phase="recording"
-          messages={[remoteMsg('One'), remoteMsg('Two'), remoteMsg('Three')]}
-        />
-      );
-      expect(document.title).toBe('● REC (3) openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(document.title).toBe('openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(document.title).toBe('● REC (3) openMeet');
-
-      unmount();
-      expect(document.title).toBe('openMeet');
-    } finally {
-      Object.defineProperty(document, 'hidden', { value: originalHidden, writable: true, configurable: true });
-      document.title = 'openMeet';
-    }
   });
 });
 

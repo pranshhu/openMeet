@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRoom, type CallPhase } from '@/hooks/useRoom';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
+import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
 import { detectBrowserDevice } from '@/lib/browser-guidance';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isRecordingSupported } from '@/lib/recorder';
@@ -15,7 +17,7 @@ import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
 import { WaitingRoom } from './WaitingRoom';
-import { KnockNotice } from './KnockNotice';
+import { KnockNotice, knockLabel } from './KnockNotice';
 import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
@@ -187,20 +189,9 @@ export function RoomView({ slug }: { slug: string }) {
   // room: the call screen then stays up while they are alone, while someone
   // connects and after everyone has left.
   const [alone, setAlone] = useState(false);
-  // After a host leaves mid-take, sync.json, the chapters and the backups are
-  // in-memory links in this tab, and a finalized take's backups are deleted by
-  // the next lobby. Rejoin reloads, so ask before any way out of the page.
-  const unsavedSidecars = !state.sidecarsSaved && (state.syncReportUrl || state.chaptersUrl);
-  const unsaved =
-    state.phase === 'left' &&
-    state.role === 'host' &&
-    !!(unsavedSidecars || state.backupBlobUrl || state.wavBackupBlobUrl);
-  useEffect(() => {
-    if (!unsaved) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [unsaved]);
+  // A closed tab loses the take it is recording or saving, and any file that
+  // exists only in this tab (`heldInTab`), also after a leave: Rejoin reloads.
+  useLeaveGuard(state.phase === 'recording' || state.phase === 'finalizing' || state.heldInTab);
 
   // A second tab in this browser would take the host seat from under a live
   // take. This tab holds the room's take lock for as long as its take is, so
@@ -211,6 +202,18 @@ export function RoomView({ slug }: { slug: string }) {
     state.role === 'host' &&
     (state.phase === 'recording' || state.phase === 'finalizing' || state.recoveryBusy);
   useEffect(() => (hostTakeLive ? holdTakeLock(slug) : undefined), [hostTakeLive, slug]);
+
+  const [unread, setUnread] = useState(0);
+  const base = roomTitle(state.phase, slug);
+  useDocumentTitle(
+    base,
+    hiddenTitle({
+      base,
+      recording: state.phase === 'recording' || state.phase === 'finalizing',
+      unread,
+      knocks: ENDED_PHASES.includes(state.phase) ? [] : (state.access?.waiting.map(knockLabel) ?? []),
+    })
+  );
 
   if (view && !ENDED_PHASES.includes(state.phase)) {
     return (
@@ -387,6 +390,7 @@ export function RoomView({ slug }: { slug: string }) {
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
+        waitingRoom={state.access?.waitingRoom}
       />
     );
   }
@@ -565,6 +569,7 @@ export function RoomView({ slug }: { slug: string }) {
       onRoomAccess={setRoomAccess}
       onAdmit={admitPeer}
       heardKnocks={heardKnocks}
+      onUnread={setUnread}
       onToggleScreen={(source) => toggleScreenShare(source)}
       presentingRearCamera={state.presentingRearCamera ?? false}
       slides={state.slides}
