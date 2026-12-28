@@ -46,7 +46,6 @@
   "components/lobby/GuestLobby.tsx": [11, 0],
   "components/lobby/HostLobby.tsx": [11, 0],
   "components/lobby/InviteLinks.tsx": [6, 0],
-  "components/lobby/ListeningField.tsx": [1, 0],
   "components/lobby/PresentLobby.tsx": [4, 0],
   "components/lobby/PreviewTile.tsx": [17, 0],
   "components/lobby/ProducerLobby.tsx": [2, 0],

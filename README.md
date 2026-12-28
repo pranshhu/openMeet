@@ -77,7 +77,8 @@ retention policy to trust, because there's nothing retained.
   30 fps, and 50 or 60 where the camera offers them, and on a computer a portrait
   (9:16) shape for vertical video
 - Raw audio — echo cancellation, noise suppression and AGC are all **off**, unless
-  someone on speakers turns echo cancellation on for their own microphone in the lobby
+  someone ticks **I’m on speakers (reduce echo)** in the lobby, which turns echo
+  cancellation on for their own microphone
   (see [Headphones](#headphones-really))
 - Host-driven: the host presses Record once and everyone in the room is captured,
   except anyone the host has set as not recorded
@@ -482,15 +483,15 @@ exactly what a studio recorder exists to avoid. The trade is that anyone listeni
 speakers is echoed into the other person's file. Every serious remote-recording tool
 makes the same trade.
 
-The lobby asks each person whether they are on headphones or speakers. Someone on
-speakers can pick **Speakers, echo cancellation on**: the browser then takes the other
-voices out of that one person's microphone, for the call and for every recording of
-it, so their files hold processed audio, not raw. Noise suppression and gain control
-stay off. The answer is given before joining and remembered in that browser; to change
-it, leave the call and join again.
+Someone on speakers can tick **I’m on speakers (reduce echo)** in the lobby: the
+browser then takes the other voices out of that one person's microphone, for the call
+and for every recording of it, so their files hold processed audio, not raw. Noise
+suppression and gain control stay off. The answer is given before joining and
+remembered in that browser; to change it, leave the call and join again.
 
-The host sees each person's answer on their name tag in the call: "headphones", "on
-speakers" or "on speakers, echo cancelled". Nobody else's screen shows it.
+The host sees a ticked box on that person's name tag in the call: "on speakers, echo
+cancelled", or "on speakers" when their browser did not turn echo cancellation on. An
+unticked box shows nothing. Nobody else's screen shows it.
 
 After a take, the session summary marks that person's camera and audio files with "echo
 cancellation on", and `sync.json` lists them under `echoCancellation`. A microphone

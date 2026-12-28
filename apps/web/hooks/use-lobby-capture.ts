@@ -179,9 +179,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       setBitrateId(localStorage.getItem(BITRATE_KEY) ?? DEFAULT_BITRATE_ID);
       // Strictly '1': anything else, including a stored '0', is mono.
       setStereo(localStorage.getItem(STEREO_KEY) === '1');
-      const heard = localStorage.getItem(LISTENING_KEY);
-      // Anything but one of the three answers is "not said".
-      if (isListening(heard)) savedListening = heard;
+      // Only this answer: an old 'headphones' or 'speakers' must not process anybody's microphone.
+      if (localStorage.getItem(LISTENING_KEY) === 'speakers-ec') savedListening = 'speakers-ec';
       if (localStorage.getItem(micOnlyKey(slug)) === '1') micAlone = true;
       // Strictly '1', and not on a phone, which has no picker to change it.
       savedPortrait = localStorage.getItem(PORTRAIT_KEY) === '1' && !isPhone();

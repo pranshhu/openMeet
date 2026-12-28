@@ -496,10 +496,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
   (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
   the form on the check page); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
-  `deviceId`, new-stream-before-stop-old). Under the name the join panel asks **Headphones or speakers?**
-  (`LISTENING_CHOICES` in `@openmeet/protocol`, wording in `lib/listening.ts`, kept in `localStorage` as
-  `om_listening`). **Speakers, echo cancellation on** opens the microphone again with
-  `echoCancellation: true` (`micConstraints`); noise suppression and gain control stay off. For that one
+  `deviceId`, new-stream-before-stop-old). Under the name the join panel has one checkbox, **I’m on speakers (reduce echo)**
+  (`ListeningField`). Ticked is the answer `speakers-ec`, unticked is no answer: no `listening` field is
+  sent. The answer is kept in `localStorage` as `om_listening`, and only a stored `speakers-ec` is read
+  back, so an old `headphones` or `speakers` leaves the box unticked. Ticking it opens the microphone
+  again with `echoCancellation: true` (`micConstraints`), and unticking it opens it without; noise
+  suppression and gain control stay off either way. For that one
   change the microphone is stopped before it is asked for, because a browser can give a second capture of
   an open microphone the processing of the first; the preview is taken down with it, so Join is off until
   the new one is open, and stays down with Try again when it cannot be opened. The camera, microphone,
@@ -513,10 +515,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   landscape) opens the camera again like a change of quality and is passed to every capture the lobby
   opens. It is not on a phone, which ignores a stored `'1'`, and it is hidden with the quality picker
   for Microphone only. While portrait is chosen the Framing guide is not drawn, and a line says so
-  when the camera's track is not taller than wide. The select shows what the
-  microphone reports (`getSettings().echoCancellation`, anything but `false` counting as on), not what was
-  asked for. Its hint tells a guest that the host sees the answer; a host is not told so, because the
-  host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
+  when the camera's track is not taller than wide. When the microphone does not report the echo
+  cancellation it was asked for (`getSettings().echoCancellation` `false` or missing), the box stays
+  ticked, its hint says the microphone will pick up the others, and the answer sent is `speakers`
+  (`shownListening`), so the host's name tag never claims processing the microphone did not get. The
+  line under the box also tells a guest that the host sees the answer, ticked or not; a host is not
+  told so, because the host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
   with Try again; a producer's lobby opens no camera or mic and joins with a zero-track stream.
   **Microphone only**, a button under the preview, opens the microphone alone
   (`chooseMicOnly` calls `reacquire` with the camera choice `NO_CAMERA`, for which
@@ -1004,10 +1008,12 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null).
-The lobby's answer to "headphones or speakers" reaches the hook through `chooseListening`
+The lobby's speakers box reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
 every `recording-capability` this tab sends (`listeningField`); `capabilities` keeps each
-peer's, and the host's name tags show it (`LISTENING_TAG`).
+peer's, and the host's name tags show it (`LISTENING_TAG`): "on speakers, echo cancelled", "on
+speakers" when the browser gave no echo cancellation, nothing for an unticked box, and
+"headphones" only from a tab on an older build.
 `hostMuted` is true from the moment a host's `peer-mute` turned this participant's microphone
 off until they turn it back on: the handler does what `setMic(false)` does (track off,
 `presence` sent), writes `micOnRef` itself, and does nothing for a host or a microphone that is
