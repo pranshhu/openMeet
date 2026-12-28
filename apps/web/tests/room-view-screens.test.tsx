@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { fakeBoard } from './board-fakes';
+import { axe } from './helpers/axe';
 
 /**
  * RoomView's screens for states that are slow to reach through the real hook
@@ -718,6 +719,69 @@ describe('closing the tab in a call', () => {
     state = { ...state, heldInTab: false };
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(unloadAsks()).toBe(false);
+  });
+});
+
+describe('the recording badge across screens', () => {
+  const inCall = {
+    phase: 'in-call',
+    role: 'guest',
+    peerRecording: false,
+    notRecorded: false,
+    localStream: empty,
+    remoteStream: new EventTarget() as MediaStream,
+    remotePeers: [{ peerId: 'p-host', name: 'Hana', stream: null, role: 'host' }],
+    remoteScreenStream: null,
+    localScreenStream: null,
+    screenSharing: false,
+    capabilities: {},
+    finalizingGuests: [],
+    messages: [],
+    markers: [],
+    takes: [],
+    summary: null,
+    recordingError: null,
+    drained: true,
+    sidecarsSaved: false,
+  };
+  const bar = () => within(screen.getByTestId('status-bar'));
+
+  it('tells a guest the host records this call from the first take on, also after the call screen came back', async () => {
+    Object.assign(state, inCall);
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host may record this call')).toBeInTheDocument();
+
+    Object.assign(state, { phase: 'recording', peerRecording: true });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+
+    Object.assign(state, { phase: 'done', peerRecording: false });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+
+    // The host left: the waiting screen replaces the call, and the call comes back when the host does.
+    Object.assign(state, { phase: 'peer-left' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.queryByTestId('status-bar')).toBeNull();
+    Object.assign(state, { phase: 'in-call' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+    expect(bar().queryByText('The host may record this call')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('counts a take the room ran that this guest did not record', () => {
+    Object.assign(state, inCall, { peerRecording: true });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { peerRecording: false });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+  });
+
+  it('hands the host’s take number to the badge', () => {
+    Object.assign(state, inCall, { role: 'host', phase: 'recording', peerRecording: true, take: 3 });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('Take 3')).toBeInTheDocument();
   });
 });
 
