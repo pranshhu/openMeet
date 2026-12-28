@@ -89,9 +89,9 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
     const onKey = (e: KeyboardEvent) => {
       // A held key would switch over and over, and a Ctrl or Cmd chord is the browser's.
       if (e.repeat || e.ctrlKey || e.metaKey) return;
-      // Typing is never a shortcut.
+      // Typing is never a shortcut; the list's own switch is an input, but nobody types in it.
       const el = e.target as Element | null;
-      if (el?.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (el?.closest?.('input, textarea, select, [contenteditable]') && !root.current?.contains(el)) return;
       // Speech input types letters, so a person who dictates turns the single
       // keys off. Asked as the key arrives: this listener is added once. A
       // chord with Alt is not a single key and stays.

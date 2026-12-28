@@ -251,6 +251,13 @@ describe('Shortcuts', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it('closes for ? with the keyboard on its own switch, which is not a field to type in', () => {
+    render(<Shortcuts role="host" recording={false} />);
+    press('?', { shiftKey: true });
+    press('?', { shiftKey: true }, screen.getByRole('switch', { name: 'Single-key shortcuts' }));
+    expect(document.querySelector('dialog[open]')).toBeNull();
+  });
+
   it('opens nothing over another open dialog, from the key or the button', () => {
     render(
       <>
