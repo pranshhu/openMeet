@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { SessionSummary, type SummaryFile } from '@/components/SessionSummary';
 import { buildSyncReport } from '@/lib/sync-report';
+import { liveRegion, onScreen } from './helpers/announce';
 
 describe('SessionSummary', () => {
   const baseProps = {
@@ -349,10 +351,19 @@ describe('SessionSummary', () => {
       window.getSelection()?.removeAllRanges();
     });
 
-    it('copies the command of the row pressed, and selects nothing', async () => {
+    const withRegions = () =>
+      render(
+        <>
+          <SessionSummary {...baseProps} commands={commands} />
+          <Announcer />
+        </>
+      );
+    const FAILED = 'Couldn’t copy. Select the command and copy it yourself.';
+
+    it('copies the command of the row pressed, selects nothing, and says Copied', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
-      render(<SessionSummary {...baseProps} commands={commands} />);
+      withRegions();
       const button = screen.getByRole('button', { name: `Copy: ${commands[1]!.label}` });
       const iconAtRest = button.innerHTML;
 
@@ -361,8 +372,10 @@ describe('SessionSummary', () => {
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText).toHaveBeenCalledWith(commands[1]!.cmd);
       expect(button.innerHTML).not.toBe(iconAtRest);
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(FAILED, onScreen)).toBeNull();
       expect(window.getSelection()?.toString()).toBe('');
+      expect(liveRegion().textContent).toBe('Copied');
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
     });
 
     // The command is on screen already, so on a refusal it is selected, ready for Ctrl+C.
@@ -371,19 +384,21 @@ describe('SessionSummary', () => {
       ['the browser refuses the write', { userAgent: 'test', clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
     ])('says to select and copy it by hand, and selects it: %s', async (_why, nav) => {
       vi.stubGlobal('navigator', nav);
-      render(<SessionSummary {...baseProps} commands={commands} />);
+      withRegions();
       const button = screen.getByRole('button', { name: `Copy: ${commands[1]!.label}` });
       const iconAtRest = button.innerHTML;
 
       await press(commands[1]!.label);
 
-      const alert = screen.getByRole('alert');
-      expect(alert).toHaveTextContent('Couldn’t copy. Select the command and copy it yourself.');
+      const line = screen.getByText(FAILED, onScreen);
+      expect(line).not.toHaveAttribute('role');
       // In the row that was pressed, and in no other.
-      expect(screen.getAllByRole('alert')).toHaveLength(1);
-      expect(within(button.closest('li')!).getByRole('alert')).toBe(alert);
+      expect(screen.getAllByText(FAILED, onScreen)).toHaveLength(1);
+      expect(within(button.closest('li')!).getByText(FAILED)).toBe(line);
       expect(button.innerHTML).toBe(iconAtRest);
       expect(window.getSelection()?.toString()).toBe(commands[1]!.cmd);
+      expect(liveRegion('assertive').textContent).toBe(FAILED);
+      expect(liveRegion()).toBeEmptyDOMElement();
     });
   });
 });

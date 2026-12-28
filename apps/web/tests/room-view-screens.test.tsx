@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
+import { axe } from './helpers/axe';
+import { baseProps, remoteMsg } from './helpers/call-stage';
 
 /**
  * RoomView's screens for states that are slow to reach through the real hook
@@ -721,6 +724,69 @@ describe('closing the tab in a call', () => {
   });
 });
 
+describe('the recording badge across screens', () => {
+  const inCall = {
+    phase: 'in-call',
+    role: 'guest',
+    peerRecording: false,
+    notRecorded: false,
+    localStream: empty,
+    remoteStream: new EventTarget() as MediaStream,
+    remotePeers: [{ peerId: 'p-host', name: 'Hana', stream: null, role: 'host' }],
+    remoteScreenStream: null,
+    localScreenStream: null,
+    screenSharing: false,
+    capabilities: {},
+    finalizingGuests: [],
+    messages: [],
+    markers: [],
+    takes: [],
+    summary: null,
+    recordingError: null,
+    drained: true,
+    sidecarsSaved: false,
+  };
+  const bar = () => within(screen.getByTestId('status-bar'));
+
+  it('tells a guest the host records this call from the first take on, also after the call screen came back', async () => {
+    Object.assign(state, inCall);
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host may record this call')).toBeInTheDocument();
+
+    Object.assign(state, { phase: 'recording', peerRecording: true });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+
+    Object.assign(state, { phase: 'done', peerRecording: false });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+
+    // The host left: the waiting screen replaces the call, and the call comes back when the host does.
+    Object.assign(state, { phase: 'peer-left' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.queryByTestId('status-bar')).toBeNull();
+    Object.assign(state, { phase: 'in-call' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+    expect(bar().queryByText('The host may record this call')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('counts a take the room ran that this guest did not record', () => {
+    Object.assign(state, inCall, { peerRecording: true });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { peerRecording: false });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+  });
+
+  it('hands the host’s take number to the badge', () => {
+    Object.assign(state, inCall, { role: 'host', phase: 'recording', peerRecording: true, take: 3 });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(bar().getByText('Take 3')).toBeInTheDocument();
+  });
+});
+
 describe('the first person’s tile', () => {
   it('takes its name and badges from that person, not from a present-only device listed first', () => {
     const bob = Object.assign(new EventTarget(), { id: 'stream-bob' }) as unknown as MediaStream;
@@ -1154,5 +1220,135 @@ describe('chat', () => {
     expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
     expect(hook.openMediaBoard).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
+  });
+});
+
+describe('the tab title', () => {
+  let hidden = false;
+  beforeEach(() => {
+    hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.title = 'Join the call · openMeet';
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'hidden');
+  });
+
+  const phases: [string, string][] = [
+    ['checking', 'openMeet'],
+    ['not-found', 'openMeet'],
+    ['full', 'openMeet'],
+    ['replaced', 'openMeet'],
+    ['removed', 'openMeet'],
+    ['refused', 'openMeet'],
+    ['error', 'openMeet'],
+    ['left', 'openMeet'],
+    ['waiting', 'Waiting · my-show · openMeet'],
+    ['connecting', 'Waiting · my-show · openMeet'],
+    ['peer-left', 'Waiting · my-show · openMeet'],
+    ['in-call', 'In my-show · openMeet'],
+    ['recording', 'In my-show · openMeet'],
+    ['finalizing', 'In my-show · openMeet'],
+    ['done', 'In my-show · openMeet'],
+  ];
+
+  it.each(phases)('says where you are on the %s screen, and gives the title back when the room goes', (phase, title) => {
+    Object.assign(state, inCall, { phase, localStream: empty });
+    const { unmount } = render(<RoomView slug="my-show" />);
+    expect(document.title).toBe(title);
+    unmount();
+    expect(document.title).toBe('Join the call · openMeet');
+  });
+
+  it('leaves a random slug out, the lobby too', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'test',
+      mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(empty), enumerateDevices: vi.fn().mockResolvedValue([]) },
+    });
+    try {
+      Object.assign(state, { phase: 'lobby' });
+      const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+      await act(async () => {});
+      expect(document.title).toBe('Get ready · openMeet');
+      unmount();
+
+      render(<RoomView slug="my-show" />);
+      await act(async () => {});
+      expect(document.title).toBe('Get ready · my-show · openMeet');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('marks a take while the tab is hidden, and the unread messages the call counts', () => {
+    hidden = true;
+    const messages = [
+      { from: 'guest', text: 'One', ts: 1 },
+      { from: 'guest', text: 'Two', ts: 2 },
+    ];
+    Object.assign(state, inCall, { role: 'host', localStream: empty, messages });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(document.title).toBe('(2) In a call · openMeet');
+
+    Object.assign(state, { phase: 'recording' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(document.title).toBe('● REC (2) In a call · openMeet');
+
+    Object.assign(state, { phase: 'finalizing' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(document.title).toBe('● REC (2) In a call · openMeet');
+
+    act(() => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(document.title).toBe('In a call · openMeet');
+  });
+
+  // The waiting screen replaces the call while everyone is away; its messages are not on it.
+  it('drops the unread count when the call screen goes', () => {
+    hidden = true;
+    const messages = [
+      { from: 'guest', text: 'One', ts: 1 },
+      { from: 'guest', text: 'Two', ts: 2 },
+    ];
+    Object.assign(state, inCall, { role: 'host', localStream: empty, messages });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(document.title).toBe('(2) In a call · openMeet');
+
+    Object.assign(state, { phase: 'peer-left' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Everyone else left')).toBeInTheDocument();
+    expect(document.title).toBe('Waiting · openMeet');
+  });
+
+  // The Room's last list of people at the door outlives the connection.
+  it.each([
+    ['waiting', '(1) Wanda Lee wants to join'],
+    ['not-found', 'openMeet'],
+    ['full', 'openMeet'],
+    ['replaced', 'openMeet'],
+    ['removed', 'openMeet'],
+    ['refused', 'openMeet'],
+    ['error', 'openMeet'],
+    ['left', 'openMeet'],
+  ])('with a guest at the door and the tab hidden, the %s screen reads "%s"', (phase, title) => {
+    hidden = true;
+    const waiting = [{ peerId: 'p1', displayName: 'Wanda Lee', role: 'guest' }];
+    Object.assign(state, { phase, access: { locked: false, waitingRoom: true, passcode: false, waiting } });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.title).toBe(title);
+  });
+});
+
+describe('CallStage reports its unread count', () => {
+  it('as it changes, and 0 when it unmounts', () => {
+    const onUnread = vi.fn();
+    const { rerender, unmount } = render(<CallStage {...baseProps} onUnread={onUnread} />);
+    expect(onUnread).toHaveBeenLastCalledWith(0);
+    rerender(<CallStage {...baseProps} messages={[remoteMsg('One')]} onUnread={onUnread} />);
+    expect(onUnread).toHaveBeenLastCalledWith(1);
+    unmount();
+    expect(onUnread).toHaveBeenLastCalledWith(0);
   });
 });
