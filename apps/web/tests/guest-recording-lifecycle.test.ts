@@ -6633,3 +6633,48 @@ describe('guest file names on a host page', () => {
     expect(result.current.state.recordingError).toBeNull();
   });
 });
+
+describe('endGuestRecording: what counts as reached the host', () => {
+  const real = () =>
+    vi.importActual<typeof import('@/hooks/recording-controller')>('@/hooks/recording-controller');
+  const recorder = (blob: Blob | null) => ({ stop: vi.fn().mockResolvedValue(blob) });
+  const streamed = (drained: boolean) => ({
+    drain: vi.fn().mockResolvedValue(drained),
+    digestHex: vi.fn().mockResolvedValue(''),
+    isAbandoned: false,
+    hasQueuedChunks: false,
+    lastAckedIdx: 3,
+  });
+  const camera = new Blob(['camera-backup']);
+  const wav = new Blob(['wav-backup']);
+
+  it('is not drained when its WAV Backup never had a channel, though the camera file streamed', async () => {
+    const { endGuestRecording: end } = await real();
+    const ended = await end({
+      recordingId: 'r',
+      sender: streamed(true),
+      backup: recorder(camera),
+      wavBackup: recorder(wav),
+    } as never);
+    expect(ended.drained).toBe(false);
+    expect(ended.wavBackup).toBe(wav);
+  });
+
+  it('is drained when its take streamed to the host', async () => {
+    const { endGuestRecording: end } = await real();
+    const ended = await end({
+      recordingId: 'r',
+      sender: streamed(true),
+      wavSender: streamed(true),
+      backup: recorder(camera),
+      wavBackup: recorder(wav),
+    } as never);
+    expect(ended.drained).toBe(true);
+  });
+
+  it('is drained on a Present-only device, which records no Backup', async () => {
+    const { endGuestRecording: end } = await real();
+    const ended = await end({ recordingId: 'r' } as never);
+    expect(ended.drained).toBe(true);
+  });
+});
