@@ -1,5 +1,5 @@
 {
-  "app/page.tsx": [12, 0],
+  "app/page.tsx": [3, 0],
   "components/BackupNotice.tsx": [7, 2],
   "components/CalendarInvite.tsx": [16, 1],
   "components/CallStage.tsx": [34, 6],
