@@ -1947,6 +1947,142 @@ describe('host backup after a take in useRoom', () => {
     warnSpy.mockRestore();
   });
 
+  // heldInTab: a file of the last take lives only in this tab, so closing it
+  // loses it. A false negative is a silent loss, so each writer has its own case.
+  describe('heldInTab after a host take', () => {
+    const folder = () => fakeDirectory().dir;
+    // A folder that takes no new file, as one the browser went read-only on.
+    const refusingFolder = () => ({
+      getFileHandle: vi.fn().mockResolvedValue({
+        name: 'sync.json',
+        createWritable: vi.fn().mockRejectedValue(new Error('disk write failed')),
+      }),
+    });
+    const withBackup = () => vi.mocked(endHostRecording).mockResolvedValueOnce({ backup: new Blob(['b']) });
+    // The handles of the take that follows `newTake`: no Backup, unless `extra` gives one.
+    const nextTake = (extra: Record<string, unknown> = {}) =>
+      vi.mocked(startHostRecording).mockImplementationOnce(
+        async (args) =>
+          ({
+            recordingId: args.recordingId,
+            hostStartMs: Date.now(),
+            hostWriter: { close: vi.fn().mockResolvedValue(undefined) },
+            ...extra,
+          }) as never
+      );
+    const diskWentAway = (onError: (e: unknown) => void) => onError(new Error('disk went away'));
+    // A refused sidecar write warns on the console, as it should.
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.mocked(console.warn).mockRestore());
+
+    async function secondTake(result: { current: ReturnType<typeof useRoom> }, extra: Record<string, unknown> = {}) {
+      act(() => result.current.newTake());
+      nextTake(extra);
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      await act(async () => {
+        await result.current.endRecording();
+      });
+    }
+
+    it('is held when the sidecars could not be written to the folder', async () => {
+      const { result } = await hostTake(undefined, { dir: refusingFolder() });
+      expect(result.current.state.sidecarsSaved).toBe(false);
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+
+    it('is held when the take had trouble and a Backup is the only complete copy', async () => {
+      withBackup();
+      const { result } = await hostTake(diskWentAway, { dir: folder() });
+      expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+
+    it('is held when a host file is empty and a Backup is the only complete copy', async () => {
+      withBackup();
+      const { result } = await hostTake(undefined, { dir: folder(), hostWriter: { size: 0 } });
+      expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+
+    it('is not held when the take had trouble but no Backup was made', async () => {
+      const { result } = await hostTake(diskWentAway, { dir: folder() });
+      expect(result.current.state.backupBlobUrl).toBeNull();
+      expect(result.current.state.heldInTab).toBe(false);
+    });
+
+    it('is not held after a clean save, though a Backup exists', async () => {
+      withBackup();
+      const { result } = await hostTake(undefined, { dir: folder() });
+      expect(result.current.state.backupBlobUrl).toBe('blob:mock-url');
+      expect(result.current.state.heldInTab).toBe(false);
+    });
+
+    it('is held when saving threw and a Backup is the only complete copy, also after Leave', async () => {
+      vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+      const { result } = await hostTake(undefined, { dir: folder() });
+      expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish \(disk full\)/);
+      expect(result.current.state.heldInTab).toBe(true);
+
+      await act(async () => {
+        await result.current.leave();
+      });
+      expect(result.current.state.phase).toBe('left');
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+
+    it('is not held when saving threw before any Backup was made and nothing was held before', async () => {
+      vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+      const { result } = await hostTake(undefined, { dir: folder(), backup: { stop: vi.fn().mockResolvedValue(null) } });
+      expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish/);
+      expect(result.current.state.heldInTab).toBe(false);
+    });
+
+    it('stays held when a later save threw and made no Backup, take 1’s sync.json being only in this tab', async () => {
+      const { result } = await hostTake(undefined, { dir: refusingFolder() });
+      expect(result.current.state.heldInTab).toBe(true);
+
+      vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+      await secondTake(result);
+      expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish \(disk full\)/);
+      expect(result.current.state.backupBlobUrl).toBeNull();
+      expect(result.current.state.heldInTab).toBe(true);
+      await act(async () => {
+        await result.current.leave();
+      });
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+
+    it('is cleared by the next take once it saves clean', async () => {
+      const { result } = await hostTake(undefined, { dir: refusingFolder() });
+      expect(result.current.state.heldInTab).toBe(true);
+
+      await secondTake(result, { dir: folder() });
+      expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.heldInTab).toBe(false);
+    });
+
+    it('is cleared by newTake when take 1’s sidecars were saved on disk', async () => {
+      withBackup();
+      const { result } = await hostTake(diskWentAway, { dir: folder() });
+      expect(result.current.state.heldInTab).toBe(true);
+
+      act(() => result.current.newTake());
+      expect(result.current.state.backupBlobUrl).toBeNull();
+      expect(result.current.state.heldInTab).toBe(false);
+    });
+
+    it('is kept by newTake while take 1’s sync.json lives only in this tab', async () => {
+      const { result } = await hostTake(undefined, { dir: refusingFolder() });
+
+      act(() => result.current.newTake());
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+  });
+
   it('completes take and writes sync sidecar when a malformed chat message is received during the take', async () => {
     const { dir: fakeDir, writtenFiles } = fakeDirectory();
 
