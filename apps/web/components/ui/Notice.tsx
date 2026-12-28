@@ -118,9 +118,10 @@ export function Notice({
       </div>
       {actions && (
         <div className="ml-auto flex flex-wrap gap-2">
+          {/* Counted from the end: the focus stays on an action whose label changes, and on the last when one comes before it. */}
           {actions.map((action, i) => (
             <Button
-              key={action.label}
+              key={actions.length - i}
               kind={i === 0 ? FIRST_ACTION[kind] : 'ghost'}
               size="sm"
               aria-label={action.name}

@@ -9,6 +9,7 @@ import type { RemotePeer } from '@/hooks/useRoom';
 import type { HelpAsk } from '@openmeet/protocol';
 import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 /**
  * The host's controls over the other people in the call, and what the person
@@ -129,8 +130,7 @@ describe('a person the host muted', () => {
 
     state = { ...state, hostMuted: true };
     rerender(<RoomView slug="abc-defg-hij" />);
-    const note = screen.getByText('The host muted your microphone. Turn it back on when you want to speak.');
-    expect(note).toHaveAttribute('role', 'status');
+    expect(notice('warn').textContent).toBe('The host muted your microphone. Turn it back on when you want to speak.');
     fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
     expect(hook.setMic).toHaveBeenCalledWith(true);
   });
@@ -465,7 +465,7 @@ describe('the person asked to restart their connection', () => {
     expect(screen.getByTestId('notice-tray').contains(box)).toBe(true);
     expect(within(box as HTMLElement).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(liveRegion().textContent).toBe(question);
-    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).not.toHaveTextContent(question);
     expect(screen.queryByText(/Your recording goes on/)).toBeNull();
     expect(hook.restartConnection).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);

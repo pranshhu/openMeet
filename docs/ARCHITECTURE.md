@@ -719,10 +719,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `state.incomingVideoOff`) is the other mode a tab keeps for itself: every connection stops
   taking the other side's video, and `useStageFeeds` shows the other people as initials (`camOff`)
   while it is on. The call's sound, what this tab sends and every recorder are left alone.
-  While it is on a row above the stage says so with **Show video**, and `Stage` (`onShowVideo`)
+  While it is on a notice says so with **Show video**, and `Stage` (`onShowVideo`)
   lays a note with the same button over a screen someone else presents: over the tile, not in
   its place, because that tile plays the shared sound.
-  **Notices float over the stage and never move it.** `components/ui/Notice.tsx` is one message:
+  **Notices float over the stage and never move it.** `components/CallNotices.tsx` is the place every
+  notice of the call is drawn: it holds the tray and decides from `CallStage`'s values which notices
+  exist and of what kind. What it reads stays with its owner (`CallStage`'s `micDismissed`,
+  `useTakeGuard`, `useOverloadWatch`, `useRoom`). A notice of something that is still true has no
+  `fadeMs`, so it stays while it is true; the line after an interrupted take was saved is always a
+  warning, because it also carries what was not saved. A host whose browser cannot record or save
+  reads where to start a room instead, with a button that copies openMeet's own address, not the
+  room's. `components/ui/Notice.tsx` is one message:
   `alert` (red, stays), `knock` and `offer` (a question), `warn` (amber) or `toast` (neutral, a
   green check when something worked), with at most two actions. It has no live role: an effect says
   its title and text through `announce()` when it appears and when those words change, leaving out
@@ -734,15 +741,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   There it starts them under that sheet's header, so its close button stays in reach. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
-  take started). The lines above the stage that are not in it (not recorded,
-  muted by the host, low power and so on) are still in the flow.
+  take started).
   `components/RecordingNotice.tsx` is the first toast: the consent text. It is drawn in the render
   that learns a take runs, assertively spoken, 16 px, for 8 s, and again for the next take. It says
   what of this viewer's is saved and where, the first that is true: set as not recorded, a browser
   that cannot record, a Present-only device, a producer, the host (the folder's name), a guest who
   sends the recording later (the host saves their call audio during the take), any other guest. The host's first name comes from `CallStage`
   (`hostName`), and "the host" stands in for a missing one. A viewer set as not recorded also reads
-  a line above the stage for as long as that is true.
+  a toast of its own, 16 px too, for as long as that is true.
   `components/BackupNotice.tsx` shows returned backups as notices in that tray: the
   host's Save to folder / Not now on an offer, the percent and a Stop while bytes move, a stalled
   transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
@@ -856,7 +862,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   incoming video** (`bar/DeviceKeys`; not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
   nothing of their own to hold back). It calls `useRoom().setSendLater`; while
-  `state.sendLater` is on a `role="status"` row above the stage says that the recording
+  `state.sendLater` is on a toast says that the recording
   stays on this device during a take and goes to the host after it. The item is disabled
   while a take is being saved, and while a take records once it is ticked, because that take
   cannot be streamed again; unticked it can be ticked during a take. What a deferred take

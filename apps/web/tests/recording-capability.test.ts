@@ -71,9 +71,19 @@ describe('recordCapability', () => {
     expect(recordCapability('host', false, true).blocked).toBe(true);
   });
 
-  // No phone browser can write to a folder: naming a browser there sent
-  // someone already in Chrome to Chrome.
-  it('tells a host on a phone to record from a computer', () => {
+  const ELSEWHERE = 'To record, start a new room in Chrome, Edge or Arc on a computer.';
+
+  it('tells a host whose browser has no MP4 where to record, and a guest that it needs Chromium', () => {
+    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => false };
+    expect(recordCapability('host')).toEqual({ canRecord: false, blocked: true, reason: ELSEWHERE });
+    expect(recordCapability('guest')).toEqual({
+      canRecord: false,
+      blocked: true,
+      reason: 'This browser can’t record MP4. Use a Chromium browser such as Google Chrome.',
+    });
+  });
+
+  it('tells a host on a phone, which cannot save to a folder, to record from a computer', () => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36'
@@ -82,6 +92,6 @@ describe('recordCapability', () => {
     const res = recordCapability('host');
     expect(res.canRecord).toBe(false);
     expect(res.blocked).toBe(true);
-    expect(res.reason).toBe('Phones can’t save recordings. To record, host this room from Chrome, Edge or Arc on a computer.');
+    expect(res.reason).toBe(ELSEWHERE);
   });
 });
