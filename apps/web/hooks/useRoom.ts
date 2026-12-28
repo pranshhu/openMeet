@@ -900,7 +900,9 @@ export function useRoom(slug: string) {
 
   /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError`. */
   const chooseFolder = useCallback(async () => {
-    if (startingRef.current || recordingRef.current || recoveryBusyRef.current) return;
+    // By the phase: a start that failed after its files opened leaves recordingRef set with no take running.
+    const takeRuns = phaseRef.current === 'recording' || phaseRef.current === 'finalizing';
+    if (startingRef.current || recoveryBusyRef.current || takeRuns) return;
     try {
       setFolder(await pickRecordingDirectory());
     } catch (e) {

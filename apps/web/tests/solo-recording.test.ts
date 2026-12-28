@@ -246,6 +246,40 @@ describe('a host presents with nobody else in the room', () => {
     expect(result.current.state.take).toBe(2);
   });
 
+  // The refused start leaves its handles behind, and they are not a take that runs.
+  it('asks for a folder and records after a start whose screen file was refused', async () => {
+    vi.mocked(pickRecordingDirectory).mockResolvedValue({ name: 'Podcast' } as never);
+    const { result } = await joinAs('host', []);
+    await act(async () => {
+      await result.current.toggleScreenShare();
+      await result.current.chooseFolder();
+    });
+    const pressRecord = async () => {
+      vi.useFakeTimers();
+      await act(async () => {
+        const done = result.current.recordWithCountdown();
+        await vi.advanceTimersByTimeAsync(3000);
+        await done;
+      });
+      vi.useRealTimers();
+    };
+    vi.mocked(startScreenRecording).mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NotFoundError' }));
+    await pressRecord();
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    expect(result.current.state.phase).toBe('waiting');
+    expect(result.current.state.folderName).toBeNull();
+
+    vi.mocked(pickRecordingDirectory).mockClear();
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(1);
+    expect(result.current.state.folderName).toBe('Podcast');
+    await pressRecord();
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(2);
+    expect(result.current.state.phase).toBe('recording');
+  });
+
   it('lets a guest with no connection to the host present nothing', async () => {
     const { result } = await joinAs('guest', []);
     await act(async () => {

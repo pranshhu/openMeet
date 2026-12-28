@@ -6347,9 +6347,19 @@ describe('the countdown before a take', () => {
     await asksNothing();
 
     vi.useRealTimers();
+    let saved: (r: { backup: null }) => void = () => {};
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }) as never);
+    let ending = Promise.resolve();
     await act(async () => {
-      await result.current.endRecording();
+      ending = result.current.endRecording();
     });
+    expect(result.current.state.phase).toBe('finalizing');
+    await asksNothing();
+    await act(async () => {
+      saved({ backup: null });
+      await ending;
+    });
+    expect(result.current.state.phase).toBe('done');
   });
 
   it('gives a take that could not start its number back', async () => {
