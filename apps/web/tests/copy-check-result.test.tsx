@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { CopyCheckResult } from '@/components/CopyCheckResult';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { resultText, type Check } from '@/lib/preflight';
+import { liveRegion, onScreen } from './helpers/announce';
 
 const CHECKS: Check[] = [
   { id: 'mic', level: 'ok', message: 'Mic is picking up sound.' },
@@ -29,6 +31,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const COPIED =
+  'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.';
+const FAILED = 'Couldn’t copy. Select the checks above and copy them by hand.';
+
+const withRegions = (stream: MediaStream | null) => (
+  <>
+    <CopyCheckResult checks={CHECKS} stream={stream} />
+    <Announcer />
+  </>
+);
+
 describe('resultText', () => {
   it('gives a title and one labelled line per check, with ordinary spaces', () => {
     expect(resultText(CHECKS, ['Microphone: USB Mic'])).toBe(
@@ -48,10 +61,10 @@ describe('CopyCheckResult', () => {
   it('copies the checks with the camera and microphone, and says what was copied', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
-    render(<CopyCheckResult checks={CHECKS} stream={streamWith({ mic: 'USB Mic', cam: 'Webcam' })} />);
-    // Nothing with a live role until the button is pressed.
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
+    render(withRegions(streamWith({ mic: 'USB Mic', cam: 'Webcam' })));
+    expect(liveRegion()).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(screen.queryByText(/^Result copied/)).toBeNull();
     const button = screen.getByRole('button', { name: 'Copy result' });
     expect(button.className).toMatch(/(^|\s)min-h-11(\s|$)/);
 
@@ -59,19 +72,19 @@ describe('CopyCheckResult', () => {
     expect(writeText).toHaveBeenCalledWith(
       resultText(CHECKS, ['Microphone: USB Mic', 'Camera: Webcam, 1280x720 @ 30fps'])
     );
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.'
-    );
-    expect(screen.queryByRole('alert')).toBeNull();
+    const line = await screen.findByText(COPIED, onScreen);
+    expect(line).not.toHaveAttribute('role');
+    expect(liveRegion().textContent).toBe(COPIED);
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
   it('leaves out a camera and a microphone that are not there', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
-    render(<CopyCheckResult checks={CHECKS} stream={null} />);
+    render(withRegions(null));
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
     expect(writeText).toHaveBeenCalledWith(resultText(CHECKS));
-    expect(await screen.findByRole('status')).toBeInTheDocument();
+    expect(await screen.findByText(/^Result copied:/, onScreen)).toBeInTheDocument();
   });
 
   it('says so when the clipboard refuses, or is not there', async () => {
@@ -79,37 +92,39 @@ describe('CopyCheckResult', () => {
       userAgent: 'test',
       clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
     });
-    const { unmount } = render(<CopyCheckResult checks={CHECKS} stream={null} />);
+    const { unmount } = render(withRegions(null));
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Couldn’t copy. Select the checks above and copy them by hand.'
-    );
-    expect(screen.queryByRole('status')).toBeNull();
+    const line = await screen.findByText(FAILED, onScreen);
+    expect(line).not.toHaveAttribute('role');
+    expect(liveRegion('assertive').textContent).toBe(FAILED);
+    expect(liveRegion()).toBeEmptyDOMElement();
     unmount();
 
     vi.stubGlobal('navigator', { userAgent: 'test' });
-    render(<CopyCheckResult checks={CHECKS} stream={null} />);
+    render(withRegions(null));
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t copy.');
+    expect(await screen.findByText(FAILED, onScreen)).toBeInTheDocument();
+    expect(liveRegion('assertive').textContent).toBe(FAILED);
   });
 
   it('says a later copy worked after one that did not', async () => {
     const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
-    render(<CopyCheckResult checks={CHECKS} stream={null} />);
+    render(withRegions(null));
     const button = screen.getByRole('button', { name: 'Copy result' });
     fireEvent.click(button);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t copy.');
+    expect(await screen.findByText(FAILED, onScreen)).toBeInTheDocument();
     fireEvent.click(button);
-    expect(await screen.findByRole('status')).toHaveTextContent('Result copied:');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await screen.findByText(COPIED, onScreen)).toBeInTheDocument();
+    expect(screen.queryByText(FAILED, onScreen)).toBeNull();
+    expect(liveRegion().textContent).toBe(COPIED);
   });
 
   // The invite buttons give a moment's feedback; this line says what the last copy did.
   it('keeps saying what the last copy did until the next press', async () => {
     const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
-    render(<CopyCheckResult checks={CHECKS} stream={null} />);
+    render(withRegions(null));
     const button = screen.getByRole('button', { name: 'Copy result' });
     vi.useFakeTimers();
     try {
@@ -119,7 +134,8 @@ describe('CopyCheckResult', () => {
       act(() => {
         vi.advanceTimersByTime(60_000);
       });
-      expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t copy.');
+      expect(screen.getByText(FAILED, onScreen)).toBeInTheDocument();
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
 
       await act(async () => {
         fireEvent.click(button);
@@ -127,7 +143,7 @@ describe('CopyCheckResult', () => {
       act(() => {
         vi.advanceTimersByTime(60_000);
       });
-      expect(screen.getByRole('status')).toHaveTextContent('Result copied:');
+      expect(screen.getByText(COPIED, onScreen)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

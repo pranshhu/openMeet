@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
-import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
+import { useProblemAlert, requestProblemNotifications, useChime } from '@/hooks/use-problem-alert';
 import { CallStage } from '@/components/CallStage';
 
 class FakeGainNode {
@@ -216,6 +216,33 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(ctx.close).toHaveBeenCalled();
     });
 
+    it('plays the alarm as two 880 Hz beeps on one oscillator', async () => {
+      let ctx: FakeAudioContext | null = null;
+      class TrackingAudioContext extends FakeAudioContext {
+        constructor() {
+          super();
+          ctx = this;
+        }
+      }
+      (globalThis as unknown as { AudioContext: typeof TrackingAudioContext }).AudioContext = TrackingAudioContext;
+
+      renderHook(() => useProblemAlert({ active: true, message: 'Disk is full' }));
+      await act(async () => {});
+
+      expect(ctx!.createOscillator).toHaveBeenCalledTimes(1);
+      const osc = ctx!.createOscillator.mock.results[0]!.value as FakeOscillatorNode;
+      const gain = ctx!.createGain.mock.results[0]!.value as FakeGainNode;
+      expect(osc.frequency.value).toBe(880);
+      expect(gain.gain.setValueAtTime.mock.calls).toEqual([
+        [0.15, 0],
+        [0, 0.12],
+        [0.15, 0.22],
+        [0, 0.34],
+      ]);
+      expect(osc.start).toHaveBeenCalledWith(0);
+      expect(osc.stop).toHaveBeenCalledWith(0.35);
+    });
+
     it('skips sound silently when resume() rejects', async () => {
       class RejectingAudioContext extends FakeAudioContext {
         override resume = vi.fn().mockRejectedValue(new Error('Autoplay blocked'));
@@ -226,6 +253,83 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(() => {
         renderHook(() => useProblemAlert({ active: true, message: 'Error' }));
       }).not.toThrow();
+    });
+  });
+
+  describe('useChime', () => {
+    let made: FakeAudioContext[];
+    beforeEach(() => {
+      made = [];
+      class TrackingAudioContext extends FakeAudioContext {
+        constructor() {
+          super();
+          made.push(this);
+        }
+      }
+      (globalThis as unknown as { AudioContext: typeof TrackingAudioContext }).AudioContext = TrackingAudioContext;
+    });
+
+    it('plays one 660 Hz tone of a quarter second at the alarm’s gain', async () => {
+      const { result } = renderHook(() => useChime());
+      expect(made).toHaveLength(0);
+
+      await act(async () => result.current());
+
+      expect(made).toHaveLength(1);
+      const ctx = made[0]!;
+      expect(ctx.createOscillator).toHaveBeenCalledTimes(1);
+      const osc = ctx.createOscillator.mock.results[0]!.value as FakeOscillatorNode;
+      const gain = ctx.createGain.mock.results[0]!.value as FakeGainNode;
+      expect(osc.frequency.value).toBe(660);
+      expect(gain.gain.setValueAtTime.mock.calls).toEqual([
+        [0.15, 0],
+        [0, 0.25],
+      ]);
+      expect(osc.start).toHaveBeenCalledWith(0);
+      expect(osc.stop).toHaveBeenCalledWith(0.26);
+    });
+
+    it('is one function for the life of the component, on one context of its own, closed on unmount', async () => {
+      const { result, rerender, unmount } = renderHook(() => useChime());
+      const chime = result.current;
+      rerender();
+      expect(result.current).toBe(chime);
+
+      await act(async () => chime());
+      await act(async () => chime());
+      expect(made).toHaveLength(1);
+      expect(made[0]!.createOscillator).toHaveBeenCalledTimes(2);
+
+      unmount();
+      expect(made[0]!.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens no context when it never plays', () => {
+      const { unmount } = renderHook(() => useChime());
+      unmount();
+      expect(made).toHaveLength(0);
+    });
+
+    it('does nothing and never throws without AudioContext', async () => {
+      delete (window as unknown as { AudioContext?: unknown }).AudioContext;
+      delete (globalThis as unknown as { AudioContext?: unknown }).AudioContext;
+      const { result, unmount } = renderHook(() => useChime());
+      await act(async () => expect(() => result.current()).not.toThrow());
+      expect(() => unmount()).not.toThrow();
+    });
+
+    it('stays silent when resume() rejects', async () => {
+      class RejectingAudioContext extends FakeAudioContext {
+        override resume = vi.fn().mockRejectedValue(new Error('Autoplay blocked'));
+        constructor() {
+          super();
+          made.push(this);
+        }
+      }
+      (globalThis as unknown as { AudioContext: typeof RejectingAudioContext }).AudioContext = RejectingAudioContext;
+      const { result } = renderHook(() => useChime());
+      await act(async () => result.current());
+      expect(made[0]!.createOscillator).not.toHaveBeenCalled();
     });
   });
 

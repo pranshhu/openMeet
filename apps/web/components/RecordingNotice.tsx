@@ -49,10 +49,7 @@ export function RecordingNotice({
         role="alert"
         className="flex max-w-md items-center gap-3 rounded-3xl bg-[#ea4335] px-5 py-2.5 text-sm font-medium text-white shadow-2xl"
       >
-        <span
-          className="h-2.5 w-2.5 shrink-0 rounded-full bg-white"
-          style={{ animation: 'om-rec-pulse 1.4s ease-in-out infinite' }}
-        />
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-white" />
         {host
           ? 'Recording started'
           : notRecorded

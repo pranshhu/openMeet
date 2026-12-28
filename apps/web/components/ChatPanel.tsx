@@ -180,6 +180,7 @@ export function ChatPanel({
 
       <div
         ref={listRef}
+        role="log"
         data-testid="chat-list"
         onScroll={(e) => {
           const l = e.currentTarget;

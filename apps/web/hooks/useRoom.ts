@@ -128,6 +128,8 @@ export type RoomPhase =
   | 'refused'
   | 'error';
 
+export type CallPhase = Extract<RoomPhase, 'in-call' | 'recording' | 'finalizing' | 'done'>;
+
 export type { ChatMessage };
 
 export interface PeerPresence {
@@ -258,10 +260,10 @@ export interface RoomState {
    * sync.json or the chapters not written to the folder, a Backup that is the
    * only complete copy, or a guest's camera or WAV Backup that did not all reach
    * the host and is not whole in OPFS: some of it stayed in memory, because
-   * storage was unavailable or filled part way. In memory only: never sent.
+   * storage was unavailable or filled part way. A guest's is true from the start
+   * of its local Backup until End & save decides. In memory only: never sent.
    * False at join and after a clean save.
    */
-  // shortcut: a guest whose channel never opened counts as drained and is not guarded; fix in OM-47
   heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
@@ -277,6 +279,8 @@ export interface RoomState {
    * capture started.
    */
   peerRecording: boolean;
+  /** Host: the number of the take that runs or ran last, 0 until one starts. A guest is not told it and keeps 0. */
+  take: number;
   /**
    * The host set THIS peer as not recorded, so its own capture never starts.
    * It stays in the call as before, and `peerRecording` still drives the pill.
@@ -732,6 +736,7 @@ export function useRoom(slug: string) {
     summary: null,
     takes: [],
     peerRecording: false,
+    take: 0,
     notRecorded: false,
     refusal: null,
     access: null,
@@ -1096,6 +1101,8 @@ export function useRoom(slug: string) {
       wavBackup.start();
     }
     recordingRef.current = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
+    // The local Backup may be the take's only copy until End & save.
+    setState((s) => ({ ...s, heldInTab: true }));
 
     try {
       // Chrome never negotiates a DataChannel created before this
@@ -2432,6 +2439,7 @@ export function useRoom(slug: string) {
         ...s,
         phase: 'recording',
         peerRecording: true,
+        take: takeRef.current,
         resumeOffer: null,
         markers: markersRef.current,
         // Added to whatever the resume itself reported, never in its place.
@@ -3086,6 +3094,7 @@ export function useRoom(slug: string) {
       ...s,
       phase: 'recording',
       peerRecording: true,
+      take: takeRef.current,
       unprotectedRecording: recordingRef.current?.unprotected === true,
     }));
     } catch (e) {
