@@ -160,7 +160,8 @@ export function PreflightPanel({
         </div>
       </div>
 
-      <MicTest stream={stream} />
+      {/* A host's page has the test beside its device pickers. */}
+      {!host && <MicTest stream={stream} />}
       <ul className="space-y-1 text-[#5f6368]">
         {checks.map((c) => (
           <li key={c.id} className="flex items-start gap-2">

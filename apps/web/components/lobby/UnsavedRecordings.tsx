@@ -57,7 +57,7 @@ export function UnsavedRecordings({ kept }: { kept: LobbyBackups }): ReactNode {
         </section>
       )}
       {saving && (
-        <p role="status" className="w-full text-left text-[13px] leading-relaxed text-[#5f6368]">
+        <p role="status" className="w-full text-left text-[13px] leading-relaxed text-fg-2">
           Saving the recording to your folder. Keep this tab open until it finishes.
         </p>
       )}
@@ -67,7 +67,7 @@ export function UnsavedRecordings({ kept }: { kept: LobbyBackups }): ReactNode {
       {saveNote && (
         <p
           role={saveNote.problem ? 'alert' : 'status'}
-          className={`w-full text-left text-[13px] leading-relaxed break-words ${saveNote.problem ? 'text-[#b3261e]' : 'text-[#5f6368]'}`}
+          className={`w-full text-left text-[13px] leading-relaxed break-words ${saveNote.problem ? 'text-rec' : 'text-fg-2'}`}
         >
           {saveNote.text}
         </p>
