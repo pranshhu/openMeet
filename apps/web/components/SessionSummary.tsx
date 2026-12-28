@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef } from 'react';
 import { Icon } from './Icon';
+import { useCopy } from '@/hooks/use-copy';
 import { formatBytes, formatTimecode } from '@/lib/sync-report';
 
 /**
@@ -20,6 +21,36 @@ const VERDICT_TONE = {
   unverified: 'text-[#fdd663]',
   incomplete: 'text-[#f6aea9]',
 } as const;
+
+const COPY_FAILED = 'Couldn’t copy. Select the command and copy it yourself.';
+
+/** One ffmpeg command and its copy button: a component, because each row keeps its own copy state and a hook cannot run in `.map`. */
+function CommandRow({ label, cmd }: { label: string; cmd: string }) {
+  const { state, copy } = useCopy({ say: { copied: 'Copied', failed: COPY_FAILED } });
+  const code = useRef<HTMLElement>(null);
+  // The command is on screen already: when the browser would not copy it, select it for Ctrl+C.
+  const press = async () => {
+    if (!(await copy(cmd)) && code.current) getSelection()?.selectAllChildren(code.current);
+  };
+  return (
+    <li>
+      <div className="mb-1 break-words text-xs text-white/60">{label}</div>
+      <div className="flex items-start gap-2 rounded bg-black/40 p-2">
+        <code ref={code} className="min-w-0 flex-1 overflow-x-auto whitespace-pre text-xs text-white/80">
+          {cmd}
+        </code>
+        <button
+          onClick={press}
+          className="shrink-0 rounded p-3.5 text-white/60 hover:bg-white/10 hover:text-white sm:p-1"
+          aria-label={`Copy: ${label}`}
+        >
+          <Icon name={state === 'copied' ? 'check' : 'copy'} size={16} />
+        </button>
+      </div>
+      {state === 'failed' && <p className="mt-1 text-xs text-white/70">{COPY_FAILED}</p>}
+    </li>
+  );
+}
 
 export function SessionSummary({
   files,
@@ -59,13 +90,6 @@ export function SessionSummary({
   onDiscardTake: (take: number) => void;
   onClose?: () => void;
 }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const copy = (key: string, text: string) => {
-    void navigator.clipboard?.writeText(text);
-    setCopied(key);
-    setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
-  };
-
   const KIND: Record<SummaryFile['kind'], string> = {
     video: 'Camera',
     'audio-only': 'Audio only, no camera',
@@ -247,21 +271,7 @@ export function SessionSummary({
           </summary>
           <ul className="mt-3 space-y-2">
             {commands.map((c) => (
-              <li key={c.label}>
-                <div className="mb-1 break-words text-xs text-white/60">{c.label}</div>
-                <div className="flex items-start gap-2 rounded bg-black/40 p-2">
-                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre text-xs text-white/80">
-                    {c.cmd}
-                  </code>
-                  <button
-                    onClick={() => copy(c.label, c.cmd)}
-                    className="shrink-0 rounded p-3.5 text-white/60 hover:bg-white/10 hover:text-white sm:p-1"
-                    aria-label={`Copy: ${c.label}`}
-                  >
-                    <Icon name={copied === c.label ? 'check' : 'copy'} size={16} />
-                  </button>
-                </div>
-              </li>
+              <CommandRow key={c.label} label={c.label} cmd={c.cmd} />
             ))}
           </ul>
         </details>

@@ -6,6 +6,7 @@ import { VideoTile } from './VideoTile';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { RoleLinks } from './RoleLinks';
+import { useCopy } from '@/hooks/use-copy';
 
 
 export function WaitingRoom({
@@ -20,6 +21,7 @@ export function WaitingRoom({
   busy = false,
   onContinueAlone,
   extra,
+  waitingRoom,
 }: {
   role: Role | null;
   localStream: MediaStream | null;
@@ -36,8 +38,10 @@ export function WaitingRoom({
   onContinueAlone?: () => void;
   /** Drawn under the buttons, in the same column. */
   extra?: ReactNode;
+  /** Host: the room's waiting room is on, so guests wait at the door. */
+  waitingRoom?: boolean | undefined;
 }) {
-  const [copied, setCopied] = useState(false);
+  const inviteCopy = useCopy();
   // Seeded from the tracks, so a camera turned off in the lobby stays off here
   // and whatever is set here carries into the call.
   const [micOn, setMicOn] = useState(() => localStream?.getAudioTracks().some((t) => t.enabled) ?? false);
@@ -47,9 +51,7 @@ export function WaitingRoom({
   const isHost = role === 'host';
 
   function copyLink() {
-    void navigator.clipboard?.writeText(`${location.origin}${location.pathname}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    void inviteCopy.copy(`${location.origin}${location.pathname}`);
   }
 
   const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]';
@@ -135,7 +137,9 @@ export function WaitingRoom({
             <p className="text-balance text-[15px] leading-relaxed text-white/70">
               {note ??
                 (isHost
-                  ? 'Share the invite link. You’ll connect automatically as people arrive.'
+                  ? waitingRoom
+                    ? 'Share the invite link. Guests wait here until you let them in.'
+                    : 'Share the invite link. You’ll connect automatically as people arrive.'
                   : 'Hang tight — the call starts as soon as the host arrives.')}
             </p>
           </div>
@@ -147,8 +151,12 @@ export function WaitingRoom({
                 onClick={copyLink}
                 className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0b57d0] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0842a0] ${focus}`}
               >
-                <Icon name={copied ? 'check' : 'copy'} size={18} />
-                {copied ? 'Link copied' : 'Copy invite link'}
+                <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={18} />
+                {inviteCopy.state === 'copied'
+                  ? 'Link copied'
+                  : inviteCopy.state === 'failed'
+                    ? 'Couldn’t copy — use the address bar'
+                    : 'Copy invite link'}
               </button>
             )}
             {isHost && <RoleLinks className="-ml-2" menuClassName="bottom-full left-1/2 mb-2 -translate-x-1/2" opensUp />}
