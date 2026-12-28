@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { setSingleKeys, singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
+import { modalOpen } from '@/components/ui/Dialog';
 
 // What the list shows, in the order of the control bar. M is handled by
 // CallStage and N by useMarkerNote; they are listed so the list is whole.
@@ -50,9 +51,11 @@ export function Shortcuts() {
       // chord with Alt is not a single key and stays.
       if (!e.altKey && !singleKeysOn()) return;
       if (e.key === '?' && !e.altKey) {
+        // shortcut: ? still opens the list over another open modal, until the list is a dialog that lets it through only when none is open or the open one is its own
         setOpen((o) => !o);
         return;
       }
+      if (modalOpen()) return;
       if (e.shiftKey) return;
       // With Alt held a Mac types a symbol in place of the letter, so a chord is
       // read from the key code: the letter this keyboard has on that key, or the

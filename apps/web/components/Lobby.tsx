@@ -13,6 +13,7 @@ import { isTakeLockHeld } from '@/lib/take-lock';
 import { chooseListening } from '@/lib/listening';
 import { chooseTitle } from '@/lib/name-tag';
 import { micOnlyKey, useLobbyCapture } from '@/hooks/use-lobby-capture';
+import { useConfirm } from '@/components/ui/Dialog';
 import type { BackupItem, LobbyBackups, LobbyBodyProps, SaveNote } from './lobby/types';
 import { ProducerLobby } from './lobby/ProducerLobby';
 import { PresentLobby } from './lobby/PresentLobby';
@@ -28,11 +29,14 @@ function emptyStream(): MediaStream {
     : ({ getTracks: () => [], getAudioTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream);
 }
 
-const TAKEOVER_PROMPT =
-  'Another tab in this browser is recording this room.\n\n' +
-  'Joining here takes over as host, and that recording’s files end at this point. ' +
-  'To keep the recording whole, cancel, press End & save in the other tab, then join here.\n\n' +
-  'Join here anyway?';
+const TAKEOVER_PROMPT = {
+  title: 'Another tab in this browser is recording this room.',
+  body:
+    'Joining here takes over as host, and that recording’s files end at this point. ' +
+    'To keep the recording whole, cancel, press End & save in the other tab, then join here.',
+  confirmLabel: 'Join here anyway',
+  danger: true,
+};
 
 export function Lobby({
   slug,
@@ -67,6 +71,7 @@ export function Lobby({
 }) {
   // A producer link that also carries ?present=1 is still a producer.
   const isPresent = present && !producer;
+  const { confirm, dialog } = useConfirm();
   const { capture, latches } = useLobbyCapture({ slug, audio, enabled: !(producer || isPresent) });
   const { mmRef, handedOffRef, reopeningRef, micStoppedRef } = latches;
   const { stream, error, setError, stereo, shownBitrate, shownListening } = capture;
@@ -136,7 +141,13 @@ export function Lobby({
 
   async function removeBackup(fileName: string) {
     // It may be the only copy of someone's recording.
-    if (!window.confirm('Delete this backup? It can’t be recovered.')) return;
+    const yes = await confirm({
+      title: 'Delete this backup?',
+      body: 'It can’t be recovered.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!yes) return;
     try {
       await deleteBackup(fileName);
     } catch {
@@ -167,7 +178,13 @@ export function Lobby({
   }
 
   async function removeUnsaved(j: TakeJournal) {
-    if (!window.confirm('Delete this unsaved recording? It can’t be recovered.')) return;
+    const yes = await confirm({
+      title: 'Delete this unsaved recording?',
+      body: 'It can’t be recovered.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!yes) return;
     if (await recordingElsewhere()) return;
     await deleteTakeJournal(j.dirName);
     setJournals((prev) => prev.filter((x) => x.dirName !== j.dirName));
@@ -213,7 +230,7 @@ export function Lobby({
     if (joiningRef.current) return false;
     joiningRef.current = true;
     // A no clears it and leaves the lobby as it was. A yes is the hand-over.
-    joiningRef.current = !(await isTakeLockHeld(slug)) || window.confirm(TAKEOVER_PROMPT);
+    joiningRef.current = !(await isTakeLockHeld(slug)) || (await confirm(TAKEOVER_PROMPT));
     return joiningRef.current;
   }
 
@@ -267,11 +284,21 @@ export function Lobby({
   }
 
   if (producer) {
-    return <ProducerLobby slug={slug} isHost={isHost} onJoin={(name) => onJoin(emptyStream(), name)} />;
+    return (
+      <>
+        <ProducerLobby slug={slug} isHost={isHost} onJoin={(name) => onJoin(emptyStream(), name)} />
+        {dialog}
+      </>
+    );
   }
 
   if (isPresent) {
-    return <PresentLobby slug={slug} isHost={isHost} error={error} onPresentOnly={presentOnly} />;
+    return (
+      <>
+        <PresentLobby slug={slug} isHost={isHost} error={error} onPresentOnly={presentOnly} />
+        {dialog}
+      </>
+    );
   }
 
   const kept: LobbyBackups = {
@@ -289,7 +316,24 @@ export function Lobby({
   const body: LobbyBodyProps = { slug, isHost, capture, kept, onSubmitJoin: submitJoin, onPresentOnly: presentOnly };
 
   // Before checkOnly: the record-alone link sets both.
-  if (solo) return <SoloLobby {...body} />;
-  if (checkOnly) return <CheckLobby {...body} />;
-  return isHost ? <HostLobby {...body} /> : <GuestLobby {...body} />;
+  if (solo)
+    return (
+      <>
+        <SoloLobby {...body} />
+        {dialog}
+      </>
+    );
+  if (checkOnly)
+    return (
+      <>
+        <CheckLobby {...body} />
+        {dialog}
+      </>
+    );
+  return (
+    <>
+      {isHost ? <HostLobby {...body} /> : <GuestLobby {...body} />}
+      {dialog}
+    </>
+  );
 }

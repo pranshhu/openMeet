@@ -144,6 +144,17 @@
   html:has(.theme-dark:not(dialog)) {
     background-color: var(--stage-0);
   }
+
+  /* Scrolling over a modal or its backdrop would scroll the page behind it. Never lock html or body instead. */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+  /* Where ::backdrop inherits no custom properties, the fallback still draws the scrim. */
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: var(--scrim, rgb(0 0 0 / 0.6));
+  }
 }
 
 html,
