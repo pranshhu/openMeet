@@ -84,6 +84,9 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   const [error, setError] = useState<string | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  // What the buttons say now, for a capture that lands after one was pressed.
+  const micOnRef = useRef(true);
+  const camOnRef = useRef(true);
   const [devices, setDevices] = useState<DeviceList>(EMPTY_DEVICES);
   const [micId, setMicId] = useState('');
   const [camId, setCamId] = useState('');
@@ -237,8 +240,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         return;
       }
       old?.getTracks().forEach((t) => t.stop());
-      mm.setAudioEnabled(micOn);
-      mm.setVideoEnabled(camOn);
+      mm.setAudioEnabled(micOnRef.current);
+      mm.setVideoEnabled(camOnRef.current);
       setStream(s);
       // A switch that works makes any earlier failed one moot.
       setError(null);
@@ -264,6 +267,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         // again opens both with their tracks on, so the two buttons are set
         // to say so.
         old?.getTracks().forEach((t) => t.stop());
+        micOnRef.current = true;
+        camOnRef.current = true;
         setMicOn(true);
         setCamOn(true);
         setPreviewError(previewProblem(e));
@@ -350,11 +355,13 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
 
   function toggleMic() {
     const next = !micOn;
+    micOnRef.current = next;
     setMicOn(next);
     mmRef.current?.setAudioEnabled(next);
   }
   function toggleCam() {
     const next = !camOn;
+    camOnRef.current = next;
     setCamOn(next);
     mmRef.current?.setVideoEnabled(next);
   }
