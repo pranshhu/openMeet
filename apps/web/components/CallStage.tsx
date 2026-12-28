@@ -43,6 +43,7 @@ import { cameraControls } from '@/lib/camera-controls';
 import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
 import { useTakeGuard } from '@/hooks/use-take-guard';
 import { useCopy } from '@/hooks/use-copy';
+import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { isStagePeer } from '@/lib/stage-peers';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
@@ -198,6 +199,7 @@ export function CallStage({
   roomAccess,
   onRoomAccess,
   onAdmit,
+  heardKnocks,
   countdownEndsAt = null,
 }: {
   role: Role | null;
@@ -352,6 +354,7 @@ export function CallStage({
   onRoomAccess?: (change: { locked?: boolean; waitingRoom?: boolean; passcode?: string | null }) => void;
   /** Host: let one waiting person in, or refuse them. */
   onAdmit?: (peerId: string, admit: boolean) => void;
+  heardKnocks?: Set<string> | undefined;
   /** When the countdown before a take ends, on this tab's own clock; null while none runs. */
   countdownEndsAt?: number | null;
 }) {
@@ -390,7 +393,7 @@ export function CallStage({
     if (phase === 'recording') setMicDismissed((d) => (d.length ? [] : d));
   }, [phase]);
   const micNote = micWarning && !micDismissed.includes(micWarning) ? micWarning : null;
-  const inviteCopy = useCopy();
+  const inviteCopy = useCopy({ say: false });
   const isTakeActive = phase === 'recording' || phase === 'finalizing';
   // A guest who is not recorded has nothing of its own to hold back.
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
@@ -568,11 +571,16 @@ export function CallStage({
       const newest = messages[messages.length - 1];
       if (newest && !newest.self && !chatOpen) {
         const text = newest.text.length > 120 ? `${newest.text.slice(0, 120)}…` : newest.text;
-        setPopup({
+        const shown = {
           sender: chatSenderLabel(newest),
           ...(newest.private ? { privateDetail: privateDetail(newest, chatNumbers) } : {}),
           text,
-        });
+        };
+        setPopup(shown);
+        // The mark goes first, so a sender's name cannot pass for it.
+        announce(
+          `${shown.privateDetail ? `Private · ${shown.privateDetail}: ` : 'To everyone: '}${shown.sender}: ${shown.text}`
+        );
       }
     }
     prevMessagesLengthRef.current = messages.length;
@@ -823,7 +831,7 @@ export function CallStage({
 
   const popupEl = popup ? (
     // z-30: above the phone summary sheet, which hides the bar and its badge.
-    <div role="status" aria-live="polite" className="absolute bottom-11 left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-14 sm:left-5 sm:max-w-sm">
+    <div className="absolute bottom-11 left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-14 sm:left-5 sm:max-w-sm">
       <button
         type="button"
         onClick={() => {
@@ -1129,7 +1137,7 @@ export function CallStage({
         onDismiss={onDismissBackup}
         onStop={onStopBackup}
       />
-      <KnockNotice role={role} waiting={roomAccess?.waiting ?? []} onAdmit={onAdmit} />
+      <KnockNotice role={role} waiting={roomAccess?.waiting ?? []} onAdmit={onAdmit} heard={heardKnocks} />
 
       {/* Recording failures render HERE, inside the call, rather than switching
           the app to an error screen. Unmounting this component would take the

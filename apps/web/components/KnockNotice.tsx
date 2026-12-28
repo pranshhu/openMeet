@@ -1,7 +1,8 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Role, WaitingPerson } from '@openmeet/protocol';
+import { announce } from '@/lib/announce';
 import { Row, filledBtn, quietBtn } from './BackupNotice';
 
 // A longer list is the host's to work through one at a time; the rest is a count.
@@ -22,11 +23,25 @@ export function KnockNotice({
   role,
   waiting,
   onAdmit,
+  heard,
 }: {
   role: Role | null;
   waiting: WaitingPerson[];
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
+  heard?: Set<string> | undefined;
 }): ReactNode {
+  const [own] = useState(() => new Set<string>());
+  const spoken = heard ?? own;
+  // shortcut: people who knock in the same update are announced back to back, so a screen reader may speak only the last; say them in one sentence if that proves real.
+  useEffect(() => {
+    if (role !== 'host') return;
+    for (const p of waiting) {
+      if (spoken.has(p.peerId)) continue;
+      spoken.add(p.peerId);
+      announce(`${labelOf(p)} wants to join`);
+    }
+  }, [role, waiting, spoken]);
+
   if (role !== 'host') return null;
   const more = waiting.length - MAX_ROWS;
   return (
@@ -34,7 +49,7 @@ export function KnockNotice({
       {waiting.slice(0, MAX_ROWS).map((p) => {
         const label = labelOf(p);
         return (
-          <Row key={p.peerId} tone="status">
+          <Row key={p.peerId} tone="status" silent>
             <span className="flex min-w-0 max-w-full items-baseline gap-1">
               <bdi className="inline-block max-w-[14rem] truncate font-medium">{label}</bdi>{' '}
               <span>wants to join</span>
@@ -60,7 +75,7 @@ export function KnockNotice({
           </Row>
         );
       })}
-      {more > 0 && <Row tone="status">and {more} more waiting</Row>}
+      {more > 0 && <Row tone="status" silent>and {more} more waiting</Row>}
     </>
   );
 }

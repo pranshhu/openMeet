@@ -5,8 +5,10 @@ import { RoomView } from '@/components/RoomView';
 import { RoomAccess } from '@/components/RoomAccess';
 import { KnockNotice } from '@/components/KnockNotice';
 import { CallStage } from '@/components/CallStage';
+import { Announcer } from '@/components/Announcer';
 import { useRoom } from '@/hooks/useRoom';
 import { readRoomAccess } from '@/lib/room-access';
+import { NBSP, liveRegion, spoken } from './helpers/announce';
 
 /**
  * The waiting room as the page sees it. The network (signal, peer, REST) is
@@ -348,7 +350,10 @@ describe('KnockNotice', () => {
     const onAdmit = vi.fn();
     render(<KnockNotice role="host" waiting={[person()]} onAdmit={onAdmit} />);
 
-    const row = screen.getByRole('status');
+    const row = screen.getByText('Wanda').closest('div')!;
+    expect(row).not.toHaveAttribute('role');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(within(row).getByText('Wanda').tagName).toBe('BDI');
     expect(row).toHaveTextContent('Wanda wants to join');
     fireEvent.click(screen.getByRole('button', { name: 'Let Wanda in' }));
@@ -363,7 +368,7 @@ describe('KnockNotice', () => {
   });
 
   it('names a person with no name Guest, and a producer or a Present-only device as the People panel does', () => {
-    render(
+    const { container } = render(
       <KnockNotice
         role="host"
         waiting={[
@@ -374,18 +379,21 @@ describe('KnockNotice', () => {
         onAdmit={vi.fn()}
       />
     );
-    const names = screen.getAllByRole('status').map((r) => r.querySelector('bdi')!.textContent);
+    const names = Array.from(container.querySelectorAll('bdi')).map((b) => b.textContent);
     expect(names).toEqual(['Guest', 'Pia (Producer)', 'Cam (Presenting)']);
     expect(screen.getByRole('button', { name: 'Let Pia (Producer) in' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refuse Guest' })).toBeInTheDocument();
   });
 
-  it('draws three rows and “and 2 more waiting” for five people', () => {
+  it('draws three rows and “and 2 more waiting” for five people, none of them a live region', () => {
     const five = Array.from({ length: 5 }, (_, i) => person({ peerId: `w-${i}`, displayName: `W${i}` }));
     render(<KnockNotice role="host" waiting={five} onAdmit={vi.fn()} />);
     expect(screen.getAllByRole('button', { name: /^Let .* in$/ })).toHaveLength(3);
     expect(screen.getByText('and 2 more waiting')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Let W3 in' })).toBeNull();
+    expect(screen.getByText('and 2 more waiting')).not.toHaveAttribute('role');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says nothing about more when three or fewer wait, and draws nothing when nobody does', () => {
@@ -401,6 +409,99 @@ describe('KnockNotice', () => {
   it('draws nothing for a guest', () => {
     const { container } = render(<KnockNotice role="guest" waiting={[person()]} onAdmit={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('KnockNotice speaks each knock once', () => {
+  const wanda = person();
+  const bo = person({ peerId: 'w-2', displayName: 'Bo' });
+  const noName = person({ peerId: 'w-3', displayName: '' });
+  const page = (role: 'host' | 'guest' | null, waiting: WaitingPerson[], heard?: Set<string>) => (
+    <>
+      <KnockNotice role={role} waiting={waiting} heard={heard} onAdmit={vi.fn()} />
+      <Announcer />
+    </>
+  );
+
+  it('says "<name> wants to join", politely, for a person who knocks, and for no one it has already said', () => {
+    const { rerender } = render(page('host', []));
+    const said = spoken();
+    expect(liveRegion()).toBeEmptyDOMElement();
+
+    rerender(page('host', [wanda]));
+    rerender(page('host', [person()]));
+    expect(said()).toEqual(['Wanda wants to join']);
+
+    rerender(page('host', [wanda, bo]));
+    rerender(page('host', [bo]));
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+  });
+
+  it('says each person who knocks in the same update, by the name the row shows', () => {
+    const { rerender } = render(page('host', []));
+    const said = spoken();
+    rerender(
+      page('host', [
+        noName,
+        person({ peerId: 'w-4', displayName: 'Pia', role: 'producer' }),
+        person({ peerId: 'w-5', displayName: 'Cam', companion: true }),
+      ])
+    );
+    expect(said()).toEqual(['Guest wants to join', 'Pia (Producer) wants to join', 'Cam (Presenting) wants to join']);
+  });
+
+  it('says the people who are already waiting when it first draws', () => {
+    render(<Announcer />);
+    const said = spoken();
+    render(<KnockNotice role="host" waiting={[wanda, bo]} onAdmit={vi.fn()} />);
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+  });
+
+  it('goes by the peer id: a person who knocks again under a new id is said again', () => {
+    const { rerender } = render(page('host', []));
+    const said = spoken();
+    rerender(page('host', [wanda]));
+    rerender(page('host', []));
+    rerender(page('host', [person({ peerId: 'w-9' })]));
+    expect(said()).toEqual(['Wanda wants to join', `Wanda wants to join${NBSP}`]);
+  });
+
+  it('keeps a set of its own when none is given, which a notice mounted afresh does not have', () => {
+    const { unmount } = render(page('host', [wanda]));
+    expect(liveRegion().textContent).toBe('Wanda wants to join');
+    unmount();
+
+    render(page('host', [wanda]));
+    expect(liveRegion().textContent).toBe('Wanda wants to join');
+  });
+
+  it('shares what it has said with the next notice given the same set: the call replacing the screen', () => {
+    render(<Announcer />);
+    const said = spoken();
+    const heard = new Set<string>();
+
+    const door = render(<KnockNotice role="host" waiting={[wanda, bo]} heard={heard} onAdmit={vi.fn()} />);
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+    door.unmount();
+
+    const call = render(<KnockNotice role="host" waiting={[bo]} heard={heard} onAdmit={vi.fn()} />);
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+    call.rerender(<KnockNotice role="host" waiting={[bo, noName]} heard={heard} onAdmit={vi.fn()} />);
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join', 'Guest wants to join']);
+  });
+
+  it('says nothing for a guest, however many wait, and says them once the role is host', () => {
+    const { rerender } = render(page('guest', [wanda, bo]));
+    expect(liveRegion()).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+
+    rerender(page(null, [wanda, bo]));
+    expect(liveRegion()).toBeEmptyDOMElement();
+
+    const said = spoken();
+    rerender(page('host', [wanda, bo]));
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
   });
 });
 
@@ -458,10 +559,40 @@ describe('CallStage and the notice', () => {
     expect(screen.getByRole('button', { name: 'Refuse Wanda' })).toBeInTheDocument();
   });
 
-  it('draws no row for a guest', () => {
-    render(<CallStage {...stage} role="guest" roomAccess={access} onAdmit={vi.fn()} />);
+  it('draws no row for a guest, and says nothing about the people who wait', () => {
+    render(
+      <>
+        <CallStage {...stage} role="guest" roomAccess={access} onAdmit={vi.fn()} />
+        <Announcer />
+      </>
+    );
     expect(screen.queryByText('wants to join')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Let Wanda in' })).toBeNull();
+    expect(liveRegion()).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+  });
+
+  it('says a person at the door once to the host, and the row it draws is not a live region', () => {
+    render(
+      <>
+        <CallStage {...stage} role="host" roomAccess={access} onAdmit={vi.fn()} />
+        <Announcer />
+      </>
+    );
+    expect(liveRegion().textContent).toBe('Wanda wants to join');
+    expect(screen.getByText('Wanda').closest('div')).not.toHaveAttribute('role');
+  });
+
+  it('hands the set of heard knocks to its notice, so people it holds are not said again', () => {
+    const heard = new Set(['w-1']);
+    render(
+      <>
+        <CallStage {...stage} role="host" roomAccess={access} onAdmit={vi.fn()} heardKnocks={heard} />
+        <Announcer />
+      </>
+    );
+    expect(screen.getByRole('button', { name: 'Let Wanda in' })).toBeInTheDocument();
+    expect(liveRegion()).toBeEmptyDOMElement();
   });
 
   it('draws no row when nobody waits', () => {
@@ -469,41 +600,78 @@ describe('CallStage and the notice', () => {
     expect(screen.queryByRole('button', { name: /^Let .* in$/ })).toBeNull();
   });
 
+  const hostInCall = {
+    phase: 'in-call',
+    role: 'host',
+    companion: false,
+    localStream: null,
+    localName: 'Ana',
+    remoteStream: null,
+    remotePeers: [],
+    remoteScreenStream: null,
+    localScreenStream: null,
+    screenSharing: false,
+    peerRecording: false,
+    capabilities: {},
+    finalizingGuests: [],
+    messages: [],
+    markers: [],
+    takes: [],
+    summary: null,
+    recordingError: null,
+    connectionWarning: null,
+    syncReportUrl: null,
+    chaptersUrl: null,
+    backupBlobUrl: null,
+    wavBackupBlobUrl: null,
+    drained: true,
+    sidecarsSaved: false,
+  };
+
   it('is reached from the call screen: RoomView hands the host’s answer to admitPeer', () => {
     const admitPeer = vi.fn();
-    fake = {
-      state: {
-        phase: 'in-call',
-        role: 'host',
-        companion: false,
-        localStream: null,
-        localName: 'Ana',
-        remoteStream: null,
-        remotePeers: [],
-        remoteScreenStream: null,
-        localScreenStream: null,
-        screenSharing: false,
-        peerRecording: false,
-        capabilities: {},
-        finalizingGuests: [],
-        messages: [],
-        markers: [],
-        takes: [],
-        summary: null,
-        recordingError: null,
-        connectionWarning: null,
-        syncReportUrl: null,
-        chaptersUrl: null,
-        backupBlobUrl: null,
-        wavBackupBlobUrl: null,
-        drained: true,
-        sidecarsSaved: false,
-        access,
-      },
-      hook: { admitPeer },
-    };
+    fake = { state: { ...hostInCall, access }, hook: { admitPeer } };
     render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'Refuse Wanda' }));
     expect(admitPeer).toHaveBeenCalledWith('w-1', false);
+  });
+
+  it('says each person at the door once: two knock, one is let in, and the call replaces the waiting screen', () => {
+    const hostWaiting = {
+      phase: 'waiting',
+      door: null,
+      role: 'host',
+      companion: false,
+      localStream: null,
+      localName: 'Ana',
+      connectionWarning: null,
+      takes: [],
+      remotePeers: [],
+      remoteStream: null,
+    };
+    const wanda = person();
+    const bo = person({ peerId: 'w-2', displayName: 'Bo' });
+    const at = (...waiting: WaitingPerson[]) => ({ ...access, waiting });
+
+    render(<Announcer />);
+    const said = spoken();
+    fake = { state: { ...hostWaiting, access: at(wanda) }, hook: {} };
+    const room = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(said()).toEqual(['Wanda wants to join']);
+
+    fake.state = { ...hostWaiting, access: at(wanda, bo) };
+    room.rerender(<RoomView slug="abc-defg-hij" />);
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+
+    fake.state = { ...hostInCall, access: at(bo) };
+    room.rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.queryByRole('heading', { name: 'Waiting for others to join' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refuse Bo' })).toBeInTheDocument();
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
+
+    fake.state = { ...hostInCall, access: at(bo, person({ peerId: 'w-3', displayName: 'Cy' })) };
+    room.rerender(<RoomView slug="abc-defg-hij" />);
+    expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join', 'Cy wants to join']);
   });
 });

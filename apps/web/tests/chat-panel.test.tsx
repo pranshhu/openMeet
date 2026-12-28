@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ChatPanel, numberPeers, personTag, type ChatMessage } from '@/components/ChatPanel';
 import { MAX_CHAT_MESSAGE_LENGTH } from '@/lib/sync-report';
 
@@ -24,6 +24,24 @@ describe('ChatPanel', () => {
     render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByText('Messages are visible to everyone in the call.')).toBeInTheDocument();
     expect(screen.queryByText(/the other participant/i)).not.toBeInTheDocument();
+  });
+
+  it('makes the list of messages a log, which holds the messages and the composer is not in', () => {
+    render(
+      <ChatPanel
+        messages={[
+          { from: 'guest', text: 'hello from B', ts: 1, fromName: 'Bob' },
+          { from: 'host', text: 'hi Bob', ts: 2, self: true },
+        ]}
+        onSend={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const log = screen.getByRole('log');
+    expect(log).toBe(screen.getByTestId('chat-list'));
+    expect(within(log).getByText('hello from B')).toBeInTheDocument();
+    expect(within(log).getByText('hi Bob')).toBeInTheDocument();
+    expect(log).not.toContainElement(screen.getByLabelText('Message'));
   });
 
   it('labels a message from peer with their name and own message as You', () => {

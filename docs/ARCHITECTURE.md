@@ -419,6 +419,24 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that
   shell on Pages).
 - Unknown paths → `app/not-found.tsx` (exported as `out/404.html`).
+- **The announcer** (`lib/announce.ts`, `components/Announcer.tsx`): `app/layout.tsx`, which stays a
+  server component, renders `<Announcer />` inside `<body>` after `{children}`: two empty live
+  regions that are always mounted, `#om-announce-polite` (`role="status"`) and
+  `#om-announce-assertive` (`role="alert"`), both `aria-atomic` and `sr-only`. A live region that
+  is inserted together with its text is not reliably spoken, so the page speaks by writing into
+  these two. `announce(text, politeness = 'polite')` sets the text of one of them. A text identical
+  to the last one that region held gets a trailing U+00A0, because VoiceOver skips an identical
+  repeat, also after the region was emptied; a region is emptied 5 s after its last announcement
+  (one restartable timer per region); with no region in the document it does nothing. **Contract:
+  `announce()` is called by the code that learns the fact, never from render** (an effect that
+  diffs a list, a click's `.then`). **A visible element drops its live role only where it was
+  inserted together with its text**: the knock rows, the help ask box, the chat pop-up, the People
+  panel's "Asked …" line and the copy lines of `CopyCheckResult` and of a summary's command row. One
+  that stays mounted while its text changes keeps its role (the status bar, `BackupNotice`'s rows).
+  **Failures are assertive**, everything else polite. `useCopy` says "Copied" or "Couldn’t copy" (or
+  the `say` words it is given) after the state is set; `say: false` is for a button inside a live
+  region, the in-call invite button. `ChatPanel`'s list of messages is `role="log"`. Tests render
+  `<Announcer />` beside the component and read the two regions by id.
 - `next.config.ts`: `output:'export'` **only when `NODE_ENV==='production'`** — dev intentionally
   skips it so `/r/[slug]` resolves at runtime. **Don't unconditionally enable export.**
 - `public/_headers` (copied into `out/` like `_redirects`): Pages security headers on `/*` — CSP
@@ -618,17 +636,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   "Ask <name> to:" with **Switch microphone**, **Switch camera** and **Restart connection**
   (a producer's and a present-only device's row has **Restart connection** alone: they have
   no devices to switch) and, last and focused, **Cancel**, and only one row is swapped at a
-  time. A `role="status"` line below the list then says "Asked <name>.
+  time. A line below the list then says "Asked <name>.
   They answer on their own screen." or, when the send failed, "Could not ask <name>. Try again."
+  The line has no live role: an effect on it speaks it once through `announce()`, politely, or
+  assertively when it is a failure (a flag kept beside its text, never read from the words).
   This line, like the one about a copied view link, goes after eight seconds (`ASKED_LINE_MS`): it
   says what happened, not what is true from now on.
   A guest who has a camera tile and a name also has **View link**, before **Remove**: it copies
   the plain link plus `?view=guest&name=` and the name through `encodeURIComponent`, and the
-  same status line says "View link for <name> copied." or "Couldn’t copy the view link for
+  same line says "View link for <name> copied." or "Couldn’t copy the view link for
   <name>." A producer's, a present-only device's and a nameless guest's row has none.
   `components/HelpAsk.tsx` is the question on the asked person's own screen, drawn by
   `CallStage` after the `hostMuted` note unless the take is being finished, with **Restart** and
-  **Not now**, and "Your recording goes on." during their own capture. It takes no focus. For
+  **Not now**, and "Your recording goes on." during their own capture. It takes no focus, and is
+  spoken politely, once, through `announce()` (an effect on the sentence it shows) instead of being
+  a live region itself. For
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
   chat if chat covers the control bar, opens the asked person's own menu for that device (the
@@ -682,7 +704,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting room, right after `FileNotice`: the name in a `<bdi>` that truncates ("Guest" when empty,
   with " (Producer)" or " (Presenting)" as the People panel writes them), "wants to join", **Let
   in** and **Refuse**, at most three rows and then "and N more waiting". It is drawn in a take
-  too, and for no one but a host. The two buttons answer with `admitPeer`.
+  too, and for no one but a host. The two buttons answer with `admitPeer`. Every row is silent
+  (`Row`'s `silent`: no `role`): an effect on `waiting` calls `announce("<name> wants to join")`
+  once for each peer id not yet in the set of ids it has spoken, then adds them, for a host only.
+  The waiting screen and the call each mount a `KnockNotice`, so `RoomView` holds that set
+  (`heardKnocks`, beside `chatNumbers`) and gives it to both (`heard`, and `CallStage`'s
+  `heardKnocks`): a guest still at the door is not spoken again when the call replaces the screen.
+  Without a set given, a notice keeps one of its own.
   `components/FileNotice.tsx` does the same for a file a participant picked to send the host
   (`kind: 'file'`), in words of its own: the host's question names the senders, each file as
   it will be called in the folder and the total size, and its Save to folder and Not now
@@ -1117,7 +1145,9 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   by the number this page gave that id, or "to Guest 1" on the sender's own line. A line for
   everyone starts with `PublicMark`, the words "To everyone:" read out and not drawn, in the list
   and in the pop-up: the mark is told from a name by its box, which a screen reader does not read,
-  so the first words of every line are the page's.
+  so the first words of every line are the page's. The pop-up is not a live region: the effect that
+  shows it also calls `announce()` with its words in that order, "To everyone: " or "Private ·
+  from Guest 1: ", then the sender, ": " and the text, so a name cannot start what is said.
   `chatSenderLabel` is the name alone. `buildChatLog` leaves the line out of
   `chat_<id>.txt`, whichever side the host was on. Its text is checked on arrival like `chat`: a
   string of at most `MAX_CHAT_MESSAGE_LENGTH`.
