@@ -691,7 +691,7 @@ export function CallStage({
         body: (
           <>
             <p>Pick a folder on this computer. openMeet uploads nothing.</p>
-            <p className="mt-2">
+            <p className="mt-6">
               Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
             </p>
           </>
