@@ -9,6 +9,7 @@ import { Announcer } from '@/components/Announcer';
 import { useRoom } from '@/hooks/useRoom';
 import { readRoomAccess } from '@/lib/room-access';
 import { NBSP, liveRegion, spoken } from './helpers/announce';
+import { axe } from './helpers/axe';
 
 /**
  * The waiting room as the page sees it. The network (signal, peer, REST) is
@@ -269,15 +270,73 @@ describe('the screens of a person at the door', () => {
   };
 
   for (const phase of ['connecting', 'waiting', 'peer-left']) {
-    it(`says it is waiting for the host to let them in, without a spinner, in the ${phase} phase`, () => {
+    it(`says it is waiting for the host to let them in, without a spinner, in the ${phase} phase`, async () => {
       fake = { state: { ...baseState, phase, door: 'waiting' }, hook: {} };
       const { container } = render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('heading', { name: 'Waiting for the host to let you in' })).toBeInTheDocument();
-      expect(screen.getByText('The host lets people in one at a time. Keep this tab open.')).toBeInTheDocument();
+      expect(screen.getByText(/^The host has been told you’re here\. Keep this tab open\.$/)).toBeInTheDocument();
+      expect(screen.queryByText(/one at a time/)).toBeNull();
+      expect(within(screen.getByRole('banner')).getByText('The host may record this call')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
       expect(container.querySelector('.animate-spin')).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
     });
   }
+
+  it('after 45 s at the door offers a message for the host, with the person’s name and the room link', async () => {
+    vi.useFakeTimers();
+    window.history.replaceState({}, '', '/r/abc-defg-hij/');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      fake = { state: { ...baseState, phase: 'connecting', door: 'waiting' }, hook: {} };
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.queryByText('Still waiting?')).toBeNull();
+      act(() => vi.advanceTimersByTime(45_000));
+      expect(screen.getByText('Still waiting?')).toBeInTheDocument();
+      expect(
+        screen.getByText('Did you create this room? You can host it only in the browser where you made it.')
+      ).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy a message for the host' }));
+      });
+      expect(writeText).toHaveBeenCalledWith(
+        `Hi, I’m Bo at the door of ${location.origin}/r/abc-defg-hij/. Could you let me in?`
+      );
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+      window.history.replaceState({}, '', '/');
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws the guest’s badge at the door before the role is given, and none off a producer link', () => {
+    fake = { state: { ...baseState, role: null, phase: 'connecting', door: 'waiting' }, hook: {} };
+    const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+    unmount();
+
+    window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
+    try {
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'Waiting for the host to let you in' })).toBeInTheDocument();
+      expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('tells a guest with no waiting room that the host has not started, with the quiet line at once', async () => {
+    fake = { state: { ...baseState, phase: 'waiting', door: null }, hook: {} };
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'The host hasn’t started the call yet' })).toBeInTheDocument();
+    expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Did you create this room? You can host it only in the browser where you made it.')
+    ).toBeInTheDocument();
+    expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
 
   it('keeps the spinner of the plain connecting screen when there is no door', () => {
     fake = { state: { ...baseState, phase: 'connecting', door: null }, hook: {} };
@@ -658,6 +717,7 @@ describe('CallStage and the notice', () => {
     fake = { state: { ...hostWaiting, access: at(wanda) }, hook: {} };
     const room = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     expect(said()).toEqual(['Wanda wants to join']);
 
     fake.state = { ...hostWaiting, access: at(wanda, bo) };
