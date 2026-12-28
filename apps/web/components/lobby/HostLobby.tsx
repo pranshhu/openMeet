@@ -272,6 +272,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                 frameRate={deliveredFps}
                 isHost={isHost}
                 onLevel={setCheckLevel}
+                micTest={false}
               />
             </div>
           )}

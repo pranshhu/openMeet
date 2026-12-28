@@ -3217,6 +3217,19 @@ describe('Lobby: the host’s page', () => {
     expect(test.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it.each([
+    ['a host in the lobby', true, {}],
+    ['a host on the check page', true, { checkOnly: true }],
+    ['a host on the record-alone page', true, { checkOnly: true, solo: true }],
+    ['a guest', false, {}],
+  ])('offers one mic test to %s', async (_who, host, page) => {
+    if (!host) localStorage.removeItem(`om_host_${SLUG}`);
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} {...page} />);
+    await ready();
+    expect(document.getElementById('preflight')).not.toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Test your mic' })).toHaveLength(1);
+  });
+
   it('puts the preview, then the join column, then the pickers and the checklist', async () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     const mic = await ready();

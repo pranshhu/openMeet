@@ -571,8 +571,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
   switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
   strip is not drawn under a preview error.
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**, except for a host: the
-  host's lobby has it under the device pickers, once
+  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic** on every page
+  but `HostLobby`, which has it under the device pickers and turns the panel's off (`micTest`)
   (`components/MicTest.tsx`, `lib/mic-test.ts`). It is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends. Leaving the lobby aborts it, so that recorder never runs into the call.
