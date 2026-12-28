@@ -1,6 +1,5 @@
 {
   "app/page.tsx": [12, 0],
-  "components/BackupNotice.tsx": [7, 2],
   "components/CalendarInvite.tsx": [16, 1],
   "components/CallStage.tsx": [34, 6],
   "components/ChatPanel.tsx": [13, 3],
@@ -9,7 +8,6 @@
   "components/ControlButton.tsx": [9, 1],
   "components/CopyCheckResult.tsx": [5, 0],
   "components/FramingGuide.tsx": [1, 0],
-  "components/HelpAsk.tsx": [2, 1],
   "components/LevelsPanel.tsx": [3, 0],
   "components/Logo.tsx": [4, 0],
   "components/MarkerNote.tsx": [5, 3],
@@ -20,7 +18,7 @@
   "components/PreflightPanel.tsx": [12, 0],
   "components/PresenceBadge.tsx": [2, 0],
   "components/ReactionMenu.tsx": [3, 2],
-  "components/RecordingNotice.tsx": [2, 0],
+  "components/RecordingNotice.tsx": [1, 0],
   "components/RoleLinks.tsx": [5, 2],
   "components/RoomAccess.tsx": [7, 3],
   "components/RoomView.tsx": [2, 0],

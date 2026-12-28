@@ -1,62 +1,70 @@
 'use client';
 
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useState, type ReactNode } from 'react';
+import type { Role } from '@openmeet/protocol';
+import { Notice } from './ui/Notice';
 
-/** How long the consent toast stays up before it collapses to the REC pill. */
-export const NOTICE_MS = 7000;
+/** How long the consent line stays up before it collapses to the REC pill. */
+export const NOTICE_MS = 8000;
 
 /**
- * Tell everyone in the room that the call is being recorded.
+ * Tell everyone in the room that a take started, and what of theirs is saved and where.
  *
- * Two parts on purpose. The toast is the announcement — it has to be
- * unmissable at the moment recording starts. The persistent pill in the top
- * bar is the actual disclosure: a notice someone looked away from is not
- * consent, so the state has to stay visible for the whole recording.
- *
- * `role="alert"` rather than "status": this is an interruption by design.
+ * Two parts on purpose. This line is the announcement: it has to be unmissable at the moment recording starts, so it
+ * interrupts a screen reader. The persistent pill in the top bar is the actual disclosure: a notice someone looked
+ * away from is not consent, so the state has to stay visible for the whole recording.
  */
 export function RecordingNotice({
   recording,
-  host,
-  notRecorded = false,
-  className = 'top-3',
+  role,
+  companion,
+  notRecorded,
+  cannotRecord,
+  sendLater,
+  hostName,
+  folderName,
 }: {
   recording: boolean;
-  host: boolean;
+  role: Role | null;
+  /** A Present-only device. */
+  companion?: boolean | undefined;
   /** The host set this viewer as not recorded. */
-  notRecorded?: boolean;
-  /** Where it sits in its positioned parent. */
-  className?: string;
-}) {
-  const [visible, setVisible] = useState(false);
+  notRecorded?: boolean | undefined;
+  /** A guest's browser that has no way to record. */
+  cannotRecord?: boolean | undefined;
+  /** A guest's recording stays here during the take and goes to the host after it. */
+  sendLater?: boolean | undefined;
+  hostName: string | null;
+  folderName?: string | null | undefined;
+}): ReactNode {
+  const [faded, setFaded] = useState(false);
+  // Reset at the end of a take, so the next one shows the line in the very commit that says it records.
+  if (!recording && faded) setFaded(false);
+  if (!recording || faded) return null;
 
-  useEffect(() => {
-    if (!recording) {
-      setVisible(false);
-      return;
-    }
-    setVisible(true);
-    const t = setTimeout(() => setVisible(false), NOTICE_MS);
-    return () => clearTimeout(t);
-  }, [recording]);
-
-  if (!visible) return null;
+  const computer = `${hostName ?? 'the host'}’s computer`;
+  // Consent text: the first that is true of this viewer.
+  const line = notRecorded
+    ? 'Your camera, microphone, screen and chat are left out.'
+    : cannotRecord
+      ? `Your browser can’t record, so your camera, microphone and screen are not saved. Your chat is saved on ${computer}, not on a server.`
+      : companion
+        ? `Your shared screen and chat are saved on ${computer}, not on a server.`
+        : role === 'producer'
+          ? `Your chat is saved on ${computer}, not on a server.`
+          : role === 'host'
+            ? `Your camera, microphone, screen and chat are saved to ${folderName ?? 'your folder'} on this computer.`
+            : sendLater
+              ? `Your camera, microphone and screen stay in this browser and go to ${computer} after the take. Your chat is saved there too, not on a server.`
+              : `Your camera, microphone, screen and chat are saved on ${computer}, not on a server.`;
   return (
-    // Floats over the top of the stage (CallStage gives it a positioned parent)
-    // so the stage doesn't drop when a take starts and jump back seven seconds later.
-    <div className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${className}`}>
-      <div
-        role="alert"
-        className="flex max-w-md items-center gap-3 rounded-3xl bg-[#ea4335] px-5 py-2.5 text-sm font-medium text-white shadow-2xl"
-      >
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-white" />
-        {host
-          ? 'Recording started'
-          : notRecorded
-            ? 'This call is now being recorded. Your camera, microphone, screen and chat are left out.'
-            : 'This call and chat are now being recorded'}
-      </div>
-    </div>
+    <Notice
+      kind="toast"
+      speak="assertive"
+      fadeMs={NOTICE_MS}
+      onDismiss={() => setFaded(true)}
+      title={<span className="text-base">{`Recording started. ${line}`}</span>}
+    />
   );
 }
 

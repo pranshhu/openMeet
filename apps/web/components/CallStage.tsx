@@ -27,6 +27,7 @@ import { StatusBar } from './StatusBar';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import { FileNotice } from './FileNotice';
 import { KnockNotice } from './KnockNotice';
+import { NoticeTray } from './ui/NoticeTray';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
@@ -606,6 +607,7 @@ export function CallStage({
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
+  const hostName = (remotePeers.find((p) => p.role === 'host')?.name ?? '').trim().split(/\s+/)[0] || null;
   // A rundown is stepped through during a take, so it is offered only where
   // one can be started: to a host who can record.
   const hasRundown = isHost && canRecord;
@@ -870,8 +872,11 @@ export function CallStage({
           role="status"
           className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-white/80"
         >
-          {notRecorded &&
-            'The host has set you as not recorded — your camera, microphone, screen and chat messages are left out of the recording.'}
+          {notRecorded && (
+            <span className="text-base">
+              {`${hostName ?? 'The host'} set you as not recorded. Your camera, microphone, screen and chat are left out.`}
+            </span>
+          )}
           {notRecorded && notRecordedNames.length > 0 && ' '}
           {notRecordedNames.length > 0 &&
             `${notRecordedNames.join(', ')} ${notRecordedNames.length === 1 ? 'is' : 'are'} not being recorded.`}
@@ -886,15 +891,6 @@ export function CallStage({
             ? 'The host muted your microphone. Your recording has no sound until you turn it back on.'
             : 'The host muted your microphone. Turn it back on when you want to speak.'}
         </p>
-      )}
-      {helpAsk && phase !== 'finalizing' && (
-        <HelpAsk
-          ask={helpAsk}
-          recording={phase === 'recording'}
-          onRestart={() => onRestartConnection?.()}
-          onChoose={() => chooseDevice(helpAsk === 'camera' ? 'camera' : 'microphone')}
-          onDismiss={() => onDismissHelpAsk?.()}
-        />
       )}
       {!canRecord && recordUnavailableReason && phase === 'in-call' && recordBlocked && (
         <p className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]">
@@ -1012,26 +1008,6 @@ export function CallStage({
         </p>
       )}
 
-      <BackupNotice
-        role={role}
-        transfers={backupTransfers ?? []}
-        takeActive={isTakeActive}
-        onAccept={onAcceptBackups}
-        onDecline={onDeclineBackups}
-        onDismiss={onDismissBackup}
-        onStop={onStopBackup}
-      />
-      <FileNotice
-        role={role}
-        transfers={backupTransfers ?? []}
-        takeActive={isTakeActive}
-        onAccept={onAcceptFiles}
-        onDecline={onDeclineFiles}
-        onDismiss={onDismissBackup}
-        onStop={onStopBackup}
-      />
-      <KnockNotice role={role} waiting={roomAccess?.waiting ?? []} onAdmit={onAdmit} heard={heardKnocks} />
-
       {/* Recording failures render HERE, inside the call, rather than switching
           the app to an error screen. Unmounting this component would take the
           "End & save" button with it, and that button is the only thing that
@@ -1077,17 +1053,51 @@ export function CallStage({
                 className={`${toastPlace} ${chatOpen ? 'hidden sm:flex' : 'flex'}`}
               />
             )}
-            {/* The consent toast floats over the top of the stage: in the flow it
-                pushed the stage down when a take started and back up 7 s later.
-                With the teleprompter open (Record is its main moment) the top
-                band is its controls, so on desktop both toasts drop to the
-                stage's bottom centre, clear of the name tag and the PiP. */}
-            <RecordingNotice
-              recording={roomRecording}
-              host={role === 'host'}
-              notRecorded={!!notRecorded}
-              className={toastPlace}
-            />
+            {/* Before the tray, so a message that arrives as a take starts never covers the recording notice. */}
+            {popupEl}
+            <NoticeTray covered={chatOpen || showSummary}>
+              {helpAsk && phase !== 'finalizing' && (
+                <HelpAsk
+                  ask={helpAsk}
+                  recording={phase === 'recording'}
+                  onRestart={() => onRestartConnection?.()}
+                  onChoose={() => chooseDevice(helpAsk === 'camera' ? 'camera' : 'microphone')}
+                  onDismiss={() => onDismissHelpAsk?.()}
+                />
+              )}
+              <BackupNotice
+                role={role}
+                transfers={backupTransfers ?? []}
+                takeActive={isTakeActive}
+                onAccept={onAcceptBackups}
+                onDecline={onDeclineBackups}
+                onDismiss={onDismissBackup}
+                onStop={onStopBackup}
+              />
+              <FileNotice
+                role={role}
+                transfers={backupTransfers ?? []}
+                takeActive={isTakeActive}
+                onAccept={onAcceptFiles}
+                onDecline={onDeclineFiles}
+                onDismiss={onDismissBackup}
+                onStop={onStopBackup}
+              />
+              <KnockNotice role={role} waiting={roomAccess?.waiting ?? []} onAdmit={onAdmit} heard={heardKnocks} />
+              {/* Last: the announcer keeps the last words of an update, and these are the ones nobody may miss. */}
+              <RecordingNotice
+                recording={roomRecording}
+                role={role}
+                companion={companion}
+                notRecorded={notRecorded}
+                cannotRecord={role === 'guest' && recordBlocked}
+                sendLater={sendLater && sendLaterOffered}
+                hostName={hostName}
+                folderName={folderName}
+              />
+            </NoticeTray>
+            {/* With the teleprompter open (Record is its main moment) the top band is its controls, so on desktop
+                these two drop to the stage's bottom centre, clear of the name tag and the PiP. */}
             <RecordingCountdown endsAt={countdownEndsAt} className={toastPlace} />
             {/* Saving takes up to ~45 s while the last seconds arrive. Leave is
                 off until it finishes, so this says why and what to do. */}
@@ -1158,7 +1168,6 @@ export function CallStage({
                 {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
               </PeoplePanel>
             )}
-            {popupEl}
           </main>
 
           <ControlBar
