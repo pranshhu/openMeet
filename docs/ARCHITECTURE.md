@@ -1253,7 +1253,9 @@ every file it opened and removes its crash copy and its spare copies, by the nam
 hold, never by a search. `startHostRecording` calls it for a failure of its own and `startRecording`
 for one after it, such as a shared screen whose file cannot be opened. No step of it can fail the
 page or replace the reason shown. A share that starts during a running take and cannot be saved
-stops nothing: the page says so (`SCREEN_NOT_SAVED`) and the folder is kept.
+stops nothing: the page says so (`SCREEN_NOT_SAVED`) and the folder is kept. The two sentences
+that send the host back to Record for a folder come from `folderErrorMessage`, which only
+`startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
 press while a folder is being chosen, or while a take runs, does nothing): it counts
 `RECORD_COUNTDOWN_S` seconds (`CallStage`

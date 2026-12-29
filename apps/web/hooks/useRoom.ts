@@ -533,6 +533,22 @@ export async function handleGuestRecordingStarted(opts: {
 /** The errors that say a folder cannot be written to or is gone; a full disk or a codec is no reason to choose another. */
 const LOST_FOLDER = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'InvalidStateError', 'TypeMismatchError'];
 
+/**
+ * What a host reads when the folder of their own press of Record, or their
+ * choice of one, fails. Everywhere else these names are not about a folder, or
+ * pressing Record is not the way on.
+ */
+function folderErrorMessage(e: unknown): string {
+  const name = (e as { name?: string })?.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Permission to write to that folder was denied. Press Record again and choose a folder you own.';
+  }
+  if (name === 'NotFoundError' || name === 'InvalidStateError') {
+    return 'That folder is not there any more. Press Record and choose a folder.';
+  }
+  return recordingErrorMessage(e);
+}
+
 /** A share that starts during a take and gets no recording: the take itself goes on. */
 const SCREEN_NOT_SAVED =
   'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
@@ -559,12 +575,6 @@ export function recordingErrorMessage(e: unknown): string {
   }
   if (name === 'DiskFullError') {
     return 'Disk full — recording stopped. Free up space, then press End & save to keep what was recorded.';
-  }
-  if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return 'Permission to write to that folder was denied. Press Record again and choose a folder you own.';
-  }
-  if (name === 'NotFoundError' || name === 'InvalidStateError') {
-    return 'That folder is not there any more. Press Record and choose a folder.';
   }
   const msg = e instanceof Error ? e.message : String(e);
   return `Recording failed: ${msg}`;
@@ -936,7 +946,7 @@ export function useRoom(slug: string) {
       // Dismissing the folder prompt is a normal outcome, not a failure.
       if (name === 'AbortError') return;
       if (name === 'NotAllowedError' || name === 'SecurityError') setFolder(null);
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
     }
   }, [setFolder, takeRuns]);
 
@@ -3218,7 +3228,7 @@ export function useRoom(slug: string) {
       // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
       if (name === 'AbortError' && !dirRef.current) return;
       if (name && LOST_FOLDER.includes(name)) setFolder(null);
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
     }
   }, [beginGuestRecording, setFolder, slug]);
 

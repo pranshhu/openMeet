@@ -406,6 +406,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   lobby does not offer such a take for recovery.
 - When your shared screen cannot be saved during a running take, the page says so and how to
   try again. It told you to press Record and choose a folder, which cannot be done during a take.
+- A guest whose recording could not be sent is told the reason. Some reasons were shown as
+  "That folder is not there any more. Press Record and choose a folder.", and a guest has no
+  folder and no Record button. A host whose folder is refused by **Resume recording** or
+  **Save what was recorded** is no longer told to press Record, which drops that offer.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until

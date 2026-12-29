@@ -4321,6 +4321,31 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state.resumeOffer).toEqual({ take: 1, canResume: false });
   });
 
+  it.each(['NotAllowedError', 'NotFoundError'])(
+    'does not say to press Record, which drops the offer, when a folder is refused (%s)',
+    async (name) => {
+      const { result } = await hostAfterReload();
+      vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+      await assignHost();
+      const refusal = Object.assign(new Error('the reason'), { name });
+
+      vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(refusal);
+      await act(async () => {
+        await result.current.saveRecordingFromCall();
+      });
+      expect(result.current.state.recordingError).toBe('Recording failed: the reason');
+
+      guestChannel('recording#R1');
+      vi.mocked(resumeHostRecording).mockRejectedValueOnce(refusal);
+      await act(async () => {
+        await result.current.resumeRecording();
+      });
+      expect(vi.mocked(resumeHostRecording)).toHaveBeenCalledTimes(1);
+      expect(result.current.state.recordingError).toBe('Recording failed: the reason');
+      expect(result.current.state.resumeOffer).toEqual({ take: 1, canResume: true });
+    }
+  );
+
   it('clears the offer and the saved notice when a new take starts', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
@@ -7156,4 +7181,30 @@ describe('endGuestRecording: what counts as reached the host', () => {
     const ended = await end({ recordingId: 'r' } as never);
     expect(ended.drained).toBe(true);
   });
+});
+
+describe('what a page says about a folder, a codec and a door it does not have', () => {
+  const named = (name: string) => Object.assign(new Error('the reason'), { name });
+  beforeEach(() => {
+    signalHandlers = {};
+    signalSent = [];
+    globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    globalThis.URL.revokeObjectURL = vi.fn();
+    vi.mocked(findTakeJournals).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(['InvalidStateError', 'NotFoundError', 'NotAllowedError'])(
+    'names no folder to a guest whose recording could not be sent (%s)',
+    async (name) => {
+      vi.mocked(startGuestRecording).mockImplementationOnce(() => {
+        throw named(name);
+      });
+      const result = await joinGuest();
+      await hostStartsTake();
+      expect(result.current.state.recordingError).toBe('Recording failed: the reason');
+    }
+  );
 });
