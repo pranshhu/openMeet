@@ -272,8 +272,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   connect-time expiry alone only ever guards the *next* connection.
 - `join` (first one lazily creates `sessionId` + `insertSession` + `markRoomConsumed`, then
   per-peer `insertParticipant`, with an empty `display_name` and no `user_agent`: neither is stored)
-  → replies `role-assigned`, sends `peer-joined`. Several joins can be under way at once, so each
-  pair is announced once: `announced` is false from `joined` until the socket's own `role-assigned`
+  → replies `role-assigned`, sends `peer-joined`. A row that D1 refuses is logged and the join goes
+  on; without a `sessions` row `sessionId` stays null, and the next join tries again. Several joins
+  can be under way at once, so each pair is announced once: `announced` is false from `joined` until the socket's own `role-assigned`
   has gone out, `role-assigned` lists and `peer-joined` reaches only peers for whom it is not false
   (it is missing on a socket an older version seated), and nothing is awaited in between. A socket
   that closed while its join was being written is announced to nobody.
@@ -388,7 +389,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting socket like any other.
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
   attachment's `left` flag: `markParticipantLeft`; if `joinedPeers().length===0 &&
-  !anyHostPresent() && sessionId` → `endSession` (`host-left`/`guest-left`). The host check keeps
+  !anyHostPresent()` → `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
+  any case the lock, the tab ids and the count of takes are cleared: a call has no `sessionId` when
+  D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not
   one-shot; each gathering starts a new session).

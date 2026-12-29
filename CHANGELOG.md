@@ -631,6 +631,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   slow to come back. Each pair now starts it once.
 - A person who left in the moment of joining could stay on the others' screens as an empty
   tile.
+- A person joins also when the server's database cannot write the join down. They used to
+  get no answer, while the room counted them as seated.
 
 ### Security
 

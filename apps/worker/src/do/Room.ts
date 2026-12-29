@@ -600,22 +600,26 @@ export class Room implements DurableObject {
           await this.state.storage.setAlarm(expiresAt);
         }
         if (!this.sessionId && this.slug) {
-          // Assign ONLY after the row exists. Setting the field first meant a
-          // failed insert left sessionId non-null, so this guard skipped
-          // re-creation for the DO's whole lifetime and every later participant
-          // referenced a session row that was never written. The throw was also
-          // swallowed by the caller's .catch and happened before role-assigned
-          // was sent, so the joining peer waited forever with no close event.
+          // The rows are bookkeeping and no call needs them, so a write that
+          // fails is logged and the join goes on. Assign ONLY after the row
+          // exists. Setting the field first meant a failed insert left sessionId
+          // non-null, so this guard skipped re-creation for the DO's whole
+          // lifetime and every later participant referenced a session row that
+          // was never written. Left null, the next join tries again.
           const id = crypto.randomUUID();
-          await insertSession(this.env.DB, {
-            id,
-            room_slug: this.slug,
-            started_at: Date.now(),
-          });
-          this.sessionId = id;
-          this.recordingCount = 0;
-          await this.saveSession();
-          await markRoomConsumed(this.env.DB, this.slug);
+          try {
+            await insertSession(this.env.DB, {
+              id,
+              room_slug: this.slug,
+              started_at: Date.now(),
+            });
+            this.sessionId = id;
+            this.recordingCount = 0;
+            await this.saveSession();
+          } catch (e) {
+            console.error('room:insertSession', e);
+          }
+          await markRoomConsumed(this.env.DB, this.slug).catch((e) => console.error('room:markRoomConsumed', e));
         }
         if (this.sessionId) {
           const partId = crypto.randomUUID();
@@ -631,7 +635,7 @@ export class Room implements DurableObject {
             joined_at: Date.now(),
             left_at: null,
             user_agent: null,
-          });
+          }).catch((e) => console.error('room:insertParticipant', e));
         }
         // It closed while its join was being written. Its `peer-left` has gone
         // out, so a `peer-joined` now would leave a tile nobody takes away.
@@ -1088,9 +1092,10 @@ export class Room implements DurableObject {
     if (!p || p.left) return;
     p.left = true;
     this.save(ws, p);
-    if (p.participantId) {
-      await markParticipantLeft(this.env.DB, p.participantId, Date.now()).catch((e) => console.error('room:markParticipantLeft', e));
-    }
+    // Waits with or without a row: a tab that takes over its own old socket is
+    // seated in that moment, so what follows does not take it for gone.
+    await (p.participantId &&
+      markParticipantLeft(this.env.DB, p.participantId, Date.now()).catch((e) => console.error('room:markParticipantLeft', e)));
     const lastHostGone = p.role === 'host' && !this.anyHostPresent();
     if (p.joined) {
       this.broadcastExcept(ws, {
@@ -1115,13 +1120,17 @@ export class Room implements DurableObject {
     // reconnecting, and it replaces its old socket before it has joined.
     // Ending here would clear `recording` under a take that is still running;
     // if it never joins, its own close lands here and ends the session.
-    if (this.joinedPeers().length === 0 && !this.anyHostPresent() && this.sessionId) {
-      await endSession(
-        this.env.DB,
-        this.sessionId,
-        Date.now(),
-        p.role === 'host' ? 'host-left' : 'guest-left'
-      ).catch((e) => console.error('room:endSession', e));
+    // A call can be without a session row (the database refused it, or the
+    // alarm ended it), and what it left behind is cleared all the same.
+    if (this.joinedPeers().length === 0 && !this.anyHostPresent()) {
+      if (this.sessionId) {
+        await endSession(
+          this.env.DB,
+          this.sessionId,
+          Date.now(),
+          p.role === 'host' ? 'host-left' : 'guest-left'
+        ).catch((e) => console.error('room:endSession', e));
+      }
       // Rooms are reusable, so the next gathering is a NEW session. Without
       // this, rejoining a still-warm DO would append participants to the
       // session that just ended.
