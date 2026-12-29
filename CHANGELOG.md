@@ -399,6 +399,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- When a take ends, a guest's camera and microphone stop being recorded at once, also while
+  their shared screen is still being sent to the host. On a slow connection they were
+  recorded until the screen had been sent, which could take minutes.
 - Nobody is recorded without being told after the host's page crashed in a take. A guest the
   host had left out of that take, and a producer, kept the REC mark after the crash. When
   the host came back, included the guest and pressed Record, that guest was recorded with

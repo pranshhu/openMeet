@@ -1853,21 +1853,23 @@ export async function endGuestRecording(
 ): Promise<{ drained: boolean; backup: Blob | null; wavBackup?: Blob | null }> {
   // The recording is over for this guest, so its clock sync stops asking.
   h.clockSync?.stop();
-  // Same reason as the host path: drain() must not start until the last chunk
-  // has actually been handed to the sender, or the tail is silently dropped.
-  await stopScreenRecording(h);
-  await h.guestRecorder?.stopAndFlush();
-  // Must finish before drain(): stopAndFlush emits the final PCM batch AND the
-  // rewritten WAV header, so draining first would leave the header on the wire.
-  await h.guestPcm?.stopAndFlush();
-  // The backups stop with the recorders, not after the drain: a stream that
-  // cannot drain would keep them recording this person until the sender gave
-  // up, long after the take had ended. Settled, not awaited, so a backup that
-  // fails to stop is still reported only after the host was told the file is final.
-  const backupsStopped = Promise.allSettled([
+  // Everything that records this person is told to stop before anything here
+  // waits: a shared screen that cannot be sent, or a recorder that never
+  // answers, must not keep the others recording after the take has ended.
+  const screenStopped = stopScreenRecording(h);
+  const flushed = Promise.all([h.guestRecorder?.stopAndFlush(), h.guestPcm?.stopAndFlush()]);
+  // Settled, not awaited, so a backup that fails to stop is still reported only
+  // after the host was told the file is final.
+  const stopped = Promise.allSettled([
     h.backup ? h.backup.stop() : Promise.resolve(null),
     h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
+    screenStopped,
   ]);
+  // Same reason as the host path: drain() must not start until the last chunk
+  // has actually been handed to the sender, or the tail is silently dropped.
+  // For the WAV that is the final PCM batch AND the rewritten header.
+  await flushed;
+  await screenStopped.catch(() => {});
   // In parallel, not in series. Each drain is capped at DRAIN_HARD_CAP_MS, so
   // running them one after another put the guest's worst case at 90s while the
   // host waited 20 — the host gave up on a tail that was still legitimately
@@ -1900,9 +1902,10 @@ export async function endGuestRecording(
       (await h.wavSender?.digestHex()) ?? ''
     );
   }
-  const [backup, wavBackup] = await backupsStopped;
+  const [backup, wavBackup, screen] = await stopped;
   if (backup.status === 'rejected') throw backup.reason;
   if (wavBackup.status === 'rejected') throw wavBackup.reason;
+  if (screen.status === 'rejected') throw screen.reason;
   return { drained: drained && wavDrained, backup: backup.value, wavBackup: wavBackup.value };
 }
 
@@ -2158,6 +2161,10 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
   h.screenRecorder = undefined;
   h.screenBackup = undefined;
   await rec?.stopAndFlush();
+  // The recorder feeds the Backup, which now holds the last piece: it stops
+  // here, not after the send. A failure is reported at the end.
+  const backupStopped = sb?.stop();
+  backupStopped?.catch(() => {});
   if (h.screenSender && h.screenChannel?.readyState === 'open') {
     await h.screenSender.drain();
     const canFinalize = !h.screenSender.isAbandoned && !h.screenSender.hasQueuedChunks;
@@ -2174,7 +2181,7 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
     try { h.screenChannel.close(); } catch { /* already gone */ }
     h.screenChannel = undefined;
   }
-  await sb?.stop();
+  await backupStopped;
   if (sb) {
     h.screenBackups = [...(h.screenBackups ?? []), sb];
   }

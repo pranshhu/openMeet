@@ -1717,6 +1717,8 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    stop (the Room was down when the host pressed End & save) may still send afterwards: a receiver
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
+   `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
+   sending, so a shared screen that is slow to send keeps nothing recording.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`

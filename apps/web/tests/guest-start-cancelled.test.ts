@@ -408,6 +408,25 @@ describe('a stop that lands while a guest’s recording is still starting', () =
     }
   );
 
+  it('records nothing more of a guest whose shared screen is still being sent, also once left out', async () => {
+    const room = await joined({ screen: true });
+    await hostStarts('take-1');
+    await open(cam, wav, screenPair);
+    await tick(3000);
+    expect([running('v1'), running('s1'), backups.filter((b) => b.running).length]).toEqual([1, 1, 3]);
+
+    screenPair.guest.bufferedAmount = 64 * 1024 * 1024;
+    await endAndSave();
+    act(() => emitSignal('peer-recorded', { peerId: 'p-guest', recorded: false }));
+    await tick(1000);
+    expect(room.current.state.phase).toBe('finalizing');
+    expect([running('v1'), running('s1'), backups.filter((b) => b.running).length]).toEqual([0, 0, 0]);
+
+    screenPair.guest.bufferedAmount = 0;
+    await tick(10_000);
+    expectNothingRecords(room);
+  });
+
   describe('behind an earlier take that is still closing', () => {
     /** A guest in a take whose host crashed, and the host's next take, which the guest cannot start yet. */
     async function waitingBehindOldTake() {
