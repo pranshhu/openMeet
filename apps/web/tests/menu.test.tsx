@@ -75,11 +75,8 @@ function pointerFocused(el: HTMLElement) {
   el.focus();
 }
 
-// The typeahead buffer outlives a test, so each test starts well after the last letter typed.
-let clock = Date.now();
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime((clock += 60_000));
 });
 
 afterEach(() => {
@@ -328,6 +325,37 @@ describe('menuKeyDown', () => {
     expect(document.activeElement).toBe(item('Studio Mic'));
   });
 
+  it('keeps the letters typed in each menu apart', () => {
+    render(
+      <>
+        <Menu open onClose={() => {}} label="Microphones">
+          <button type="button" role="menuitem">
+            Default Microphone
+          </button>
+          <button type="button" role="menuitem">
+            Studio Mic
+          </button>
+        </Menu>
+        <Menu open onClose={() => {}} label="Cameras">
+          <button type="button" role="menuitem">
+            Default Camera
+          </button>
+          <button type="button" role="menuitem">
+            Rear camera
+          </button>
+        </Menu>
+      </>
+    );
+    item('Default Microphone').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 's' });
+    expect(document.activeElement).toBe(item('Studio Mic'));
+
+    vi.advanceTimersByTime(100);
+    item('Default Camera').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'r' });
+    expect(document.activeElement).toBe(item('Rear camera'));
+  });
+
   it('leaves Space to the item, and stops every printable key at the menu', () => {
     const onWindowKey = vi.fn();
     window.addEventListener('keydown', onWindowKey);
@@ -434,6 +462,28 @@ describe('menuKeyDown', () => {
     expect(fireEvent.keyDown(select, { key: 'h' })).toBe(true);
     expect(fireEvent.keyDown(select, { key: 'End' })).toBe(true);
     expect(document.activeElement).toBe(select);
+  });
+
+  it('with a select in the panel, goes up from a later item to the item above', () => {
+    render(
+      <Picker initialOpen>
+        <label>
+          Speaker
+          <select aria-label="Speaker">
+            <option value="">System default</option>
+          </select>
+        </label>
+        <button type="button" role="menuitemradio" aria-checked="true">
+          Default Microphone
+        </button>
+        <button type="button" role="menuitemradio" aria-checked="false">
+          Headset Mic
+        </button>
+      </Picker>
+    );
+    item('Headset Mic').focus();
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })).toBe(false);
+    expect(document.activeElement).toBe(item('Default Microphone'));
   });
 
   it('with no select in the panel, wraps up from the first item to the last', () => {
