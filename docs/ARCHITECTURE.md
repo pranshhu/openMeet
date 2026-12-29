@@ -41,9 +41,15 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 **Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
-replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set;
-with neither, both stay idle. Every outgoing event passes through `scrub` in
-`lib/telemetry.ts`, which replaces room slugs, drops query strings, and blanks the
+replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
+Each is loaded with `import()` after the page, only when its key is set and only on `/` and
+`/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
+error or a call to the API before Sentry has loaded is not reported. Any other address shows
+"This page doesn’t exist", can hold a room code typed in the wrong place, and reports
+nothing. Every outgoing event passes through `scrub` in
+`lib/telemetry.ts`, which replaces room slugs, drops query strings, turns any other address
+on this site whose path does not start with `r`, `rooms`, `api`, `ws` or `_next` into
+`<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
 `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
 click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby
 and the home footer whenever either key is set. `withSentryConfig` in `next.config.ts`
@@ -292,6 +298,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
   **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
+  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
+  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
+  guests keep so that the host can resume. A host whose socket was replaced ends nothing.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -471,7 +480,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
-  release camera/mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
+  release the shared screen, camera and mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
   after everyone left (never while connecting, never on a present-only device). `RoomView`
@@ -1256,6 +1265,12 @@ A take that took the room while it counted (a resume) keeps it, and `resumeRecor
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
 `recording-started`, or at the count's own end when no take follows it. A lost cue costs the count, never the take.
+A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
+whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
+on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
+countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
+`recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
@@ -1363,7 +1378,7 @@ minute (`readingMinutes`).
   apart.
 - `chunk-sender.ts` (guest egress): `sendChunk` → `hash.update` → `buffer.add` → `enqueueOrSend`.
   Backpressure: `bufferedAmount>16MiB` → queue, drains at ≤8MiB (hysteresis). The pause half exists
-  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the three `new
+  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the `new
   ChunkSender` calls in `recording-controller.ts` pass none — so no recorder is ever paused by it.
   Each chunk is split into ≤64 KiB fragments (`DC_MAX_MESSAGE_BYTES`), each with its
   own header `idx`/`offset`; `rawSend` = one fragment's two-frame header+payload. Ack truncates
@@ -1766,14 +1781,25 @@ minute (`readingMinutes`).
    kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
-   signal: `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
+   signal, or who has no channel at all because they never came back after a resume:
+   `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
    `endedEarly`. `FileWriter.close` closes the stream once and gives every caller that one result,
    so the channel's close and the end of the take can both ask for it. A guest that was not told to
    stop (the Room was down when the host pressed End & save) may still send afterwards: a receiver
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
+   `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
+   sending, so a shared screen that is slow to send keeps nothing recording.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
+   The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
+   sets `RecordingHandles.ending` before its first await, the start keeps one handles object for the
+   whole take, and each of its steps reads that field after its wait and starts nothing more. When the
+   take ended before the recorders had started, the camera and WAV channels it had asked for say
+   `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
+   closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
+   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who
    joins meanwhile is started by `role-assigned.recording` like any late joiner.
@@ -1965,6 +1991,7 @@ minute (`readingMinutes`).
     them (0.98 is the level the lobby's `micCheck` uses, `MIC_CLIP_PEAK`), and `null` again when sound returns,
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
+  - A camera or microphone that arrives after `stop()` is stopped and not used.
   - **iOS Safari fallback**: where `MediaStreamTrackGenerator` is missing, raw tracks are kept directly,
     switching uses `PeerConnection.replaceCameraTrack` / `replaceAudioTrack` on senders (finding camera sender
     by current track to avoid colliding with screen share senders), and mid-take switching is refused with

@@ -1070,14 +1070,21 @@ export class Room implements DurableObject {
     if (p.participantId) {
       await markParticipantLeft(this.env.DB, p.participantId, Date.now()).catch((e) => console.error('room:markParticipantLeft', e));
     }
+    const lastHostGone = p.role === 'host' && !this.anyHostPresent();
     if (p.joined) {
-      this.broadcastExcept(ws, { type: 'peer-left', role: p.role, reason, peerId: p.peerId });
+      this.broadcastExcept(ws, {
+        type: 'peer-left',
+        role: p.role,
+        reason,
+        peerId: p.peerId,
+        ...(lastHostGone && this.recording ? { recordingEnded: true as const } : {}),
+      });
     }
     if (p.waiting) this.tellHosts();
     // The host owns the recording, so its socket closing ends it. Otherwise a
     // crashed host leaves the room advertising `recording: true`, and the next
     // guest to join starts capturing into a host that is no longer there.
-    if (p.role === 'host' && !this.anyHostPresent()) {
+    if (lastHostGone) {
       this.recording = false;
       await this.saveSession();
     }

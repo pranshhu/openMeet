@@ -15,8 +15,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent. When either is on, the lobby and the home page footer say so, with a
-  link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
+  downloaded only on a site that uses them. When either is on, the lobby and the home page
+  footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
@@ -411,6 +412,33 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   sideways: the button reads "Couldn’t copy" and what to do instead is on a line under it.
 - A **Test your mic** clip in the host's lobby does not play again after the microphone
   changes.
+- Leaving a call ends your screen share and turns off your camera and microphone, also on a
+  phone that presents its rear camera. The same happens when the call page fails and when the
+  host removes you. If you are being recorded when the host removes you, they stay on until
+  you press **Stop and save my recording** or leave.
+- When a take ends, a guest's camera and microphone stop being recorded at once, also while
+  their shared screen is still being sent to the host. On a slow connection they were
+  recorded until the screen had been sent, which could take minutes.
+- A guest could be recorded without being told after the host's page crashed in a take. A
+  guest the host had left out of that take, and a producer, kept the REC mark after the
+  crash. When the host came back, included the guest and pressed Record, that guest was
+  recorded with no countdown and no message. The mark now goes when the host drops out, and the next take
+  is counted down and says "Recording started." A guest who was being recorded goes on, so
+  the host can still resume.
+- A take ended while a guest was still connecting to it stays ended for that guest. Their
+  page could start recording after End & save, showed the REC mark with nothing to stop it,
+  and sat out the next take. The host's save also no longer waits 45 seconds for a guest
+  whose recording never began.
+- After the host's page crashed and the take was resumed, a guest who never came back is
+  marked `endedEarly` in `sync_<id>.json`. Their files stop at the crash, and only the file
+  list said so. A guest who had finished before the crash is marked too, because the crash
+  copy does not keep that they had.
+- Reading "Leave site?" while a take was being saved could make the page say "Recording
+  failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
+  then missing from `sync_<id>.json`, and the tab kept asking before it closed. The page
+  now says that the take is saved, the copy is listed, and the tab closes without asking.
+  When the question stays open for 50 seconds, a guest's WAV can still stop some seconds
+  early in a player, although the page calls it complete.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

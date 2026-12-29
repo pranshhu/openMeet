@@ -1,38 +1,107 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scrub } from '@/lib/telemetry';
 
-const { sentryInit, posthogInit } = vi.hoisted(() => ({ sentryInit: vi.fn(), posthogInit: vi.fn() }));
-vi.mock('@sentry/nextjs', () => ({ init: sentryInit, captureRouterTransitionStart: vi.fn() }));
-vi.mock('posthog-js', () => ({ default: { init: posthogInit } }));
+const sentryInit = vi.fn();
+const transitionStart = vi.fn();
+const posthogInit = vi.fn();
+const gone = () => {
+  throw new Error('the file is gone after a new deploy');
+};
 
-async function boot(env: Record<string, string>) {
+const KEYS = { NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1', NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' };
+
+const { origin, href } = window.location;
+
+async function boot(env: Record<string, string>, path = '/') {
+  window.history.replaceState(null, '', origin + path);
   vi.resetModules();
   vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-  await import('../instrumentation-client');
+  return import('../instrumentation-client');
 }
 
+/** Boots and waits for the SDKs to load, or for the load to have been left out. */
+async function booted(env: Record<string, string>, path?: string) {
+  await boot(env, path);
+  await vi.dynamicImportSettled();
+}
+
+beforeEach(() => {
+  vi.doMock('@sentry/nextjs', () => ({ init: sentryInit, captureRouterTransitionStart: transitionStart }));
+  vi.doMock('posthog-js', () => ({ default: { init: posthogInit } }));
+});
+
 afterEach(() => {
+  window.history.replaceState(null, '', href);
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 
 describe('telemetry is opt-in per build', () => {
   it('starts neither SDK when the build sets no variable', async () => {
-    await boot({});
+    await booted({});
     expect(sentryInit).not.toHaveBeenCalled();
     expect(posthogInit).not.toHaveBeenCalled();
   });
 
   it('starts only the SDK whose variable is set', async () => {
-    await boot({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
+    await booted({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
     expect(sentryInit).toHaveBeenCalledOnce();
     expect(posthogInit).not.toHaveBeenCalled();
   });
 
+  it.each(['/', '/r/x/'])('starts both SDKs at %s', async (path) => {
+    await booted(KEYS, path);
+    expect(sentryInit).toHaveBeenCalledOnce();
+    expect(posthogInit).toHaveBeenCalledOnce();
+  });
+
+  it.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij', '/R/abc-defg-hij/', '/r/', '/r//abc-defg-hij/'])(
+    'starts neither SDK at %s',
+    async (path) => {
+      await booted(KEYS, path);
+      expect(sentryInit).not.toHaveBeenCalled();
+      expect(posthogInit).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['Sentry', '@sentry/nextjs', posthogInit],
+    ['PostHog', 'posthog-js', sentryInit],
+  ])('stays silent when %s fails to load, and still starts the other SDK', async (_, file, otherInit) => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    vi.doMock(file, gone);
+    try {
+      await booted(KEYS);
+      // Node reports an unhandled rejection only after the microtasks have run.
+      await new Promise((resolve) => setTimeout(resolve));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(otherInit).toHaveBeenCalledOnce();
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it('passes a navigation to Sentry only once Sentry has loaded', async () => {
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    vi.doMock('@sentry/nextjs', async () => {
+      await arrived;
+      return { init: sentryInit, captureRouterTransitionStart: transitionStart };
+    });
+    const { onRouterTransitionStart } = await boot(KEYS);
+    onRouterTransitionStart('/early', 'push');
+    expect(transitionStart).not.toHaveBeenCalled();
+    arrive();
+    await vi.dynamicImportSettled();
+    onRouterTransitionStart('/r/x/', 'push');
+    expect(transitionStart.mock.calls).toEqual([['/r/x/', 'push']]);
+  });
+
   it('starts PostHog without click capture or session replay', async () => {
-    await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
+    await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     expect(posthogInit).toHaveBeenCalledWith(
       'phc_test',
       expect.objectContaining({
@@ -51,7 +120,7 @@ describe('telemetry is opt-in per build', () => {
   });
 
   it('keeps Sentry from collecting user info or URL query strings', async () => {
-    await boot({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
+    await booted({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
     expect(sentryInit).toHaveBeenCalledWith(
       expect.objectContaining({ dataCollection: { userInfo: false, urlQueryParams: false } }),
     );
@@ -59,7 +128,7 @@ describe('telemetry is opt-in per build', () => {
 
   // The tab title names the room, and PostHog adds it to every page view.
   it('drops the page title from a PostHog event and still scrubs the rest', async () => {
-    await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
+    await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     const { before_send } = posthogInit.mock.calls[0]![1] as { before_send: (event: unknown) => unknown };
     const pageview = {
       uuid: 'u-1',
@@ -144,6 +213,49 @@ describe('scrub', () => {
     expect(scrub({ category: 'navigation', data: { from: path, to: path } }).data).toEqual({ from: clean, to: clean });
     const pageview = { event: '$pageview', properties: { $current_url: `http://localhost:3000${path}`, $pathname: path } };
     expect(scrub(pageview).properties).toEqual({ $current_url: `http://localhost:3000${clean}`, $pathname: clean });
+  });
+
+  // The page after "This page doesn’t exist" sends that address once more, as the page the visitor came from.
+  describe.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij'])('the address %s on this site', (path) => {
+    const typed = origin + path;
+    const clean = `${origin}/[page]`;
+
+    it('becomes [page], also when it is scrubbed twice', () => {
+      expect(scrub(typed)).toBe(clean);
+      expect(scrub(scrub(typed))).toBe(clean);
+    });
+
+    it('becomes [page] inside a longer text', () => {
+      expect(scrub(`Failed at '${typed}', then "${typed}?name=Asha" (${typed}).`)).toBe(
+        `Failed at '${clean}', then "${clean}" (${clean}).`,
+      );
+      expect(scrub(`https://other.example/x,${typed}`)).toBe(`https://other.example/x,${clean}`);
+    });
+
+    it('becomes [page] inside an event', () => {
+      const event = { properties: { $referrer: typed }, request: { headers: { Referer: typed } } };
+      expect(scrub(event)).toEqual({ properties: { $referrer: clean }, request: { headers: { Referer: clean } } });
+    });
+  });
+
+  it.each(['/rabbit/x', "/'abc-defg-hij", '//abc-defg-hij'])('replaces all of the path in %s on this site', (path) => {
+    expect(scrub(origin + path)).toBe(`${origin}/[page]`);
+  });
+
+  it.each([
+    origin,
+    `${origin}/`,
+    `Blocked '${origin}/'.`,
+    `${origin}/r/[slug]/`,
+    `${origin}/rooms/[slug]`,
+    `${origin}/api/rooms/[slug]`,
+    `${origin}/ws/r/[slug]`,
+    `at x (${origin}/_next/static/chunks/app/r/%5Bslug%5D/page-1a2b.js:1:2)`,
+    'https://other.example/abc-defg-hij/',
+    `${origin}1/abc-defg-hij/`,
+    '/abc-defg-hij/',
+  ])('leaves %s as it is', (text) => {
+    expect(scrub(text)).toBe(text);
   });
 
   it('reaches strings nested anywhere in an event', () => {

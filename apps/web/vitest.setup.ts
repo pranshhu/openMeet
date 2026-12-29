@@ -1,10 +1,19 @@
 import '@testing-library/jest-dom/vitest';
-import { beforeEach, expect } from 'vitest';
+import { configure } from '@testing-library/react';
+import { beforeEach, expect, vi } from 'vitest';
 import * as matchers from 'vitest-axe/matchers';
 
 // `vitest-axe/extend-expect` is empty at run time and types the old global `Vi`, so the matcher is
 // registered here and typed in tests/vitest-axe.d.ts.
 expect.extend(matchers);
+
+// One second, the default of both, is too short for a wait on a busy computer, and `vi.waitFor` has no setting for it.
+// 5 s is the edge, so never go higher: the app itself gives up on storage and on a recorder after 5 s, and a wait that
+// outlasts that lets the fallback satisfy a test. A wait that starts after the app's clock can already do so.
+configure({ asyncUtilTimeout: 5_000 });
+const viWaitFor = vi.waitFor;
+vi.waitFor = (callback, options) =>
+  viWaitFor(callback, typeof options === 'number' ? options : { timeout: 5_000, ...options });
 
 // The lobby keeps the name typed in it for the tab (`lib/join-name.ts`), and the
 // storage below outlives a test: every test starts with an empty name field.
