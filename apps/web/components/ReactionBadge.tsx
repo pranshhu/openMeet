@@ -6,7 +6,7 @@ import { REACTION_SHOWN_MS, type Reaction } from '@/lib/reactions';
 /** How this build draws and names each code. The codes are what travels. */
 export const REACTION_FACE: Record<Reaction, { emoji: string; label: string }> = {
   'thumbs-up': { emoji: '👍', label: 'Thumbs up' },
-  clap: { emoji: '👏', label: 'Applause' },
+  clap: { emoji: '👏', label: 'Clap' },
   laugh: { emoji: '😂', label: 'Laugh' },
   heart: { emoji: '❤️', label: 'Heart' },
 };

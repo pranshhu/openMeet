@@ -2,8 +2,7 @@
 
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { Role } from '@openmeet/protocol';
-import type { CallPhase, PresentSource, RemotePeer } from '@/hooks/useRoom';
-import { canPopOut } from '@/hooks/use-pop-out';
+import type { PresentSource } from '@/hooks/useRoom';
 import { ControlButton, KeyChevron, SPLIT_KEY, type ControlVariant } from '../ControlButton';
 import { SpeakerRow } from '../SpeakerRow';
 import { Menu } from '../ui/Menu';
@@ -24,7 +23,6 @@ export interface MirrorSlot {
 export interface DeviceKeysProps {
   role: Role | null;
   companion: boolean | undefined;
-  phase: CallPhase;
   onDeviceError: (message: string | null) => void;
   mic: {
     micOn: boolean;
@@ -46,15 +44,6 @@ export interface DeviceKeysProps {
     noCamera: boolean;
     camArrowRef: RefObject<HTMLButtonElement | null>;
     menu: MenuState;
-    incomingVideoOff: boolean;
-    onSetIncomingVideoOff: ((off: boolean) => void) | undefined;
-    sendLater: boolean;
-    sendLaterOffered: boolean;
-    onSetSendLater: ((on: boolean) => void) | undefined;
-    phone: boolean;
-    stagePeers: RemotePeer[];
-    popped: MediaStream | null;
-    setPopped: (stream: MediaStream | null) => void;
     offersCameraSettings: boolean;
     setCameraSettingsOpen: Dispatch<SetStateAction<boolean>>;
     showFallbackNotice: boolean;
@@ -74,7 +63,7 @@ export interface DeviceKeysProps {
   };
 }
 
-export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceError, mic, camera, present }: DeviceKeysProps) {
+export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic, camera, present }: DeviceKeysProps) {
   const { micOn, setMicOn, onToggleMic, micArrowRef, devices, audioInputs, currentMicId, handleSwitchMic } = mic;
   const {
     camOn,
@@ -82,15 +71,6 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
     onToggleCam,
     noCamera,
     camArrowRef,
-    incomingVideoOff,
-    onSetIncomingVideoOff,
-    sendLater,
-    sendLaterOffered,
-    onSetSendLater,
-    phone,
-    stagePeers,
-    popped,
-    setPopped,
     offersCameraSettings,
     setCameraSettingsOpen,
     hasFacingMode,
@@ -213,53 +193,14 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
               label="Camera"
               className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
             >
-              {onSetIncomingVideoOff && (
-                <MenuRow
-                  role="menuitemcheckbox"
-                  checked={incomingVideoOff}
-                  onClick={() => {
-                    camera.menu.close();
-                    onSetIncomingVideoOff(!incomingVideoOff);
-                  }}
-                >
-                  Stop incoming video
-                </MenuRow>
-              )}
-              {onSetSendLater && sendLaterOffered && (
-                <MenuRow
-                  role="menuitemcheckbox"
-                  checked={sendLater}
-                  // A take that was deferred cannot be streamed again, and the
-                  // choice is not changed while a take is being saved.
-                  disabled={phase === 'finalizing' || (sendLater && phase === 'recording')}
-                  onClick={() => {
-                    camera.menu.close();
-                    onSetSendLater(!sendLater);
-                  }}
-                >
-                  Send my recording later
-                </MenuRow>
-              )}
-              {!phone && !incomingVideoOff && canPopOut() &&
-                stagePeers.map((p) =>
-                  p.stream ? (
-                    <MenuRow
-                      key={p.peerId}
-                      role="menuitemcheckbox"
-                      checked={popped === p.stream}
-                      onClick={() => {
-                        camera.menu.close();
-                        setDeviceError(null);
-                        setPopped(popped === p.stream ? null : p.stream);
-                      }}
-                    >
-                      {`Pop out ${p.name || 'Guest'}`}
-                    </MenuRow>
-                  ) : null
-                )}
               <MenuSection title="Camera">
                 {noCamera ? (
-                  <div className={`${MENU_NOTE} text-fg-2`}>You joined without a camera. To use one, leave and join again.</div>
+                  <MenuRow
+                    unavailable="You joined without a camera. To use one, leave and join again."
+                    onClick={() => {}}
+                  >
+                    No camera in this call
+                  </MenuRow>
                 ) : camera.showFallbackNotice ? (
                   <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
                 ) : (

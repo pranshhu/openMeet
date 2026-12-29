@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
+import { moreRow } from './helpers/call-stage';
 
 const baseProps = {
   role: 'guest' as const,
@@ -100,14 +101,14 @@ describe('CallStage for a person who joined without a camera', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Camera off options' }));
     });
     await waitFor(() => expect(enumerateDevices).toHaveBeenCalled());
-    expect(
-      screen.getByText('You joined without a camera. To use one, leave and join again.')
-    ).toBeInTheDocument();
+    const row = screen.getByRole('menuitem', { name: 'No camera in this call' });
+    expect(row).toHaveAccessibleDescription('You joined without a camera. To use one, leave and join again.');
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText('Webcam')).toBeNull();
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' })).toBeInTheDocument();
     expect(screen.getByText('Camera')).toBeInTheDocument();
     expect(onSwitchCamera).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
+    expect(moreRow('Stop incoming video')).toBeEnabled();
   });
 
   it('shows their own initial where a picture would be', () => {

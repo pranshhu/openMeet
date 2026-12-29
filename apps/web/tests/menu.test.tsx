@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Menu, menuKeyDown, toolbarKeyDown } from '@/components/ui/Menu';
 import { ReactionMenu } from '@/components/ReactionMenu';
+import { MenuRow, MenuSection } from '@/components/bar/MenuRow';
 import { axe } from './helpers/axe';
 
 // A trigger and its menu in one [data-picker-container], as the control bar draws them.
@@ -367,6 +368,36 @@ describe('menuKeyDown', () => {
     expect(document.activeElement).toBe(item('Fourth'));
   });
 
+  // A row that a narrow window hides takes no focus, so the arrows would stop at it.
+  it('skips an item that is not shown, also as the first of a menu opened from the keyboard', () => {
+    render(
+      <Picker>
+        <button
+          type="button"
+          role="menuitem"
+          ref={(el) => {
+            if (el) el.checkVisibility = () => false;
+          }}
+        >
+          Hidden
+        </button>
+        <button type="button" role="menuitem">
+          Second
+        </button>
+        <button type="button" role="menuitem">
+          Third
+        </button>
+      </Picker>
+    );
+    trigger().focus();
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(item('Second'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item('Third'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('Second'));
+  });
+
   it('jumps to the next item whose name starts with the typed letters, after the current one', () => {
     render(
       <Picker initialOpen>
@@ -577,58 +608,116 @@ describe('toolbarKeyDown', () => {
   });
 });
 
-describe('ReactionMenu keys', () => {
-  const arrow = () => screen.getByRole('button', { name: 'Reactions' });
-  const reaction = (name: string) => screen.getByRole('menuitem', { name });
+describe('MenuRow', () => {
+  const row = () => screen.getByRole('menuitemcheckbox', { name: 'Volume' });
+  const menu = (rows: React.ReactNode) => (
+    <Menu open onClose={() => {}} label="More">
+      {rows}
+    </Menu>
+  );
 
-  it('opened from the keyboard, focuses the first reaction, and the arrows, Home, End and letters move', async () => {
+  it('reads a note as the description, never as part of the name', async () => {
+    const onClick = vi.fn();
     const { container } = render(
-      <div className="relative">
-        <ReactionMenu onReact={vi.fn()} />
-      </div>
+      menu(
+        <MenuRow role="menuitemcheckbox" checked={false} icon="volume_up" note="Only changes what you hear" onClick={onClick}>
+          Volume
+        </MenuRow>
+      )
     );
-    arrow().focus();
-    fireEvent.click(arrow());
-    expect(document.activeElement).toBe(reaction('Thumbs up'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(reaction('Applause'));
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(reaction('Heart'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(reaction('Thumbs up'));
-    fireEvent.keyDown(document.activeElement!, { key: 'l' });
-    expect(document.activeElement).toBe(reaction('Laugh'));
-    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
-    expect(document.activeElement).toBe(reaction('Thumbs up'));
+    expect(row()).toHaveAccessibleDescription('Only changes what you hear');
+    expect(screen.getByText('Only changes what you hear')).toBeInTheDocument();
+    expect(row()).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(row());
+    expect(onClick).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
-
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: 'Reactions' })).toBeNull();
-    expect(document.activeElement).toBe(arrow());
   });
 
-  it('opened by a pointer that focuses the arrow, leaves focus on the arrow', () => {
-    render(<ReactionMenu onReact={vi.fn()} />);
-    pointerFocused(arrow());
-    fireEvent.click(arrow());
-    expect(screen.getByRole('menu', { name: 'Reactions' })).toBeInTheDocument();
-    expect(document.activeElement).toBe(arrow());
+  it('draws a tick beside its icon only while it is on', () => {
+    const draw = (checked: boolean) =>
+      menu(
+        <MenuRow role="menuitemcheckbox" checked={checked} icon="volume_up" onClick={vi.fn()}>
+          Volume
+        </MenuRow>
+      );
+    const { rerender } = render(draw(false));
+    expect(row().querySelectorAll('svg')).toHaveLength(1);
+    rerender(draw(true));
+    expect(row().querySelectorAll('svg')).toHaveLength(2);
   });
 
-  it('opened by a pointer that does not focus the arrow, leaves focus alone', () => {
-    render(<ReactionMenu onReact={vi.fn()} />);
-    fireEvent.click(arrow());
-    expect(screen.getByRole('menu', { name: 'Reactions' })).toBeInTheDocument();
-    expect(document.activeElement).toBe(document.body);
+  it('draws no heading over a section that has no rows', () => {
+    const { rerender } = render(
+      menu(
+        <MenuSection title="View">
+          {null}
+          {[]}
+        </MenuSection>
+      )
+    );
+    expect(screen.queryByText('View')).toBeNull();
+    rerender(
+      menu(
+        <MenuSection title="View">
+          {null}
+          <MenuRow onClick={vi.fn()}>Use in OBS</MenuRow>
+        </MenuSection>
+      )
+    );
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
+  });
+});
+
+describe('ReactionMenu in a menu', () => {
+  const page = (onReact = vi.fn()) => (
+    <Picker>
+      <MenuRow role="menuitemcheckbox" checked={false} icon="pan_tool" onClick={vi.fn()}>
+        Raise hand
+      </MenuRow>
+      <ReactionMenu onReact={onReact} />
+    </Picker>
+  );
+  const open = () => {
+    trigger().focus();
+    fireEvent.click(trigger());
+  };
+
+  it('is four items of the menu it sits in, reached with its arrows, Home, End and letters', async () => {
+    const { container } = render(page());
+    open();
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    for (const name of ['Thumbs up', 'Clap', 'Laugh', 'Heart']) {
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name }));
+    }
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(item('Raise hand'));
+    fireEvent.keyDown(document.activeElement!, { key: 'l' });
+    expect(document.activeElement).toBe(item('Laugh'));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('on Tab from a reaction closes the menu and puts focus on its trigger, and Escape finds nothing left open', () => {
+    render(page());
+    open();
+    item('Clap').focus();
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab' })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    expect(document.activeElement).toBe(outside);
   });
 
   it('stops a letter at the row, so no shortcut fires', () => {
     const onWindowKey = vi.fn();
     window.addEventListener('keydown', onWindowKey);
     try {
-      render(<ReactionMenu onReact={vi.fn()} />);
-      arrow().focus();
-      fireEvent.click(arrow());
+      render(page());
+      open();
+      item('Clap').focus();
       fireEvent.keyDown(document.activeElement!, { key: 'a' });
       expect(onWindowKey).not.toHaveBeenCalled();
     } finally {

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { recordMicSample } from '@/lib/mic-test';
 import type { PresentedSlides } from '@/lib/slides';
-import { baseProps, doneProps } from './helpers/call-stage';
+import { baseProps, doneProps, moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 vi.mock('@/lib/mic-test', async (original) => ({
@@ -282,7 +284,7 @@ describe('CallStage control bar from the keyboard', () => {
     );
     expect(within(bar()).getByRole('button', { name: 'Mic, turn off microphone' })).toBeInTheDocument();
     expect(within(bar()).getByRole('button', { name: 'Leave call' })).toBeInTheDocument();
-    fireEvent.click(button('Levels'));
+    pressMore('Volume');
     expect(screen.getAllByRole('slider').length).toBeGreaterThan(0);
     expect(within(bar()).queryByRole('slider')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
@@ -316,7 +318,7 @@ describe('CallStage control bar from the keyboard', () => {
     const unnamed = () => words().filter(([word, name]) => !word || !name!.startsWith(word));
     const props = { ...doneProps, onMutePeer: vi.fn(), onSetHandRaised: vi.fn() };
     const { container, rerender } = render(<CallStage {...props} />);
-    expect(words().map(([word]) => word)).toEqual(['Mic', 'Camera', 'Share', 'Chat', 'People', 'Summary', 'Record', 'Leave']);
+    expect(words().map(([word]) => word)).toEqual(['Mic', 'Camera', 'Share', 'Chat', 'People', 'Summary', 'Record', 'More', 'Leave']);
     expect(unnamed()).toEqual([['Record', 'Start recording']]);
     expect(button('Summary, hide session summary')).toBeInTheDocument();
 
@@ -333,6 +335,7 @@ describe('CallStage control bar from the keyboard', () => {
       ['People', 'People, hide'],
       ['Summary', 'Summary, show session summary'],
       ['Record', 'Start recording'],
+      ['More', 'More'],
       ['Leave', 'Leave call'],
     ]);
     for (const name of ['Muted options', 'Camera off options', 'Stop options']) expect(button(name)).toBeInTheDocument();
@@ -359,10 +362,10 @@ describe('CallStage control bar from the keyboard', () => {
   });
 
   it('shows an open panel by the hover fill, never by the white of Stop', () => {
-    render(<CallStage {...baseProps} onSetHandRaised={vi.fn()} handRaised />);
-    fireEvent.click(button('Levels'));
+    render(<CallStage {...baseProps} />);
     fireEvent.click(button('Chat'));
-    for (const name of ['Hide levels', 'Chat', 'Lower hand']) {
+    fireEvent.click(button('More'));
+    for (const name of ['Chat', 'More']) {
       expect(button(name)).toHaveClass('bg-hover');
       expect(button(name)).not.toHaveClass('bg-fg');
     }
@@ -467,7 +470,8 @@ describe('CallStage initial device state from stream', () => {
     expect(screen.queryByRole('button', { name: /turn (on|off) microphone/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /turn (on|off) camera/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^(mic|muted|camera|camera off) options$/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Media board' })).toBeNull();
+    fireEvent.click(moreKey());
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Sounds' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Chat' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave call' })).toBeInTheDocument();
   });
@@ -694,41 +698,271 @@ describe('CallStage: who is recorded', () => {
 });
 
 describe('CallStage: stop incoming video', () => {
-  it('offers it in the camera menu, ticked while it is on, and asks for the other state', () => {
+  it('offers it in the More menu, ticked while it is on, and asks for the other state', () => {
     const spy = vi.fn();
     const { rerender } = render(<CallStage {...baseProps} onSetIncomingVideoOff={spy} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    const item = screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' });
+    const item = moreRow('Stop incoming video');
     expect(item).toHaveAttribute('aria-checked', 'false');
-    // First in the menu, above the cameras: a phone's list can be longer than the menu.
-    expect(screen.getByRole('menu').firstElementChild).toBe(item);
     fireEvent.click(item);
     expect(spy).toHaveBeenLastCalledWith(true);
     expect(screen.queryByRole('menuitemcheckbox', { name: 'Stop incoming video' })).toBeNull();
 
     rerender(<CallStage {...baseProps} incomingVideoOff onSetIncomingVideoOff={spy} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    const ticked = screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' });
+    const ticked = moreRow('Stop incoming video');
     expect(ticked).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(ticked);
     expect(spy).toHaveBeenLastCalledWith(false);
   });
 
-  it('the menu item shows its tick only while it is on', () => {
-    const spy = vi.fn();
-    const { rerender } = render(<CallStage {...baseProps} onSetIncomingVideoOff={spy} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' }).querySelector('svg')).toBeNull();
-
-    rerender(<CallStage {...baseProps} incomingVideoOff onSetIncomingVideoOff={spy} />);
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' }).querySelector('svg')).not.toBeNull();
-  });
-
   it('offers no such item without a way to change it', () => {
     render(<CallStage {...baseProps} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
+    fireEvent.click(moreKey());
     expect(screen.queryByRole('menuitemcheckbox', { name: 'Stop incoming video' })).toBeNull();
+  });
+});
+
+describe('CallStage: the More menu', () => {
+  const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const maya = { peerId: 'p-maya', name: 'Maya Chen', role: 'host' as const, stream: streamOf('s-maya') };
+  const sam = { peerId: 'p-sam', name: 'Sam', role: 'guest' as const, stream: streamOf('s-sam') };
+  // Everything the page can hand the call, so that a row is missing only because the role has none.
+  const wired = {
+    ...baseProps,
+    onSetHandRaised: vi.fn(),
+    onReact: vi.fn(),
+    onSetIncomingVideoOff: vi.fn(),
+    onSetSendLater: vi.fn(),
+  };
+  const host = { ...wired, remotePeers: [sam] };
+  const guest = { ...wired, role: 'guest' as const, canRecord: false, remotePeers: [maya] };
+  const menu = () => screen.queryByRole('menu', { name: 'More' });
+  /** The parts of the open menu: a heading or null, then each row as [name] or [name, the line under it]. */
+  const parts = () =>
+    Array.from(menu()!.children, (part) => [
+      document.getElementById(part.getAttribute('aria-labelledby') ?? '')?.textContent ?? null,
+      ...Array.from(part.querySelectorAll('[role^="menuitem"]'), (row) => {
+        const text = (attr: string) => document.getElementById(row.getAttribute(attr) ?? '')?.textContent;
+        const name = row.getAttribute('aria-label') ?? text('aria-labelledby') ?? row.querySelector('[id$="-label"]')!.textContent;
+        const note = text('aria-describedby');
+        return note ? [name, note] : [name];
+      }),
+    ]);
+  const REACTIONS = [['Thumbs up'], ['Clap'], ['Laugh'], ['Heart']];
+
+  beforeEach(() => {
+    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true });
+    return () => {
+      delete (document as { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
+    };
+  });
+
+  it('comes after the Record keys and before Leave', () => {
+    const names = () => within(screen.getByRole('toolbar')).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    const { rerender } = render(<CallStage {...host} />);
+    expect(names().slice(-3)).toEqual(['Start recording', 'More', 'Leave call']);
+    expect(moreKey()).toHaveAttribute('aria-haspopup', 'menu');
+    expect(moreKey()).toHaveAttribute('aria-expanded', 'false');
+    rerender(<CallStage {...host} phase="recording" />);
+    expect(names().slice(-3)).toEqual(['End & save recording', 'More', 'Leave call']);
+  });
+
+  it('holds the show tools, the call and the view for a host', async () => {
+    const { container } = render(<CallStage {...host} />);
+    fireEvent.click(moreKey());
+    expect(moreKey()).toHaveAttribute('aria-expanded', 'true');
+    expect(parts()).toEqual([
+      ['Show tools', ['Teleprompter'], ['Rundown'], ['Sounds'], ['Volume']],
+      ['In the call', ['Raise hand'], ...REACTIONS],
+      [
+        'View',
+        ['Pop out Sam', 'Float their picture in a window'],
+        ['Stop incoming video', 'You still hear everyone'],
+      ],
+      [null, ['Use in OBS', 'Copy a link with no controls'], ['Keyboard shortcuts']],
+    ]);
+    expect(within(moreRow('Keyboard shortcuts')).getByText('?')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('holds the call, the connection and the view for a guest, Sounds and Pop out too', async () => {
+    const { container } = render(<CallStage {...guest} />);
+    fireEvent.click(moreKey());
+    expect(parts()).toEqual([
+      ['In the call', ['Raise hand'], ...REACTIONS, ['Teleprompter'], ['Volume', 'Only changes what you hear'], ['Sounds']],
+      [
+        'Connection and view',
+        ['Send my recording later', 'Goes to Maya after the take. Keep this tab open.'],
+        ['Stop incoming video', 'You still hear everyone'],
+        ['Pop out Maya Chen'],
+      ],
+      [null, ['Keyboard shortcuts']],
+    ]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('holds Teleprompter, Volume and Keyboard shortcuts for a producer, with no heading', async () => {
+    const { container } = render(<CallStage {...guest} role="producer" />);
+    fireEvent.click(moreKey());
+    expect(parts()).toEqual([[null, ['Teleprompter'], ['Volume'], ['Keyboard shortcuts']]]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('is not there on a Present-only device, whose ? still opens the shortcuts', () => {
+    render(<CallStage {...guest} companion />);
+    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
+    fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+  });
+
+  it('offers no rundown to a host who cannot record', () => {
+    render(<CallStage {...host} canRecord={false} />);
+    fireEvent.click(moreKey());
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Rundown' })).toBeNull();
+  });
+
+  it('names a waiting script before a person turned down, with a 1 and then a dot', () => {
+    const { rerender } = render(<CallStage {...guest} remoteStream={maya.stream} />);
+    expect(moreKey()).toHaveAccessibleName('More');
+    expect(within(moreKey()).queryByTestId('badge')).toBeNull();
+
+    pressMore('Volume');
+    fireEvent.change(screen.getByRole('slider', { name: 'Volume for Maya Chen' }), { target: { value: '30' } });
+    expect(moreKey()).toHaveAccessibleName('More, someone is turned down');
+    expect(within(moreKey()).getByTestId('badge')).toBeEmptyDOMElement();
+    expect(moreRow('Volume')).toHaveAccessibleDescription('Someone is turned down');
+
+    rerender(<CallStage {...guest} remoteStream={maya.stream} incomingScript="Welcome" />);
+    expect(moreKey()).toHaveAccessibleName('More, 1 script waiting');
+    expect(within(moreKey()).getByTestId('badge')).toHaveTextContent('1');
+    expect(moreRow('Teleprompter')).toHaveAccessibleDescription('Maya sent a script');
+  });
+
+  it('says the host where the host has no name', () => {
+    render(<CallStage {...guest} remotePeers={[{ ...maya, name: null }]} incomingScript="Welcome" />);
+    expect(moreRow('Teleprompter')).toHaveAccessibleDescription('The host sent a script');
+    expect(moreRow('Send my recording later')).toHaveAccessibleDescription(
+      'Goes to the host after the take. Keep this tab open.'
+    );
+  });
+
+  it.each([
+    ['Keyboard shortcuts', 'a plain row'],
+    ['Raise hand', 'a row with a state'],
+    ['Clap', 'a reaction'],
+  ])('closes on %s, %s, and hands focus back to More', (name) => {
+    let focusedAsListOpened: Element | null = null;
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) {
+      focusedAsListOpened = document.activeElement;
+      this.setAttribute('open', '');
+    });
+    try {
+      const props = { ...guest, onSetHandRaised: vi.fn(), onReact: vi.fn() };
+      render(<CallStage {...props} />);
+      moreRow(name).focus();
+      pressMore(name);
+      expect(menu()).toBeNull();
+      expect(moreKey()).toHaveFocus();
+      expect(props.onSetHandRaised.mock.calls).toEqual(name === 'Raise hand' ? [[true]] : []);
+      expect(props.onReact.mock.calls).toEqual(name === 'Clap' ? [['clap']] : []);
+      // The browser hands focus back to what had it when the list opened, and the row is gone by then.
+      expect(focusedAsListOpened).toBe(name === 'Keyboard shortcuts' ? moreKey() : null);
+    } finally {
+      showModal.mockRestore();
+    }
+  });
+
+  it('closes on Escape back to its key, and never stays open beside another menu', () => {
+    render(<CallStage {...host} onSetPeerRecorded={vi.fn()} />);
+    moreRow('Rundown').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(menu()).toBeNull();
+    expect(moreKey()).toHaveFocus();
+    for (const other of ['Mic options', 'Camera options', 'Share options', 'Choose who is recorded']) {
+      fireEvent.click(moreKey());
+      expect(menu()).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: other }));
+      expect(menu()).toBeNull();
+      expect(screen.getAllByRole('menu')).toHaveLength(1);
+      fireEvent.click(moreKey());
+      expect(screen.getAllByRole('menu')).toEqual([menu()]);
+      fireEvent.click(moreKey());
+    }
+  });
+
+  it('closes when the host’s ask opens a device list', () => {
+    render(<CallStage {...guest} helpAsk="microphone" onDismissHelpAsk={vi.fn()} />);
+    fireEvent.click(moreKey());
+    fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
+    expect(menu()).toBeNull();
+    expect(screen.getByRole('menu', { name: 'Microphone and speaker' })).toBeInTheDocument();
+  });
+
+  describe('Use in OBS', () => {
+    const FAILED = 'Couldn’t copy. Add ?view=stage to this page’s address.';
+    // Letters no real token or passcode has: they stand for what must not leave with the link.
+    const at = '/r/abc-defg-hij/?host=HOST-TOKEN-STANDIN&passcode=PASSCODE-STANDIN#token=HOST-TOKEN-STANDIN';
+    const clipboard = (writeText: (text: string) => Promise<void>) =>
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+    beforeEach(() => {
+      const before = location.pathname + location.search + location.hash;
+      history.replaceState(null, '', at);
+      return () => {
+        history.replaceState(null, '', before);
+        delete (navigator as { clipboard?: unknown }).clipboard;
+      };
+    });
+
+    it('copies the room’s address with the stage view alone, and says so with the menu still open', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      clipboard(writeText);
+      const { container } = render(
+        <>
+          <Announcer />
+          <CallStage {...host} />
+        </>
+      );
+      const said = spoken();
+      const row = moreRow('Use in OBS');
+      row.focus();
+      await act(async () => fireEvent.click(row));
+      expect(writeText.mock.calls).toEqual([[`${location.origin}/r/abc-defg-hij/?view=stage`]]);
+      expect(writeText.mock.calls[0]![0]).not.toMatch(/STANDIN|#/);
+      expect(menu()).toBeInTheDocument();
+      expect(moreRow('Use in OBS')).toHaveFocus();
+      expect(moreRow('Use in OBS')).toHaveAccessibleDescription('Link copied');
+      expect(said()).toEqual(['Link copied']);
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('says how to make the link by hand when the browser refuses the copy', async () => {
+      clipboard(() => Promise.reject(new Error('denied')));
+      render(
+        <>
+          <Announcer />
+          <CallStage {...host} />
+        </>
+      );
+      const said = spoken('assertive');
+      const row = moreRow('Use in OBS');
+      await act(async () => fireEvent.click(row));
+      expect(moreRow('Use in OBS')).toHaveAccessibleDescription(FAILED);
+      expect(said()).toEqual([FAILED]);
+    });
+  });
+
+  it('hangs from the bar on a phone, not from the strips above it, which would push it off the top', () => {
+    render(<CallStage {...host} />);
+    fireEvent.click(moreKey());
+    expect(moreKey().closest('[data-picker-container]')).toHaveClass('max-sm:static');
+    expect(screen.getByRole('toolbar')).toHaveClass('max-sm:relative');
+  });
+
+  it('took Send my recording later out of the camera menu', () => {
+    render(<CallStage {...guest} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
+    expect(within(screen.getByRole('menu', { name: 'Camera' })).queryByText('Send my recording later')).toBeNull();
   });
 });
 

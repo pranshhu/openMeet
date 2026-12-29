@@ -9,6 +9,7 @@ import type { RemotePeer } from '@/hooks/useRoom';
 import type { HelpAsk } from '@openmeet/protocol';
 import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
 import { axe } from './helpers/axe';
+import { pressMore } from './helpers/call-stage';
 import { notice } from './helpers/notices';
 
 /**
@@ -91,13 +92,13 @@ describe('the host mutes a person', () => {
     hook.openMediaBoard = vi.fn(() => null);
     render(<RoomView slug="abc-defg-hij" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
     expect(screen.queryByRole('button', { name: 'Close media board' })).toBeNull();
     expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
   });

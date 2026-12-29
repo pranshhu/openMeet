@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { axe } from './helpers/axe';
+import { moreRow } from './helpers/call-stage';
 
 // As in tests/room-view-screens.test.tsx: the hook is replaced by a fixed state.
 let state: Record<string, unknown>;
@@ -57,8 +58,7 @@ describe('send my recording later', () => {
     const { container } = render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByText(/Your recording stays on this device during a take/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    const item = screen.getByRole('menuitemcheckbox', { name: 'Send my recording later' });
+    const item = moreRow('Send my recording later');
     expect(item).toHaveAttribute('aria-checked', 'true');
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(item);
