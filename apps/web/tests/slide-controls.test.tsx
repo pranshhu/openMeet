@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { SlideControls } from '@/components/SlideControls';
+import { Dialog } from '@/components/ui/Dialog';
 import type { PresentedSlides } from '@/lib/slides';
+import { axe } from './helpers/axe';
 
 const deckAt = (index: number, count = 3) =>
   ({
@@ -171,5 +173,23 @@ describe('SlideControls keys', () => {
     render(<SlideControls slides={deckAt(1)} />);
     expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-keyshortcuts', 'ArrowRight PageDown');
     expect(screen.getByRole('button', { name: 'Previous' })).toHaveAttribute('aria-keyshortcuts', 'ArrowLeft PageUp');
+  });
+
+  it('leaves every slide key to the page while a dialog is open', async () => {
+    const slides = deckAt(1);
+    const { container } = render(
+      <>
+        <SlideControls slides={slides} />
+        <Dialog title="Delete this backup?" onClose={vi.fn()}>
+          <button type="button" data-autofocus>
+            Cancel
+          </button>
+        </Dialog>
+      </>
+    );
+    for (const key of ['ArrowRight', 'PageDown', 'ArrowLeft', 'PageUp']) expect(press(key)).toBe(true);
+    expect(slides.show).not.toHaveBeenCalled();
+    expect(screen.getByText('Slide 2 of 3')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

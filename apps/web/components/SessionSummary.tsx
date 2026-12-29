@@ -22,9 +22,11 @@ const VERDICT_TONE = {
   incomplete: 'text-[#f6aea9]',
 } as const;
 
+const COPY_FAILED = 'Couldn’t copy. Select the command and copy it yourself.';
+
 /** One ffmpeg command and its copy button: a component, because each row keeps its own copy state and a hook cannot run in `.map`. */
 function CommandRow({ label, cmd }: { label: string; cmd: string }) {
-  const { state, copy } = useCopy();
+  const { state, copy } = useCopy({ say: { copied: 'Copied', failed: COPY_FAILED } });
   const code = useRef<HTMLElement>(null);
   // The command is on screen already: when the browser would not copy it, select it for Ctrl+C.
   const press = async () => {
@@ -45,12 +47,7 @@ function CommandRow({ label, cmd }: { label: string; cmd: string }) {
           <Icon name={state === 'copied' ? 'check' : 'copy'} size={16} />
         </button>
       </div>
-      {/* Inserted by the press, with its text: a screen reader announces it. */}
-      {state === 'failed' && (
-        <p role="alert" className="mt-1 text-xs text-white/70">
-          Couldn’t copy. Select the command and copy it yourself.
-        </p>
-      )}
+      {state === 'failed' && <p className="mt-1 text-xs text-white/70">{COPY_FAILED}</p>}
     </li>
   );
 }

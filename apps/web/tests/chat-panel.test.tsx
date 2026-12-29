@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ChatPanel, numberPeers, personTag, type ChatMessage } from '@/components/ChatPanel';
 import { MAX_CHAT_MESSAGE_LENGTH } from '@/lib/sync-report';
+import { axe } from './helpers/axe';
 
 describe('ChatPanel', () => {
   it('renders messages and sends composer text', () => {
@@ -24,6 +25,24 @@ describe('ChatPanel', () => {
     render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByText('Messages are visible to everyone in the call.')).toBeInTheDocument();
     expect(screen.queryByText(/the other participant/i)).not.toBeInTheDocument();
+  });
+
+  it('makes the list of messages a log, which holds the messages and the composer is not in', () => {
+    render(
+      <ChatPanel
+        messages={[
+          { from: 'guest', text: 'hello from B', ts: 1, fromName: 'Bob' },
+          { from: 'host', text: 'hi Bob', ts: 2, self: true },
+        ]}
+        onSend={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const log = screen.getByRole('log');
+    expect(log).toBe(screen.getByTestId('chat-list'));
+    expect(within(log).getByText('hello from B')).toBeInTheDocument();
+    expect(within(log).getByText('hi Bob')).toBeInTheDocument();
+    expect(log).not.toContainElement(screen.getByLabelText('Message'));
   });
 
   it('labels a message from peer with their name and own message as You', () => {
@@ -66,6 +85,50 @@ describe('ChatPanel', () => {
     fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(panel).toBeInTheDocument();
+  });
+
+  it.each([
+    ['while a composition is open', { isComposing: true }],
+    ['on the key that ends one in Safari', { isComposing: false, keyCode: 229 }],
+  ])('stays open on Escape %s', async (_when, init) => {
+    const onClose = vi.fn();
+    const { container } = render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={onClose} />);
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape', ...init });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows the draft its caller keeps, reports typing to it, and clears it on a send', async () => {
+    const onSend = vi.fn();
+    const onDraft = vi.fn();
+    const props = { messages: [], onSend, onClose: vi.fn(), onDraft };
+    const { container, rerender } = render(<ChatPanel {...props} draft="" />);
+    const send = screen.getByRole('button', { name: 'Send message' });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    expect(onDraft.mock.calls).toEqual([['hello']]);
+    // The caller has not taken it yet, so there is nothing to send.
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(send).toBeDisabled();
+
+    rerender(<ChatPanel {...props} draft="hello" />);
+    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(send).toBeEnabled();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSend.mock.calls).toEqual([['hello']]);
+    expect(onDraft).toHaveBeenLastCalledWith('');
+  });
+
+  it('keeps its own text when no caller keeps it, and empties it on a send', async () => {
+    const onSend = vi.fn();
+    const { container } = render(<ChatPanel messages={[]} onSend={onSend} onClose={vi.fn()} />);
+    const input = screen.getByLabelText('Message');
+    fireEvent.change(input, { target: { value: 'hello' } });
+    expect(input).toHaveValue('hello');
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSend.mock.calls).toEqual([['hello']]);
+    expect(input).toHaveValue('');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   // Click Chat, then type: no second click into the box. Mouse only, so a

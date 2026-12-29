@@ -106,3 +106,42 @@ if (typeof Element !== 'undefined' && !Element.prototype.setPointerCapture) {
     return false;
   };
 }
+
+// jsdom has <dialog> and its `open` attribute, but none of its methods. Enough of them for the house Dialog: the
+// `close` event fires at once (a browser queues it), and Escape cancels the last modal one as a browser would.
+if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
+  const modal = new WeakSet<HTMLDialogElement>();
+  const returnValues = new WeakMap<HTMLDialogElement, string>();
+  Object.defineProperty(HTMLDialogElement.prototype, 'returnValue', {
+    configurable: true,
+    get(this: HTMLDialogElement) {
+      return returnValues.get(this) ?? '';
+    },
+    set(this: HTMLDialogElement, value: string) {
+      returnValues.set(this, String(value));
+    },
+  });
+  HTMLDialogElement.prototype.show = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    if (this.open) {
+      if (modal.has(this)) return;
+      throw new DOMException('The dialog is already open as a non-modal dialog.', 'InvalidStateError');
+    }
+    modal.add(this);
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement, returnValue?: string) {
+    if (!this.open) return;
+    modal.delete(this);
+    this.removeAttribute('open');
+    if (returnValue !== undefined) this.returnValue = returnValue;
+    this.dispatchEvent(new Event('close'));
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const top = [...document.querySelectorAll('dialog[open]')].reverse().find((d) => modal.has(d as HTMLDialogElement));
+    if (top?.dispatchEvent(new Event('cancel', { cancelable: true }))) (top as HTMLDialogElement).close();
+  });
+}
