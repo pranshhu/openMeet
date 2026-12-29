@@ -962,6 +962,13 @@ describe('CallStage: the More menu', () => {
     });
   });
 
+  it('hangs from the bar on a phone, not from the strips above it, which would push it off the top', () => {
+    render(<CallStage {...host} />);
+    fireEvent.click(moreKey());
+    expect(moreKey().closest('[data-picker-container]')).toHaveClass('max-sm:static');
+    expect(screen.getByRole('toolbar')).toHaveClass('max-sm:relative');
+  });
+
   it('took its rows out of the camera menu', () => {
     render(<CallStage {...guest} />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
