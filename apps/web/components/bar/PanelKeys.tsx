@@ -13,24 +13,26 @@ export function PanelKeys({ chat, people, summary }: PanelKeysProps) {
     <>
       <ControlButton
         icon="chat"
+        text="Chat"
         label={chat.unread ? `Chat, ${chat.unread} unread` : 'Chat'}
         shortcut="C"
-        badge={chat.unread > 0}
-        variant={chat.open ? 'active' : 'default'}
+        badge={chat.unread}
+        variant={chat.open ? 'open' : 'default'}
         onClick={chat.onToggle}
       />
       {people && (
         <ControlButton
           icon="people"
+          text="People"
           label={
             people.open
-              ? 'Hide people'
+              ? 'People, hide'
               : people.waiting > 0
                 ? `People, ${people.waiting} waiting to join`
                 : 'People'
           }
-          badge={people.waiting > 0}
-          variant={people.open ? 'active' : 'default'}
+          badge={people.waiting}
+          variant={people.open ? 'open' : 'default'}
           onClick={people.onToggle}
         />
       )}
@@ -38,8 +40,8 @@ export function PanelKeys({ chat, people, summary }: PanelKeysProps) {
         <ControlButton
           icon="folder"
           text="Summary"
-          label={summary.open ? 'Hide session summary' : 'Show session summary'}
-          variant={summary.open ? 'active' : 'default'}
+          label={summary.open ? 'Summary, hide session summary' : 'Summary, show session summary'}
+          variant={summary.open ? 'open' : 'default'}
           onClick={summary.onToggle}
         />
       )}

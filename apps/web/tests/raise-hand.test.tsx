@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { CallStage } from '@/components/CallStage';
 import { PresenceBadge } from '@/components/PresenceBadge';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
 
 // RoomView is drawn from a fixed state, as in room-view-screens.test.tsx.
 let state: Record<string, unknown>;
@@ -79,9 +80,9 @@ describe('PresenceBadge: raised hand', () => {
 });
 
 describe('CallStage: raise hand', () => {
-  it('raises the hand from the control bar, then offers to lower it', () => {
+  it('raises the hand from the control bar, then offers to lower it', async () => {
     const spy = vi.fn();
-    const { rerender } = render(<CallStage {...props} onSetHandRaised={spy} />);
+    const { container, rerender } = render(<CallStage {...props} onSetHandRaised={spy} />);
     const raise = screen.getByRole('button', { name: 'Raise hand' });
     expect(raise.querySelector('svg path')).not.toBeNull();
     fireEvent.click(raise);
@@ -91,9 +92,10 @@ describe('CallStage: raise hand', () => {
     expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
     const lower = screen.getByRole('button', { name: 'Lower hand' });
     // The bar's "on" skin, as the other toggles carry while they are on.
-    expect(lower.className).toMatch(/bg-white text-\[#202124\]/);
+    expect(lower).toHaveClass('bg-hover');
     fireEvent.click(lower);
     expect(spy).toHaveBeenLastCalledWith(false);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("marks the person's own tile while their hand is up", () => {

@@ -5,6 +5,7 @@ import { ReactionBadge } from '@/components/ReactionBadge';
 import { ReactionMenu } from '@/components/ReactionMenu';
 import { RoomView } from '@/components/RoomView';
 import { OWN_REACTION, REACTION_SHOWN_MS, type ShownReactions } from '@/lib/reactions';
+import { axe } from './helpers/axe';
 
 // RoomView is drawn from a fixed state, as in room-view-screens.test.tsx.
 let state: Record<string, unknown>;
@@ -302,16 +303,17 @@ describe('CallStage: reactions', () => {
   });
 
   // Two menus over the same strip of the stage must never be open together.
-  it('closes the camera menu when the reactions open, and closes when the camera menu opens', () => {
-    render(<CallStage {...props} onSetHandRaised={vi.fn()} onReact={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+  it('closes the camera menu when the reactions open, and closes when the camera menu opens', async () => {
+    const { container } = render(<CallStage {...props} onSetHandRaised={vi.fn()} onReact={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
     expect(screen.getByText('No cameras found')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reactions' }));
     expect(screen.queryByText('No cameras found')).toBeNull();
     expect(screen.getByRole('menu', { name: 'Reactions' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
     expect(screen.queryByRole('menu', { name: 'Reactions' })).toBeNull();
     expect(screen.getByText('No cameras found')).toBeInTheDocument();
   });

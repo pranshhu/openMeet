@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_RUNDOWN_LENGTH, loadRundown, parseRundown, saveRundown } from '@/lib/rundown';
+import { axe } from './helpers/axe';
 
 const onMark = vi.fn();
 
@@ -71,12 +72,13 @@ describe('parseRundown', () => {
 });
 
 describe('CallStage: the rundown', () => {
-  it('is offered to a host who can record, and to nobody else', () => {
-    const { rerender } = render(<CallStage {...props} />);
+  it('is offered to a host who can record, and to nobody else', async () => {
+    const { container, rerender } = render(<CallStage {...props} />);
     fireEvent.click(showButton());
     // Lit while the strip is shown, like the buttons beside it.
-    expect(hideButton()).toHaveClass('bg-white');
+    expect(hideButton()).toHaveClass('bg-hover');
     expect(strip()).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
 
     rerender(<CallStage {...props} role="guest" />);
     expect(screen.queryByRole('button', { name: /rundown/i })).toBeNull();

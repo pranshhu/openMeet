@@ -102,7 +102,7 @@ describe('CallStage device pickers', () => {
     );
 
     // Mic arrow
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     expect(micArrow).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(micArrow);
@@ -118,7 +118,7 @@ describe('CallStage device pickers', () => {
     expect(onSwitchMic).toHaveBeenCalledWith('mic-usb');
 
     // Camera arrow
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     expect(camArrow).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(camArrow);
@@ -172,7 +172,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     await act(async () => {
       fireEvent.click(camArrow);
     });
@@ -197,7 +197,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     fireEvent.click(camArrow);
 
     await waitFor(() => {
@@ -225,7 +225,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     fireEvent.click(camArrow);
 
     await waitFor(() => {
@@ -263,7 +263,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     await act(async () => {
       fireEvent.click(micArrow);
     });
@@ -327,7 +327,7 @@ describe('CallStage device menus from the keyboard', () => {
 
   it('exposes the open state on the trigger and closes on Escape, handing focus back to it', async () => {
     render(<CallStage {...baseProps} onSwitchMic={vi.fn()} />);
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     expect(micArrow).toHaveAttribute('aria-haspopup', 'menu');
     expect(micArrow).toHaveAttribute('aria-expanded', 'false');
 
@@ -349,7 +349,7 @@ describe('CallStage device menus from the keyboard', () => {
     const { container } = render(<CallStage {...baseProps} onToggleMic={onToggleMic} onSwitchMic={vi.fn()} />);
     // The device list has arrived.
     await act(async () => {});
-    const micArrow = screen.getByRole('button', { name: 'Select microphone' });
+    const micArrow = screen.getByRole('button', { name: 'Mic options' });
     const entry = (name: RegExp) => screen.getByRole('menuitemradio', { name });
 
     // Enter on a focused button is a click on it.
@@ -430,7 +430,7 @@ describe('CallStage speaker picker', () => {
 
   async function openSpeakerSelect(): Promise<HTMLSelectElement> {
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/select microphone/i));
+      fireEvent.click(screen.getByLabelText('Mic options'));
     });
     return (await screen.findByRole('combobox', { name: 'Speaker' })) as HTMLSelectElement;
   }
@@ -481,7 +481,7 @@ describe('CallStage speaker picker', () => {
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue(MOCK_DEVICES);
     const first = render(<CallStage {...inCall} />);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/select microphone/i));
+      fireEvent.click(screen.getByLabelText('Mic options'));
     });
     // The list has arrived: the microphones are on screen.
     await screen.findByRole('menuitemradio', { name: /usb podcast mic/i });
@@ -492,7 +492,7 @@ describe('CallStage speaker picker', () => {
     delete (HTMLMediaElement.prototype as { setSinkId?: unknown }).setSinkId;
     render(<CallStage {...inCall} />);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/select microphone/i));
+      fireEvent.click(screen.getByLabelText('Mic options'));
     });
     await screen.findByRole('menuitemradio', { name: /usb podcast mic/i });
     expect(screen.queryByRole('combobox', { name: 'Speaker' })).toBeNull();
@@ -508,7 +508,7 @@ describe('CallStage speaker picker', () => {
     }
     expect(document.activeElement).toBe(select);
     expect(onToggleMic).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mic, turn off microphone' })).toBeInTheDocument();
     expect(screen.getByRole('menu')).toBeInTheDocument();
     // shortcut: a <select> is not a menu's child (aria-required-children); 3.20 swaps it for menuitemradio rows, then drop this override.
     expect(await axe(container, { rules: { 'aria-required-children': { enabled: false } } })).toHaveNoViolations();
@@ -517,7 +517,7 @@ describe('CallStage speaker picker', () => {
   it('is reached by ArrowUp from the first microphone', async () => {
     render(<CallStage {...inCall} />);
     await act(async () => {});
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     micArrow.focus();
     fireEvent.click(micArrow);
     expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: /default microphone/i }));

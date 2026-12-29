@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { FakeAudioContext } from './fake-audio-context';
+import { axe } from './helpers/axe';
 
 // EventTargets, because a tile listens on the stream it is given.
 const bob = Object.assign(new EventTarget(), { id: 'stream-bob' }) as unknown as MediaStream;
@@ -108,12 +109,13 @@ describe('CallStage: levels', () => {
     expect((screen.getByRole('slider', { name: 'Volume for Bob' }) as HTMLInputElement).value).toBe('30');
   });
 
-  it('draws an icon on the button, and lights it while the panel is open', () => {
-    render(<CallStage {...props} />);
+  it('draws an icon on the button, and lights it while the panel is open', async () => {
+    const { container } = render(<CallStage {...props} />);
     const button = screen.getByRole('button', { name: 'Levels' });
     expect(button.querySelector('svg path')).not.toBeNull();
     fireEvent.click(button);
-    expect(screen.getByRole('button', { name: 'Hide levels' }).className).toMatch(/bg-white text-\[#202124\]/);
+    expect(screen.getByRole('button', { name: 'Hide levels' })).toHaveClass('bg-hover');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   // The strip sits in the flow between the stage and the control bar, so it

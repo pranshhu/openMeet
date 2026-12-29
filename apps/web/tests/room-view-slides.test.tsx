@@ -47,7 +47,7 @@ describe('RoomView: slides that cannot be presented', () => {
   it('shows the reason the presenter hook resolves with', async () => {
     toggleScreenShare.mockResolvedValue('This PDF is over 100 MB.');
     const { container } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Present a photo, video or your rear camera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
     const menu = screen.getByRole('menu', { name: 'Present options' });
     const input = within(menu).getByText('Slides (PDF or pictures)').closest('label')!.querySelector('input')!;
     const files = [new File(['%PDF'], 'big.pdf', { type: 'application/pdf' })];

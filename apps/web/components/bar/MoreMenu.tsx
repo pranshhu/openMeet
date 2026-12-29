@@ -48,14 +48,14 @@ export function MoreMenu({ role, companion, levels, prompter, board, rundown, ha
             icon="levels"
             label={levelsOpen ? 'Hide levels' : turnedDown ? 'Levels (someone is turned down)' : 'Levels'}
             badge={turnedDown}
-            variant={levelsOpen ? 'active' : 'default'}
+            variant={levelsOpen ? 'open' : 'default'}
             onClick={() => setLevelsOpen((o) => !o)}
           />
           <ControlButton
             icon="script"
             label={prompterOpen ? 'Hide teleprompter' : 'Show teleprompter'}
             shortcut="T"
-            variant={prompterOpen ? 'active' : 'default'}
+            variant={prompterOpen ? 'open' : 'default'}
             onClick={() => setPrompterOpen((o) => !o)}
             badge={scriptWaiting}
           />
@@ -64,7 +64,7 @@ export function MoreMenu({ role, companion, levels, prompter, board, rundown, ha
             <ControlButton
               icon="board"
               label={boardOpen ? 'Hide media board' : 'Media board'}
-              variant={boardOpen ? 'active' : 'default'}
+              variant={boardOpen ? 'open' : 'default'}
               onClick={() => {
                 if (!boardOpen && !board.board) {
                   setBoard(onOpenMediaBoard());
@@ -81,7 +81,7 @@ export function MoreMenu({ role, companion, levels, prompter, board, rundown, ha
         <ControlButton
           icon="list"
           label={rundownOpen ? 'Hide rundown' : 'Show rundown'}
-          variant={rundownOpen ? 'active' : 'default'}
+          variant={rundownOpen ? 'open' : 'default'}
           onClick={() => setRundownOpen((o) => !o)}
         />
       )}
@@ -94,7 +94,7 @@ export function MoreMenu({ role, companion, levels, prompter, board, rundown, ha
           <ControlButton
             icon="hand"
             label={handRaised ? 'Lower hand' : 'Raise hand'}
-            variant={handRaised ? 'active' : 'default'}
+            variant={handRaised ? 'open' : 'default'}
             onClick={() => onSetHandRaised(!handRaised)}
           />
           {onReact && <ReactionMenu onReact={onReact} />}

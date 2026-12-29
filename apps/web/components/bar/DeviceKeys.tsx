@@ -4,7 +4,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { CallPhase, PresentSource, RemotePeer } from '@/hooks/useRoom';
 import { canPopOut } from '@/hooks/use-pop-out';
-import { ControlButton } from '../ControlButton';
+import { ControlButton, KeyChevron, SPLIT_KEY, type ControlVariant } from '../ControlButton';
 import { Icon } from '../Icon';
 import { SpeakerRow } from '../SpeakerRow';
 import { Menu } from '../ui/Menu';
@@ -86,37 +86,40 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
     currentCamId,
   } = camera;
   const { screenSharing, screenShareSupported, onToggleScreen } = present;
+  // The word on a key, which starts its name and its chevron's, and the fill both share.
+  const micWord = micOn ? 'Mic' : 'Muted';
+  const micFill: ControlVariant = !micOn ? 'off' : mic.menu.open ? 'open' : 'default';
+  const camWord = camOn && !noCamera ? 'Camera' : 'Camera off';
+  const camFill: ControlVariant = camWord === 'Camera off' ? 'off' : camera.menu.open ? 'open' : 'default';
+  const shareWord = screenSharing ? 'Stop' : 'Share';
+  const shareFill: ControlVariant = screenSharing ? 'active' : present.menu.open ? 'open' : 'default';
   return (
     <>
       {/* A producer joins with no camera or mic, so these would only
           show red and do nothing. */}
       {!companion && role !== 'producer' && (
         <>
-          {/* Mic button + device picker, one split pill as in Meet */}
-          <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
+          {/* Mic key + device picker */}
+          <div data-picker-container className={SPLIT_KEY}>
             <ControlButton
               icon={micOn ? 'mic' : 'mic_off'}
-              label={micOn ? 'Turn off microphone' : 'Turn on microphone'}
+              text={micWord}
+              label={micOn ? 'Mic, turn off microphone' : 'Muted, turn on microphone'}
               shortcut="A"
-              variant={micOn ? 'default' : 'danger'}
+              variant={micFill}
               onClick={() => {
                 const next = !micOn;
                 setMicOn(next);
                 onToggleMic(next);
               }}
             />
-            <button
+            <KeyChevron
               ref={micArrowRef}
-              type="button"
+              label={`${micWord} options`}
+              open={mic.menu.open}
+              variant={micFill}
               onClick={mic.menu.toggle}
-              aria-label="Select microphone"
-              title="Select microphone"
-              aria-haspopup="menu"
-              aria-expanded={mic.menu.open}
-              className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-            >
-              <Icon name={mic.menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-            </button>
+            />
             <Menu
               open={mic.menu.open}
               onClose={mic.menu.close}
@@ -153,13 +156,20 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
             </Menu>
           </div>
 
-          {/* Camera button + device picker */}
-          <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
+          {/* Camera key + device picker */}
+          <div data-picker-container className={SPLIT_KEY}>
             <ControlButton
-              icon={camOn ? 'videocam' : 'videocam_off'}
-              label={noCamera ? 'No camera in this call' : camOn ? 'Turn off camera' : 'Turn on camera'}
+              icon={camWord === 'Camera' ? 'videocam' : 'videocam_off'}
+              text={camWord}
+              label={
+                noCamera
+                  ? 'Camera off, no camera in this call'
+                  : camOn
+                    ? 'Camera, turn off camera'
+                    : 'Camera off, turn on camera'
+              }
               shortcut="V"
-              variant={camOn || noCamera ? 'default' : 'danger'}
+              variant={camFill}
               disabled={noCamera}
               onClick={() => {
                 const next = !camOn;
@@ -167,18 +177,13 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 onToggleCam(next);
               }}
             />
-            <button
+            <KeyChevron
               ref={camArrowRef}
-              type="button"
+              label={`${camWord} options`}
+              open={camera.menu.open}
+              variant={camFill}
               onClick={camera.menu.toggle}
-              aria-label="Select camera"
-              title="Select camera"
-              aria-haspopup="menu"
-              aria-expanded={camera.menu.open}
-              className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-            >
-              <Icon name={camera.menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-            </button>
+            />
             <Menu
               open={camera.menu.open}
               onClose={camera.menu.close}
@@ -302,10 +307,10 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
           </div>
         </>
       )}
-      {/* Present control:
-          With getDisplayMedia the button presents the screen in one click and
-          the arrow beside it opens a menu with "A photo or video".
-          Without it (phones) the button itself opens the menu, which offers
+      {/* Share key:
+          With getDisplayMedia the key shares the screen in one click and the
+          chevron beside it opens the menu.
+          Without it (phones) the key itself opens the menu, which offers
           "Rear camera" as well.
           Where neither is possible, disabled with explanation. */}
       {(() => {
@@ -315,22 +320,21 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
           typeof MediaStream !== 'undefined';
         const fileArrow = screenShareSupported && canPresentFile;
         return (
-          <div
-            data-picker-container
-            className={`relative inline-flex items-center${fileArrow ? ' rounded-full bg-[#3c4043]' : ''}`}
-          >
+          <div data-picker-container className={fileArrow ? SPLIT_KEY : 'relative inline-flex items-center'}>
             <ControlButton
-              icon="present"
+              icon={screenSharing ? 'stop_screen_share' : 'present'}
+              text={shareWord}
               label={
                 screenSharing
-                  ? 'Stop presenting'
+                  ? 'Stop, stop sharing'
                   : screenShareSupported
-                    ? 'Present screen'
+                    ? 'Share, present your screen'
                     : canPresentFile
-                      ? 'Present a photo, video or your rear camera'
+                      ? 'Share, present a photo, video or your rear camera'
                       : 'Screen sharing isn’t available in this browser — most mobile browsers can’t share a screen. Use a desktop browser.'
               }
-              variant={screenSharing ? 'active' : 'default'}
+              variant={shareFill}
+              popup={!screenSharing && !screenShareSupported && canPresentFile ? { open: present.menu.open } : undefined}
               disabled={!screenSharing && !screenShareSupported && !canPresentFile}
               onClick={() => {
                 if (screenSharing || screenShareSupported) {
@@ -342,18 +346,13 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
               }}
             />
             {fileArrow && (
-              <button
-                type="button"
+              <KeyChevron
+                label={`${shareWord} options`}
+                open={present.menu.open}
+                variant={shareFill}
                 disabled={screenSharing}
                 onClick={present.menu.toggle}
-                aria-label="Choose what to present"
-                title="Choose what to present"
-                aria-haspopup="menu"
-                aria-expanded={present.menu.open}
-                className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Icon name={present.menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-              </button>
+              />
             )}
             <Menu
               open={!screenSharing && canPresentFile && present.menu.open}

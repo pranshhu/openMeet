@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 const openPresentMenu = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Share options' }));
   return screen.getByRole('menu', { name: 'Present options' });
 };
 
@@ -92,7 +92,7 @@ describe('CallStage: slides', () => {
 
   it('gives every item of the Present menu a 44 px minimum height', () => {
     render(<CallStage {...props} screenShareSupported={false} onToggleScreen={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Present a photo, video or your rear camera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
     const items = within(screen.getByRole('menu', { name: 'Present options' })).getAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual(['A photo or video', 'Slides (PDF or pictures)', 'Rear camera']);
     expect(items.filter((item) => !item.className.split(' ').includes('min-h-11'))).toEqual([]);

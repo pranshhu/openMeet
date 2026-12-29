@@ -616,7 +616,7 @@ describe('recording', () => {
     });
     hook.setIncomingVideoOff = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
     const item = screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' });
     expect(item).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(item);
@@ -1029,7 +1029,11 @@ describe('countdown', () => {
 
       state = { ...state, countdownEndsAt: Date.now() + 3000 };
       rerender(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('button', { name: 'Start recording' })).toBeDisabled();
+      const record = screen.getByRole('button', { name: 'Start recording' });
+      expect(record).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(record);
+      record.click();
+      expect(hook.recordWithCountdown).toHaveBeenCalledTimes(1);
     } finally {
       Reflect.deleteProperty(globalThis, 'MediaRecorder');
       Reflect.deleteProperty(globalThis, 'showDirectoryPicker');

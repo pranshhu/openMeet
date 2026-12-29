@@ -100,7 +100,7 @@ afterEach(() => {
   delete (document as { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
 });
 
-const toggleMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+const toggleMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
 const item = (name: string) => screen.getByRole('menuitemcheckbox', { name: `Pop out ${name}` });
 /** Whether the menu shows that person as popped out. Opens the menu and closes it again. */
 function ticked(name: string): boolean {

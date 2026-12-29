@@ -112,10 +112,30 @@ describe('CallStage after a take', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
     expect(screen.queryByTestId('summary-column')).toBeNull();
     expect(screen.getByTestId('stage-main')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Show session summary' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Summary, show session summary' })).toHaveFocus());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+  });
+
+  it('hands focus back to the People key when its panel closes, also while someone waits to join', async () => {
+    const { container } = render(
+      <CallStage
+        {...baseProps}
+        remotePeers={[bobPeer]}
+        onMutePeer={vi.fn()}
+        roomAccess={{
+          locked: false,
+          waitingRoom: true,
+          passcode: false,
+          waiting: [{ peerId: 'w-1', displayName: 'Wren', role: 'guest' }],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'People, 1 waiting to join' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close people' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'People, 1 waiting to join' })).toHaveFocus());
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('never shows chat and the summary side by side', () => {
@@ -124,7 +144,7 @@ describe('CallStage after a take', () => {
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-column')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
@@ -137,7 +157,7 @@ describe('CallStage after a take', () => {
     rerender(<CallStage {...doneProps} />);
     expect(screen.getByLabelText('Message')).toHaveValue('one more thing');
     expect(screen.queryByTestId('summary-column')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });

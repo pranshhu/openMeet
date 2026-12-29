@@ -50,7 +50,7 @@ const ROW =
   'Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes.';
 
 function openCameraMenu() {
-  fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
 }
 
 describe('CallStage: send my recording later', () => {

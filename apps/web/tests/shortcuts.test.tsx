@@ -59,7 +59,7 @@ describe('Shortcuts', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
       </>
     );
     // Taken, so the letter is not typed into whatever the button opens.
@@ -94,7 +94,7 @@ describe('Shortcuts', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
         <input aria-label="Message" />
         <textarea aria-label="Script" />
         <select aria-label="Device">
@@ -130,12 +130,12 @@ describe('Shortcuts', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
       </>
     );
     // jsdom has no layout, so the browser's answer is given here: a narrow
     // window hides the control bar while chat or the summary covers the stage.
-    screen.getByRole('button', { name: 'Turn off microphone' }).checkVisibility = () => false;
+    screen.getByRole('button', { name: 'Mic, turn off microphone' }).checkVisibility = () => false;
     // Not taken either: nothing was pressed, so the key is left to the browser.
     expect(press('a')).toBe(true);
     expect(onClick).not.toHaveBeenCalled();
@@ -333,7 +333,7 @@ describe('Shortcuts', () => {
     const { container } = render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onMic} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onMic} />
         <button type="button" aria-keyshortcuts="Alt+R" onClick={onRecord}>
           Start recording
         </button>
@@ -361,13 +361,13 @@ describe('CallStage: shortcut keys', () => {
 
     press('a');
     expect(onToggleMic).toHaveBeenLastCalledWith(false);
-    expect(screen.getByRole('button', { name: 'Turn on microphone' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Muted, turn on microphone' })).toBeInTheDocument();
     press('a');
     expect(onToggleMic).toHaveBeenLastCalledWith(true);
 
     press('v');
     expect(onToggleCam).toHaveBeenLastCalledWith(false);
-    expect(screen.getByRole('button', { name: 'Turn on camera' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Camera off, turn on camera' })).toBeInTheDocument();
   });
 
   it('C opens and closes chat, and T shows and hides the teleprompter', () => {
@@ -399,8 +399,8 @@ describe('CallStage: shortcut keys', () => {
   it('names each key in its button’s tooltip and leaves the accessible name as it was', () => {
     render(<CallStage {...callProps} />);
     for (const [name, key] of [
-      ['Turn off microphone', 'A'],
-      ['Turn off camera', 'V'],
+      ['Mic, turn off microphone', 'A'],
+      ['Camera, turn off camera', 'V'],
       ['Chat', 'C'],
       ['Show teleprompter', 'T'],
     ] as const) {
@@ -739,7 +739,7 @@ describe('Shortcuts: the switch for the single keys', () => {
   it('switched off, no button names a single key, and the two chords keep theirs', () => {
     off();
     const { rerender } = render(<CallStage {...callProps} />);
-    for (const name of ['Turn off microphone', 'Turn off camera', 'Chat', 'Show teleprompter']) {
+    for (const name of ['Mic, turn off microphone', 'Camera, turn off camera', 'Chat', 'Show teleprompter']) {
       const button = screen.getByRole('button', { name });
       expect(button).not.toHaveAttribute('aria-keyshortcuts');
       expect(button).toHaveAttribute('title', name);
@@ -759,9 +759,9 @@ describe('Shortcuts: the switch for the single keys', () => {
 
     // Switched on, each button names its key again without being mounted again.
     on();
-    const mic = screen.getByRole('button', { name: 'Turn off microphone' });
+    const mic = screen.getByRole('button', { name: 'Mic, turn off microphone' });
     expect(mic).toHaveAttribute('aria-keyshortcuts', 'A');
-    expect(mic).toHaveAttribute('title', 'Turn off microphone (A)');
+    expect(mic).toHaveAttribute('title', 'Mic, turn off microphone (A)');
     expect(screen.getByRole('button', { name: 'Mark this moment (M) — 2 so far' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark with a note (N)' })).toBeInTheDocument();
   });
@@ -774,17 +774,17 @@ describe('Shortcuts: the switch for the single keys', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
       </>
     );
-    const button = screen.getByRole('button', { name: 'Turn off microphone' });
+    const button = screen.getByRole('button', { name: 'Mic, turn off microphone' });
     expect(button).not.toHaveAttribute('aria-keyshortcuts');
     press('a');
     expect(onClick).not.toHaveBeenCalled();
 
     on();
     expect(button).toHaveAttribute('aria-keyshortcuts', 'A');
-    expect(button).toHaveAttribute('title', 'Turn off microphone (A)');
+    expect(button).toHaveAttribute('title', 'Mic, turn off microphone (A)');
     press('a');
     expect(onClick).toHaveBeenCalledTimes(1);
   });

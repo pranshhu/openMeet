@@ -503,7 +503,7 @@ export function CallStage({
   }
   function closeSummary() {
     setSummaryOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="Show session summary"]')?.focus());
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Summary"]')?.focus());
   }
   // Messages up to here were on screen; anything past it arrived while chat was closed.
   const [seenCount, setSeenCount] = useState(0);
@@ -565,7 +565,7 @@ export function CallStage({
   // Hand focus back to the People button, as closing chat does for its own.
   function closePeople() {
     setPeopleOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="People"]')?.focus());
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="People"]')?.focus());
   }
   // Made mid-take: that take's recorder keeps the track it has (a running
   // MediaRecorder can't swap tracks). Its pads reach the file only where the
