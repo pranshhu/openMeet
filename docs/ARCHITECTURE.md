@@ -234,7 +234,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
-  `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`, `waiting`,
+  `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`, `waiting`,
   `admitted`) lives in a `PeerAttachment` on each
   `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `audioOnly`) lives in a `PeerAttachment` on each
   WebSocket (`serializeAttachment`/`deserializeAttachment`, re-saved after every mutation), not an
@@ -271,7 +271,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
 - `join` (first one lazily creates `sessionId` + `insertSession` + `markRoomConsumed`, then
-  per-peer `insertParticipant`) → replies `role-assigned`, broadcasts `peer-joined`.
+  per-peer `insertParticipant`, with an empty `display_name` and no `user_agent`: neither is stored)
+  → replies `role-assigned`, sends `peer-joined`. Several joins can be under way at once, so each
+  pair is announced once: `announced` is false from `joined` until the socket's own `role-assigned`
+  has gone out, `role-assigned` lists and `peer-joined` reaches only peers for whom it is not false
+  (it is missing on a socket an older version seated), and nothing is awaited in between. A socket
+  that closed while its join was being written is announced to nobody.
 - Relays `webrtc-offer|answer` and `ice-candidate` to the peer named in `to` (everyone else when
   `to` is absent), and `chat`, `presence`, `marker`, `recording-capability` via `broadcastExcept`
   (every other peer), stamped `from`/`fromPeerId`. `ping`→`pong` (sender only).

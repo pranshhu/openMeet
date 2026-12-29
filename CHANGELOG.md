@@ -626,9 +626,18 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - After the room's server restarted during a call of three or more, "Connection lost —
   retrying…" could stay on screen over a call that had come back. A connection closed
   before it connected no longer raises it.
+- When several people joined or came back in the same moment, as after a server restart,
+  two of them could start their connection twice and drop the first, which made the call
+  slow to come back. Each pair now starts it once.
+- A person who left in the moment of joining could stay on the others' screens as an empty
+  tile.
 
 ### Security
 
+- The server no longer stores people's display names or browser descriptions: they pass
+  through it during a call and are not written down. Rows written by an older version keep
+  both until the operator deletes them; `docs/privacy/data-map.md` gives the statement, and
+  now lists everything the server keeps, including the room name, also one you chose.
 - A recording channel is accepted only when its label key is letters, digits and
   hyphens (at most 64), and one person's screen shares can use at most 12 of a
   take's 48 crash-copy entries, so one participant cannot use up the others'.

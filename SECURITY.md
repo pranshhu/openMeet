@@ -32,7 +32,10 @@ design, and it's also why the project costs nothing to run.
 handle REST and WebSocket signaling. The Durable Object is a dumb relay: it
 forwards SDP and ICE between peers and never inspects them. D1 stores
 room, session, participant and recording metadata (one row per take, written
-only by the authenticated host) — never media.
+only by the authenticated host) — never media, and from version 0.2.0 no display name
+and no browser description. It does store the room name, also one that a host chose, and
+the times of each call, each join and each leave. The
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server) lists every field.
 
 **TURN relay traffic is opaque to the operator.** When symmetric NAT forces a
 relay, the bytes crossing it are SRTP/SCTP-encrypted end to end. A TURN operator
@@ -58,7 +61,8 @@ join the room.
 browsers, and the server never receives them.** What still passes through the server in
 plaintext, and is not stored: presence (with a raised hand and a title), reactions,
 chapter markers and their notes, the teleprompter script, the host's colour and logo,
-recording start and stop, and connection setup. Display names are stored in D1. The
+recording start and stop, connection setup, and display names and browser descriptions
+(versions before 0.2.0 store those two in D1). The
 server relays connection setup, so whoever runs a changed server could place it between
 two browsers. A page loaded before this release still sends its chat through the server.
 A teleprompter script the host sends to the others is relayed, not persisted, and not
@@ -80,8 +84,12 @@ where code, fonts and media load from rather than blocking inline script.
 served from the site itself, with code evaluation switched off and nothing fetched, and
 only the presented picture of a page leaves the page.
 
-**Display names and user agents are stored in D1 and never deleted.** There is no
-retention policy or cleanup job today.
+**Room names and the times of calls are stored in D1 and never deleted.** That includes a
+room name that a host chose, and any person's name in it. There is no retention policy or
+cleanup job today. From version 0.2.0, display names pass through the server during a call
+and are not stored, and neither are user agents. Older versions, and rows written before the
+update, keep both until the operator deletes them; the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server) has the statement for that.
 
 ## Known limitations
 

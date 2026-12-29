@@ -53,6 +53,14 @@ interface PeerAttachment {
   userAgent: string | null;
   joined: boolean;
   /**
+   * False from `joined`, which holds the seat while the join is being written,
+   * until this socket has been sent its `role-assigned`. Only announced people
+   * are listed to a newcomer and told of one, so each pair meets once. Missing
+   * on a socket that an older version seated before a deploy: that one counts
+   * as announced.
+   */
+  announced?: boolean;
+  /**
    * Join-order position. For any PAIR the lower ordinal is impolite, which is a
    * total order — so every pair has exactly one impolite side regardless of how
    * many peers are present. Assigned when the socket is accepted, never reused.
@@ -571,6 +579,7 @@ export class Room implements DurableObject {
         // Only now, and before the first await so a concurrent join counts
         // this seat: a socket refused above never becomes part of the room.
         p.joined = true;
+        p.announced = false;
         this.save(ws, p);
         if (p.role !== 'host' && p.clientId && !this.admitted.includes(p.clientId)) {
           const next = [...this.admitted, p.clientId];
@@ -616,12 +625,19 @@ export class Room implements DurableObject {
             id: partId,
             session_id: this.sessionId,
             role: p.role,
-            display_name: parsed.displayName,
+            // Not stored: the name is passed to the others and lives in the
+            // socket's attachment. The column is NOT NULL, so it stays empty.
+            display_name: '',
             joined_at: Date.now(),
             left_at: null,
-            user_agent: parsed.userAgent,
+            user_agent: null,
           });
         }
+        // It closed while its join was being written. Its `peer-left` has gone
+        // out, so a `peer-joined` now would leave a tile nobody takes away.
+        if (this.peer(ws).left) return;
+        // No `await` from here to the last `peer-joined`: that is what makes
+        // each pair meet exactly once, whichever join finishes first.
         this.send(ws, {
           type: 'role-assigned',
           role: p.role,
@@ -632,8 +648,8 @@ export class Room implements DurableObject {
           ...(this.isNotRecorded(p) ? { notRecorded: true } : {}),
           // Everyone already here, so a late joiner can open a connection to
           // each of them rather than only learning about future arrivals.
-          peers: this.allPeers()
-            .filter(({ ws: pws, p: pp }) => pws !== ws && pp.joined)
+          peers: this.joinedPeers()
+            .filter(({ ws: pws, p: pp }) => pws !== ws && pp.announced !== false)
             .map(({ p: pp }) => ({
               peerId: pp.peerId,
               role: pp.role,
@@ -644,18 +660,23 @@ export class Room implements DurableObject {
               ...(this.isAudioOnlySeat(pp) ? { audioOnly: true } : {}),
             })),
         });
+        p.announced = true;
+        this.save(ws, p);
         if (p.role === 'host') this.send(ws, this.accessMessage());
-        this.broadcastExcept(ws, {
-          type: 'peer-joined',
-          role: p.role,
-          displayName: parsed.displayName,
-          userAgent: parsed.userAgent,
-          peerId: p.peerId,
-          ordinal: p.ordinal,
-          ...(p.companion ? { companion: true } : {}),
-          ...(this.isNotRecorded(p) ? { notRecorded: true } : {}),
-          ...(this.isAudioOnlySeat(p) ? { audioOnly: true } : {}),
-        });
+        for (const { ws: to, p: pp } of this.joinedPeers()) {
+          if (to === ws || pp.announced === false) continue;
+          this.send(to, {
+            type: 'peer-joined',
+            role: p.role,
+            displayName: parsed.displayName,
+            userAgent: parsed.userAgent,
+            peerId: p.peerId,
+            ordinal: p.ordinal,
+            ...(p.companion ? { companion: true } : {}),
+            ...(this.isNotRecorded(p) ? { notRecorded: true } : {}),
+            ...(this.isAudioOnlySeat(p) ? { audioOnly: true } : {}),
+          });
+        }
         break;
       case 'ping':
         this.send(ws, { type: 'pong' });
