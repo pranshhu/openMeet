@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { PcmRecorder, type PcmFrame } from '@/lib/pcm-recorder';
 import { WAV_HEADER_BYTES } from '@/lib/wav';
 import type { RecordedChunk } from '@/lib/recorder';
@@ -132,6 +132,61 @@ describe('PcmRecorder', () => {
     const count = chunks.length;
     await rec.stopAndFlush();
     expect(chunks).toHaveLength(count);
+  });
+
+  describe('waiting for the last frame', () => {
+    // One frame arrives at once; the next one only when `deliver` is called.
+    function slowSource() {
+      const chunks: RecordedChunk[] = [];
+      let deliver!: (f: PcmFrame) => void;
+      const late = new Promise<PcmFrame>((r) => { deliver = r; });
+      let pulls = 0;
+      const rec = new PcmRecorder({
+        stream: { getAudioTracks: () => [{} as MediaStreamTrack] } as unknown as MediaStream,
+        onChunk: (c) => chunks.push(c),
+        frameSource: () =>
+          new ReadableStream<PcmFrame>({
+            pull: async (c) => c.enqueue(pulls++ === 0 ? frame([0.1, 0.2]) : await late),
+          }),
+      });
+      return { rec, chunks, deliver };
+    }
+
+    it('keeps a frame that arrives after the page was frozen', async () => {
+      vi.useFakeTimers();
+      try {
+        const { rec, deliver } = slowSource();
+        rec.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const p = rec.stopAndFlush();
+        // "Leave site?" froze the page: however long it was open, one timer is due when it wakes.
+        await vi.advanceTimersToNextTimerAsync();
+        deliver(frame([0.3, 0.4, 0.5]));
+        await p;
+        expect(rec.totalBytes).toBe(WAV_HEADER_BYTES + 5 * 3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops waiting for a silent source after about 500 ms', async () => {
+      vi.useFakeTimers();
+      try {
+        const { rec, chunks } = slowSource();
+        rec.start();
+        await vi.advanceTimersByTimeAsync(0);
+        let flushed = false;
+        const p = rec.stopAndFlush().then(() => { flushed = true; });
+        await vi.advanceTimersByTimeAsync(400);
+        expect(flushed).toBe(false);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(flushed).toBe(true);
+        await p;
+        expect(chunks.at(-1)!.header.offset, 'the header holds the real size').toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('reports a missing audio track instead of silently recording nothing', () => {

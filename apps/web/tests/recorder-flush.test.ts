@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ChunkRecorder } from '@/lib/recorder';
 import type { ChunkHeader } from '@openmeet/protocol';
 
@@ -74,6 +74,31 @@ describe('ChunkRecorder.stopAndFlush', () => {
     await new Promise((r) => setTimeout(r, 0));
     await rec.stopAndFlush();
     expect(rec.totalBytes).toBe(1777);
+  });
+
+  it('takes the last chunk of a recorder that reports after the page was frozen', async () => {
+    vi.useFakeTimers();
+    try {
+      const chunks: number[] = [];
+      const errors: unknown[] = [];
+      const rec = mk((c) => chunks.push(c.header.size), (e) => errors.push(e));
+      rec.start();
+      const mr = RealisticMR.last!;
+      mr.stop = () => {};
+      let flushed = false;
+      const p = rec.stopAndFlush().then(() => { flushed = true; });
+      // "Leave site?" froze the page: however long it was open, one timer is due when it wakes.
+      await vi.advanceTimersToNextTimerAsync();
+      expect(flushed, 'gave up before the recorder had a turn').toBe(false);
+      mr.emit(777);
+      mr.onstop?.();
+      await p;
+      expect(chunks).toEqual([777]);
+      await vi.runAllTimersAsync();
+      expect(errors).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is safe to call when the recorder never started', async () => {

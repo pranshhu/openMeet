@@ -6,6 +6,7 @@ import {
   RECORDING_AUDIO_BPS,
   type ChunkHeader,
 } from '@openmeet/protocol';
+import { afterRunningTime } from './running-time';
 
 export interface RecordedChunk {
   header: ChunkHeader;
@@ -104,7 +105,7 @@ export function isRecordingSupported(mimeType?: string): boolean {
 /**
  * How long to wait for MediaRecorder's `onstop` before giving up and flushing.
  * Generous: a real stop resolves in milliseconds, so anything near this is a
- * recorder that is never coming back.
+ * recorder that is never coming back. Counted in running time: see afterRunningTime.
  */
 export const RECORDER_STOP_TIMEOUT_MS = 5_000;
 
@@ -197,12 +198,12 @@ export class ChunkRecorder {
       // so without a timer a broken recorder means no file is ever closed and
       // the whole take is lost. PcmRecorder has had this since it shipped, with
       // a comment saying exactly that; this one never got it.
-      const timer = setTimeout(() => {
+      const cancel = afterRunningTime(RECORDER_STOP_TIMEOUT_MS, () => {
         this.opts.onError?.(new Error('MediaRecorder did not stop; flushing what we have'));
         resolve();
-      }, RECORDER_STOP_TIMEOUT_MS);
+      });
       this.opts.onStop = () => {
-        clearTimeout(timer);
+        cancel();
         prev?.();
         resolve();
       };

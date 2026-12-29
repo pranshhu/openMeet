@@ -399,6 +399,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Reading "Leave site?" while a take was being saved could make the page say "Recording
+  failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
+  then missing from `sync_<id>.json`, and the tab kept asking before it closed. The time in
+  which that question holds the page still no longer counts as a recorder that hangs.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

@@ -1,11 +1,13 @@
 import { CHUNK_TIMESLICE_MS, WAV_BIT_DEPTH } from '@openmeet/protocol';
 
 // Backstop for a source that has stopped producing frames; one frame is ~10ms.
+// Counted in running time: see afterRunningTime.
 const PCM_DRAIN_TIMEOUT_MS = 500;
 // The most surplus (silence added where nothing was missing) that is remembered: one second of
 // 10 ms frames. The bound keeps one absurd timestamp from switching padding off for a whole take.
 const MAX_SURPLUS_FRAMES = 100;
 import type { RecordedChunk } from './recorder';
+import { afterRunningTime } from './running-time';
 import { f32ToS24LE, wavHeader, WAV_HEADER_BYTES, type WavFormat } from './wav';
 
 /**
@@ -217,7 +219,7 @@ export class PcmRecorder {
     // finalize means the file never gets closed.
     await Promise.race([
       this.done,
-      new Promise<void>((r) => setTimeout(r, PCM_DRAIN_TIMEOUT_MS)),
+      new Promise<void>((r) => afterRunningTime(PCM_DRAIN_TIMEOUT_MS, r)),
     ]);
     await this.reader?.cancel().catch(() => {});
     this.flushPending();
