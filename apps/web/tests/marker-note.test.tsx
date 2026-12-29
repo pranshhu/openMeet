@@ -91,6 +91,34 @@ describe('CallStage: a marker with a typed note', () => {
     expect(onMark).not.toHaveBeenCalled();
   });
 
+  it('stays open on Escape while a composition is open, and closes on a plain Escape', async () => {
+    const { container } = render(<CallStage {...props} />);
+    fireEvent.click(noteButton());
+    fireEvent.keyDown(field()!, { key: 'Escape', isComposing: true });
+    expect(field()).not.toBeNull();
+    // Safari's key that ends a composition.
+    fireEvent.keyDown(field()!, { key: 'Escape', isComposing: false, keyCode: 229 });
+    expect(field()).not.toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.keyDown(field()!, { key: 'Escape' });
+    expect(field()).toBeNull();
+  });
+
+  it('opens on N only once no dialog is open', async () => {
+    const { container } = render(<CallStage {...props} />);
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    try {
+      fireEvent.keyDown(document.body, { key: 'n' });
+      expect(field()).toBeNull();
+    } finally {
+      dialog.remove();
+    }
+    fireEvent.keyDown(document.body, { key: 'n' });
+    expect(field()).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('opens on N without typing the letter, and not with a modifier or while typing in chat', () => {
     render(<CallStage {...props} />);
     // false: the key was cancelled, so it is not typed into the field it opens.
