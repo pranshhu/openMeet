@@ -392,6 +392,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         title="Enter the room passcode"
         note="The host gave you this with the link."
         extra={<PasscodeForm wrong={state.door === 'wrong-passcode'} onSubmit={sendPasscode} />}
@@ -413,6 +414,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         waitingFor="let-in"
       />
     );
@@ -428,6 +430,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
@@ -448,6 +451,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         busy
         title={state.connectionWarning ? 'Having trouble connecting' : 'Connecting…'}
         note={state.connectionWarning ?? companionNote ?? 'Joining the call. This usually takes a few seconds.'}
@@ -468,6 +472,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         title="Everyone else left"
         note="You’re still in the room. The call picks up again when someone joins."
         {...goAlone}
@@ -582,6 +587,7 @@ export function RoomView({ slug }: { slug: string }) {
       onReact={sendReaction}
       onToggleMic={setMic}
       onToggleCam={setCam}
+      camAfterShare={state.camAfterShare}
       onMark={addMarker}
       markerCount={state.markers.length}
       chaptersUrl={state.chaptersUrl}

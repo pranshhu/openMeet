@@ -931,28 +931,34 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   microphone, **V** camera, **C** chat, **T** teleprompter), so a button that is disabled or not on
   screen has no key; one that is in the document but not displayed is skipped (`checkVisibility`). A
   held key, and a letter pressed with Shift, Ctrl or Cmd, is left alone. The **?** button (from `sm`
-  up) and the **?** key open the list. **M** (marker) keeps its own handler in `CallStage` and
-  **N** (marker with a note) its own in `useMarkerNote`; both are only listed.
-  **Alt+R** is carried by Record and **Alt+S** by the host's End & save: two chords, so
-  the key that starts a take can never end one, each under whatever keeps its button off or away.
-  With Alt held the letter is read from `keyCode`, because Option+R types ® on a Mac: `keyCode` is
-  the letter the layout has on that key, or the key's place on a layout without Latin letters.
-  `code` is the place alone, and Colemak has R where QWERTY has S.
-  The single keys (A, V, C, T, M, N and **?**) can be turned off, for a person whose speech input
-  types letters. `hooks/use-single-keys.ts` keeps one choice per browser in `localStorage` as
-  `om_single_keys`: `'0'` is off, and anything else, nothing stored or a storage that refuses is on.
-  Each of the three listeners (`Shortcuts`, the **M** effect in `CallStage`, `useMarkerNote`) asks
-  `singleKeysOn()` as a key arrives, so a change is in force for the next key. Escape closes the
-  list and, when the keyboard was in it, hands focus back to the **?** button. The list holds the
-  tick box (`useSingleKeys`, `setSingleKeys`), and `Lobby` has the same box last in the panel of
-  each of its three screens, because the **?** button is not shown below 640 px (the check
-  page, `checkOnly`, joins no call and leaves the box out). While the keys
-  are off, `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the
-  tooltip, the two marker buttons drop the key from their names, and the list dims its single-key
-  rows and says they are off. Alt+R and Alt+S are chords and stay on. The four slide keys
-  (**Right** and **Page Down**, **Left** and **Page Up**) are `SlideControls`' own listener and
-  are only listed in `ROWS`, as one row; they are not single letters, so they stay on while the
-  single keys are off.
+  up) and the **?** key open the list, a modal `Dialog` ("Keyboard shortcuts", with a **Close**
+  button): 640 px and two columns ("In the call", "For the host") for the host, 480 px and one
+  column, with the two marker keys, for everyone else. While it is open the page behind it is inert
+  and A, V, C, T, Alt+R and Alt+S press nothing (`modalOpen()`), and **?** closes it again. While
+  another modal is open (a confirm), **?** opens nothing, so the list never stacks on it. A Take
+  starting (`StatusBar` passes `recording`) closes the list, so the line that says recording started
+  is seen and spoken. **M** (marker) keeps its own handler in `CallStage` and **N** (marker with a
+  note) its own in `useMarkerNote`; both are only listed. **Alt+R** is carried by Record and
+  **Alt+S** by the host's End & save: two chords, so the key that starts a take can never end one,
+  each under whatever keeps its button off or away. With Alt held the letter is read from `keyCode`,
+  because Option+R types ® on a Mac: `keyCode` is the letter the layout has on that key, or the
+  key's place on a layout without Latin letters. `code` is the place alone, and Colemak has R where
+  QWERTY has S. The single keys (A, V, C, T, M, N and **?**) can be turned off, for a person whose
+  speech input types letters. `hooks/use-single-keys.ts` keeps one choice per browser in
+  `localStorage` as `om_single_keys`: `'0'` is off, and anything else, nothing stored or a storage
+  that refuses is on. Each of the three listeners (`Shortcuts`, the **M** effect in `CallStage`,
+  `useMarkerNote`) asks `singleKeysOn()` as a key arrives, so a change is in force for the next key.
+  Escape, the focus trap and handing focus back are the native dialog's: focus returns to what held
+  it before the list opened, which is the **?** button when the button opened it. The list holds the
+  switch (`useSingleKeys`, `setSingleKeys`) with a hint that says what it does on and off, and
+  `Lobby` has its own box last in the panel of each of its three screens, because the **?** button
+  is not shown below 640 px (the check page, `checkOnly`, joins no call and leaves the box out).
+  While the keys are off, `ControlButton` leaves a one-character `shortcut` out of
+  `aria-keyshortcuts` and of the tooltip, the two marker buttons drop the key from their names, and
+  the list's hint says they are off. Alt+R and Alt+S are chords and stay on. The four slide keys
+  (**Right** and **Page Down**, **Left** and **Page Up**) are `SlideControls`' own listener and are
+  only listed, as one row whose key caps (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they
+  are not single letters, so they stay on while the single keys are off.
 - **`components/Rundown.tsx`** — the host's running order for a show. **Show rundown** in the
   control bar (`hasRundown`: only for a host who can record, a present-only one included)
   shows a strip between the stage and the bar, where the Levels strip goes. Outside a take
@@ -1065,8 +1071,8 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
 `heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
-The writers are the three `endRecording` setStates and `newTake`. A host's take that ended well sets it
-when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
 last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
@@ -1074,12 +1080,16 @@ and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`:
 OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
 part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
 Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
-queued Backup the host accepted, until its next take ends. A guest whose recording channel to the host
-never opened is not guarded, during the take or after it: its connection dropped before Record, or it
-joined mid-take and had not connected yet. `phase` becomes `recording` only once that channel opens, and
-`endGuestRecording` reports `drained` as true when there is no sender, so `heldInTab` stays false and its
-page reads "Sent to the host." With no OPFS (Safari 15.2 to 25, a private window) its in-tab Backup is
-then the only copy and closing the tab loses it; this is an accepted limit, and the fix is OM-47.
+queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
+guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
+host opens, and that channel may never open: the connection dropped before Record, or the guest joined
+mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
+rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
+same for the WAV with `wavBackup`), so "Sent to the host." does not show and its Backup is offered to the
+host. With no OPFS (Safari 15.2 to 25, a private window) the Backup has no name to be offered under, so it
+stays in the tab as a download and `heldInTab` stays true. A guest whose camera arrived in full but whose
+WAV channel never opened offers both files again; the host's intake writes under a free name, so nothing
+is overwritten.
 `RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
 role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
@@ -1530,7 +1540,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   log at its re-announcement with that list (`resumed`, `fromCrashCopy`) and confirms the
   connections in `told` that the room still lists, and `saveRecoveredTake` writes the
   list alone (`crashCopyNotice`).
-- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
+- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone runs one camera at a time, so sharing the rear camera stops the front camera, and a press on Camera meanwhile is kept and takes effect when the share ends. `state.camAfterShare` holds what Camera returns to (null while there is no such share), and a `CallStage` or `WaitingRoom` that mounts during the share starts its Camera button from it, because the front track is disabled then. A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
 - `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
   (asked for once a session by `useRoom.chooseFolder`, before the countdown; it asks itself
@@ -2222,15 +2232,15 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   A bare letter is read as the keyboard layout types it, so a layout without Latin letters has
   no A, V, C, T, M or N. A letter typed while no field has focus is a key press: text typed
   after clicking outside the chat field switches the microphone and the camera. No key works
-  while any input has focus, a teleprompter slider included. The waiting room has no keys.
-  Below 640 px the **?** button and its list are not shown, and a key that presses a button
-  does nothing while chat or the summary covers the control bar.
-- **In a call on a window narrower than 640 px the single keys cannot be turned off or on.**
-  The list is not shown there; the other tick box is in the lobby, a Leave and a Rejoin away.
-  The list's tick box is an input, so right after it is ticked no key works until the keyboard
-  leaves it (Escape closes the list). Two tabs do not share a change while both are open: each
-  reads the stored choice when it loads. In a browser that blocks storage the choice lasts
-  until the page is reloaded, so one made in the lobby holds for that call.
+  while any input has focus, a teleprompter slider included, with one exception: **?** closes
+  the list from its switch. The waiting room has no keys. A key that presses a button does
+  nothing while chat or the summary covers the control bar.
+- **In a call on a window narrower than 640 px, single keys that are off cannot be turned on.**
+  Only the **?** button is hidden there: the **?** key still opens the list and its switch while
+  the single keys are on. Once they are off, **?** is off too, so they come back on only from the
+  lobby, a Leave and a Rejoin away, or in a wider window. Two tabs do not share a change while
+  both are open: each reads the stored choice when it loads. In a browser that blocks storage
+  the choice lasts until the page is reloaded, so one made in the lobby holds for that call.
 - **On a keyboard without Latin letters, Alt+R and Alt+S are the keys where QWERTY has R and
   S.** A desktop or a browser that takes one of the chords for itself never passes it to the
   page. A guest's "Stop and save" has no key.

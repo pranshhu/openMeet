@@ -106,9 +106,9 @@ retention policy to trust, because there's nothing retained.
   press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
   **M** marker, **N** marker with a note, and for the host **Alt+R** to record and
-  **Alt+S** to end and save; the **?** button in the call lists them, and a tick box
-  in that list and in the lobby turns the single keys off for people who use speech
-  input
+  **Alt+S** to end and save; the **?** button in the call lists them, and a switch
+  in that list or a tick box in the lobby turns the single keys off for people who use
+  speech input
 - A rundown for the host: list the show's segments, step through them during a take,
   and each one becomes a chapter marker with its name
   (give a segment a planned length and its clock shows when it runs over)
