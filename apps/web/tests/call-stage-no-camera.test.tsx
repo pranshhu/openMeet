@@ -108,7 +108,6 @@ describe('CallStage for a person who joined without a camera', () => {
     expect(screen.getByText('Camera')).toBeInTheDocument();
     expect(onSwitchCamera).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
-    // A person without a camera still watches.
     expect(moreRow('Stop incoming video')).toBeEnabled();
   });
 

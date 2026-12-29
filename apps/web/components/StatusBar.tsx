@@ -128,7 +128,6 @@ export function StatusBar({
           {peopleCount}
           <span className="sr-only">{peopleCount === 1 ? ' person in the call' : ' people in the call'}</span>
         </span>
-        {/* Last and there in every phase, so nothing moves when a take starts. */}
         {shortcuts}
       </div>
     </div>

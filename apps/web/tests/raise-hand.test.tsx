@@ -180,13 +180,11 @@ describe('CallStage: raise hand', () => {
     expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
     cleanup();
 
-    // No way to raise it, no row.
     render(<CallStage {...props} />);
     fireEvent.click(moreKey());
     expect(row()).toBeNull();
     cleanup();
 
-    // A phone held upright has it too, with the hand down or up.
     for (const handRaised of [false, true]) {
       render(<CallStage {...props} handRaised={handRaised} onSetHandRaised={vi.fn()} />);
       expect(moreRow('Raise hand').closest('.hidden')).toBeNull();

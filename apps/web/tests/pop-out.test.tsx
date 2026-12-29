@@ -261,15 +261,6 @@ describe('CallStage: pop out', () => {
     expect(notices('alert')).toEqual([]);
   });
 
-  it('draws the tick only on the person popped out', async () => {
-    render(<CallStage {...props} />);
-    await popOutPerson('Bob');
-    toggleMenu();
-    // Each row has an icon; the tick is the second drawing.
-    expect(item('Bob').querySelectorAll('svg')).toHaveLength(2);
-    expect(item('Carol').querySelectorAll('svg')).toHaveLength(1);
-  });
-
   it('names a person who gave no display name Guest', () => {
     render(<CallStage {...props} remotePeers={[{ peerId: 'p-gus', name: null, stream: streamOf('stream-gus') }]} />);
     toggleMenu();

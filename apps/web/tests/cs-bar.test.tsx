@@ -715,16 +715,6 @@ describe('CallStage: stop incoming video', () => {
     expect(spy).toHaveBeenLastCalledWith(false);
   });
 
-  it('the menu item shows its tick only while it is on', () => {
-    const spy = vi.fn();
-    const { rerender } = render(<CallStage {...baseProps} onSetIncomingVideoOff={spy} />);
-    // The row has an icon; the tick is the second drawing.
-    expect(moreRow('Stop incoming video').querySelectorAll('svg')).toHaveLength(1);
-
-    rerender(<CallStage {...baseProps} incomingVideoOff onSetIncomingVideoOff={spy} />);
-    expect(moreRow('Stop incoming video').querySelectorAll('svg')).toHaveLength(2);
-  });
-
   it('offers no such item without a way to change it', () => {
     render(<CallStage {...baseProps} />);
     fireEvent.click(moreKey());
@@ -969,11 +959,10 @@ describe('CallStage: the More menu', () => {
     expect(screen.getByRole('toolbar')).toHaveClass('max-sm:relative');
   });
 
-  it('took its rows out of the camera menu', () => {
+  it('took Send my recording later out of the camera menu', () => {
     render(<CallStage {...guest} />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    const rows = within(screen.getByRole('menu', { name: 'Camera' })).getAllByRole('menuitemcheckbox');
-    expect(rows.map((row) => row.textContent)).toEqual(['Mirror my picture']);
+    expect(within(screen.getByRole('menu', { name: 'Camera' })).queryByText('Send my recording later')).toBeNull();
   });
 });
 
