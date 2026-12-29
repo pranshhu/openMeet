@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 const baseProps = {
   role: 'guest' as const,
@@ -96,15 +98,16 @@ describe('CallStage: send my recording later', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('says what it does for as long as it is on, in the same words during a take', () => {
-    const { rerender } = render(<CallStage {...baseProps} onSetSendLater={vi.fn()} />);
+  it('says what it does for as long as it is on, in the same words during a take', async () => {
+    const { container, rerender } = render(<CallStage {...baseProps} onSetSendLater={vi.fn()} />);
     expect(screen.queryByText(ROW)).toBeNull();
 
     rerender(<CallStage {...baseProps} sendLater onSetSendLater={vi.fn()} />);
-    expect(screen.getByText(ROW).closest('[role="status"]')).not.toBeNull();
+    expect(notice('toast').textContent).toBe(ROW);
 
     rerender(<CallStage {...baseProps} phase="recording" sendLater onSetSendLater={vi.fn()} />);
-    expect(screen.getByText(ROW)).toBeInTheDocument();
+    expect(notice('toast').textContent).toBe(ROW);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('cannot be ticked while a take is being saved', () => {

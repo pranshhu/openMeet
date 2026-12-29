@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
 
 // RoomView is drawn from a fixed state, as in raise-hand.test.tsx.
 const toggleScreenShare = vi.fn();
@@ -45,7 +46,7 @@ vi.mock('@/hooks/useRoom', () => ({
 describe('RoomView: slides that cannot be presented', () => {
   it('shows the reason the presenter hook resolves with', async () => {
     toggleScreenShare.mockResolvedValue('This PDF is over 100 MB.');
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'Present a photo, video or your rear camera' }));
     const menu = screen.getByRole('menu', { name: 'Present options' });
     const input = within(menu).getByText('Slides (PDF or pictures)').closest('label')!.querySelector('input')!;
@@ -53,7 +54,9 @@ describe('RoomView: slides that cannot be presented', () => {
 
     fireEvent.change(input, { target: { files } });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('This PDF is over 100 MB.');
+    const why = await screen.findByText('This PDF is over 100 MB.');
+    expect(why.closest('[data-kind]')).toHaveAttribute('data-kind', 'alert');
+    expect(await axe(container)).toHaveNoViolations();
     expect(toggleScreenShare).toHaveBeenCalledWith(files);
   });
 });

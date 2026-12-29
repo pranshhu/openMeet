@@ -7,7 +7,6 @@ import { ControlBar, type MenuState } from './ControlBar';
 import { Teleprompter } from './Teleprompter';
 import { SessionSummary } from './SessionSummary';
 import { MediaBoardPanel } from './MediaBoardPanel';
-import { HelpAsk } from './HelpAsk';
 import { PeoplePanel } from './PeoplePanel';
 import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
@@ -19,13 +18,12 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
-import { RecordingCountdown, RecordingNotice } from './RecordingNotice';
+import { useConfirm } from './ui/Dialog';
+import { CallNotices } from './CallNotices';
+import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
-import { BackupNotice } from './BackupNotice';
 import { StatusBar } from './StatusBar';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
-import { FileNotice } from './FileNotice';
-import { KnockNotice } from './KnockNotice';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
@@ -36,7 +34,7 @@ import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
-import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
+import type { MicWarning } from '@/lib/mic-watch';
 import { usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
@@ -73,6 +71,8 @@ export function CallStage({
   backupInMemory = false,
   onToggleMic,
   onToggleCam,
+  folderName,
+  onChooseFolder,
   onRecord,
   onEnd,
   onLeave,
@@ -186,7 +186,7 @@ export function CallStage({
   backupQueued?: boolean;
   /** Guest: the last take's camera backup is held in memory only, so no lobby lists it. */
   backupInMemory?: boolean;
-  // Non-fatal: shown as a banner without ending the call.
+  // Non-fatal: it does not end the call.
   recordingError: string | null;
   micWarning?: MicWarning | null;
   // Why Record is disabled, if it is. Computed by the caller so the capability
@@ -195,6 +195,9 @@ export function CallStage({
   recordUnavailableReason: string | null;
   onToggleMic: (on: boolean) => void;
   onToggleCam: (on: boolean) => void;
+  /** Host: the folder the takes are saved in. Null makes Record ask for one first; undefined asks nothing. */
+  folderName?: string | null | undefined;
+  onChooseFolder?: (() => Promise<void>) | undefined;
   onRecord: () => void;
   onEnd: () => void;
   onLeave: () => void;
@@ -603,16 +606,17 @@ export function CallStage({
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
+  const hostName = (remotePeers.find((p) => p.role === 'host')?.name ?? '').trim().split(/\s+/)[0] || null;
   // A rundown is stepped through during a take, so it is offered only where
   // one can be started: to a host who can record.
   const hasRundown = isHost && canRecord;
-  // Name tags truncate, so the one warning a host must not miss gets a line of its own.
+  // Name tags truncate, so the one warning a host must not miss gets a notice of its own.
   const unrecordable = isHost
     ? remotePeers
         .filter((p) => !p.notRecorded && capabilities[p.peerId]?.mp4 === false)
         .map((p) => p.name ?? 'A guest')
     : [];
-  // Said to everyone, on a line of its own like the warning above: name tags truncate.
+  // Said to everyone, in a notice of its own like the warning above: name tags truncate.
   const notRecordedNames = remotePeers.filter((p) => p.notRecorded).map((p) => p.name ?? 'A guest');
   // Guests the host can choose. A present-only device is listed only while it
   // is set, so a guest who was set and came back that way can be ticked again.
@@ -674,18 +678,41 @@ export function CallStage({
     role,
   });
 
-  // "Record another take" has to record. newTake only resets the refs, and
-  // startRecording reads refs and reuses the folder, so both run inside the one
-  // click: no second folder prompt, and the user activation still holds.
+  // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
-  const handleRecord = () => {
-    setRecordMenuOpen(false);
-    requestProblemNotifications();
-    onRecord();
+  const { confirm, dialog } = useConfirm();
+  // One press of Record at a time: the dialog hands the focus back to Record before the picker is up.
+  const askingRef = useRef(false);
+  const handleRecord = async () => {
+    if (askingRef.current) return;
+    askingRef.current = true;
+    try {
+      setRecordMenuOpen(false);
+      requestProblemNotifications();
+      if (folderName === null && onChooseFolder) {
+        const choose = await confirm({
+          title: 'Choose where to save this recording',
+          body: (
+            <>
+              <p>Pick a folder on this computer. openMeet uploads nothing.</p>
+              <p className="mt-6">
+                Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
+              </p>
+            </>
+          ),
+          confirmLabel: 'Choose folder',
+        });
+        if (!choose) return;
+        await onChooseFolder();
+      }
+      onRecord();
+    } finally {
+      askingRef.current = false;
+    }
   };
   const recordNextTake = () => {
     onNewTake();
-    handleRecord();
+    void handleRecord();
   };
 
   // Pause is End & save by another name: the take is closed and saved, every
@@ -800,7 +827,7 @@ export function CallStage({
                 {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in your recording folder.`}
               </span>
             ) : isHost ? (
-              // No summary means the finalize threw; the banner says why.
+              // No summary means the finalize threw; the notice says why.
               <span className="text-[#fdd663]">Saving didn’t finish.</span>
             ) : drained ? (
               <span className="text-[#81c995]">Sent to the host.</span>
@@ -832,207 +859,6 @@ export function CallStage({
         }
       />
 
-      {/* Real capture problems live up here, in the flow, so they never cover
-          the Recording pill, a name tag or the PiP. */}
-      {unrecordable.length > 0 && (
-        <p className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]">
-          {unrecordable.join(', ')} won’t be recorded — their browser can’t record MP4.
-        </p>
-      )}
-      {(notRecorded || notRecordedNames.length > 0) && (
-        <p
-          role="status"
-          className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-white/80"
-        >
-          {notRecorded &&
-            'The host has set you as not recorded — your camera, microphone, screen and chat messages are left out of the recording.'}
-          {notRecorded && notRecordedNames.length > 0 && ' '}
-          {notRecordedNames.length > 0 &&
-            `${notRecordedNames.join(', ')} ${notRecordedNames.length === 1 ? 'is' : 'are'} not being recorded.`}
-        </p>
-      )}
-      {hostMuted && (
-        <p
-          role="status"
-          className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]"
-        >
-          {phase === 'recording'
-            ? 'The host muted your microphone. Your recording has no sound until you turn it back on.'
-            : 'The host muted your microphone. Turn it back on when you want to speak.'}
-        </p>
-      )}
-      {helpAsk && phase !== 'finalizing' && (
-        <HelpAsk
-          ask={helpAsk}
-          recording={phase === 'recording'}
-          onRestart={() => onRestartConnection?.()}
-          onChoose={() => chooseDevice(helpAsk === 'camera' ? 'camera' : 'microphone')}
-          onDismiss={() => onDismissHelpAsk?.()}
-        />
-      )}
-      {!canRecord && recordUnavailableReason && phase === 'in-call' && recordBlocked && (
-        <p className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]">
-          {recordUnavailableReason}
-        </p>
-      )}
-      {backgroundNote && (
-        <div
-          role="status"
-          className="mb-1 flex max-w-[92vw] items-center gap-2 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]"
-        >
-          <span>{backgroundNote}</span>
-          <button
-            type="button"
-            onClick={dismissBackgroundNote}
-            className="rounded-full px-2 py-0.5 text-xs text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-      {batteryNote && (
-        <p
-          role="status"
-          className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]"
-        >
-          {batteryNote}
-        </p>
-      )}
-      {resumeOffer && (
-        <div role="status" aria-busy={recoveryBusy} className="mb-1 flex max-w-[92vw] flex-wrap items-center justify-center gap-x-2 gap-y-1 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]">
-          <span>Recording was interrupted. This browser still has the take.</span>
-          {resumeOffer.canResume && (
-            <button
-              type="button"
-              onClick={onResumeRecording}
-              disabled={recoveryBusy}
-              className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-xs font-medium text-white ring-1 ring-white/30 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7"
-            >
-              Resume recording
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onSaveRecording}
-            disabled={recoveryBusy}
-            className={`${guestLink} disabled:cursor-not-allowed disabled:opacity-50`}
-          >
-            Save what was recorded
-          </button>
-        </div>
-      )}
-      {takeNotice && (
-        <p role="status" className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]">
-          {takeNotice}
-        </p>
-      )}
-      {micNote && (
-        <div className="mb-1 flex max-w-[92vw] items-center gap-2 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]">
-          <span role="alert">{MIC_WARNING_TEXT[micNote]}</span>
-          <button
-            type="button"
-            aria-label="Dismiss microphone warning"
-            onClick={() => setMicDismissed((d) => [...d, micNote])}
-            className="rounded-full px-2 py-0.5 text-xs text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-      {(overloaded || lowPower) && (
-        <div
-          role="status"
-          className="mb-1 flex max-w-[92vw] flex-wrap items-center justify-center gap-x-2 gap-y-1 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]"
-        >
-          <span>
-            {!lowPower
-              ? 'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
-              : overloaded
-                ? 'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
-                : 'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'}
-          </span>
-          <button
-            type="button"
-            onClick={() => onSetLowPower?.(!lowPower)}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-xs font-medium text-white ring-1 ring-white/30 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-7"
-          >
-            {lowPower ? 'Turn off low-power mode' : 'Turn on low-power mode'}
-          </button>
-        </div>
-      )}
-      {incomingVideoOff && (
-        <div
-          role="status"
-          className="mb-1 flex max-w-[92vw] flex-wrap items-center justify-center gap-x-2 gap-y-1 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-white/80"
-        >
-          <span>Incoming video is off. You still hear everyone, and the recording is not affected.</span>
-          <button
-            type="button"
-            onClick={() => onSetIncomingVideoOff?.(false)}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-xs font-medium text-white ring-1 ring-white/30 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-7"
-          >
-            Show video
-          </button>
-        </div>
-      )}
-
-      {sendLater && sendLaterOffered && (
-        <p
-          role="status"
-          className="mb-1 max-w-[92vw] self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-white/80"
-        >
-          Your recording stays on this device during a take and goes to the host after it. Keep
-          this tab open until the host has saved it. You can turn this off between takes.
-        </p>
-      )}
-
-      <BackupNotice
-        role={role}
-        transfers={backupTransfers ?? []}
-        takeActive={isTakeActive}
-        onAccept={onAcceptBackups}
-        onDecline={onDeclineBackups}
-        onDismiss={onDismissBackup}
-        onStop={onStopBackup}
-      />
-      <FileNotice
-        role={role}
-        transfers={backupTransfers ?? []}
-        takeActive={isTakeActive}
-        onAccept={onAcceptFiles}
-        onDecline={onDeclineFiles}
-        onDismiss={onDismissBackup}
-        onStop={onStopBackup}
-      />
-      <KnockNotice role={role} waiting={roomAccess?.waiting ?? []} onAdmit={onAdmit} heard={heardKnocks} />
-
-      {/* Recording failures render HERE, inside the call, rather than switching
-          the app to an error screen. Unmounting this component would take the
-          "End & save" button with it, and that button is the only thing that
-          commits the file to disk. */}
-      {recordingError &&
-        !(
-          phase === 'done' &&
-          (recordingError === 'The other person disconnected. Press End & save to keep this recording.' ||
-            recordingError.includes('keep this recording'))
-        ) && (
-          <div
-            role="alert"
-            className="relative z-50 mx-5 mb-1 rounded-md border border-[#f28b82]/40 bg-[#f28b82]/10 px-4 py-2.5 text-sm text-[#f6aea9]"
-          >
-            {recordingError}
-          </div>
-        )}
-
-      {deviceError && (
-        <div
-          role="alert"
-          className="relative z-50 mx-5 mb-1 rounded-md border border-[#f28b82]/40 bg-[#f28b82]/10 px-4 py-2.5 text-sm text-[#f6aea9]"
-        >
-          {deviceError}
-        </div>
-      )}
-
       {/* Body: stage column (stage/summary, then the control bar) + optional
           chat. The bar lives in the stage column so it is centred under the
           stage, not under the chat column beside it. `relative` here is what
@@ -1051,33 +877,61 @@ export function CallStage({
                 className={`${toastPlace} ${chatOpen ? 'hidden sm:flex' : 'flex'}`}
               />
             )}
-            {/* The consent toast floats over the top of the stage: in the flow it
-                pushed the stage down when a take started and back up 7 s later.
-                With the teleprompter open (Record is its main moment) the top
-                band is its controls, so on desktop both toasts drop to the
-                stage's bottom centre, clear of the name tag and the PiP. */}
-            <RecordingNotice
-              recording={roomRecording}
-              host={role === 'host'}
-              notRecorded={!!notRecorded}
-              className={toastPlace}
+            {/* Before the tray, so a message that arrives as a take starts never covers the recording notice. */}
+            {popupEl}
+            <CallNotices
+              covered={chatOpen || showSummary}
+              role={role}
+              phase={phase}
+              companion={companion}
+              canRecord={canRecord}
+              recordBlocked={recordBlocked}
+              recordUnavailableReason={recordUnavailableReason}
+              roomRecording={roomRecording}
+              notRecorded={notRecorded}
+              notRecordedNames={notRecordedNames}
+              unrecordable={unrecordable}
+              hostName={hostName}
+              folderName={folderName}
+              hostMuted={hostMuted}
+              helpAsk={helpAsk}
+              onRestartConnection={onRestartConnection}
+              onChooseDevice={chooseDevice}
+              onDismissHelpAsk={onDismissHelpAsk}
+              backgroundNote={backgroundNote}
+              onDismissBackgroundNote={dismissBackgroundNote}
+              batteryNote={batteryNote}
+              resumeOffer={resumeOffer}
+              recoveryBusy={recoveryBusy}
+              onResumeRecording={onResumeRecording}
+              onSaveRecording={onSaveRecording}
+              takeNotice={takeNotice}
+              micNote={micNote}
+              onDismissMicNote={() => setMicDismissed((d) => (micNote ? [...d, micNote] : d))}
+              overloaded={overloaded}
+              lowPower={lowPower}
+              onSetLowPower={onSetLowPower}
+              incomingVideoOff={incomingVideoOff}
+              onSetIncomingVideoOff={onSetIncomingVideoOff}
+              sendLater={sendLater}
+              sendLaterOffered={sendLaterOffered}
+              recordingError={recordingError}
+              deviceError={deviceError}
+              finalizingCopy={finalizingCopy}
+              backupTransfers={backupTransfers ?? []}
+              isTakeActive={isTakeActive}
+              onAcceptBackups={onAcceptBackups}
+              onDeclineBackups={onDeclineBackups}
+              onAcceptFiles={onAcceptFiles}
+              onDeclineFiles={onDeclineFiles}
+              onDismissBackup={onDismissBackup}
+              onStopBackup={onStopBackup}
+              waiting={roomAccess?.waiting ?? []}
+              onAdmit={onAdmit}
+              heardKnocks={heardKnocks}
             />
+            {/* An open teleprompter has its controls in the top band, so on desktop the countdown goes to the bottom centre. */}
             <RecordingCountdown endsAt={countdownEndsAt} className={toastPlace} />
-            {/* Saving takes up to ~45 s while the last seconds arrive. Leave is
-                off until it finishes, so this says why and what to do. */}
-            {phase === 'finalizing' && (
-              <div aria-hidden className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${toastPlace}`}>
-                {/* rounded-3xl, not -full: a pill on one line, and a soft card
-                    rather than a squashed stadium when it wraps on a phone. */}
-                <div className="flex max-w-md items-center gap-3 rounded-3xl bg-[#3c4043] px-5 py-2.5 text-sm font-medium text-white shadow-2xl">
-                  <span
-                    aria-hidden
-                    className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white motion-reduce:animate-none"
-                  />
-                  {finalizingCopy}
-                </div>
-              </div>
-            )}
             <Stage
               companion={companion}
               local={local}
@@ -1132,7 +986,6 @@ export function CallStage({
                 {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
               </PeoplePanel>
             )}
-            {popupEl}
           </main>
 
           <ControlBar
@@ -1306,6 +1159,7 @@ export function CallStage({
           </aside>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

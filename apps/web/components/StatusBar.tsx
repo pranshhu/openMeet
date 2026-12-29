@@ -128,7 +128,7 @@ export function StatusBar({
           <span className="sr-only">{peopleCount === 1 ? ' person in the call' : ' people in the call'}</span>
         </span>
         {/* Last and there in every phase, so nothing moves when a take starts. */}
-        <Shortcuts />
+        <Shortcuts role={role} recording={phase === 'recording' || roomRecording} />
       </div>
     </div>
   );

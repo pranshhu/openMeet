@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { CallStage } from '@/components/CallStage';
 import { setSpeaker } from '@/lib/speaker';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 const baseProps = {
   role: 'host' as const,
@@ -186,10 +187,10 @@ describe('CallStage device pickers', () => {
     expect(onSwitchCamera).toHaveBeenCalledWith(expect.stringMatching(/user|environment/));
   });
 
-  it('shows an error banner when device switch fails and keeps call stage intact', async () => {
+  it('shows an alert when a device switch fails and keeps call stage intact', async () => {
     const onSwitchCamera = vi.fn().mockRejectedValue(new Error('Camera is busy'));
 
-    render(
+    const { container } = render(
       <CallStage
         {...baseProps}
         onSwitchCamera={onSwitchCamera}
@@ -206,11 +207,9 @@ describe('CallStage device pickers', () => {
     fireEvent.click(screen.getByText('Logitech 4K Pro'));
 
     await waitFor(() => {
-      const banner = screen.getByRole('alert');
-      expect(banner).toHaveTextContent('Camera is busy');
-      expect(banner.className).toMatch(/\brelative\b/);
-      expect(banner.className).toMatch(/\bz-50\b/);
+      expect(notice('alert')).toHaveTextContent('Camera is busy');
     });
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows "Switch after this take" in fallback mode during a take', async () => {

@@ -38,7 +38,7 @@ describe('cameraControls', () => {
 
     expect(cameraControls(track)).toEqual([
       { key: 'exposureMode', label: 'Auto exposure', kind: 'switch', on: true },
-      { key: 'exposureCompensation', label: 'Exposure', kind: 'range', min: -2, max: 2, step: 0.5, value: 2 },
+      { key: 'exposureCompensation', label: 'Brightness', kind: 'range', min: -2, max: 2, step: 0.5, value: 2 },
       { key: 'exposureTime', label: 'Exposure time', kind: 'range', min: 10, max: 1000, step: 9.9, value: 10 },
       { key: 'whiteBalanceMode', label: 'Auto white balance', kind: 'switch', on: false },
       { key: 'colorTemperature', label: 'Colour temperature', kind: 'range', min: 2000, max: 8000, step: 100, value: 5000 },
@@ -149,6 +149,40 @@ describe('applyCameraSetting', () => {
     const track = fakeTrack(caps);
     track.applyConstraints.mockRejectedValue(new Error('refused'));
     await expect(applyCameraSetting(track, 'zoom', 2)).rejects.toThrow('refused');
+  });
+});
+
+describe('auto focus', () => {
+  const zoom = { min: 1, max: 3, step: 1 };
+
+  it('lists an "Auto focus" switch last when the capabilities list continuous and manual, on by the setting', () => {
+    const caps = { focusMode: ['manual', 'continuous'], zoom, backgroundBlur: [false, true] };
+    expect(cameraControls(fakeTrack(caps, { focusMode: 'continuous' })).map((c) => c.key)).toEqual([
+      'backgroundBlur',
+      'zoom',
+      'focusMode',
+    ]);
+    expect(cameraControls(fakeTrack(caps, { focusMode: 'continuous' })).at(-1)).toEqual({
+      key: 'focusMode',
+      label: 'Auto focus',
+      kind: 'switch',
+      on: true,
+    });
+    expect(cameraControls(fakeTrack(caps, { focusMode: 'manual' })).at(-1)).toMatchObject({ key: 'focusMode', on: false });
+  });
+
+  it('is absent when the capabilities do not list both values', () => {
+    for (const focusMode of [undefined, ['continuous'], ['manual', 'single-shot'], 'continuous']) {
+      expect(cameraControls(fakeTrack({ focusMode, zoom })).map((c) => c.key)).toEqual(['zoom']);
+    }
+  });
+
+  it('sends continuous or manual', async () => {
+    const track = fakeTrack({ focusMode: ['manual', 'continuous'] });
+    await applyCameraSetting(track, 'focusMode', true);
+    await applyCameraSetting(track, 'focusMode', false);
+    expect(track.applyConstraints).toHaveBeenNthCalledWith(1, { advanced: [{ focusMode: 'continuous' }] });
+    expect(track.applyConstraints).toHaveBeenNthCalledWith(2, { advanced: [{ focusMode: 'manual' }] });
   });
 });
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
+import { axe } from './helpers/axe';
 
 const onMark = vi.fn();
 
@@ -131,13 +132,14 @@ describe('CallStage: a marker with a typed note', () => {
     expect(field()).toBeNull();
   });
 
-  it('is drawn under the recording notice, and leaves a phone screen with the control bar', () => {
-    render(<CallStage {...props} role="guest" roomRecording />);
+  it('is drawn under the recording notice, and leaves a phone screen with the control bar', async () => {
+    const { container } = render(<CallStage {...props} role="guest" roomRecording />);
     fireEvent.click(noteButton());
     const band = field()!.closest('form')!.parentElement!;
-    const notice = screen.getByRole('alert');
+    const notice = screen.getByText(/^Recording started\. /);
     expect(band.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(band).toHaveClass('top-3', 'flex');
+    expect(await axe(container)).toHaveNoViolations();
 
     fireEvent.click(screen.getByLabelText('Chat'));
     expect(band).toHaveClass('hidden', 'sm:flex');

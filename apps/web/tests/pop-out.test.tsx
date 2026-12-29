@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { popOut } from '@/hooks/use-pop-out';
+import { axe } from './helpers/axe';
+import { notice, notices } from './helpers/notices';
 
 // EventTargets, because a tile listens on the stream it is given.
 const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
@@ -155,7 +157,7 @@ describe('CallStage: pop out', () => {
     expect(floating).toBeNull();
     expect(made[0]!.srcObject).toBeNull();
     expect(ticked('Bob')).toBe(false);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('moves the window to the next person picked, and closes it with the call screen', async () => {
@@ -183,7 +185,7 @@ describe('CallStage: pop out', () => {
     expect(ticked('Bob')).toBe(false);
     expect(made[0]!.srcObject).toBeNull();
     expect(exit).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('is not offered on a phone, where the browser has no such window, or for a person whose picture has not arrived', () => {
@@ -228,16 +230,17 @@ describe('CallStage: pop out', () => {
 
   it('says so when the browser refuses the window, and forgets that on the next try', async () => {
     request.mockImplementationOnce(() => Promise.reject(new Error('refused')));
-    render(<CallStage {...props} />);
+    const { container } = render(<CallStage {...props} />);
     await popOutPerson('Bob');
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(await axe(container)).toHaveNoViolations();
+    expect(notice('alert')).toHaveTextContent(
       'Could not open the pop-out window. Try again once you can see them.'
     );
     expect(ticked('Bob')).toBe(false);
     expect(made[0]!.srcObject).toBeNull();
 
     await popOutPerson('Bob');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
     expect(ticked('Bob')).toBe(true);
   });
 
@@ -250,7 +253,7 @@ describe('CallStage: pop out', () => {
       await Promise.resolve();
     });
     expect(request).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('draws the tick only on the person popped out', async () => {
@@ -298,7 +301,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     );
     expect(exit).toHaveBeenCalledTimes(2);
     expect(floating).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('closes, and the items go, while incoming video is stopped', async () => {
@@ -324,11 +327,11 @@ describe('CallStage: a popped-out window without its picture', () => {
       act(() => {
         vi.advanceTimersByTime(2999);
       });
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(notices('alert')).toEqual([]);
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(screen.getByRole('alert')).toHaveTextContent(
+      expect(notice('alert')).toHaveTextContent(
         'Could not open the pop-out window. Try again once you can see them.'
       );
       expect(made[0]!.srcObject).toBeNull();
@@ -363,7 +366,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     expect(exit).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
     expect(ticked('Bob')).toBe(true);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 });
 

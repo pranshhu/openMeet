@@ -4,7 +4,8 @@ import { render, screen } from '@testing-library/react';
 import RootLayout from '@/app/layout';
 import { ANNOUNCER_IDS, announce } from '@/lib/announce';
 import { Announcer } from '@/components/Announcer';
-import { NBSP } from './helpers/announce';
+import { NBSP, laterTick } from './helpers/announce';
+import { axe } from './helpers/axe';
 
 // The layout loads its fonts through Next's compiler, which a test does not run; `then` stays unset, as vitest awaits the mock.
 vi.mock(
@@ -39,7 +40,7 @@ describe('the root layout', () => {
 });
 
 describe('Announcer', () => {
-  it('mounts two empty regions: a polite status and an assertive alert, each found by its id', () => {
+  it('mounts two empty regions: a polite status and an assertive alert, each found by its id', async () => {
     const { container } = render(<Announcer />);
     expect(ANNOUNCER_IDS).toEqual({ polite: 'om-announce-polite', assertive: 'om-announce-assertive' });
     expect(container.children).toHaveLength(2);
@@ -50,11 +51,12 @@ describe('Announcer', () => {
       expect(region).toHaveAttribute('aria-atomic', 'true');
       expect(region).toHaveClass('sr-only');
     }
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
 describe('announce', () => {
-  it('speaks through the polite region unless it is told to be assertive, each region on its own', () => {
+  it('speaks through the polite region unless it is told to be assertive, each region on its own', async () => {
     render(<Announcer />);
     announce('Wanda wants to join');
     expect(polite().textContent).toBe('Wanda wants to join');
@@ -64,25 +66,55 @@ describe('announce', () => {
     expect(assertive().textContent).toBe('Couldn’t copy');
     expect(polite().textContent).toBe('Wanda wants to join');
 
+    await laterTick();
     announce('Bo wants to join', 'polite');
     expect(polite().textContent).toBe('Bo wants to join');
   });
 
-  it('adds a no-break space to a repeat, so VoiceOver does not skip it, and only to a repeat', () => {
+  it('adds a no-break space to a repeat, so VoiceOver does not skip it, and only to a repeat', async () => {
     render(<Announcer />);
     announce('Copied');
     expect(polite().textContent).toBe('Copied');
+    await laterTick();
     announce('Copied');
     expect(polite().textContent).toBe(`Copied${NBSP}`);
+    await laterTick();
     announce('Copied');
     expect(polite().textContent).toBe('Copied');
+    await laterTick();
     announce('Copied');
     expect(polite().textContent).toBe(`Copied${NBSP}`);
+    await laterTick();
     announce('Link copied');
     expect(polite().textContent).toBe('Link copied');
   });
 
-  it('remembers the last text of each region on its own, and past the moment the region emptied', () => {
+  it('writes the first words at once, adds those of the same tick after them, and replaces them in a later tick', async () => {
+    render(<Announcer />);
+    announce('One.');
+    expect(polite().textContent).toBe('One.');
+    announce('Two.');
+    announce('Urgent.', 'assertive');
+    announce('Three.');
+    expect(polite().textContent).toBe('One. Two. Three.');
+    expect(assertive().textContent).toBe('Urgent.');
+
+    await laterTick();
+    announce('Four.');
+    expect(polite().textContent).toBe('Four.');
+  });
+
+  it('adds the no-break space when the joined words are the ones the region held before', async () => {
+    render(<Announcer />);
+    announce('One.');
+    announce('Two.');
+    await laterTick();
+    announce('One.');
+    announce('Two.');
+    expect(polite().textContent).toBe(`One. Two.${NBSP}`);
+  });
+
+  it('remembers the last text of each region on its own, and past the moment the region emptied', async () => {
     vi.useFakeTimers();
     render(<Announcer />);
     announce('Copied');
@@ -91,6 +123,7 @@ describe('announce', () => {
 
     vi.advanceTimersByTime(5000);
     expect(polite()).toBeEmptyDOMElement();
+    await laterTick();
     announce('Copied');
     expect(polite().textContent).toBe(`Copied${NBSP}`);
   });
@@ -105,11 +138,12 @@ describe('announce', () => {
     expect(polite()).toBeEmptyDOMElement();
   });
 
-  it('starts that timer again at every announcement, with one timer for each region', () => {
+  it('starts that timer again at every announcement, with one timer for each region', async () => {
     vi.useFakeTimers();
     render(<Announcer />);
     announce('one');
     vi.advanceTimersByTime(3000);
+    await laterTick();
     announce('two');
     expect(vi.getTimerCount()).toBe(1);
     announce('urgent', 'assertive');
