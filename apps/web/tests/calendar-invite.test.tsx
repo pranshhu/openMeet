@@ -40,7 +40,7 @@ describe('calendar entry', () => {
       ])
     );
     expect(lines.at(-1)).toBe(
-      "The host can record this session. If they do, your camera, microphone and chat are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts."
+      "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts."
     );
     // One octet to a character is what lets the file's lines be cut by length.
     expect(inviteText(LINK)).toMatch(/^[\n\x20-\x7e]*$/);
@@ -95,7 +95,7 @@ describe('calendar entry', () => {
     const description = lines.find((l) => l.startsWith('DESCRIPTION:'))!;
     expect(description).toContain('start time:\\nhttps://meet.example.org/r/a\\,b\\;c\\\\d/\\n');
     // The fixed text has commas of its own.
-    expect(description).toContain('your camera\\, microphone and chat');
+    expect(description).toContain('your camera\\, microphone\\, chat and any screen you share');
   });
 
   it('fills in the Google Calendar form with the same hour, link and text', () => {
