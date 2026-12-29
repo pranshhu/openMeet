@@ -823,8 +823,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   incoming video, Pop out) and Keyboard shortcuts; a producer has Teleprompter, Volume and Keyboard
   shortcuts. A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
-  `aria-checked`; the line under it is its description. Every row closes the menu and puts focus on
-  the key before it acts, except **Use in OBS**, which copies the room's address with
+  `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
+  back to the key, except **Use in OBS**, which copies the room's address with
   `?view=stage` alone, never `location.href` (a host's own address can hold the host token), and
   says in its own line whether it worked. The key's name says what waits: "More, 1 script waiting"
   with a **1**, else "More, someone is turned down" with a dot.
@@ -899,9 +899,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Reactions** (`components/ReactionMenu.tsx`, `components/ReactionBadge.tsx`,
   `lib/reactions.ts`) — a row of four in the More menu, under Raise hand (`REACTIONS` in the
   protocol: thumbs up, clap, laugh, heart). `ReactionMenu` draws the four as items of the
-  menu it sits in, which owns their keys and closes on a choice. The row is hidden below the `sm`
-  width by its own classes, and the menu's keys skip what is hidden. `useRoom().sendReaction` puts
-  the choice in `state.reactions` under `OWN_REACTION` and sends `reaction`; one that arrives is put
+  menu it sits in, which owns their keys; the caller's `onReact` closes it. The row is hidden
+  below the `sm` width by its own classes, and the menu's keys skip what is hidden.
+  `useRoom().sendReaction` puts the choice in `state.reactions` under `OWN_REACTION` and sends `reaction`; one that arrives is put
   there under its sender's peer id. `takeReaction` is the one gate for both: a code this build
   knows, one a second from one sender, the rest dropped before any state changes. `CallStage` draws
   an entry on that person's tile as `ReactionBadge` (`key` = the time it was taken), which removes
@@ -969,8 +969,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   keys, for everyone else. While it is open the page behind it is inert and A, V, C, T, M, N, Alt+R
   and Alt+S press nothing (`modalOpen()`), and **?** closes it again, from its switch only while the
   single keys are on. While another modal is open (a confirm), **?** opens nothing, so the list
-  never stacks on it. A Take starting, or a count to one (`CallStage` passes `recording`), closes
-  the list, so the count and the line that says recording started are seen and spoken. **M**
+  never stacks on it. A count starting (`counting`) closes the list, and so does a Take starting
+  (`recording`), for a list opened during the count, so the count and the line that says recording
+  started are seen and spoken. **M**
   (marker) keeps its own handler in `CallStage` and **N** (marker with a note) its own in
   `useMarkerNote`; both are only listed. **Alt+R** is carried by Record and **Alt+S** by the host's
   End & save: two chords, so the key that starts a take can never end one, each under whatever keeps
@@ -995,7 +996,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   while the single keys are off.
 - **`components/Rundown.tsx`** — the host's running order for a show. **Rundown** in the
   More menu (`hasRundown`: only for a host who can record) shows a strip between the stage and the
-  bar, where the Levels strip goes. A present-only device has no More key, so `ControlBar` draws
+  bar, where the Volume strip goes. A present-only device has no More key, so `ControlBar` draws
   **Show rundown** in the bar for a present-only host. Outside a take
   it is an editor: one segment per line (`parseRundown`, `lib/rundown.ts`), saved on every
   change to `localStorage` under `om_rundown_<slug>` and never sent. During a take it shows
@@ -1018,7 +1019,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   other person who has a camera tile. `popOut(stream, onEnd)` gives the stream to a muted
   `<video>` of its own, which is never put in the page, and asks the browser for its floating
   (Picture-in-Picture) window once the first frame has come. The person's tile is not
-  involved: it keeps playing the sound, so the chosen speaker and the Levels fader apply as
+  involved: it keeps playing the sound, so the chosen speaker and the Volume fader apply as
   before, the window survives a change of layout, and nothing that records reads either
   element. `usePopOut` holds the stream that floats; popping out someone else moves the
   window, and leaving the call screen closes it. `CallStage` hands it the streams of the
@@ -2046,14 +2047,14 @@ minute (`readingMinutes`).
 - **A looping pad cannot be stopped from the waiting room.** When everyone else leaves and
   the tab shows "Everyone else left", there is no media board on screen; the pad plays on
   until someone joins and the call is back, or until Leave.
-- **A level set in Levels is forgotten when its person reconnects, and on a reload.** It is
+- **A level set in Volume is forgotten when its person reconnects, and on a reload.** It is
   kept by `peerId` in the call screen, and the Room gives a returning connection a new id, so
   that person plays at full volume again. A fader only turns a person down from full volume,
   and the sound of a shared screen or a presented video has no fader.
 - **M does not mark a moment while a fader or a list has the keyboard.** The marker keys skip
   every `<input>` and every `<select>`, as they do the teleprompter's sliders; a list takes a
   typed letter to choose an option. The bookmark button still marks.
-- **A level meter is drawn only while Levels is open.** It shows what arrives, so it does not
+- **A level meter is drawn only while Volume is open.** It shows what arrives, so it does not
   move with the fader, and it has one colour: nothing marks a person who is clipping.
 - **A ready sound plays at the level it was made at.** A pad has no volume of its own: Chime
   and Rimshot peak at about 0.4 of full scale and Soft bed at about 0.13, mixed over the
@@ -2684,7 +2685,7 @@ minute (`readingMinutes`).
 - **A help request reaches a page still on "Connecting…" but is drawn only on the call screen.**
   The page keeps it and shows it when its call screen appears.
 - **A restart gives that person a new id.** A screen they present starts a new file, and their
-  Levels fader and the chat's **To** are forgotten, as on every reconnect.
+  Volume fader and the chat's **To** are forgotten, as on every reconnect.
 - **A page that does not know `peer-help` shows nothing.** A Worker deployed before this
   message drops it too. In both cases the host's line still reads that the person was asked.
 - **Nothing limits how often the host asks.** After **Not now** the same question can be sent
