@@ -161,7 +161,7 @@ export function RecordKeys({
                 open={menu.open}
                 onClose={menu.close}
                 label="Who is recorded"
-                className={`${MENU_PANEL} w-90 left-1/2 -translate-x-1/2`}
+                className={`${MENU_PANEL} w-90 sm:max-lg:w-80 left-1/2 -translate-x-1/2`}
               >
                 <MenuSection title="Who is recorded">
                   {choosable.map((p) => (
