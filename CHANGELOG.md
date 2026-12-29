@@ -401,11 +401,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 - When a take cannot start, nothing goes on recording. If the file for your shared screen
   could not be opened, the page said so, but your camera and microphone went on being
-  written to your folder, with no REC mark and no button to stop them. Everything the start
-  opened is now closed, the page says why, and the next press of Record starts take 1. The
-  lobby does not offer such a take for recovery.
+  written to your folder, with no REC mark and no button to stop them. The page now says why
+  at once and closes everything the start opened, and the failed start uses up no take number.
+  The lobby does not offer such a take for recovery. If the room had closed this tab for good
+  in the meantime, the tab also turns off your camera, microphone and screen share.
 - When your shared screen cannot be saved during a running take, the page says so and how to
-  try again. It told you to press Record and choose a folder, which cannot be done during a take.
+  try again. It told you to press Record and choose a folder, which cannot be done during a
+  take. The message goes once you present again and that share is being saved.
+- After you left a call while the file for your shared screen was still opening, the page
+  could go back to showing a recording. It now stays on "You left the call".
 - A guest whose recording could not be sent is told the reason. Some reasons were shown as
   "That folder is not there any more. Press Record and choose a folder.", and a guest has no
   folder and no Record button. A host whose folder is refused by **Resume recording** or
@@ -416,9 +420,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   words in the title of a hidden tab, and the room's lock, waiting room and passcode controls
   stayed there and did nothing. They now go at once, and the take can still be saved.
 - A guest is told "You can delete it from this device in the lobby." only when the host has
-  saved every backup of this visit. The page said it after the first file that arrived, also
-  when another one had failed, was only in memory, or was one more than the eight that can
-  be sent at a time.
+  saved every backup of this visit. The page waited until nothing was offered or on its way,
+  but took no notice of a backup that had failed, was only in memory, or was one more than the
+  eight that can be sent at a time, nor of a shared screen that had not all reached the host.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until

@@ -1232,7 +1232,11 @@ guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
 the host." in place of the advice to rejoin. `state.backupUnsent` turns true, until the page is
 left, when a take that did not all arrive has a backup that was not offered: one kept in memory
-only, a ninth one, or all of them when the take ended another way.
+only, a ninth one, or all of them when the take ended another way. A shared screen counts by itself,
+whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
+it stops until its sender has drained and told the host so on an open channel, and a stretch left there
+that is not among the offered files turns `backupUnsent` true. `drained` speaks of the camera and
+the WAV master only.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -1255,9 +1259,17 @@ again; a full disk or a codec error keeps them. A take that cannot start gives i
 number back and leaves nothing running: `undoHostStart` stops every recorder it started, closes
 every file it opened and removes its crash copy and its spare copies, by the names its own handles
 hold, never by a search. `startHostRecording` calls it for a failure of its own and `startRecording`
-for one after it, such as a shared screen whose file cannot be opened. No step of it can fail the
-page or replace the reason shown. A share that starts during a running take and cannot be saved
-stops nothing: the page says so (`SCREEN_NOT_SAVED`) and the folder is kept. The two sentences
+for one after it, such as a shared screen whose file cannot be opened. The reason is shown and the
+folder forgotten before the undo, which can wait seconds for a recorder (`onFail` tells it for
+`startHostRecording`, whose rejection comes after the undo); Record takes no press until the undo is
+over. No step of it can fail the page or replace that reason, and nothing the failed start's recorders,
+files and spare copies report later is shown or counts against the next take. A page the room has closed
+for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
+`closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
+`filesClosed`: a guest's screen file that finishes opening after that is closed and removed. `ending`
+is no such sign, because a take that is being saved still waits for its guests. A share that starts
+during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
+later share of that take records, and the folder is kept. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only
 `startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a

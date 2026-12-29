@@ -230,7 +230,7 @@ describe('a host presents with nobody else in the room', () => {
     expect(vi.mocked(startScreenRecording).mock.calls[0]![1]).toBe(screenStream);
   });
 
-  // Nothing of it is kept, and the next one has files of its own: a take's id is new each time.
+  // The next one still has files of its own: a take's id is new each time.
   it('gives back the number of a take whose screen file could not be opened', async () => {
     const { result } = await joinAs('host', []);
     await act(async () => {
