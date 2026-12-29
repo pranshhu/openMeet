@@ -3,6 +3,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { BackupNotice } from '@/components/BackupNotice';
 import { formatBytes } from '@/lib/sync-report';
 import type { BackupTransfer } from '@/hooks/backup-return';
+import { notice, notices } from './helpers/notices';
+import { axe } from './helpers/axe';
 
 const BACKUP = 'backup_asha_camera_20231114T221320000Z.mp4';
 const BACKUP_2 = 'backup_bo_camera_20231114T221421000Z.mp4';
@@ -98,7 +100,7 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'active', percent: 0 }),
       ],
     });
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Receiving 2 backup files — 20%. Keep this tab open.Stop'
     );
   });
@@ -110,7 +112,7 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'active', percent: 0, size: 1_000_000_000 }),
       ],
     });
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Receiving 2 backup files — 37%. Keep this tab open.Stop'
     );
   });
@@ -122,9 +124,8 @@ describe('BackupNotice', () => {
         item({ id: BACKUP_2, status: 'active', percent: 50, from: 'Bo' }),
       ],
     });
-    const rows = screen.getAllByRole('status').map((row) => row.textContent);
-    expect(rows).toContain('Receiving 1 backup file — 50%. Keep this tab open.Stop');
-    expect(rows).toContain('A backup stopped at 40%. It continues when Asha reconnects.Dismiss');
+    expect(notice('toast').textContent).toBe('Receiving 1 backup file — 50%. Keep this tab open.Stop');
+    expect(notice('warn').textContent).toBe('A backup stopped at 40%. It continues when Asha reconnects.Dismiss');
   });
 
   it('a stalled transfer keeps its line and its Dismiss while another transfer is moving', () => {
@@ -157,7 +158,7 @@ describe('BackupNotice', () => {
     expect(onStop).toHaveBeenCalledWith(BACKUP_2);
     // The row waits for the engine's verdict: stopping here would take the
     // failed row and its own way out with it.
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Receiving 2 backup files — 25%. Keep this tab open.Stop'
     );
   });
@@ -187,7 +188,7 @@ describe('BackupNotice', () => {
       const stopButton = screen.getByRole('button', { name: 'Stop' });
       expect(() => fireEvent.click(stopButton)).not.toThrow();
       expect(onError).not.toHaveBeenCalled();
-      expect(screen.getByRole('status').textContent).toBe(
+      expect(notice('toast').textContent).toBe(
         'Receiving 1 backup file — 40%. Keep this tab open.Stop'
       );
     } finally {
@@ -226,7 +227,7 @@ describe('BackupNotice', () => {
     const transfer = item({ status: 'stalled', percent: 30 });
     const { container } = show({ transfers: [transfer] });
 
-    expect(screen.getByRole('status').textContent).toContain(
+    expect(notice('warn').textContent).toContain(
       'A backup stopped at 30%. It continues when Asha reconnects.'
     );
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -267,7 +268,7 @@ describe('BackupNotice', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).not.toHaveBeenCalled();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(notices()).toEqual([]);
   });
 
   it('leaves a guest’s failed transfer to this screen', () => {
@@ -276,7 +277,7 @@ describe('BackupNotice', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices()).toEqual([]);
   });
 
   it('gives a receiving row no dismiss button', () => {
@@ -289,9 +290,9 @@ describe('BackupNotice', () => {
     const view = show({ transfers: [saved] });
 
     const line = '1 backup file saved to your recording folder and verified.';
-    expect(screen.getByRole('status').textContent).toContain(line);
+    expect(notice('toast').textContent).toContain(line);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(notices()).toEqual([]);
 
     view.rerender(
       <BackupNotice
@@ -300,13 +301,13 @@ describe('BackupNotice', () => {
         takeActive={false}
       />
     );
-    expect(screen.getByRole('status').textContent).toContain(line);
+    expect(notice('toast').textContent).toContain(line);
   });
 
   it('drops a saved line when a newer offer arrives, so it is not read as part of it', () => {
     const saved = item({ id: 'saved', status: 'saved', percent: 100 });
     const view = show({ transfers: [saved] });
-    expect(screen.getByRole('status').textContent).toContain('1 backup file saved');
+    expect(notice('toast').textContent).toContain('1 backup file saved');
 
     view.rerender(
       <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} />
@@ -318,16 +319,16 @@ describe('BackupNotice', () => {
   it('drops a guest’s saved line when the next take starts', () => {
     const saved = item({ status: 'saved', percent: 100 });
     const view = show({ role: 'guest', transfers: [saved] });
-    expect(screen.getByRole('status').textContent).toContain('The host saved your backup');
+    expect(notice('toast').textContent).toContain('The host saved your backup');
 
     view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} />);
     view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} />);
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(notices()).toEqual([]);
   });
 
   it('reports a failed arrival, and a full disk in its own words', () => {
     const view = show({ transfers: [item({ status: 'failed', percent: 10 })] });
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       '1 backup file from Asha didn’t arrive intact. Ask them to send it again.'
     );
 
@@ -338,7 +339,7 @@ describe('BackupNotice', () => {
         takeActive={false}
       />
     );
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       'Your disk is full, so a backup wasn’t saved. Free up space, then ask Asha to send it again.'
     );
   });
@@ -359,7 +360,7 @@ describe('BackupNotice', () => {
         takeActive={false}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Sending your backup to the host — 60%. Keep this tab open.'
     );
 
@@ -371,7 +372,7 @@ describe('BackupNotice', () => {
     view.rerender(
       <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} />
     );
-    expect(screen.getByRole('status').textContent).toContain(
+    expect(notice('warn').textContent).toContain(
       'Lost the connection to the host at 15%. Sending continues when it’s back.'
     );
 
@@ -387,7 +388,7 @@ describe('BackupNotice', () => {
     view.rerender(
       <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} />
     );
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
     );
   });
@@ -410,7 +411,7 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'active', percent: 60 }),
       ],
     });
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Sending your backup to the host — 60%. Keep this tab open.'
     );
 
@@ -424,7 +425,7 @@ describe('BackupNotice', () => {
         takeActive={false}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Waiting for the host to accept your backup (1 file, 1.5 GB). Keep this tab open.'
     );
   });
@@ -436,23 +437,33 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'failed', percent: 10, diskFull: true }),
       ],
     });
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       'Your disk is full, so a backup wasn’t saved. Free up space, then ask Asha to send it again.'
     );
   });
 
-  it('makes every button a plain button', () => {
+  it('pins a failure as an alert, asks with an offer, warns of a stall, and tells the rest as toasts', async () => {
     const { container } = show({
-      transfers: [item({ id: 'failed', status: 'failed' }), item({ id: 'offered' })],
+      transfers: [
+        item({ id: 'failed', status: 'failed' }),
+        item({ id: 'offered' }),
+        item({ id: 'active', status: 'active', percent: 40 }),
+        item({ id: 'stalled', status: 'stalled', percent: 10 }),
+        item({ id: 'saved', status: 'saved', percent: 100 }),
+      ],
     });
-    const buttons = Array.from(container.querySelectorAll('button'));
-    expect(buttons.length).toBe(3);
-    for (const button of buttons) expect(button.getAttribute('type')).toBe('button');
+    expect(notices().map((n) => n.dataset.kind)).toEqual(['alert', 'offer', 'toast', 'warn', 'toast']);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Dismiss', 'Save to folder', 'Not now', 'Stop', 'Dismiss', 'Dismiss']);
+    for (const button of buttons) expect(button).toHaveAttribute('type', 'button');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('keeps a failure alert up while a take records', () => {
     show({ transfers: [item({ status: 'failed', percent: 10 })], takeActive: true });
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       '1 backup file from Asha didn’t arrive intact. Ask them to send it again.'
     );
   });
@@ -470,14 +481,14 @@ describe('BackupNotice', () => {
         takeActive={false}
       />
     );
-    expect(screen.getByRole('status').textContent).toContain(
+    expect(notice('warn').textContent).toContain(
       'A backup stopped at 30%. It continues when A guest reconnects.'
     );
   });
 
   it('tells a guest the host said no, in words that stay true', () => {
     show({ role: 'guest', transfers: [item({ status: 'failed', percent: 10 })] });
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
     );
     expect(screen.queryByText(/The host didn’t get your backup/)).toBeNull();
@@ -485,7 +496,7 @@ describe('BackupNotice', () => {
 
   it('tells a tab with no role yet that the backup was not saved', () => {
     show({ role: null, transfers: [item({ status: 'failed', percent: 10 })] });
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
     );
   });
@@ -497,7 +508,7 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'saved', percent: 100 }),
       ],
     });
-    expect(screen.getAllByRole('status').map((row) => row.textContent)).toEqual([
+    expect(notices().map((row) => row.textContent)).toEqual([
       'Receiving 1 backup file — 40%. Keep this tab open.Stop',
       '1 backup file saved to your recording folder and verified.Dismiss',
     ]);
@@ -510,7 +521,7 @@ describe('BackupNotice', () => {
         item({ id: BACKUP_2, status: 'saved', percent: 100, from: 'Bo' }),
       ],
     });
-    expect(screen.getAllByRole('status').map((row) => row.textContent)).toEqual([
+    expect(notices().map((row) => row.textContent)).toEqual([
       'A backup stopped at 40%. It continues when Asha reconnects.Dismiss',
       '1 backup file saved to your recording folder and verified.Dismiss',
     ]);
@@ -524,7 +535,7 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'saved', percent: 100 }),
       ],
     });
-    expect(screen.getAllByRole('status').map((row) => row.textContent)).toEqual([
+    expect(notices().map((row) => row.textContent)).toEqual([
       'Sending your backup to the host — 60%. Keep this tab open.',
     ]);
   });

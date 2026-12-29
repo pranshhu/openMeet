@@ -2,7 +2,9 @@ import { Profiler } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, remoteMsg, takeSummary, doneProps } from './helpers/call-stage';
+import { baseProps, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
+import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 describe('CallStage layout', () => {
   it("puts the guest's recording hint above the stage, not over it", () => {
@@ -42,11 +44,11 @@ describe('CallStage layout', () => {
 describe('CallStage recording-capability labels', () => {
   // A take with no crash copy has to say so while it runs; one that has a copy,
   // or a call that is not recording, must stay quiet.
-  it('tells the host when the running take has no crash copy', () => {
-    render(<CallStage {...baseProps} phase="recording" unprotectedRecording />);
+  it('tells the host when the running take has no crash copy', async () => {
+    const { container } = render(<CallStage {...baseProps} phase="recording" unprotectedRecording />);
     const line = within(screen.getByTestId('status-bar')).getByRole('status');
     expect(line).toHaveTextContent('This take isn’t protected if the browser crashes.');
-    expect(line.className).toMatch(/text-\[#fdd663\]/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows no crash-copy line for a protected take or outside a take', () => {
@@ -208,62 +210,6 @@ describe('CallStage initial device state from stream', () => {
   });
 });
 
-describe('CallStage chat preview pop-up and title updates', () => {
-  it('prefixes document.title with the unread count while hidden and loses it when visible', () => {
-    document.title = 'openMeet';
-    const originalHidden = document.hidden;
-    try {
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      const { rerender } = render(<CallStage {...baseProps} />);
-      rerender(<CallStage {...baseProps} messages={[remoteMsg('One'), remoteMsg('Two')]} />);
-
-      expect(document.title).toBe('(2) openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-
-      expect(document.title).toBe('openMeet');
-    } finally {
-      Object.defineProperty(document, 'hidden', { value: originalHidden, writable: true, configurable: true });
-      document.title = 'openMeet';
-    }
-  });
-
-  it('prefixes document.title with ● REC while hidden during a take, including unread count', () => {
-    document.title = 'openMeet';
-    const originalHidden = document.hidden;
-    try {
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      const { rerender, unmount } = render(<CallStage {...baseProps} phase="recording" />);
-
-      expect(document.title).toBe('● REC openMeet');
-
-      rerender(
-        <CallStage
-          {...baseProps}
-          phase="recording"
-          messages={[remoteMsg('One'), remoteMsg('Two'), remoteMsg('Three')]}
-        />
-      );
-      expect(document.title).toBe('● REC (3) openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(document.title).toBe('openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(document.title).toBe('● REC (3) openMeet');
-
-      unmount();
-      expect(document.title).toBe('openMeet');
-    } finally {
-      Object.defineProperty(document, 'hidden', { value: originalHidden, writable: true, configurable: true });
-      document.title = 'openMeet';
-    }
-  });
-});
-
 describe('CallStage after a take', () => {
   // A finalize that threw used to hold 'finalizing' for good, with Leave off.
   // Without a summary the host's line said "Saved — 0 files".
@@ -282,7 +228,7 @@ describe('CallStage after a take', () => {
     expect(bar).toHaveTextContent('Saving didn’t finish.');
     expect(bar).not.toHaveTextContent(/Saved/);
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(/disk full/);
+    expect(notice('alert')).toHaveTextContent(/disk full/);
     const leave = screen.getByRole('button', { name: 'Leave call' });
     expect(leave).toBeEnabled();
     fireEvent.click(leave);
@@ -308,15 +254,17 @@ describe('CallStage after a take', () => {
     expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved with warnings — 2 files in your recording folder.');
   });
 
-  it.each(['host', 'guest'] as const)('shows the %s how long the take has been running', (role) => {
+  it.each(['host', 'guest'] as const)('shows the %s how long the take has been running', async (role) => {
     vi.useFakeTimers();
     try {
-      render(<CallStage {...baseProps} role={role} phase="recording" />);
-      expect(screen.getByRole('timer')).toHaveTextContent('0:00');
+      const { container } = render(<CallStage {...baseProps} role={role} phase="recording" />);
+      expect(screen.getByRole('timer')).toHaveTextContent(/^00:00:00$/);
       act(() => {
         vi.advanceTimersByTime(65_000);
       });
-      expect(screen.getByRole('timer')).toHaveTextContent('1:05');
+      expect(screen.getByRole('timer')).toHaveTextContent(/^00:01:05$/);
+      vi.useRealTimers();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       vi.useRealTimers();
     }
@@ -363,10 +311,9 @@ describe('CallStage track panel', () => {
     expect(screen.getByTestId('track-health')).toBeTruthy();
   });
 
-  // The panel is positioned against the status bar and paints over the
-  // in-flow notices, so a banner only wins the stack by its own positioning.
-  it('keeps an alert banner above an open track panel', () => {
-    render(
+  // The panel hangs from the status bar over the stage, so an alert wins only by its own layer.
+  it('keeps an alert above an open track panel', async () => {
+    const { container } = render(
       <CallStage
         {...baseProps}
         phase="recording"
@@ -374,10 +321,9 @@ describe('CallStage track panel', () => {
         readTrackHealth={read}
       />
     );
-    const banner = screen.getByRole('alert');
-    expect(banner).toHaveTextContent('The disk is full. Press End & save.');
-    expect(banner.className).toMatch(/\brelative\b/);
-    expect(banner.className).toMatch(/\bz-50\b/);
+    expect(notice('alert')).toHaveTextContent('The disk is full. Press End & save.');
+    expect(notice('alert').className).toMatch(/\bz-50\b/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('leaves the track panel unmounted while the room records and this browser does not', () => {
@@ -409,5 +355,103 @@ describe('CallStage track panel', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('CallStage status bar: the recording badge', () => {
+  const bar = () => within(screen.getByTestId('status-bar'));
+  const guest = {
+    ...baseProps,
+    role: 'guest' as const,
+    canRecord: false,
+    recordUnavailableReason: 'The host starts the recording — you’ll be captured automatically.',
+  };
+  const anyBadge = /Ready to record|record this call|records this call|\bREC\b/;
+
+  it('tells a host who can record that the call is ready to record', async () => {
+    const { container } = render(<CallStage {...baseProps} />);
+    expect(bar().getByText('Ready to record')).toBeInTheDocument();
+    expect(bar().queryByText('REC')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows the host’s take running: REC, the clock and the take number', async () => {
+    const { container } = render(<CallStage {...baseProps} phase="recording" roomRecording take={2} />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().getByRole('timer')).toHaveTextContent(/^00:00:00$/);
+    expect(bar().getByText('Take 2')).toBeInTheDocument();
+    expect(bar().queryByText('Ready to record')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('tells a guest the host may record until a take has run, and that the host records from then on', async () => {
+    const { container, rerender } = render(<CallStage {...guest} />);
+    expect(bar().getByText('The host may record this call')).toBeInTheDocument();
+    // The guest keeps the line that says how the recording starts.
+    expect(bar().getByText(guest.recordUnavailableReason)).toBeInTheDocument();
+    rerender(<CallStage {...guest} afterTake />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+    expect(bar().queryByText('The host may record this call')).toBeNull();
+    rerender(<CallStage {...guest} phase="done" afterTake />);
+    expect(bar().getByText('The host records this call')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows a guest the take running with the clock and no take number', async () => {
+    const { container } = render(<CallStage {...guest} phase="recording" roomRecording take={0} afterTake />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().getByRole('timer')).toBeInTheDocument();
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Take|record this call|records this call/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows the take running to a guest whose own browser does not record, without a clock', () => {
+    render(<CallStage {...guest} roomRecording />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().queryByRole('timer')).toBeNull();
+  });
+
+  it('gives a Present-only device the guest’s words, a host’s second device too', async () => {
+    const { container } = render(<CallStage {...baseProps} companion />);
+    expect(bar().getByText('The host may record this call')).toBeInTheDocument();
+    expect(bar().queryByText('Ready to record')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['a producer', { role: 'producer' as const, canRecord: false, recordUnavailableReason: 'You’re a producer — you are watching and are not recorded.' }],
+    ['a host who cannot record', { canRecord: false, recordBlocked: true, recordUnavailableReason: 'This browser can’t record MP4.' }],
+    ['a host while the take saves', { phase: 'finalizing' as const }],
+    ['a host after the take', { phase: 'done' as const, summary: takeSummary }],
+    ['a guest while the take saves', { ...guest, phase: 'finalizing' as const }],
+  ])('draws no badge for %s', async (_who, props) => {
+    const { container } = render(<CallStage {...baseProps} {...props} />);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(anyBadge);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('counts you and everyone else, but not a Present-only device', async () => {
+    const cam = { peerId: 'p-cam', name: 'Bob', stream: null, role: 'guest' as const, companion: true };
+    const { container, rerender } = render(<CallStage {...baseProps} />);
+    expect(bar().getByText(/in the call$/).parentElement).toHaveTextContent(/^1 person in the call$/);
+    rerender(<CallStage {...baseProps} remotePeers={[bobPeer, cam, patPeer]} />);
+    expect(bar().getByText(/in the call$/).parentElement).toHaveTextContent(/^3 people in the call$/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('says the saving copy, the script offer and the raised hands from the bar, out of sight', async () => {
+    const raised = { ...bobPeer, presence: { micOn: true, camOn: true, screenSharing: false, handRaised: true } };
+    const { container } = render(
+      <CallStage {...guest} phase="finalizing" incomingScript="Hello" remotePeers={[raised]} />
+    );
+    for (const said of [
+      'Sending your last few seconds to the host. Keep this tab open.',
+      'The host sent a script. Use it or ignore it in the teleprompter.',
+      'Hand raised: Bob',
+    ]) {
+      expect(bar().getByText(said)).toHaveClass('sr-only');
+    }
+    expect(screen.getByTestId('status-bar')).toHaveAttribute('aria-live', 'polite');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

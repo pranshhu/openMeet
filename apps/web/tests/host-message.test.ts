@@ -1,0 +1,25 @@
+import { describe, it, expect } from 'vitest';
+import { hostMessage } from '@/lib/host-message';
+
+const link = 'https://openmeet.example/r/abc-defg-hij/';
+
+describe('hostMessage', () => {
+  it('door: asks the host to let this person in, by name and room link', () => {
+    expect(hostMessage('door', 'Bo', link)).toBe(
+      'Hi, I’m Bo at the door of https://openmeet.example/r/abc-defg-hij/. Could you let me in?'
+    );
+  });
+
+  it('locked-out: asks the host to send the passcode again, by name and room link', () => {
+    expect(hostMessage('locked-out', 'Bo', link)).toBe(
+      'Hi, I’m Bo. I typed the passcode for https://openmeet.example/r/abc-defg-hij/ wrong too many times. Could you send it to me again?'
+    );
+  });
+
+  it('holds the name and the link as given, nothing else', () => {
+    const text = hostMessage('door', 'Ana María', 'http://localhost:3000/r/my-show/');
+    expect(text).toContain('Ana María');
+    expect(text).toContain('http://localhost:3000/r/my-show/');
+    expect(text).not.toMatch(/passcode/i);
+  });
+});

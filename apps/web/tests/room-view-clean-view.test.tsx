@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
 
 /**
  * A room link with `?view=` shows one person's camera and sound on a black
@@ -228,23 +229,27 @@ describe('the lines', () => {
     expect(container.querySelector('video')).toBeNull();
   });
 
-  it('asks for the passcode and sends it', () => {
+  it('asks for the passcode and sends it, on the dark theme its field is drawn in', async () => {
     state.door = 'passcode';
     const sendPasscode = vi.fn();
     hook.sendPasscode = sendPasscode;
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByText('This room needs a passcode')).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass('theme-dark', 'bg-black', 'fixed', 'inset-0');
+    expect(await axe(container)).toHaveNoViolations();
     fireEvent.change(screen.getByLabelText('Passcode'), { target: { value: 'hunter2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join' }));
     expect(sendPasscode).toHaveBeenCalledWith('hunter2');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('says a passcode was wrong', () => {
+  it('says a passcode was wrong', async () => {
     state.door = 'wrong-passcode';
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('That passcode isn’t right.');
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('That passcode didn’t work. Try again.');
+    expect(screen.getByLabelText('Passcode')).toHaveAttribute('aria-invalid', 'true');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('draws a name as text, never as markup', () => {

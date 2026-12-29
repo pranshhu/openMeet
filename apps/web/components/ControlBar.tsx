@@ -1,0 +1,117 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
+import type { PresentedSlides } from '@/lib/slides';
+import { LevelsPanel } from './LevelsPanel';
+import { CameraSettings } from './CameraSettings';
+import { SlideControls } from './SlideControls';
+import { Rundown } from './Rundown';
+import { ControlButton } from './ControlButton';
+import { toolbarKeyDown } from './ui/Menu';
+import { DeviceKeys, type DeviceKeysProps } from './bar/DeviceKeys';
+import { PanelKeys, type PanelKeysProps } from './bar/PanelKeys';
+import { MoreMenu, type MoreMenuProps } from './bar/MoreMenu';
+import { RecordKeys, type RecordKeysProps } from './bar/RecordKeys';
+
+export interface MenuState {
+  open: boolean;
+  toggle(): void;
+  close(): void;
+}
+
+export interface BarStrips {
+  levels: { peers: RemotePeer[]; volumes: ReadonlyMap<string, number>; onVolume(peerId: string, volume: number): void } | null;
+  cameraSettings: { track: MediaStreamTrack; key: string | undefined; onClose(): void } | null;
+  slides: PresentedSlides | null;
+  rundown: { slug: string; open: boolean; recording: boolean; onMark(label: string): void } | null;
+}
+
+export interface LeaveKeyProps {
+  phase: CallPhase;
+  onLeave(): void;
+}
+
+function LeaveKey({ phase, onLeave }: LeaveKeyProps) {
+  // Leaving mid-save started a second finalize and tore down the
+  // connections the guests' last seconds were still arriving on.
+  return (
+    <ControlButton
+      icon="call_end"
+      label={phase === 'finalizing' ? 'Leave call (available when saving finishes)' : 'Leave call'}
+      variant="danger"
+      wide
+      disabled={phase === 'finalizing'}
+      onClick={onLeave}
+    />
+  );
+}
+
+export function ControlBar({
+  covered,
+  strips,
+  devices,
+  panels,
+  more,
+  record,
+  leave,
+}: {
+  covered: boolean;
+  strips: BarStrips;
+  devices: DeviceKeysProps;
+  panels: PanelKeysProps;
+  more: MoreMenuProps;
+  record: RecordKeysProps;
+  leave: LeaveKeyProps;
+}): ReactNode {
+  // Control bar: in the flow below the stage, never over it, so the
+  // stage ends where the bar begins at every width and however many
+  // rows the bar wraps to. Hidden on mobile while chat or the summary
+  // covers the stage.
+  return (
+    <div
+      className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
+    >
+      {/* In the flow above the bar, so it covers no face and no other
+          panel, and it hides with the bar while chat covers a phone. */}
+      {strips.levels && (
+        <LevelsPanel peers={strips.levels.peers} volumes={strips.levels.volumes} onVolume={strips.levels.onVolume} />
+      )}
+      {strips.cameraSettings && (
+        <CameraSettings
+          key={strips.cameraSettings.key}
+          track={strips.cameraSettings.track}
+          onClose={strips.cameraSettings.onClose}
+        />
+      )}
+      {strips.slides && <SlideControls key={strips.slides.stream.id} slides={strips.slides} />}
+      {/* Mounted while hidden too: its place in the show must survive
+          hiding the strip in the middle of a take. */}
+      {strips.rundown && (
+        <Rundown
+          slug={strips.rundown.slug}
+          open={strips.rundown.open}
+          recording={strips.rundown.recording}
+          onMark={strips.rundown.onMark}
+        />
+      )}
+      {/* Below 384 px the gaps, the side padding and the buttons give up a few
+          pixels: with a take running a recorded guest has nine buttons and
+          Leave, and at 360 px they fill two rows only at this spacing. At the
+          wider one Leave drops to a third row. */}
+      <div
+        role="toolbar"
+        aria-label="Call controls"
+        // SlideControls owns the arrows while a deck is shown.
+        onKeyDown={strips.slides ? undefined : toolbarKeyDown}
+        className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] bg-[#2a2b2e]/80 px-1 py-2 shadow-2xl ring-1 ring-white/5 backdrop-blur min-[384px]:gap-2 min-[384px]:px-3 sm:gap-3"
+      >
+        <DeviceKeys {...devices} />
+        <PanelKeys {...panels} />
+        <MoreMenu {...more} />
+        <RecordKeys {...record} />
+        <LeaveKey {...leave} />
+      </div>
+    </div>
+  );
+}

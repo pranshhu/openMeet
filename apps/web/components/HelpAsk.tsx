@@ -1,9 +1,7 @@
 'use client';
 
 import type { HelpAsk as Ask } from '@openmeet/protocol';
-
-const button =
-  'min-h-11 rounded-full px-3 text-xs font-medium text-white ring-1 ring-white/30 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-8';
+import { Notice } from './ui/Notice';
 
 /**
  * The host's request to this person, asked on their own screen. It takes no
@@ -29,26 +27,18 @@ export function HelpAsk({
   onDismiss: () => void;
 }) {
   const device = ask === 'microphone' || ask === 'camera' ? ask : null;
+  const sentence = device
+    ? `The host asks you to switch ${device}.`
+    : `The host asks you to restart your connection. The call drops for a few seconds.${recording ? ' Your recording goes on.' : ''}`;
   return (
-    <div
-      role="status"
-      data-picker-container
-      className="mb-1 flex max-w-[92vw] flex-wrap items-center justify-center gap-2 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs text-[#fdd663]"
-    >
-      {device ? (
-        <span>{`The host asks you to switch ${device}.`}</span>
-      ) : (
-        <span>
-          The host asks you to restart your connection. The call drops for a few seconds.
-          {recording && ' Your recording goes on.'}
-        </span>
-      )}
-      <button type="button" onClick={device ? onChoose : onRestart} className={button}>
-        {device ? `Choose ${device}` : 'Restart'}
-      </button>
-      <button type="button" onClick={onDismiss} className={button}>
-        Not now
-      </button>
-    </div>
+    <Notice
+      kind="warn"
+      pickerContainer
+      title={sentence}
+      actions={[
+        { label: device ? `Choose ${device}` : 'Restart', onClick: device ? onChoose : onRestart },
+        { label: 'Not now', onClick: onDismiss },
+      ]}
+    />
   );
 }

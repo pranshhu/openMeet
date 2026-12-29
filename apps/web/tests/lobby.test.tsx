@@ -16,6 +16,7 @@ import { formatBytes } from '@/lib/sync-report';
 import { chooseTitle, titleField } from '@/lib/name-tag';
 import type { TakeJournal } from '@/lib/take-journal';
 import type { FsDirectoryHandle } from '@/lib/fs-writer';
+import { axe } from './helpers/axe';
 
 const JOURNAL_A = 'openmeet-take-1759824000000-xyz-abcd-pqr';
 const JOURNAL_B = 'openmeet-take-1759800000000-klm-nopq-rst';
@@ -104,6 +105,17 @@ describe('Lobby', () => {
       },
       ...extra,
     });
+  /** The lobby's question, open: its alertdialog by title, with Cancel focused. */
+  async function asked(title: string) {
+    const dialog = await screen.findByRole('alertdialog', { name: title });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    return dialog;
+  }
+  const answer = (dialog: HTMLElement, button: string) =>
+    fireEvent.click(within(dialog).getByRole('button', { name: button }));
+  const DELETE_BACKUP = 'Delete this backup?';
+  const DELETE_UNSAVED = 'Delete this unsaved recording?';
+  const TAKEOVER = 'Another tab in this browser is recording this room.';
   // What a 1080p camera would be recorded at in this tab.
   const recorderBps = () =>
     cameraVideoBps({ getSettings: () => ({ height: 1080 }) } as unknown as MediaStreamTrack);
@@ -300,8 +312,7 @@ describe('Lobby', () => {
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
 
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
     // Row should be displayed
     const expectedTime = new Date(fakeFile.lastModified).toLocaleString();
@@ -314,9 +325,13 @@ describe('Lobby', () => {
     expect(downloadLink).toHaveAttribute('href', 'blob:http://localhost/test-backup');
     expect(downloadLink).toHaveAttribute('download', 'openmeet-backup.mp4');
 
-    // Delete button removes the row and calls deleteBackup
+    // Delete asks first, then removes the row and calls deleteBackup
     const deleteBtn = screen.getByRole('button', { name: /delete/i });
     fireEvent.click(deleteBtn);
+    const question = await asked(DELETE_BACKUP);
+    expect(question).toHaveTextContent('It can’t be recovered.');
+    expect(await axe(container)).toHaveNoViolations();
+    answer(question, 'Delete');
 
     await waitFor(() => {
       expect(deleteBackupSpy).toHaveBeenCalledWith('openmeet-backup.mp4');
@@ -328,7 +343,6 @@ describe('Lobby', () => {
 
     findBackupsSpy.mockRestore();
     deleteBackupSpy.mockRestore();
-    confirm.mockRestore();
   });
 
   it('shows a backup’s size the way the in-call notices do', async () => {
@@ -364,8 +378,7 @@ describe('Lobby', () => {
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
 
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
     const expectedTime = new Date(fakeFile.lastModified).toLocaleString();
     await waitFor(() => {
@@ -378,6 +391,9 @@ describe('Lobby', () => {
 
     const deleteBtn = screen.getByRole('button', { name: /delete screen backup/i });
     fireEvent.click(deleteBtn);
+    const question = await asked(DELETE_BACKUP);
+    expect(await axe(container)).toHaveNoViolations();
+    answer(question, 'Delete');
 
     await waitFor(() => {
       expect(deleteBackupSpy).toHaveBeenCalledWith('openmeet-backup-screen-1700000000000-xyz-abcd-pqr.mp4');
@@ -387,7 +403,6 @@ describe('Lobby', () => {
     unmount();
     findBackupsSpy.mockRestore();
     deleteBackupSpy.mockRestore();
-    confirm.mockRestore();
   });
 
   it('asks before deleting a backup, and keeps it when the user says no', async () => {
@@ -396,9 +411,8 @@ describe('Lobby', () => {
     const deleteBackupSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'deleteBackup').mockResolvedValue(undefined);
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(fakeFile.lastModified).toLocaleString();
       const title = await screen.findByText(`Recording backup (MP4) from ${when}`);
       // Under a heading that says what these are.
@@ -406,14 +420,15 @@ describe('Lobby', () => {
       expect(title.parentElement?.textContent).toMatch(new RegExp(`· ${formatBytes(fakeFile.size)}$`));
 
       fireEvent.click(screen.getByRole('button', { name: /delete/i }));
-      expect(confirm).toHaveBeenCalled();
-      await Promise.resolve();
+      answer(await asked(DELETE_BACKUP), 'Cancel');
+      await settle();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(deleteBackupSpy).not.toHaveBeenCalled();
       expect(screen.getByText(`Recording backup (MP4) from ${when}`)).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       findBackupsSpy.mockRestore();
       deleteBackupSpy.mockRestore();
-      confirm.mockRestore();
     }
   });
 
@@ -457,9 +472,9 @@ describe('Lobby', () => {
     const findJournalsSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'findTakeJournals')
       .mockResolvedValue([journal]);
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByText(`Recording from ${when}`);
-    return { journal, when, findJournalsSpy };
+    return { journal, when, findJournalsSpy, container };
   }
 
   const saveButton = (when: string) =>
@@ -626,20 +641,22 @@ describe('Lobby', () => {
       fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000),
     ]);
     const deleteJournalSpy = vi.spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal').mockResolvedValue(undefined);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(1759824000000).toLocaleString();
       await screen.findByText(`Recording from ${when}`);
       fireEvent.click(screen.getByRole('button', { name: /delete unsaved recording/i }));
-      expect(confirm).toHaveBeenCalledWith('Delete this unsaved recording? It can’t be recovered.');
+      const question = await asked(DELETE_UNSAVED);
+      expect(question).toHaveTextContent('It can’t be recovered.');
+      expect(await axe(container)).toHaveNoViolations();
+      answer(question, 'Cancel');
       await settle();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(deleteJournalSpy).not.toHaveBeenCalled();
       expect(screen.getByText(`Recording from ${when}`)).toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
       deleteJournalSpy.mockRestore();
-      confirm.mockRestore();
     }
   });
 
@@ -648,20 +665,20 @@ describe('Lobby', () => {
       fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000),
     ]);
     const deleteJournalSpy = vi.spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal').mockResolvedValue(undefined);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(1759824000000).toLocaleString();
       await screen.findByText(`Recording from ${when}`);
       fireEvent.click(screen.getByRole('button', { name: `Delete unsaved recording from ${when}` }));
+      answer(await asked(DELETE_UNSAVED), 'Delete');
       await waitFor(() => {
         expect(deleteJournalSpy).toHaveBeenCalledWith(JOURNAL_A);
         expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
       });
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       findJournalsSpy.mockRestore();
       deleteJournalSpy.mockRestore();
-      confirm.mockRestore();
     }
   });
 
@@ -844,7 +861,7 @@ describe('Lobby', () => {
   });
 
   it('holds Save and Delete back while a rebuild runs, and says it is running', async () => {
-    const { when, findJournalsSpy } = await renderUnsaved();
+    const { when, findJournalsSpy, container } = await renderUnsaved();
     const folder = { getFileHandle: vi.fn() } as unknown as FsDirectoryHandle;
     const pickSpy = vi
       .spyOn(await import('@/lib/fs-writer'), 'pickRecordingDirectory')
@@ -856,7 +873,6 @@ describe('Lobby', () => {
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockResolvedValue(undefined);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const deleteButton = () => screen.getByRole('button', { name: `Delete unsaved recording from ${when}` });
     try {
       fireEvent.click(saveButton(when));
@@ -869,8 +885,9 @@ describe('Lobby', () => {
       expect(deleteButton()).toBeDisabled();
       fireEvent.click(deleteButton());
       await settle();
-      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(deleteSpy).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
 
       await act(async () => { finish({ files: [], json: 'sync_rec-1.json', chapters: false }); });
       expect(screen.queryByText(/^Saving the recording/)).not.toBeInTheDocument();
@@ -879,7 +896,6 @@ describe('Lobby', () => {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
       deleteSpy.mockRestore();
-      confirm.mockRestore();
       findJournalsSpy.mockRestore();
     }
   });
@@ -891,7 +907,7 @@ describe('Lobby', () => {
       request.mockImplementation(async (name: string, _opts: unknown, cb: (lock: unknown) => unknown) =>
         cb(recording && name === 'openmeet-take:xyz-abcd-pqr' ? null : {})
       );
-      const { when, findJournalsSpy } = await renderUnsaved();
+      const { when, findJournalsSpy, container } = await renderUnsaved();
       const folder = { getFileHandle: vi.fn() } as unknown as FsDirectoryHandle;
       const pickSpy = vi
         .spyOn(await import('@/lib/fs-writer'), 'pickRecordingDirectory')
@@ -904,7 +920,6 @@ describe('Lobby', () => {
       const deleteSpy = vi
         .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
         .mockResolvedValue(undefined);
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
       try {
         // The row was listed with the lock free; a take starts in another tab.
         recording = true;
@@ -913,6 +928,7 @@ describe('Lobby', () => {
             ? saveButton(when)
             : screen.getByRole('button', { name: `Delete unsaved recording from ${when}` })
         );
+        if (press === 'delete') answer(await asked(DELETE_UNSAVED), 'Delete');
         const line = await screen.findByRole('alert');
 
         expect(line.textContent).toBe(
@@ -922,11 +938,11 @@ describe('Lobby', () => {
         expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
         expect(saveSpy).not.toHaveBeenCalled();
         expect(deleteSpy).not.toHaveBeenCalled();
+        expect(await axe(container)).toHaveNoViolations();
       } finally {
         pickSpy.mockRestore();
         saveSpy.mockRestore();
         deleteSpy.mockRestore();
-        confirm.mockRestore();
         findJournalsSpy.mockRestore();
       }
     });
@@ -934,19 +950,19 @@ describe('Lobby', () => {
 
   it('still deletes an unsaved recording beside Save', async () => {
     // Removal that must fail this test: the Delete button's onClick.
-    const { journal, when, findJournalsSpy } = await renderUnsaved();
+    const { journal, when, findJournalsSpy, container } = await renderUnsaved();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockResolvedValue(undefined);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     try {
       fireEvent.click(screen.getByRole('button', { name: `Delete unsaved recording from ${when}` }));
+      answer(await asked(DELETE_UNSAVED), 'Delete');
       await waitFor(() => expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument());
 
       expect(deleteSpy).toHaveBeenCalledWith(journal.dirName);
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       deleteSpy.mockRestore();
-      confirm.mockRestore();
       findJournalsSpy.mockRestore();
     }
   });
@@ -1093,9 +1109,44 @@ describe('Lobby', () => {
 
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
     const copyBtn = screen.getByRole('button', { name: /copy invite link/i });
-    fireEvent.click(copyBtn);
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
 
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/xyz-abcd-pqr/`);
+    expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+  });
+
+  // A plain-http self-host has no clipboard, and a denied permission rejects:
+  // either way the button says what to do instead, and never "Link copied".
+  it.each([
+    ['there is no clipboard', {}],
+    ['the browser refuses the write', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
+  ])('says so when the invite link cannot be copied: %s', async (_why, clipboard) => {
+    Object.assign(navigator, clipboard);
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+
+    expect(await screen.findByRole('button', { name: 'Couldn’t copy — use the address bar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
+  });
+
+  it('says how to build the check link by hand when the browser refuses it', async () => {
+    localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+    try {
+      Object.assign(navigator, { clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Copy check link' }));
+
+      expect(
+        await screen.findByRole('button', { name: 'Couldn’t copy. Add ?check=1 to this page’s address.' })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
+      // The two buttons keep a state each.
+      expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('om_host_xyz-abcd-pqr');
+    }
   });
 
   it('producer copy in lobby says watching and not recorded, with no recording claim or quality picker', async () => {
@@ -1688,52 +1739,73 @@ describe('Lobby', () => {
 
   it('asks before joining while another tab records this room, and stays in the lobby on a no', async () => {
     const { stream } = takeHeldElsewhere();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const onJoin = vi.fn();
-    try {
-      const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
-      fireEvent.click(join);
-      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-      expect(confirm.mock.calls[0]![0]).toMatch(/^Another tab in this browser is recording this room\./);
-      expect(confirm.mock.calls[0]![0]).toMatch(/press End & save in the other tab/);
-      await settle();
-      expect(onJoin).not.toHaveBeenCalled();
-      for (const t of stream.getTracks()) expect(t.stop).not.toHaveBeenCalled();
-      fireEvent.click(join);
-      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
-      await settle();
-      expect(onJoin).not.toHaveBeenCalled();
-      // Still the lobby's stream: leaving the page turns the camera off.
-      unmount();
-      for (const t of stream.getTracks()) expect(t.stop).toHaveBeenCalled();
-    } finally {
-      confirm.mockRestore();
-    }
+    const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
+    const join = screen.getByRole('button', { name: /join now/i });
+    await waitFor(() => expect(join).not.toBeDisabled());
+    fireEvent.click(join);
+    const question = await asked(TAKEOVER);
+    expect(question).toHaveTextContent(
+      'Joining here takes over as host, and that recording’s files end at this point. ' +
+        'To keep the recording whole, cancel, press End & save in the other tab, then join here.'
+    );
+    expect(within(question).getByRole('button', { name: 'Join here anyway' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    answer(question, 'Cancel');
+    await settle();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onJoin).not.toHaveBeenCalled();
+    for (const t of stream.getTracks()) expect(t.stop).not.toHaveBeenCalled();
+    fireEvent.click(join);
+    answer(await asked(TAKEOVER), 'Cancel');
+    await settle();
+    expect(onJoin).not.toHaveBeenCalled();
+    // Still the lobby's stream: leaving the page turns the camera off.
+    unmount();
+    for (const t of stream.getTracks()) expect(t.stop).toHaveBeenCalled();
   });
 
   it('joins when the person answers yes', async () => {
     const { stream } = takeHeldElsewhere();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const onJoin = vi.fn();
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
-      fireEvent.click(join);
-      await waitFor(() => expect(onJoin).toHaveBeenCalled());
-      expect(onJoin.mock.calls[0]!.slice(0, 2)).toEqual([stream, 'Alice']);
-      // The stream is handed over once, however often Join is pressed after that.
-      fireEvent.click(join);
-      await settle();
-      expect(onJoin).toHaveBeenCalledTimes(1);
-      expect(confirm).toHaveBeenCalledTimes(1);
-    } finally {
-      confirm.mockRestore();
-    }
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
+    const join = screen.getByRole('button', { name: /join now/i });
+    await waitFor(() => expect(join).not.toBeDisabled());
+    fireEvent.click(join);
+    answer(await asked(TAKEOVER), 'Join here anyway');
+    await waitFor(() => expect(onJoin).toHaveBeenCalled());
+    expect(onJoin.mock.calls[0]!.slice(0, 2)).toEqual([stream, 'Alice']);
+    // The stream is handed over once, however often Join is pressed after that.
+    fireEvent.click(join);
+    await settle();
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('asks once and joins once when Join is pressed again while the question is open', async () => {
+    const { stream, request } = takeHeldElsewhere();
+    const onJoin = vi.fn();
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
+    const join = screen.getByRole('button', { name: /join now/i });
+    await waitFor(() => expect(join).not.toBeDisabled());
+    const takeLockAsks = () => request.mock.calls.filter(([name]) => name === 'openmeet-take:xyz-abcd-pqr').length;
+    fireEvent.click(join);
+    const question = await asked(TAKEOVER);
+    // jsdom leaves the page behind a modal clickable, where a browser would not.
+    fireEvent.click(join);
+    await settle();
+    expect(takeLockAsks()).toBe(1);
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(await axe(container)).toHaveNoViolations();
+    answer(question, 'Join here anyway');
+    await waitFor(() => expect(onJoin).toHaveBeenCalled());
+    await settle();
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(onJoin.mock.calls[0]!.slice(0, 2)).toEqual([stream, 'Alice']);
   });
 
   it('Present only asks after the screen picker, and gives the screen back on a no', async () => {
@@ -1745,15 +1817,17 @@ describe('Lobby', () => {
       getAudioTracks: () => [],
     });
     navigator.mediaDevices.getDisplayMedia = getDisplayMedia;
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
     const onJoin = vi.fn();
     try {
-      const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+      const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
       await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toBeDisabled());
       fireEvent.click(screen.getByRole('button', { name: /present only/i }));
-      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-      expect(getDisplayMedia.mock.invocationCallOrder[0]!).toBeLessThan(confirm.mock.invocationCallOrder[0]!);
+      const question = await asked(TAKEOVER);
+      expect(getDisplayMedia.mock.invocationCallOrder[0]!).toBeLessThan(showModal.mock.invocationCallOrder[0]!);
+      expect(await axe(container)).toHaveNoViolations();
+      answer(question, 'Cancel');
       await settle();
       expect(onJoin).not.toHaveBeenCalled();
       expect(track.stop).toHaveBeenCalled();
@@ -1762,24 +1836,41 @@ describe('Lobby', () => {
       unmount();
       for (const t of stream.getTracks()) expect(t.stop).toHaveBeenCalled();
     } finally {
-      confirm.mockRestore();
+      showModal.mockRestore();
     }
+  });
+
+  it('asks on the ?present=1 page too, and gives the screen back on a no', async () => {
+    takeHeldElsewhere();
+    const track = { kind: 'video', stop: vi.fn() };
+    navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+      getAudioTracks: () => [],
+    });
+    const onJoin = vi.fn();
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} present />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
+    fireEvent.click(screen.getByRole('button', { name: /share screen/i }));
+    const question = await asked(TAKEOVER);
+    expect(await axe(container)).toHaveNoViolations();
+    answer(question, 'Cancel');
+    await settle();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(track.stop).toHaveBeenCalled();
+    expect(onJoin).not.toHaveBeenCalled();
   });
 
   it('does not ask a producer', async () => {
     takeHeldElsewhere();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const onJoin = vi.fn();
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} producer />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Pat' } });
-      fireEvent.click(screen.getByRole('button', { name: /join now/i }));
-      await settle();
-      expect(confirm).not.toHaveBeenCalled();
-      expect(onJoin).toHaveBeenCalledTimes(1);
-    } finally {
-      confirm.mockRestore();
-    }
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} producer />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Pat' } });
+    fireEvent.click(screen.getByRole('button', { name: /join now/i }));
+    await settle();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('joins once when Join is pressed twice before the check answers', async () => {
@@ -1965,16 +2056,16 @@ describe('Lobby', () => {
     const deleteBackupSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'deleteBackup').mockResolvedValue(undefined);
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const onSendBackups = vi.fn();
     const onJoin = vi.fn();
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
       await waitFor(() => expect(join).not.toBeDisabled());
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
       fireEvent.click(screen.getByRole('button', { name: /^Delete / }));
+      answer(await asked(DELETE_BACKUP), 'Delete');
       await waitFor(() => expect(screen.queryByRole('button', { name: /^Send to host:/ })).toBeNull());
 
       fireEvent.click(join);
@@ -1982,8 +2073,8 @@ describe('Lobby', () => {
         expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false)
       );
       expect(onSendBackups).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
-      confirm.mockRestore();
       deleteBackupSpy.mockRestore();
       findBackupsSpy.mockRestore();
     }
@@ -2019,7 +2110,6 @@ describe('Lobby', () => {
 
   it('sends no backup when the takeover question is answered no', async () => {
     takeHeldElsewhere();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const file = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
     const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
@@ -2027,19 +2117,19 @@ describe('Lobby', () => {
     const onSendBackups = vi.fn();
     const onJoin = vi.fn();
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
       await waitFor(() => expect(join).not.toBeDisabled());
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
       fireEvent.click(join);
 
-      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      answer(await asked(TAKEOVER), 'Cancel');
       await settle();
       expect(onSendBackups).not.toHaveBeenCalled();
       expect(onJoin).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
-      confirm.mockRestore();
       findBackupsSpy.mockRestore();
     }
   });
@@ -2498,14 +2588,14 @@ describe('Lobby', () => {
       lobbyWith(vi.fn().mockResolvedValue(stream));
       const button = await screen.findByRole('button', { name: 'Camera settings' });
       expect(button).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
       const micOnlyButton = screen.getByRole('button', { name: 'Microphone only' });
       expect(button.compareDocumentPosition(micOnlyButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       fireEvent.click(button);
 
       expect(button).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByRole('region', { name: 'Camera settings' })).toBeInTheDocument();
+      expect(await axe(screen.getByRole('dialog', { name: 'Camera settings' }))).toHaveNoViolations();
       fireEvent.change(screen.getByRole('slider', { name: 'Exposure time' }), { target: { value: '300' } });
       await waitFor(() => expect(video.applyConstraints).toHaveBeenCalledTimes(1));
       expect(video.applyConstraints).toHaveBeenCalledWith({ frameRate: 30, advanced: [{ exposureTime: 300 }] });
@@ -2515,11 +2605,11 @@ describe('Lobby', () => {
       lobbyWith(vi.fn().mockResolvedValue(exposureOf('t1', 100).stream));
       const button = await screen.findByRole('button', { name: 'Camera settings' });
       fireEvent.click(button);
-      expect(screen.getByRole('region', { name: 'Camera settings' })).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Camera settings' })).toBeInTheDocument();
 
       fireEvent.click(button);
 
-      expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
       expect(button).toHaveAttribute('aria-expanded', 'false');
     });
 
@@ -2550,7 +2640,7 @@ describe('Lobby', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
-      expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
       expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
     });
 
@@ -2586,7 +2676,7 @@ describe('Lobby', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
 
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Camera settings' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull());
     });
 
     it('is on the check page too', async () => {

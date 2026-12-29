@@ -41,7 +41,12 @@ if (posthogToken) {
     save_campaign_params: false,
     // The page's Content-Security-Policy runs scripts from this site only.
     disable_external_dependency_loading: true,
-    before_send: (event) => (event ? scrub(event) : event),
+    // A page view carries the tab title, which names the room.
+    before_send: (event) => {
+      if (!event) return event;
+      delete event.properties.title;
+      return scrub(event);
+    },
   });
 }
 
