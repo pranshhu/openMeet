@@ -60,6 +60,19 @@ describe('CallStage recording-capability labels', () => {
     expect(end.querySelector('rect, circle')).toBeNull();
   });
 
+  it.each([
+    ['in-call', 'Start recording', 'Record'],
+    ['recording', 'End & save recording', 'End & save'],
+  ] as const)('%s: "%s" keeps its word in both sizes, and the size follows the room its keys have', async (phase, name, word) => {
+    const { container } = render(<CallStage {...baseProps} role="host" phase={phase} />);
+    const pill = screen.getByRole('button', { name });
+    const shown = within(pill).getByText(word);
+    expect(shown.className).not.toMatch(/hidden|sr-only/);
+    expect(pill.closest('.sm\\:\\@container')).toContainElement(screen.getByRole('button', { name: 'More' }));
+    expect(pill.className).toMatch(/ sm:text-xs .*@\[\w+\]:text-base/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it("gives the guest's recovery button the words its banner tells them to press", () => {
     render(
       <CallStage
@@ -542,7 +555,6 @@ describe('CallStage after a take', () => {
       };
     });
 
-    // A double press on End & save lands on Record, which takes its place.
     it.each(['recording', 'finalizing'] as const)('keeps Record off after %s, then on, also when the bar is drawn again', (phase) => {
       const calls = spies();
       const { rerender } = render(<CallStage {...doneProps} {...calls} phase={phase} />);
@@ -584,6 +596,14 @@ describe('CallStage after a take', () => {
       const { rerender } = render(draw('finalizing'));
       rerender(draw('done'));
       expect(seen).toEqual([undefined, 'true']);
+    });
+
+    it('leaves the choice of who is recorded on', () => {
+      const props = { ...doneProps, remotePeers: [{ peerId: 'p-bob', name: 'Bob', role: 'guest' as const, stream: null }], onSetPeerRecorded: vi.fn() };
+      const { rerender } = render(<CallStage {...props} phase="finalizing" />);
+      rerender(<CallStage {...props} />);
+      expect(record()).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Choose who is recorded' })).not.toHaveAttribute('aria-disabled');
     });
 
     it('has Record on at once for a page that opens on a saved take', () => {
@@ -768,7 +788,6 @@ describe('CallStage: who is recorded', () => {
       expect(menu()).toHaveTextContent('Saving to Interviews');
     });
 
-    // A folder must not move while a take is about to be, or is being, written.
     it.each([
       ['a count', { countdownEndsAt: Date.now() + 3000 }, 'Podcast', 'Change'],
       ['a count', { countdownEndsAt: Date.now() + 3000 }, null, 'Choose folder'],
@@ -791,7 +810,6 @@ describe('CallStage: who is recorded', () => {
       expect(await axe(container)).toHaveNoViolations();
     });
 
-    // Left counted as open, it came back by itself with the next pill.
     it.each([
       ['a take', { phase: 'recording' as const }],
       ['the saving of a take', { phase: 'finalizing' as const }],

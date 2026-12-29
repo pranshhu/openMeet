@@ -68,10 +68,10 @@ function PillKey({
       aria-label={label}
       aria-keyshortcuts={shortcut}
       title={`${label} (${shortcut})`}
-      // Tight below sm, where a host's bar after a take has room for the word on its second row by a few pixels.
-      className={`${PILL} gap-1 whitespace-nowrap text-sm font-semibold sm:gap-2 sm:text-base ${className}`}
+      // From sm no wider than an ordinary key, until the keys' box has room for the drawn size on the rows it has.
+      className={`${PILL} gap-1 whitespace-nowrap text-sm font-semibold sm:text-xs @[53rem]:gap-2 @[53rem]:text-base ${className}`}
     >
-      <Icon name={icon} size={20} className={`max-sm:size-3.5 ${iconClass}`} />
+      <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
       <span>{text}</span>
     </button>
   );
@@ -102,10 +102,10 @@ export function RecordKeys({
   recordingError,
 }: RecordKeysProps) {
   const folderId = useId();
-  // Record takes the place of End & save, so a double press there would start the next take.
-  // Set while rendering: an effect would leave Record on for its first frame.
   const [lastPhase, setLastPhase] = useState(phase);
+  // Record takes the place of End & save, so a double press there would start the next take.
   const [justSaved, setJustSaved] = useState(false);
+  // Set while rendering: an effect would leave Record on for its first frame.
   if (phase !== lastPhase) {
     setLastPhase(phase);
     if (phase === 'done' && (lastPhase === 'recording' || lastPhase === 'finalizing')) setJustSaved(true);
@@ -117,8 +117,7 @@ export function RecordKeys({
   }, [justSaved]);
 
   const offersRecord = (phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext);
-  // Not while an interrupted take can still be resumed or saved: the guests are still capturing it, and who is
-  // recorded must not change under a capture in progress.
+  // Not while an interrupted take can be resumed or saved: guests still capture it, and must not change under it.
   const offersChoice = offersRecord && onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0;
   const locked = recoveryBusy || countdownEndsAt !== null;
   // The caller keeps the open state: left open, the menu would come back by itself with the next chevron.
@@ -138,7 +137,8 @@ export function RecordKeys({
             label="Start recording"
             shortcut="Alt+R"
             disabled={locked || justSaved}
-            className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:px-4' : 'rounded-full px-3 sm:px-4'}
+            // On a 390 px phone 2 px more here push Leave to a third row.
+            className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:pr-1.5 @[53rem]:px-4' : 'rounded-full px-3 sm:px-1.5 @[53rem]:px-4'}
             onClick={phase === 'done' ? recordNextTake : handleRecord}
           />
           {offersChoice && (
@@ -153,7 +153,7 @@ export function RecordKeys({
                 onClick={() => {
                   if (!locked) menu.toggle();
                 }}
-                className={`${PILL} w-11 rounded-r-full border-l border-primary-line pr-1 aria-expanded:not-aria-disabled:bg-fg-2 aria-disabled:border-hairline`}
+                className={`${PILL} w-11 rounded-r-full border-l border-primary-line pr-1 sm:w-6 sm:pr-0 @[53rem]:w-11 @[53rem]:pr-1 aria-expanded:not-aria-disabled:bg-fg-2 aria-disabled:border-hairline`}
               >
                 <Icon name={menu.open ? 'expand_less' : 'expand_more'} size={20} />
               </button>
@@ -230,7 +230,7 @@ export function RecordKeys({
               text="End & save"
               label="End & save recording"
               shortcut="Alt+S"
-              className="rounded-full px-3 sm:pl-4 sm:pr-6"
+              className="rounded-full px-3 @[53rem]:pl-4 @[53rem]:pr-6"
               onClick={onEnd}
             />
           ) : (

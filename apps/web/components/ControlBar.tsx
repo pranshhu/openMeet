@@ -107,7 +107,7 @@ export function ControlBar({
         className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
       >
         {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and is never drawn over. */}
-        <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
+        <div className="contents sm:@container sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
           <DeviceKeys {...devices} />
           <PanelKeys {...panels} />
           <RecordKeys {...record} />
