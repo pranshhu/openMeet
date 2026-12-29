@@ -597,12 +597,7 @@ export class Room implements DurableObject {
           await this.state.storage.setAlarm(expiresAt);
         }
         if (!this.sessionId && this.slug) {
-          // The rows are bookkeeping and no call needs them, so a write that
-          // fails is logged and the join goes on. Assign ONLY after the row
-          // exists. Setting the field first meant a failed insert left sessionId
-          // non-null, so this guard skipped re-creation for the DO's whole
-          // lifetime and every later participant referenced a session row that
-          // was never written. Left null, the next join tries again.
+          // `sessionId` is set only after the row exists, so the next join tries a refused row again.
           const id = crypto.randomUUID();
           try {
             await insertSession(this.env.DB, {
@@ -646,8 +641,6 @@ export class Room implements DurableObject {
           ordinal: p.ordinal,
           recording: this.recording,
           ...(this.isNotRecorded(p) ? { notRecorded: true } : {}),
-          // So a late joiner can open a connection to each of them rather than
-          // only learning about future arrivals.
           peers: others.map(({ p: pp }) => ({
             peerId: pp.peerId,
             role: pp.role,
@@ -1113,9 +1106,8 @@ export class Room implements DurableObject {
     // reconnecting, and it replaces its old socket before it has joined.
     // Ending here would clear `recording` under a take that is still running;
     // if it never joins, its own close lands here and ends the session.
-    // A call can be without a session row (the database refused it, or the
-    // alarm ended it), and what it left behind is cleared all the same.
     if (this.joinedPeers().length === 0 && !this.anyHostPresent()) {
+      // Null when the database refused the row or the alarm ended the call.
       if (this.sessionId) {
         await endSession(
           this.env.DB,

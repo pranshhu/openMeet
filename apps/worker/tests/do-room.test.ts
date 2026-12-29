@@ -1769,14 +1769,18 @@ describe('Room DO — only a joined socket is in the room', () => {
   const started = (recordingId: string, over: Record<string, unknown> = {}) =>
     JSON.stringify({ type: 'recording-started', recordingId, kind: 'camera', filename: `guest_${recordingId}.mp4`, ...over });
 
-  /** The database refuses this room's new rows in `table` for as long as `run` takes. */
-  async function whileRefused<T>(table: 'sessions' | 'participants', slug: string, run: () => Promise<T>): Promise<T> {
-    const ours =
-      table === 'sessions'
-        ? `NEW.room_slug = '${slug}'`
-        : `NEW.session_id IN (SELECT id FROM sessions WHERE room_slug = '${slug}')`;
+  async function whileRefused<T>(
+    table: 'sessions' | 'participants' | 'rooms',
+    slug: string,
+    run: () => Promise<T>
+  ): Promise<T> {
+    const write = {
+      sessions: `INSERT ON sessions WHEN NEW.room_slug = '${slug}'`,
+      participants: `INSERT ON participants WHEN NEW.session_id IN (SELECT id FROM sessions WHERE room_slug = '${slug}')`,
+      rooms: `UPDATE OF consumed ON rooms WHEN NEW.slug = '${slug}'`,
+    }[table];
     await env.DB.prepare(
-      `CREATE TRIGGER refuse_row BEFORE INSERT ON ${table} WHEN ${ours} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+      `CREATE TRIGGER refuse_row BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'refused'); END`
     ).run();
     try {
       return await run();
@@ -1787,7 +1791,7 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   type Seat = { role: string; joined: boolean; left?: boolean };
 
-  /** Hand the Room one message for the socket `which` picks, and return what it threw. Over the wire, that would end the test run. */
+  /** Over the wire, a message that makes the Room throw would end the test run. */
   const handle = (slug: string, which: (p: Seat) => boolean, message: string) =>
     runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (instance, state) =>
       (instance as Room)
@@ -1804,7 +1808,6 @@ describe('Room DO — only a joined socket is in the room', () => {
         )
     );
 
-  /** As `enter`, for a join that may throw. */
   async function enterDirectly(slug: string, displayName: string, extra: Record<string, unknown> = {}) {
     const ws = await openWs(slug);
     const heard = collect(ws);
@@ -2350,7 +2353,7 @@ describe('Room DO — only a joined socket is in the room', () => {
       [host.ws, guest.ws].forEach((w) => w.close());
     });
 
-    it.each(['sessions', 'participants'] as const)('and so is a person whose %s row the database refuses', async (table) => {
+    it.each(['sessions', 'participants', 'rooms'] as const)('and so is a person whose %s row the database refuses', async (table) => {
       const slug = `pai-fail-${table.slice(0, 3)}`;
       await seedRoom(slug, 'tok-pair-fail');
       const guest = await whileRefused(table, slug, () => enterDirectly(slug, 'G'));
@@ -2366,11 +2369,12 @@ describe('Room DO — only a joined socket is in the room', () => {
     });
   });
 
+  const storedSession = (slug: string) =>
+    runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) =>
+      state.storage.get<{ sessionId: string | null; locked: boolean; admitted: string[]; removed: string[] }>('session')
+    );
+
   describe('a row the database refuses', () => {
-    const storedSession = (slug: string) =>
-      runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) =>
-        state.storage.get<{ locked?: boolean; admitted?: string[]; removed?: string[] }>('session')
-      );
     const lock = JSON.stringify({ type: 'room-access', locked: true });
 
     it('is written for the next person, once the database takes rows again', async () => {
@@ -2416,7 +2420,6 @@ describe('Room DO — only a joined socket is in the room', () => {
       next.close();
     });
 
-    // The new socket holds the host's place from its cookie, so the old one's close cleans nothing up.
     it('does not leave the room locked when the host comes back by cookie and closes before joining', async () => {
       const slug = 'ref-cook-aaa';
       await seedRoom(slug, 'tok-ref-cook');
@@ -2461,17 +2464,15 @@ describe('Room DO — only a joined socket is in the room', () => {
     const gone = await enter(slug, 'B', { clientId: 'tab-b' });
     host.ws.send(JSON.stringify({ type: 'peer-remove', peerId: gone.me.peerId }));
     await until(() => ofType(kept.heard, 'peer-left').length > 0);
-    const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(slug));
-    const stored = () => runInDurableObject(stub, (_instance, state) => state.storage.get('session'));
-    expect(await stored()).toMatchObject({ admitted: ['tab-a', 'tab-b'], removed: ['tab-b'] });
+    expect(await storedSession(slug)).toMatchObject({ admitted: ['tab-a', 'tab-b'], removed: ['tab-b'] });
 
     const closes = [host.ws, kept.ws].map(waitForClose);
     await env.DB.prepare('UPDATE rooms SET expires_at = ? WHERE slug = ?').bind(Date.now() - 1000, slug).run();
-    await runDurableObjectAlarm(stub);
+    await runDurableObjectAlarm(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)));
     expect((await Promise.all(closes)).map((c) => c.code)).toEqual([4003, 4003]);
     [host.ws, kept.ws, gone.ws].forEach((w) => w.close());
     await settle();
-    expect(await stored()).toMatchObject({ sessionId: null, admitted: [], removed: [] });
+    expect(await storedSession(slug)).toMatchObject({ sessionId: null, admitted: [], removed: [] });
   });
 
   it('announces a graceful leave exactly once, with the reason the leaver gave', async () => {
