@@ -38,10 +38,12 @@ curl -fsSL https://raw.githubusercontent.com/pranshhu/openMeet/main/install.sh |
 
 Try it at **<https://openmeet.pages.dev>** before you self-host. It is deployed from
 `main`. Recordings go straight to the host's own disk, as on any instance; nothing is
-uploaded, and the server keeps only room metadata: the room's name, also one you chose, and
-the times of each call, join and take, with no end date. Versions before 0.2.0 also store
-display names and user agents. The demo may still run one, and names it has stored stay until
-they are deleted (see the [data map](docs/privacy/data-map.md#kept-by-this-sites-server)).
+uploaded, and the server's database keeps only room metadata: the room name, including one
+you chose, and the times of each call, join and take, with no end date. The server's own logs
+can hold internet addresses and browser descriptions (the user agent text) for up to 7 days.
+Versions before 0.2.0 also store display names and browser descriptions in the database. The
+demo may still run one, and names it has stored stay until they are deleted (see the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server)).
 
 It's one shared public instance on Cloudflare's free-tier limits, so it can hit them.
 For real work, [run your own](#get-your-own-instance). The sponsor wall on its landing

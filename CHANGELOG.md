@@ -636,10 +636,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Security
 
-- The server no longer stores people's display names or browser descriptions: they pass
-  through it during a call and are not written down. Rows written by an older version keep
+- The server no longer stores people's display names, and its database no longer stores
+  browser descriptions (the user agent text). Both pass through it during a call; its own logs
+  can hold a browser description for up to 7 days. Rows written by an older version keep
   both until the operator deletes them; `docs/privacy/data-map.md` gives the statement, and
-  now lists everything the server keeps, including the room name, also one you chose.
+  now lists everything the server keeps, such as the room name, including one you chose.
 - A recording channel is accepted only when its label key is letters, digits and
   hyphens (at most 64), and one person's screen shares can use at most 12 of a
   take's 48 crash-copy entries, so one participant cannot use up the others'.
