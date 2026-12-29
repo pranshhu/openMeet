@@ -1890,9 +1890,10 @@ export async function endGuestRecording(
   // running them one after another put the guest's worst case at 90s while the
   // host waited 20 — the host gave up on a tail that was still legitimately
   // arriving. Parallel bounds the whole thing at one cap.
+  // A Backup with no sender is a channel that never opened: none of that file reached the host.
   const [drained, wavDrained] = await Promise.all([
-    h.sender ? h.sender.drain() : Promise.resolve(true),
-    h.wavSender ? h.wavSender.drain() : Promise.resolve(true),
+    h.sender ? h.sender.drain() : Promise.resolve(!h.backup),
+    h.wavSender ? h.wavSender.drain() : Promise.resolve(!h.wavBackup),
   ]);
   // One more clock estimate, taken once the camera channel is empty, so a
   // ping waits behind nothing. Skipped when that channel is closed or still
