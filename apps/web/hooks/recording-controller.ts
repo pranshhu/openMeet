@@ -1647,7 +1647,8 @@ export function allWriters(h: RecordingHandles): FileWriter[] {
 
 /**
  * Every receiver that has a live channel behind it, so finalize waits for the
- * tail of each FILE rather than just the camera.
+ * tail of each FILE rather than just the camera. The others are marked as ended
+ * early on the way, unless their finish signal is in.
  *
  * One signal used to cover all of them, which was wrong: each file rides its own
  * DataChannel, and separate SCTP streams have no ordering guarantee between
@@ -1658,40 +1659,19 @@ export function allWriters(h: RecordingHandles): FileWriter[] {
  */
 function pendingReceivers(h: RecordingHandles): ChunkReceiver[] {
   const out: ChunkReceiver[] = [];
-  // A resumed take builds slot 0's camera receiver before its guest
-  // reconnects, so it only counts once a channel has actually been bound to it.
-  if (h.receiver && h.channelRef?.current) {
-    if (h.channelRef.current.readyState === 'closed') {
-      h.receiver.resolveEarly();
-    } else {
-      out.push(h.receiver);
-    }
-  }
+  // A resumed take opens a file for every note, so a receiver there can have no
+  // channel at all: its guest never came back, which ends the file as a closed
+  // channel does.
+  const collect = (receiver: ChunkReceiver, channel: RTCDataChannel | null | undefined) => {
+    if (!channel || channel.readyState === 'closed') receiver.resolveEarly();
+    else out.push(receiver);
+  };
+  if (h.receiver) collect(h.receiver, h.channelRef?.current);
   if (h.wavReceiver) {
-    if (h.wavChannelRef) {
-      if (h.wavChannelRef.current) {
-        if (h.wavChannelRef.current.readyState === 'closed') {
-          h.wavReceiver.resolveEarly();
-        } else {
-          out.push(h.wavReceiver);
-        }
-      }
-    } else {
-      out.push(h.wavReceiver);
-    }
+    if (h.wavChannelRef) collect(h.wavReceiver, h.wavChannelRef.current);
+    else out.push(h.wavReceiver);
   }
-  // Everything else is created lazily on channel arrival, so in a fresh take
-  // its existence IS the evidence that a channel exists. A resumed take opens
-  // a file for every note, so an entry there can have no channel at all, and
-  // only a channel that exists is waited on.
-  for (const entry of h.guestReceivers?.values() ?? []) {
-    if (!entry.ref.current) continue;
-    if (entry.ref.current.readyState === 'closed') {
-      entry.receiver.resolveEarly();
-    } else {
-      out.push(entry.receiver);
-    }
-  }
+  for (const entry of h.guestReceivers?.values() ?? []) collect(entry.receiver, entry.ref.current);
   out.push(...liveScreenReceivers(h));
   return out;
 }
@@ -2349,7 +2329,7 @@ function followScreenChannel(
     // A closed channel delivers nothing more, so a take being saved stops
     // waiting for this file's finish message.
     receiver.resolveEarly();
-    if (!receiver.receivedFinalized) {
+    if (receiver.endedEarly) {
       (h.screenEndedEarlyByFile ??= new Set()).add(writer.fileName);
     }
     void writer.close().then(async () => {

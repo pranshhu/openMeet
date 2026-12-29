@@ -409,6 +409,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   page could start recording after End & save, showed the REC mark with nothing to stop it,
   and sat out the next take. The host's save also no longer waits 45 seconds for a guest
   whose recording never began.
+- After the host's page crashed and the take was resumed, a guest who never came back is
+  marked `endedEarly` in `sync_<id>.json`. Their files stop at the crash, and only the file
+  list said so. A guest who had finished before the crash is marked too, because the crash
+  copy does not keep that they had.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

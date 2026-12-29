@@ -1710,7 +1710,8 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
-   signal: `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
+   signal, or who has no channel at all because they never came back after a resume:
+   `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
    `endedEarly`. `FileWriter.close` closes the stream once and gives every caller that one result,
    so the channel's close and the end of the take can both ask for it. A guest that was not told to
    stop (the Room was down when the host pressed End & save) may still send afterwards: a receiver

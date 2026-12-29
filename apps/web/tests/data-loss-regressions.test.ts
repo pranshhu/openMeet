@@ -104,7 +104,9 @@ describe('endHostRecording — waits per FILE, not just the camera', () => {
       recordingId: 'r',
       receiver: camRecv,
       channelRef: { current: { readyState: 'open' } as RTCDataChannel },
-      guestReceivers: new Map([['p:wav', { receiver: wavRecv, ref: { current: null } }]]),
+      guestReceivers: new Map([
+        ['p:wav', { receiver: wavRecv, ref: { current: { readyState: 'open' } as RTCDataChannel } }],
+      ]),
       guestWavWriter: guestWav as never,
       wavReceiver: wavRecv,
     };
