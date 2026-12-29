@@ -602,6 +602,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - After the room's server restarted during a call of three or more, "Connection lost —
   retrying…" could stay on screen over a call that had come back. A connection closed
   before it connected no longer raises it.
+- A chapter marker reads the same in every file of a take: the sync file and the summary on
+  screen clean its label as the chapters file does, and the name on it too. A guest's label
+  with a line break, or a character that turns the reading direction, went into the sync
+  file as it came.
 
 ### Security
 
