@@ -1,7 +1,8 @@
 'use client';
 
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { applyCameraSetting, cameraControls, type CameraControl } from '@/lib/camera-controls';
+import { isPhone } from '@/lib/switchable-media';
 import { Button } from './ui/Button';
 import { Switch } from './ui/Switch';
 
@@ -15,12 +16,23 @@ function shown(key: string, value: number): string {
   return key === 'zoom' ? `${n}×` : String(n);
 }
 
+/** The switch of a framing guide the caller draws over its own preview. */
+export type FramingGuideSwitch = { on: boolean; onChange(on: boolean): void };
+
 /**
  * Sliders for the settings this camera offers the browser. A change goes to the
  * camera behind the call's video track, so it shows in the call and in a
  * recording that is running. Nothing is stored or sent to anyone.
  */
-export function CameraSettings({ track, onClose }: { track: MediaStreamTrack; onClose: () => void }) {
+export function CameraSettings({
+  track,
+  onClose,
+  framingGuide,
+}: {
+  track: MediaStreamTrack;
+  onClose: () => void;
+  framingGuide?: FramingGuideSwitch | undefined;
+}): ReactNode {
   const [opened] = useState(() => cameraControls(track));
   const [controls, setControls] = useState(opened);
   const [refused, setRefused] = useState(false);
@@ -107,6 +119,13 @@ export function CameraSettings({ track, onClose }: { track: MediaStreamTrack; on
         ) : (
           <Switch key={c.key} label={c.label} checked={c.on} onChange={(on) => change(c.key, { on })} />
         )
+      )}
+      {framingGuide && !isPhone() && (
+        <Switch
+          label="Framing guide (only you see it)"
+          checked={framingGuide.on}
+          onChange={(on) => framingGuide.onChange(on)}
+        />
       )}
       {refused && (
         <p role="alert" className="text-sm/5 text-rec">

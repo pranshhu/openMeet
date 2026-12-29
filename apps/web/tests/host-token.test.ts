@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { storeHostToken, getHostToken, clearHostToken } from '@/lib/host-token';
 
 beforeEach(() => {
@@ -25,6 +25,27 @@ describe('host token storage', () => {
     sessionStorage.setItem('om_host_leg-acyy-aaa', 'legacy-tok');
     expect(getHostToken('leg-acyy-aaa')).toBe('legacy-tok');
     expect(localStorage.getItem('om_host_leg-acyy-aaa')).toBe('legacy-tok');
+  });
+
+  it('reads a legacy token without writing it when told not to promote', () => {
+    // Two stores of their own: this environment's share one map.
+    const store = (held: Map<string, string>) => ({
+      getItem: (k: string) => held.get(k) ?? null,
+      setItem: (k: string, v: string) => void held.set(k, v),
+    });
+    const local = new Map<string, string>();
+    vi.stubGlobal('localStorage', store(local));
+    vi.stubGlobal('sessionStorage', store(new Map([['om_host_leg-acyy-bbb', 'legacy-tok']])));
+    try {
+      expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
+      expect(getHostToken('room-none', { promote: false })).toBeNull();
+      expect([...local]).toEqual([]);
+      expect(getHostToken('leg-acyy-bbb')).toBe('legacy-tok');
+      expect([...local]).toEqual([['om_host_leg-acyy-bbb', 'legacy-tok']]);
+      expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('clears from both stores', () => {

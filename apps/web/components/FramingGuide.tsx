@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { isPhone } from '@/lib/switchable-media';
 
 // Two lines down and two across, at the thirds of the box they are laid over.
@@ -19,9 +19,12 @@ const LINES = [
  *
  * Not on a phone: held upright it gives a tall picture, the preview draws it
  * whole inside the wide box, and thirds of the box are not thirds of the picture.
+ *
+ * With `on` given the caller has the switch, and only the lines are drawn.
  */
-export function FramingGuide() {
-  const [on, setOn] = useState(false);
+export function FramingGuide({ on: given }: { on?: boolean | undefined }): ReactNode {
+  const [own, setOwn] = useState(false);
+  const on = given ?? own;
   if (isPhone()) return null;
   return (
     <>
@@ -33,16 +36,18 @@ export function FramingGuide() {
           ))}
         </div>
       )}
-      <button
-        type="button"
-        aria-pressed={on}
-        onClick={() => setOn((v) => !v)}
-        className={`absolute right-3 top-3 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium shadow-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-          on ? 'bg-white text-[#202124]' : 'bg-black/45 text-white ring-1 ring-white/60 backdrop-blur-sm hover:bg-black/60'
-        }`}
-      >
-        Framing guide
-      </button>
+      {given === undefined && (
+        <button
+          type="button"
+          aria-pressed={on}
+          onClick={() => setOwn((v) => !v)}
+          className={`absolute right-3 top-3 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium shadow-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+            on ? 'bg-white text-[#202124]' : 'bg-black/45 text-white ring-1 ring-white/60 backdrop-blur-sm hover:bg-black/60'
+          }`}
+        >
+          Framing guide
+        </button>
+      )}
     </>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { SendFile } from './SendFile';
 import { MAX_CHAT_MESSAGE_LENGTH, type ChatMessage } from '@/lib/sync-report';
+import { isComposing } from '@/lib/ime';
 
 export type { ChatMessage };
 
@@ -105,6 +106,8 @@ export function ChatPanel({
   to = '',
   onTo,
   numbers,
+  draft,
+  onDraft,
   onSend,
   onClose,
   onSendFile,
@@ -123,12 +126,17 @@ export function ChatPanel({
    * reason it keeps `to`: this panel is gone whenever chat is closed.
    */
   numbers?: Map<string, number>;
+  /** What is typed and not sent, kept by the caller for the same reason. Left out, the panel keeps its own. */
+  draft?: string | undefined;
+  onDraft?: ((text: string) => void) | undefined;
   onSend: (text: string, to?: string) => void;
   onClose: () => void;
   /** Offer the host one file from this device. Left out on the host's own page. */
   onSendFile?: ((file: File) => void) | undefined;
 }) {
-  const [text, setText] = useState('');
+  const [ownText, setOwnText] = useState('');
+  const text = draft ?? ownText;
+  const setText = onDraft ?? setOwnText;
   const [own] = useState(() => new Map<string, number>());
   const known = numbers ?? own;
   // The person the next message is for, while they are in the call. Once they
@@ -159,7 +167,7 @@ export function ChatPanel({
     <aside
       aria-labelledby="chat-title"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape' && !isComposing(e)) onClose();
       }}
       className="flex h-full w-full flex-col bg-[#202124] text-white sm:overflow-hidden sm:rounded-2xl sm:bg-[#2a2b2e]"
     >

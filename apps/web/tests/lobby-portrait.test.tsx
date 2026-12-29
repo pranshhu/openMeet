@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
+import { axe } from './helpers/axe';
 
 type Size = { width: number; height: number };
 
@@ -172,12 +173,13 @@ describe('Lobby: the picture shape', () => {
 
   it('is turned off while there is no preview', async () => {
     const getUserMedia = stubMedia();
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const select = await ready();
     // Echo cancellation lets the microphone go first, which takes the preview down.
     getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>(() => {}));
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I’m on speakers (reduce echo)' }));
     expect(select).toBeDisabled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows a line when the camera gives a wide picture to a portrait ask', async () => {
