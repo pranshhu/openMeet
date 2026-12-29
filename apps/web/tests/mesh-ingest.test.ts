@@ -1941,6 +1941,36 @@ describe('a take resumed from its journal', () => {
     expect(guests.some((g) => g.abandoned || g.timedOut)).toBe(false);
   });
 
+  it('does not mark a guest whose channel came back during the save and finished', async () => {
+    const j = resumeJournal(
+      [r1Note, r2Note],
+      { ...r1Position, 'guest2_rec.mp4': { nextIdx: 1, end: 50 } },
+      { ...r1Parts, 'guest2_rec.mp4': [{ offset: 0, size: 50 }] }
+    );
+    const c1 = fakeChannel('recording#R1');
+    const c2 = fakeChannel('recording#R2');
+    const h = await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: j.journal,
+      directoryPicker: async () => fakeDir([], []),
+      channels: [{ channel: c1, peerId: 'peer-a' }],
+    });
+    const finished = JSON.stringify({ type: 'recording-finalized', recordingId: 'rec', totalBytes: 50, sha256: 'a'.repeat(64) });
+
+    // The save waits for the first guest's file, and has given the second's up.
+    const saved = endHostRecording(h);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await bindHostGuestChannel(c2, h, 'peer-b');
+    await c2.deliver(finished);
+    await c1.deliver(finished);
+    await saved;
+
+    expect((await collectGuestReports(h)).map((g) => [g.file, g.endedEarly])).toEqual([
+      ['guest_rec.mp4', undefined],
+      ['guest2_rec.mp4', undefined],
+    ]);
+  });
+
   it('keeps a first place nobody ever sent into out of the report after a resume', async () => {
     const j = resumeJournal(
       [r1Note, r2Note],

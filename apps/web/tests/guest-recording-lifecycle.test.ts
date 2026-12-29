@@ -5832,6 +5832,17 @@ describe('a take whose host dropped out of the room', () => {
     expect(result.current.state.countdownEndsAt).toBeNull();
   });
 
+  it('takes the countdown down with it when the host drops out while it counts', async () => {
+    const { result } = await pageOf('left-out guest');
+    await started('take-1');
+    // The host is back before the server noticed the loss, and counts the next take down.
+    hostBack();
+    countdown();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    hostLeft();
+    expect(result.current.state.countdownEndsAt).toBeNull();
+  });
+
   // An older server never sends the field, and one whose host replaced its own
   // connection says nothing ended: the room still counts the call as recorded.
   it.each(notRecording)('is over for a %s when the host counts down again, with no word from the server', async (who) => {
@@ -5901,6 +5912,25 @@ describe('a take whose host dropped out of the room', () => {
     expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(2);
     expect(said).not.toContain(false);
     expect(result.current.state.phase).toBe('recording');
+  });
+
+  it('is not believed over by a guest who comes back to a room where it runs again', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    act(() =>
+      emitSignal('role-assigned', {
+        type: 'role-assigned',
+        role: 'guest',
+        peerId: 'p-me',
+        ordinal: 5,
+        peers: [{ ...HOST, peerId: 'p-host-2', ordinal: 4 }],
+        recording: true,
+      })
+    );
+    await setRecorded(false);
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.peerRecording).toBe(true);
   });
 
   it('is not believed over by a guest once the host has resumed it', async () => {

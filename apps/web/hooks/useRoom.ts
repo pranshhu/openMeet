@@ -814,15 +814,11 @@ export function useRoom(slug: string) {
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
-  // The Room said the take ended with its host while this page was recording
-  // it. The page goes on, so that the host can resume, and believes it when
-  // its own recording ends.
+  // The Room said that the host dropped out of the take this page is still recording.
   const hostLeftTakeRef = useRef(false);
-  // A take the host has started and this guest has not, because it is still
-  // closing an earlier one. Emptied by whatever ends that take or this
-  // guest's part in it; another take takes its place.
+  // A take the host has started and this guest has not, because it is still closing an earlier one.
+  // Emptied by its start, the host's stop, a Room with no take running, being left out, leaving and a terminal close.
   const nextTakeRef = useRef<object | null>(null);
-  /** The end of a take that is being closed, for whoever asks for it again. */
   const endingRef = useRef<Promise<void>>(Promise.resolve());
   const phaseRef = useRef<RoomPhase>('checking');
   // endRecording is memoised per room, so it reads peer names through this
@@ -1123,7 +1119,6 @@ export function useRoom(slug: string) {
           localNameRef.current
         );
       }
-      // The take can end while the screen's channel opens.
       if (handles.ending) return;
       setState((s) => ({ ...s, phase: 'recording' }));
       return;
@@ -1818,7 +1813,7 @@ export function useRoom(slug: string) {
       signal.on('role-assigned', (m) => {
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
-        // The stop of the take that waits to start here was missed. Its id goes
+        // The end of the take that waits to start here was missed. Its id goes
         // too, or a host that resumes that take would be ignored.
         if (!m.recording && nextTakeRef.current) {
           nextTakeRef.current = null;
@@ -2067,12 +2062,9 @@ export function useRoom(slug: string) {
         );
       });
       // A cue for the screen and nothing else: the take starts with
-      // recording-started, with or without it. Counted from its arrival on
-      // this tab's own clock, never for longer than this build's own
-      // countdown, never on the host (its Record button follows its own
-      // count) and never over a take this page is recording. On any other page
-      // it proves that no take runs: the host counts only before one, so a take
-      // this page still believed in ended with nobody to say so.
+      // recording-started, with or without it. Counted from its arrival, on
+      // this tab's own clock. The host counts only while no take runs, so the
+      // cue proves that the old one is over.
       signal.on('recording-countdown', (m) => {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;

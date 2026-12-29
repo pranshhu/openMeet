@@ -1723,11 +1723,12 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
    sets `RecordingHandles.ending` before its first await, the start keeps one handles object for the
-   whole take, and each of its steps reads that field after its wait and starts nothing more. The
-   camera and WAV channels it had asked for then say `stream-abandoned` (`giveUpGuestChannel`), so the
-   host's save does not wait for them. A guest still closing an earlier take holds the next one in
-   `nextTakeRef`, which a stop, being set as not recorded, leaving or a closed socket empties. A take
-   ends once: a second `endRecording` gets the promise of the first.
+   whole take, and each of its steps reads that field after its wait and starts nothing more. When the
+   take ended before the recorders had started, the camera and WAV channels it had asked for say
+   `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
+   closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
+   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who
    joins meanwhile is started by `role-assigned.recording` like any late joiner.

@@ -2891,7 +2891,6 @@ describe('Room DO — only a joined socket is in the room', () => {
         expect(ofType(w.heard, 'peer-left')).toEqual([
           expect.objectContaining({ role: 'host', peerId: h.me.peerId, recordingEnded: true }),
         ]);
-        // A stop would end the recordings guests keep so that the host can resume.
         expect(ofType(w.heard, 'recording-stop')).toEqual([]);
       }
       [a.ws, p.ws].forEach((w) => w.close());

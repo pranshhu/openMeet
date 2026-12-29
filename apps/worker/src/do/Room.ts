@@ -1077,7 +1077,6 @@ export class Room implements DurableObject {
         role: p.role,
         reason,
         peerId: p.peerId,
-        // Not a `recording-stop`: that would end the recordings guests keep so that the host can resume.
         ...(lastHostGone && this.recording ? { recordingEnded: true as const } : {}),
       });
     }

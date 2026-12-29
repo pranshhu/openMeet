@@ -113,7 +113,7 @@ export class ChunkReceiver {
   private _senderAudioOnly = false;
   private _abandoned = false;
   private _timedOut = false;
-  /** `resolveEarly()` released the wait before the finish signal arrived. */
+  /** `resolveEarly()` released the wait. It counts only while the finish signal is missing. */
   private _resolvedEarly = false;
   private _receivedFinalHeader = false;
   private _wavHead: ArrayBuffer | null = null;
@@ -183,9 +183,9 @@ export class ChunkReceiver {
     return this._timedOut;
   }
 
-  /** The sender never finished this file: it gave the stream up, the wait ran out, or the channel closed first. */
+  /** No finish signal arrived for this file. */
   get endedEarly(): boolean {
-    return this._abandoned || this._timedOut || this._resolvedEarly;
+    return this._abandoned || this._timedOut || (this._resolvedEarly && !this._receivedFinalized);
   }
 
   get receivedFinalHeader(): boolean {
@@ -300,11 +300,11 @@ export class ChunkReceiver {
   }
 
   /**
-   * Stop waiting for sender finalization early, e.g. when the channel closes or peer leaves.
-   * A receiver released before the finish signal arrived ended early.
+   * Stop waiting for the finish signal. The file ended early for as long as
+   * that signal has not arrived.
    */
   resolveEarly(): void {
-    if (!this._receivedFinalized) this._resolvedEarly = true;
+    this._resolvedEarly = true;
     this.finalizeResolve?.();
   }
 

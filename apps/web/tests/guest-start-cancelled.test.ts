@@ -275,7 +275,6 @@ function expectNothingRecords(room: Room) {
   expect(room.current.state.peerRecording).toBe(false);
 }
 
-/** The take after a cancelled one is recorded like any other, to its end. */
 async function expectNextTakeRecorded(room: Room, id = 'take-next') {
   await hostStarts(id);
   await open(cam, wav);
@@ -382,6 +381,13 @@ describe('a stop that lands while a guest’s recording is still starting', () =
       await tick(20_000);
       expectNothingRecords(room);
       expect(saved.afterMs).toBeLessThan(20_000);
+
+      backupStopMs = 0;
+      await hostStarts('take-2');
+      await open(cam, wav, screenPair);
+      await tick(1000);
+      expect(room.current.state.phase).toBe('recording');
+      expect([running('v1'), running('s1')]).toEqual([1, 1]);
     }
   );
 
@@ -427,6 +433,27 @@ describe('a stop that lands while a guest’s recording is still starting', () =
     expectNothingRecords(room);
   });
 
+  it('ends a take once, so the end that waits for a shared screen never lets go of the next take', async () => {
+    const room = await joined({ screen: true });
+    await hostStarts('take-1');
+    await open(cam, wav, screenPair);
+    await tick(3000);
+    screenPair.guest.bufferedAmount = 64 * 1024 * 1024;
+    await endAndSave();
+    await tick(1000);
+    await hostStarts('take-2');
+    // The sender gives the full channel up after 30 s without progress.
+    await tick(35_000);
+    await open(cam, wav, screenPair);
+    await tick(5000);
+    expect(room.current.state.phase).toBe('recording');
+    expect([running('v1'), running('s1')]).toEqual([1, 1]);
+
+    await endAndSave();
+    await tick(10_000);
+    expectNothingRecords(room);
+  });
+
   describe('behind an earlier take that is still closing', () => {
     const hostDrops = () =>
       act(() => emitSignal('peer-left', { role: 'host', peerId: 'p-host', reason: 'disconnect', recordingEnded: true }));
@@ -447,7 +474,6 @@ describe('a stop that lands while a guest’s recording is still starting', () =
     /** That take's host crashed, and its next take is one the guest cannot start yet. */
     async function waitingBehindOldTake() {
       const room = await slowToClose();
-      // The host's page is gone, so its files are nobody's.
       hostDrops();
       await hostStarts('take-2');
       await tick(1000);
@@ -564,6 +590,25 @@ describe('a stop that lands while a guest’s recording is still starting', () =
       await tick(5000);
       expectNothingRecords(room);
       expect(backups).toHaveLength(2);
+    });
+
+    it('takes the badge off a guest who was left out while the host’s take ran, once that host drops out', async () => {
+      const room = await slowToClose();
+      await setRecorded(false);
+      expect(room.current.state).toMatchObject({ phase: 'finalizing', peerRecording: true });
+      hostDrops();
+      expect(room.current.state.peerRecording).toBe(false);
+    });
+
+    it('never starts for a guest who leaves the call in the wait', async () => {
+      const room = await waitingBehindOldTake();
+      await act(async () => {
+        void room.current.leave();
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      expect(backups).toHaveLength(2);
+      expect(running('v1')).toBe(0);
+      expect(room.current.state.phase).toBe('left');
     });
 
     it('never starts for a guest who is set as not recorded in the wait, or is out of the room', async () => {

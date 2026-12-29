@@ -220,7 +220,6 @@ export interface RecordingHandles {
   hostWavWriter?: FileWriter;
   guestWavWriter?: FileWriter;
   wavReceiver?: ChunkReceiver;
-  wavChannelRef?: { current: RTCDataChannel | null };
   guestPcm?: PcmRecorder;
   wavSender?: ChunkSender;
   wavChannel?: RTCDataChannel;
@@ -725,7 +724,6 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
     take,
     ...(hostPcm ? { hostPcm } : {}),
     ...(hostWavWriter ? { hostWavWriter } : {}),
-    wavChannelRef: { current: null },
     hostStartMs,
     videoFps: args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate,
     ...(hostRecorder && args.localStream.getVideoTracks().length === 0 ? { audioOnly: true } : {}),
@@ -817,7 +815,6 @@ async function ingestFor(
       // Keep the fields endHostRecording and the sync report already read.
       h.guestWavWriter = writer;
       h.wavReceiver = receiver;
-      h.wavChannelRef = ref;
     } else {
       h.extraWriters = [...(h.extraWriters ?? []), writer];
     }
@@ -1065,7 +1062,6 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
       if (slot === 0) {
         h.wavReceiver = receiver;
         h.guestWavWriter = writer;
-        h.wavChannelRef = ref;
       } else {
         h.extraWriters = [...(h.extraWriters ?? []), writer];
       }
@@ -1647,8 +1643,7 @@ export function allWriters(h: RecordingHandles): FileWriter[] {
 
 /**
  * Every receiver that has a live channel behind it, so finalize waits for the
- * tail of each FILE rather than just the camera. The others are marked as ended
- * early on the way, unless their finish signal is in.
+ * tail of each FILE rather than just the camera.
  *
  * One signal used to cover all of them, which was wrong: each file rides its own
  * DataChannel, and separate SCTP streams have no ordering guarantee between
@@ -1657,20 +1652,14 @@ export function allWriters(h: RecordingHandles): FileWriter[] {
  * host close a WAV still advertising `data size = 0` — a file every editor opens
  * as empty on top of hundreds of MB of good PCM.
  */
-function pendingReceivers(h: RecordingHandles): ChunkReceiver[] {
+function releaseGoneAndListPending(h: RecordingHandles): ChunkReceiver[] {
   const out: ChunkReceiver[] = [];
-  // A resumed take opens a file for every note, so a receiver there can have no
-  // channel at all: its guest never came back, which ends the file as a closed
-  // channel does.
+  // No channel at all: a resume opened the file and its guest never came back.
   const collect = (receiver: ChunkReceiver, channel: RTCDataChannel | null | undefined) => {
     if (!channel || channel.readyState === 'closed') receiver.resolveEarly();
     else out.push(receiver);
   };
   if (h.receiver) collect(h.receiver, h.channelRef?.current);
-  if (h.wavReceiver) {
-    if (h.wavChannelRef) collect(h.wavReceiver, h.wavChannelRef.current);
-    else out.push(h.wavReceiver);
-  }
   for (const entry of h.guestReceivers?.values() ?? []) collect(entry.receiver, entry.ref.current);
   out.push(...liveScreenReceivers(h));
   return out;
@@ -1727,7 +1716,7 @@ export async function endHostRecording(
   // settles; collecting before that would leave it unclosed and unwaited.
   await Promise.allSettled(h.guestOpenings?.values() ?? []);
 
-  const pReceivers = pendingReceivers(h);
+  const pReceivers = releaseGoneAndListPending(h);
   const liveScreens = liveScreenReceivers(h);
 
   const peerId0 = h.slotPeerIds?.get(0);
@@ -1910,10 +1899,9 @@ export async function endGuestRecording(
 }
 
 /**
- * Tell the host that nothing comes on a channel whose take ended before the
- * guest's recorders started, or its save waits 45 s for it. As Send my
- * recording later says it: again whenever the host asks where to continue,
- * because its page listens only once it has opened the guest's file.
+ * Tells the host that nothing comes on this channel, or its save waits 45 s.
+ * The sender says it again when the host asks where to continue, because a
+ * message sent before the host listens is lost.
  */
 export function giveUpGuestChannel(recordingId: string, channel: RTCDataChannel): void {
   const sender = new ChunkSender({ recordingId, channel });
