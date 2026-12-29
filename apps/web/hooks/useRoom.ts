@@ -816,6 +816,8 @@ export function useRoom(slug: string) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const micOnRef = useRef(true);
   const camOnRef = useRef(true);
+  // While a phone's rear camera share runs: the camera state to go back to when it ends. Null at every other time.
+  const camAfterShareRef = useRef<boolean | null>(null);
   const screenSharingRef = useRef(false);
   // A present that is still waiting for its source: a picker, a file, a deck.
   const presentPendingRef = useRef(false);
@@ -2258,6 +2260,11 @@ export function useRoom(slug: string) {
   );
   const setCam = useCallback(
     (on: boolean) => {
+      // The front camera is stopped and the others know it is off: the press takes effect when the share ends.
+      if (camAfterShareRef.current !== null) {
+        camAfterShareRef.current = on;
+        return;
+      }
       switchableMediaRef.current?.setVideoEnabled(on);
       mediaRef.current?.setVideoEnabled(on);
       camOnRef.current = on;
@@ -2921,14 +2928,17 @@ export function useRoom(slug: string) {
           // Stopping the share must bring the face camera back (on a phone the rear
           // camera replaced it: one camera at a time), so hand that to stopScreenShare.
           const target = switchableMediaRef.current?.activeCamId || 'user';
-          const phone = isPhone();
-          const camWasOn = camOnRef.current;
-          if (phone) {
+          if (isPhone()) {
+            const camOn = camOnRef.current;
             setCam(false);
+            // Only now: with the ref set, setCam would keep the press instead of turning the camera off.
+            camAfterShareRef.current = camOn;
             switchableMediaRef.current?.currentCameraTrack?.stop?.();
           }
           customStop = () => {
-            if (phone) setCam(camWasOn);
+            const camOn = camAfterShareRef.current;
+            camAfterShareRef.current = null;
+            if (camOn !== null) setCam(camOn);
             void switchCamera(target).catch(() => {});
           };
         }
