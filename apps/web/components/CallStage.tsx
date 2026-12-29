@@ -492,11 +492,6 @@ export function CallStage({
   function openChat(open: boolean) {
     setChatOpen(open);
     if (open) setSummaryOpen(false);
-    // Over the sheet only a strip of these would show. The teleprompter stays: the host reads it.
-    if (open && narrow) {
-      setPeopleOpen(false);
-      setBoardOpen(false);
-    }
     // Opened on "Everyone" with a private message among those that arrived
     // while chat was closed: address the sender of the newest one, so the
     // answer does not go to everyone. A person the reader chose is never
@@ -782,10 +777,19 @@ export function CallStage({
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
-  // Turning a phone puts chat in another place, with a new message field. Asked while rendering: the old field is gone after it.
-  const typing = document.activeElement?.matches('[aria-label="Message"]');
+  const chatSheet = narrow && chatOpen;
+  // Above the sheet only a strip of People would show, and nothing of the media board. The teleprompter stays: the host
+  // reads it. Closed while rendering, so a focus in them is gone before the sheet asks for it.
+  if (chatSheet && (peopleOpen || boardOpen)) {
+    setPeopleOpen(false);
+    setBoardOpen(false);
+  }
+  // A change of width puts chat in another place, with new fields, and chat may take the focus as it opens there. Asked
+  // while rendering: an old field is gone after it.
+  const focused = document.activeElement as HTMLElement | null;
   useEffect(() => {
-    if (typing) document.querySelector<HTMLElement>('[aria-label="Message"]')?.focus();
+    const chatField = ['[aria-label="Message"]', '#chat-to'].find((field) => focused?.matches(field));
+    (chatField ? document.querySelector<HTMLElement>(chatField) : focused)?.focus();
   }, [narrow]);
   const chatPanel = (
     <ChatPanel
@@ -943,7 +947,7 @@ export function CallStage({
             {popupEl}
             <CallNotices
               covered={chatOpen || showSummary}
-              chatSheet={narrow && chatOpen}
+              chatSheet={chatSheet}
               role={role}
               phase={phase}
               companion={companion}
