@@ -517,8 +517,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   question is answered while the echo-cancellation answer has stopped the microphone and its
   replacement has not arrived (`micStoppedRef`), and the person presses Join again once the
   preview is back; Try again asks for the microphone alone when Microphone only is on.
-  `Lobby` **requires a name** (Join gated; the name field is a
-  form, so Enter joins). The name is kept for the tab in session storage (`lib/join-name.ts`,
+  `Lobby` **requires a name**: one that is empty once trimmed never joins, and the name field is in a
+  form, so Enter joins. In `HostLobby` Join is `aria-disabled` only while there is no stream or
+  `reopening`; with a blank name it stays on, a line under it says "Add your name to join.", and a
+  press turns those words into the field's error (`aria-invalid`), puts the focus in the field and
+  does not join, until a name is typed. Every other lobby page keeps Join off while the name is
+  blank. Which page it is comes from the host token: `isHost` starts from
+  `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
+  already the host's; the effect after it promotes a token of an older tab. `HostLobby`'s `<main>` is
+  `theme-dark` and the other bodies' are `theme-light`, and the parts they share (`PreviewTile`,
+  `DevicePickers`, `NameField`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
   (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
@@ -558,8 +566,15 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   pickers are hidden. With no preview at all (the microphone is being opened again) the mode
   is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed and
   the placeholder reads "Allow microphone".
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
-  (`components/MicTest.tsx`, `lib/mic-test.ts`): an audio-only `MediaRecorder` on the previewed
+  The strip along the preview's bottom edge says whether the microphone is heard (`MicStatus`, an
+  `AnalyserNode` in `PreviewTile`): "Waiting for permission", "Say something to check your mic", then
+  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes, or "No sound
+  from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
+  switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
+  strip is not drawn under a preview error.
+  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic** on every page
+  but `HostLobby`, which has it under the device pickers and turns the panel's off (`micTest`)
+  (`components/MicTest.tsx`, `lib/mic-test.ts`). It is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
   microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the
@@ -573,8 +588,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   A host's interrupted takes of this room are listed there as **Unsaved recording**, with Save
   to folder and Delete; both are disabled while a save runs, and a save that left something out
   says so in an alert and keeps the row.
+  The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
+  (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", recording
+  sentence included).
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** in the
-  lobby builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
+  lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
   panel, with the join form hidden and the backup and unsaved-recording lists left out, so a
   guest can test a device ahead of the call. It never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
@@ -1058,7 +1076,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and it sends the boolean itself. The blur is made by the computer before the browser gets the
   frame, so the call, the camera file and the backup all carry it.
   Nothing is stored, sent to anyone or written to a file. The lobby and the check page mount the same
-  component under the preview, on the previewed video track and keyed by its `id`; that track is the
+  component, for a host from a gear on the preview (`cameraGear`, also for a camera that lists no
+  controls) and on the other pages from a button under it, on the previewed video track and keyed by its `id`; that track is the
   one handed to the call, so what is set there is what the call and the recording get.
 - **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`,
   `ds-select` and `ds-seg` draw the browser's own range, checkbox, select and radio group with
@@ -1066,7 +1085,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   is restyled only when it carries its class, so a screen not yet moved keeps its native look. The range fill reads
   `--p`, the value as a percentage that React sets inline (no `accent-color`, `progress()` or typed `attr()`).
 - **`components/FramingGuide.tsx`** — on a computer the lobby preview carries **Framing
-  guide**: a button that lays a rule-of-thirds grid over the preview while the camera is on.
+  guide**: a button that lays a rule-of-thirds grid over the preview while the camera is on. For a
+  host there is no button: the guide is a switch in Camera settings (`framingGuide`), and the
+  component, given `on`, draws the lines alone.
   The page draws the lines over the tile and the component is given no stream, so nothing of
   them reaches a recording or another participant. Not rendered on a phone (`isPhone()`),
   where the preview draws a tall picture whole inside the wide box, so thirds of the box are

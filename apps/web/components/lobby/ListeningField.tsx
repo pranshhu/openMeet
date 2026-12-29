@@ -8,8 +8,7 @@ import type { LobbyCapture } from './types';
 export function ListeningField({ isHost, capture }: { isHost: boolean; capture: LobbyCapture }): ReactNode {
   const { shownListening, stream, changeListening } = capture;
   return (
-    // The lobby pages have no theme scope, and ds-check has no edge outside one.
-    <div className="theme-light flex w-full flex-col text-left">
+    <div className="flex w-full flex-col text-left">
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base">
         <input
           type="checkbox"

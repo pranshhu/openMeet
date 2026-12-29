@@ -194,7 +194,9 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await screen.findByRole('alert');
     expect(micOnlyButton()).toHaveAttribute('type', 'button');
     expect(micOnlyButton()).toHaveAccessibleDescription('No camera, or a slow computer? Join with sound only.');
-    expect(micOnlyButton()).toHaveClass('min-h-11', 'focus-visible:outline-[#0b57d0]');
+    expect(micOnlyButton()).toHaveClass('min-h-11');
+    // The page's own focus outline draws it: nothing on the button takes it away.
+    expect(micOnlyButton().className).not.toMatch(/outline-(none|hidden)/);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -231,7 +233,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
 
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    expect(micOnlyButton()).toHaveClass('bg-[#0b57d0]/10');
+    expect(micOnlyButton()).toHaveClass('bg-hover');
     expect(screen.queryByText(/^Capturing /)).toBeNull();
 
     fireEvent.click(micOnlyButton());
@@ -407,7 +409,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     });
     expect(micOnlyButton()).toBeDisabled();
     expect(micOnlyButton()).toHaveClass(
-      'enabled:hover:bg-[#0b57d0]/10',
+      'enabled:hover:bg-hover',
       'disabled:cursor-not-allowed',
       'disabled:opacity-50'
     );
