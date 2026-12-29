@@ -114,6 +114,8 @@ export type ScreenSegment = {
 
 export interface RecordingHandles {
   recordingId: string;
+  /** The take has begun to end: a step of its start that was still waiting must start nothing. */
+  ending?: true;
   hostWriter?: FileWriter;
   guestWriter?: FileWriter;
   hostRecorder?: ChunkRecorder;
@@ -1924,6 +1926,18 @@ export async function endGuestRecording(
   return { drained: drained && wavDrained, backup: backup.value, wavBackup: wavBackup.value };
 }
 
+/**
+ * Tell the host that nothing comes on a channel whose take ended before the
+ * guest's recorders started, or its save waits 45 s for it. As Send my
+ * recording later says it: again whenever the host asks where to continue,
+ * because its page listens only once it has opened the guest's file.
+ */
+export function giveUpGuestChannel(recordingId: string, channel: RTCDataChannel): void {
+  const sender = new ChunkSender({ recordingId, channel });
+  bindGuestChannel(channel, sender);
+  sender.defer();
+}
+
 /** Tell the host this channel's file is complete, and hand over its digest. */
 function finalizeChannel(
   channel: RTCDataChannel | undefined,
@@ -1980,8 +1994,8 @@ export function rolePicker(role: Role | null): 'host' | 'guest' {
  * downscaling defeats the purpose — and rides the `recording-screen` channel so
  * its chunks never interleave with the camera's on the guest side.
  *
- * Safe to call when not recording, or when a screen recording is already
- * running: both are no-ops.
+ * Safe to call when not recording, when the take is ending, or when a screen
+ * recording is already running: all are no-ops.
  */
 export async function startScreenRecording(
   h: RecordingHandles,
@@ -1991,7 +2005,7 @@ export async function startScreenRecording(
   onError?: (err: unknown) => void,
   sharerName?: string
 ): Promise<void> {
-  if (h.screenRecorder) return;
+  if (h.screenRecorder || h.ending) return;
   const mimeType = pickRecordingMime();
   if (!mimeType) return; // no encoder here; camera recording is unaffected
   if (role === 'host' && !h.dir) return;
@@ -2041,7 +2055,7 @@ export async function startScreenRecording(
     }
     const writer = new FileWriter();
     await writer.openIn(h.dir, screenFileName('host', h.recordingId, segment, h.take ?? 1, h.hostName));
-    if (screen.getVideoTracks()[0]?.readyState === 'ended') {
+    if (h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
       await writer.close();
       rollback();
       return;
@@ -2102,15 +2116,10 @@ export async function startScreenRecording(
         resolve(true);
       }
     });
-    if (!opened) {
+    if (!opened && !h.ending) {
       onError?.(new Error('The screen-recording channel did not open; the screen is not being recorded.'));
-      h.screenChannel = undefined;
-      h.screenKey = undefined;
-      rollback();
-      try { channel.close(); } catch { /* already gone */ }
-      return;
     }
-    if (screen.getVideoTracks()[0]?.readyState === 'ended') {
+    if (!opened || h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
       try { channel.close(); } catch { /* already gone */ }
       h.screenChannel = undefined;
       h.screenKey = undefined;

@@ -1307,7 +1307,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   apart.
 - `chunk-sender.ts` (guest egress): `sendChunk` → `hash.update` → `buffer.add` → `enqueueOrSend`.
   Backpressure: `bufferedAmount>16MiB` → queue, drains at ≤8MiB (hysteresis). The pause half exists
-  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the three `new
+  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the `new
   ChunkSender` calls in `recording-controller.ts` pass none — so no recorder is ever paused by it.
   Each chunk is split into ≤64 KiB fragments (`DC_MAX_MESSAGE_BYTES`), each with its
   own header `idx`/`offset`; `rawSend` = one fragment's two-frame header+payload. Ack truncates
@@ -1718,6 +1718,13 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    reads incomplete, its own backup holding the rest.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
+   The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
+   sets `RecordingHandles.ending` before its first await, the start keeps one handles object for the
+   whole take, and each of its steps reads that field after its wait and starts nothing more. The
+   camera and WAV channels it had asked for then say `stream-abandoned` (`giveUpGuestChannel`), so the
+   host's save does not wait for them. A guest still closing an earlier take holds the next one in
+   `nextTakeRef`, which a stop, being set as not recorded, leaving or a closed socket empties. A take
+   ends once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who
    joins meanwhile is started by `role-assigned.recording` like any late joiner.

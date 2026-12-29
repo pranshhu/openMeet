@@ -4363,7 +4363,11 @@ describe('resuming a crashed take from inside the call', () => {
 
   // ---- one participant against another, and the two buttons against each other ----
 
-  const resumed = { recordingId: 'rec-1', take: 1, hostStartMs: 1_000 };
+  // New for every test: ending a take marks its handles.
+  let resumed: RecordingHandles;
+  beforeEach(() => {
+    resumed = { recordingId: 'rec-1', take: 1, hostStartMs: 1_000 };
+  });
   const vera = { peerId: 'p-vera', ordinal: 2, role: 'guest', displayName: 'Vera' };
   const walt = { peerId: 'p-walt', ordinal: 3, role: 'guest', displayName: 'Walt' };
   const other = { peerId: 'p-other', ordinal: 4, role: 'guest', displayName: 'Mallory' };

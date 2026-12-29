@@ -405,6 +405,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   no countdown and no message. The mark now goes when the host drops out, and the next take
   is counted down and says "Recording started." A guest who was being recorded goes on, so
   the host can still resume.
+- A take ended while a guest was still connecting to it stays ended for that guest. Their
+  page could start recording after End & save, showed the REC mark with nothing to stop it,
+  and sat out the next take. The host's save also no longer waits 45 seconds for a guest
+  whose recording never began.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your
