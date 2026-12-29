@@ -866,7 +866,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   marks, say) is not a title.
   `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
-  tag, smaller and dimmer, and the tile is a CSS container: below 320 px wide (the corner
+  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (the corner
   picture, a phone's floating picture, the narrow side column) the line is hidden by a
   container query, with no measuring in script. The tag's tooltip holds the name and the
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the

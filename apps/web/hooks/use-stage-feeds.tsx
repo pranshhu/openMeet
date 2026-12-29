@@ -103,22 +103,19 @@ export function useStageFeeds({
   localScreenStream,
   presentingRearCamera,
 }: StageFeedsInput): StageFeeds {
-  // A reaction is drawn on its sender's tile. Keyed by the time it was taken,
-  // so a second one from the same person is a new element and shows again.
-  const reactionOn = (key: string) => {
-    const r = reactions?.get(key);
-    return r ? <ReactionBadge key={r.at} reaction={r.reaction} at={r.at} /> : null;
-  };
-
   const marks = (
     p: { camOn: boolean; screenSharing: boolean; handRaised?: boolean | undefined } | null | undefined,
     reactionKey: string
-  ) => (
-    <>
-      {p && <PresenceBadge camOn={p.camOn} screenSharing={p.screenSharing} handRaised={p.handRaised} />}
-      {reactionOn(reactionKey)}
-    </>
-  );
+  ) => {
+    const r = reactions?.get(reactionKey);
+    return (
+      <>
+        {p && <PresenceBadge camOn={p.camOn} screenSharing={p.screenSharing} handRaised={p.handRaised} />}
+        {/* Keyed by the time it was taken, so a second one from the same person is a new element and shows again. */}
+        {r && <ReactionBadge key={r.at} reaction={r.reaction} at={r.at} />}
+      </>
+    );
+  };
 
   const local: StageFeed = {
     id: 'local',

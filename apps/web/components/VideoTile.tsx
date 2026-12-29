@@ -68,8 +68,8 @@ export function VideoTile({
   // The black box belongs to a picture that is shown; a tile with the camera off
   // keeps the colour every such tile has.
   const black = fit === 'contain' || (tall && showVideo);
-  // The label stays a text node of the tag itself: a wrapper would hide the tile from whoever looks up the name.
-  const name = (
+  // Not wrapped: without a title, tests find the tile through the label's parent, which is the tag.
+  const tagLine = (
     <>
       {isHost && (
         <span className="mr-1.5 inline-block rounded-md bg-(--white) px-1.5 align-middle text-xs/4 text-(--stage-0) @[320px]:mr-2 @[320px]:rounded-lg @[320px]:px-2 @[320px]:py-0.5">
@@ -120,7 +120,6 @@ export function VideoTile({
   }, [volume]);
 
   // The palette's own names, not a scope's roles: a tile is dark in the light lobby too.
-  // Without a prefix a class is for a tile under 320 px wide, which has no room for words.
   return (
     <div
       className={`@container group relative overflow-hidden rounded-2xl text-(--text-1) ring-1 ring-(--stage-line) ${black ? 'bg-black' : 'bg-(--stage-2)'} ${className}`}
@@ -146,8 +145,8 @@ export function VideoTile({
         title={title ? `${label}\n${title}` : label}
         className={`absolute bottom-1 left-1 truncate rounded-lg bg-scrim pl-2 text-xs/6 font-semibold [border-left:var(--om-tag-bar,none)] @[320px]:bottom-3 @[320px]:left-3 @[320px]:pl-3 @[320px]:text-sm/7 ${micOff ? 'pr-7 @[320px]:pr-10' : 'pr-2 @[320px]:pr-3'} ${tagClassName}`}
       >
-        {title ? <span className="block truncate">{name}</span> : name}
-        {/* Outside the text that truncates, so a long name never cuts it off. */}
+        {title ? <span className="block truncate">{tagLine}</span> : tagLine}
+        {/* Stands in the padding that micOff reserves on the tag. */}
         {micOff && (
           <span role="img" aria-label="Muted" title="Muted" className="absolute right-2 top-1 @[320px]:right-3">
             <Icon name="mic_off" size={20} className="size-4 @[320px]:size-5" />
@@ -155,8 +154,7 @@ export function VideoTile({
         )}
         {title && <span className="hidden truncate pb-1.5 text-xs/4 font-normal @[320px]:block">{title}</span>}
       </span>
-      {/* One row in a narrow tile. In a wide one the reaction goes under the hand, or beside it where the
-          tile is too low to keep both off the name tag. */}
+      {/* It wraps for a wide but low tile, where a reaction under the hand would reach the name tag. */}
       {presence && (
         <div className="absolute left-1 top-[var(--om-marks-top,0.25rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
           {presence}

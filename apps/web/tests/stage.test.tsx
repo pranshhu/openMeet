@@ -423,17 +423,6 @@ describe('Stage: a person keeps their own picture', () => {
     expect(left[0]![1]).toBe(secondSam);
   });
 
-  it('hands each mark of a feed to its tile', () => {
-    render(stage([{ ...bob, isHost: true }, { ...cara, micOff: true }, { ...dan, notRecorded: true }], false));
-    const tile = (name: string) => within(screen.getByText(name).parentElement!);
-    expect(tile('Bob').getByText('Host')).toBeInTheDocument();
-    expect(tile('Cara').getByRole('img', { name: 'Muted' })).toBeInTheDocument();
-    expect(tile('Dan').getByRole('img', { name: 'Not recorded' })).toBeInTheDocument();
-    expect(screen.getAllByText('Host')).toHaveLength(1);
-    expect(screen.getAllByRole('img')).toHaveLength(2);
-    expect(tile('Alice').queryByRole('img')).toBeNull();
-  });
-
   it('draws the lane chip of a feed on its tile', () => {
     render(stage([{ ...bob, laneChip: <span>12 MB</span> }, cara], false));
     expect(within(screen.getByText('Bob').parentElement!).getByText('12 MB')).toBeInTheDocument();

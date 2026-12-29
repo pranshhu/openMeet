@@ -189,8 +189,7 @@ export function Stage({
           ) : (
             firstScreen
           )}
-          {/* Mobile: floating PiP of the peer over the screen. The logo is never over a corner picture,
-              so its marks start at their own place. */}
+          {/* Mobile: floating PiP of the peer over the screen */}
           {remote && (
             <div className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden [--om-marks-top:initial] rounded-xl shadow-lg ring-1 ring-white/15 md:hidden">
               <VideoTile {...feedProps(remote)} className="aspect-video w-full" />

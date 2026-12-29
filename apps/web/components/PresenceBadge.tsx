@@ -2,8 +2,7 @@
 
 import { Icon } from './Icon';
 
-// The raised hand is the one mark that is drawn. The camera circle already shows a camera that is off and the
-// stage shows a shared screen, so those two are for a screen reader only.
+// Camera off and Sharing screen are for a screen reader only: the tile's circle and the stage already show them.
 export function PresenceBadge({
   camOn,
   screenSharing,

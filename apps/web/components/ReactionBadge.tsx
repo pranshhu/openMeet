@@ -12,8 +12,7 @@ export const REACTION_FACE: Record<Reaction, { emoji: string; label: string }> =
 };
 
 /**
- * One reaction among the marks at the top left of its sender's tile, which
- * places it clear of the raised hand and the name tag. Give it `key={at}`: each reaction is then an element of its
+ * One reaction. Give it `key={at}`: each reaction is then an element of its
  * own, and a second one from the same person shows again. It takes itself
  * away REACTION_SHOWN_MS after `at`, the moment this page took the reaction.
  */
