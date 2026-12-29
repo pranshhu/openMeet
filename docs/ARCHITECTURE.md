@@ -292,6 +292,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
   **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
+  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
+  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
+  guests keep so that the host can resume. A host whose socket was replaced ends nothing.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -1254,6 +1257,12 @@ A take that took the room while it counted (a resume) keeps it, and `resumeRecor
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
 `recording-started`, or at the count's own end when no take follows it. A lost cue costs the count, never the take.
+A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
+whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
+on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
+countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
+`recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
@@ -1361,7 +1370,7 @@ minute (`readingMinutes`).
   apart.
 - `chunk-sender.ts` (guest egress): `sendChunk` → `hash.update` → `buffer.add` → `enqueueOrSend`.
   Backpressure: `bufferedAmount>16MiB` → queue, drains at ≤8MiB (hysteresis). The pause half exists
-  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the three `new
+  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the `new
   ChunkSender` calls in `recording-controller.ts` pass none — so no recorder is ever paused by it.
   Each chunk is split into ≤64 KiB fragments (`DC_MAX_MESSAGE_BYTES`), each with its
   own header `idx`/`offset`; `rawSend` = one fragment's two-frame header+payload. Ack truncates
@@ -1764,14 +1773,25 @@ minute (`readingMinutes`).
    kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
-   signal: `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
+   signal, or who has no channel at all because they never came back after a resume:
+   `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
    `endedEarly`. `FileWriter.close` closes the stream once and gives every caller that one result,
    so the channel's close and the end of the take can both ask for it. A guest that was not told to
    stop (the Room was down when the host pressed End & save) may still send afterwards: a receiver
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
+   `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
+   sending, so a shared screen that is slow to send keeps nothing recording.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
+   The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
+   sets `RecordingHandles.ending` before its first await, the start keeps one handles object for the
+   whole take, and each of its steps reads that field after its wait and starts nothing more. When the
+   take ended before the recorders had started, the camera and WAV channels it had asked for say
+   `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
+   closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
+   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who
    joins meanwhile is started by `role-assigned.recording` like any late joiner.

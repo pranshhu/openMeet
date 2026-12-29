@@ -399,6 +399,23 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- When a take ends, a guest's camera and microphone stop being recorded at once, also while
+  their shared screen is still being sent to the host. On a slow connection they were
+  recorded until the screen had been sent, which could take minutes.
+- A guest could be recorded without being told after the host's page crashed in a take. A
+  guest the host had left out of that take, and a producer, kept the REC mark after the
+  crash. When the host came back, included the guest and pressed Record, that guest was
+  recorded with no countdown and no message. The mark now goes when the host drops out, and the next take
+  is counted down and says "Recording started." A guest who was being recorded goes on, so
+  the host can still resume.
+- A take ended while a guest was still connecting to it stays ended for that guest. Their
+  page could start recording after End & save, showed the REC mark with nothing to stop it,
+  and sat out the next take. The host's save also no longer waits 45 seconds for a guest
+  whose recording never began.
+- After the host's page crashed and the take was resumed, a guest who never came back is
+  marked `endedEarly` in `sync_<id>.json`. Their files stop at the crash, and only the file
+  list said so. A guest who had finished before the crash is marked too, because the crash
+  copy does not keep that they had.
 - Reading "Leave site?" while a take was being saved could make the page say "Recording
   failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
   then missing from `sync_<id>.json`, and the tab kept asking before it closed. The page
