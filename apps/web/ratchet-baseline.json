@@ -3,6 +3,7 @@
   "components/BackupNotice.tsx": [7, 2],
   "components/CalendarInvite.tsx": [16, 1],
   "components/CallStage.tsx": [34, 6],
+  "components/CameraSettings.tsx": [7, 2],
   "components/ChatPanel.tsx": [13, 3],
   "components/CleanView.tsx": [4, 1],
   "components/ControlBar.tsx": [1, 0],

@@ -277,6 +277,30 @@ describe('WaitingRoom', () => {
     expect(screen.getByRole('button', { name: 'Turn on microphone' })).toBeInTheDocument();
   });
 
+  it.each([
+    [true, 'Turn off camera'],
+    [false, 'Turn on camera'],
+  ])('during a rear camera share the button says what comes back (%s) and the picture shows no camera', async (camAfterShare, name) => {
+    const video = { kind: 'video', enabled: false };
+    const stream = Object.assign(new EventTarget(), {
+      getTracks: () => [video],
+      getAudioTracks: () => [],
+      getVideoTracks: () => [video],
+    }) as unknown as MediaStream;
+    const room = (kept: boolean | null) => (
+      <WaitingRoom role="guest" localStream={stream} localName="Ana" onLeave={vi.fn()} onToggleCam={vi.fn()} camAfterShare={kept} />
+    );
+    const { container, rerender } = render(room(camAfterShare));
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(container.querySelector('video')).toHaveClass('opacity-0');
+    expect(await axe(container)).toHaveNoViolations();
+
+    // The share has ended: the picture is what the button says.
+    rerender(room(null));
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(container.querySelector('video')!.classList.contains('opacity-0')).toBe(!camAfterShare);
+  });
+
   it('shows no device toggles for a stream without tracks (present-only)', () => {
     const empty = Object.assign(new EventTarget(), { getTracks: () => [], getAudioTracks: () => [], getVideoTracks: () => [] }) as unknown as MediaStream;
     render(
