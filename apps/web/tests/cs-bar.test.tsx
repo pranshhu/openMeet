@@ -667,6 +667,32 @@ describe('CallStage: who is recorded', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mic options' }));
     expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
   });
+
+  // The arrow goes with the last person to choose. On Record, the next Space or Enter would start the count.
+  const pat = { peerId: 'p-pat', name: 'Pat', stream: null, role: 'producer' as const };
+  const vic = { peerId: 'p-view', name: 'Vic', stream: null, role: 'guest' as const, companion: true };
+  it.each([
+    ['the last guest leaves after a take', { ...doneProps, remotePeers: [carol] }, 'Carol', []],
+    ['the last guest leaves and a producer stays', { ...withGuests, remotePeers: [carol, pat] }, 'Carol', [pat]],
+    ['a Present-only guest, the only row, is ticked back', { ...withGuests, remotePeers: [{ ...vic, notRecorded: true }] }, 'Vic', [vic]],
+  ])('never puts the keyboard on Record when %s', (_, props, name, left) => {
+    const onRecord = vi.fn();
+    const onNewTake = vi.fn();
+    const all = { ...props, onRecord, onNewTake, onSetPeerRecorded: vi.fn() };
+    const { rerender } = render(<CallStage {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose who is recorded' }));
+    const row = screen.getByRole('menuitemcheckbox', { name });
+    row.focus();
+    fireEvent.click(row);
+
+    rerender(<CallStage {...all} remotePeers={left} />);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start recording' })).not.toHaveFocus();
+    // Space and Enter click whatever has focus.
+    (document.activeElement as HTMLElement).click();
+    expect(onRecord).not.toHaveBeenCalled();
+    expect(onNewTake).not.toHaveBeenCalled();
+  });
 });
 
 describe('CallStage: stop incoming video', () => {

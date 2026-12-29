@@ -11,9 +11,9 @@ function focusFirst(panel: Element | null) {
   Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []).find(enabled)?.focus();
 }
 
-// The menu's trigger is the [aria-haspopup] button of its container, else the container's first button.
+// The trigger can unmount before its menu's focus comes back; no other button may stand in for it.
 function triggerOf(container: Element | null | undefined) {
-  return container?.querySelector<HTMLElement>('[aria-haspopup]') ?? container?.querySelector<HTMLElement>('button');
+  return container?.querySelector<HTMLElement>('[aria-haspopup]');
 }
 
 /**

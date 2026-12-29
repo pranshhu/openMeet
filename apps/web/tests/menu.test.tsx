@@ -146,12 +146,26 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
-  it('hands focus to the first button of the container when no button has aria-haspopup', () => {
-    render(<Picker initialOpen haspopup={false} />);
-    item('Studio Mic').focus();
+  it('hands focus to no other button of the container when none has aria-haspopup', () => {
+    render(
+      <Picker initialOpen haspopup={false}>
+        {(close) => (
+          <button type="button" role="menuitem" onClick={close}>
+            Camera settings
+          </button>
+        )}
+      </Picker>
+    );
+    item('Camera settings').focus();
+    fireEvent.click(item('Camera settings'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.click(trigger());
+    item('Camera settings').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mute' }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('closes on Escape with focus outside its container and leaves focus there', () => {
