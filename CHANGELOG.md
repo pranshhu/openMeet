@@ -606,6 +606,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   screen clean its label as the chapters file does, and the name on it too. A guest's label
   with a line break, or a character that turns the reading direction, went into the sync
   file as it came.
+- On Windows, a local install (`install.sh --local`) says at the start that the folder's
+  path is too long. It used to download everything and then fail at the database with
+  "internal error".
 
 ### Security
 
