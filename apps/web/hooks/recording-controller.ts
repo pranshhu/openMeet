@@ -1858,7 +1858,6 @@ export async function endGuestRecording(
   // has actually been handed to the sender, or the tail is silently dropped.
   // For the WAV that is the final PCM batch AND the rewritten header.
   await flushed;
-  await screenStopped.catch(() => {});
   // In parallel, not in series. Each drain is capped at DRAIN_HARD_CAP_MS, so
   // running them one after another put the guest's worst case at 90s while the
   // host waited 20 — the host gave up on a tail that was still legitimately
@@ -1868,10 +1867,9 @@ export async function endGuestRecording(
     h.sender ? h.sender.drain() : Promise.resolve(!h.backup),
     h.wavSender ? h.wavSender.drain() : Promise.resolve(!h.wavBackup),
   ]);
-  // One more clock estimate, taken once the camera channel is empty, so a
-  // ping waits behind nothing. Skipped when that channel is closed or still
-  // holds data: the round would only run out its three seconds before the
-  // host is told the file is final.
+  // One more clock estimate, taken once the camera channel is empty. Skipped
+  // when that channel is closed or still holds data: the round would only run
+  // out its three seconds before the host is told the file is final.
   if (drained && h.channel?.readyState === 'open') await h.clockSync?.again();
   const sha256 = (await h.sender?.digestHex()) ?? '';
   // Finalize EACH channel it owns, not just the camera. The host waits per file

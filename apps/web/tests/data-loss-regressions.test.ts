@@ -674,11 +674,12 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
     expect([...stopped].sort()).toEqual(['WAV', 'WAV Backup', 'camera', 'camera Backup', 'screen', 'screen Backup']);
     // The screen's Backup is fed by the screen's recorder, so it closes after the last piece.
     expect(stopped.indexOf('screen Backup')).toBeGreaterThan(stopped.indexOf('screen'));
-    expect(sent).toEqual([]);
+    // The host gives a silent file up after 45 s, so the whole files do not wait for the screen.
+    expect([...sent].sort()).toEqual(['WAV recording-finalized', 'camera recording-finalized']);
 
     release();
     await ended;
-    expect(sent).toEqual(['screen recording-finalized', 'screen closed', 'camera recording-finalized', 'WAV recording-finalized']);
+    expect(sent.slice(2)).toEqual(['screen recording-finalized', 'screen closed']);
     expect(h.screenBackups).toEqual([screenBackup]);
   });
 
@@ -718,7 +719,13 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
     };
     release();
     await expect(endGuestRecording(h)).rejects.toThrow('screen Backup stop failed');
-    expect(sent).toEqual(['screen recording-finalized', 'screen closed', 'camera recording-finalized', 'WAV recording-finalized']);
+    expect([...sent].sort()).toEqual([
+      'WAV recording-finalized',
+      'camera recording-finalized',
+      'screen closed',
+      'screen recording-finalized',
+    ]);
+    expect(sent.indexOf('screen closed')).toBeGreaterThan(sent.indexOf('screen recording-finalized'));
   });
 });
 
