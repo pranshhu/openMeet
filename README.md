@@ -736,7 +736,8 @@ few seconds behind, usually three to four and up to about eight at the very star
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the
 take ends and records as usual. A take whose copy stopped part-way is not offered in the call after
 a reload; the lobby still lists what the copy holds. The copy is removed when the take
-ends cleanly, and kept for the lobby when a file could not be closed.
+ends cleanly, or, when the browser does not allow that yet, when a lobby is opened next in
+it. It is kept for the lobby when a file could not be closed.
 
 An unsaved recording holds the guests' camera, microphone and screen recordings, their
 names and the chapter markers, in this browser on the host's computer and nowhere else. It
