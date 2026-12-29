@@ -351,6 +351,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Record** and **End & save** are pills with their words on them at every width, and the
+  marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
+  folder the take is saved to, with **Change**, and says that a countdown comes first.
+  Record stays off for a second after a save, so a double press on End & save starts nothing.
+- **Pause** is gone: it ended and saved the take, as End & save does. For a break press
+  **End & save**, then **Record another take**; the next part is a new take in the same folder.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.

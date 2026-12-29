@@ -103,7 +103,7 @@ export function ControlBar({
         aria-label="Call controls"
         // SlideControls owns the arrows while a deck is shown.
         onKeyDown={strips.slides ? undefined : toolbarKeyDown}
-        // On a phone the Share and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
+        // On a phone the Share, Record and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
         className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
       >
         {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and is never drawn over. */}

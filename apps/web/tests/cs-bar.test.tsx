@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
@@ -16,16 +17,26 @@ vi.mock('@/lib/mic-test', async (original) => ({
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
 describe('CallStage recording-capability labels', () => {
-  it('renders "Mark this moment" for guests during recording, but not "End & save recording"', () => {
+  it('gives a guest the Marker key during recording, but not "End & save recording"', () => {
     render(<CallStage {...baseProps} role="guest" phase="recording" />);
-    expect(screen.getByLabelText(/Mark this moment/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M)' })).toHaveTextContent(/^Marker$/);
     expect(screen.queryByLabelText('End & save recording')).toBeNull();
   });
 
-  it('renders "End & save recording" for host during recording', () => {
-    render(<CallStage {...baseProps} role="host" phase="recording" />);
-    expect(screen.getByLabelText(/Mark this moment/)).toBeInTheDocument();
-    expect(screen.getByLabelText('End & save recording')).toBeInTheDocument();
+  it('gives the host Marker, which counts, and End & save, which ends the take once, and no Pause', async () => {
+    const onMark = vi.fn();
+    const onEnd = vi.fn();
+    const props = { ...baseProps, role: 'host' as const, phase: 'recording' as const, onMark, onEnd };
+    const { container, rerender } = render(<CallStage {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Marker, mark this moment (M)' }));
+    expect(onMark.mock.calls).toEqual([['']]);
+    rerender(<CallStage {...props} markerCount={1} />);
+    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M) — 1 so far' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'End & save recording' }));
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /pause/i })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   // Record was a red circle beside the red Leave button, and both Record and
@@ -36,18 +47,17 @@ describe('CallStage recording-capability labels', () => {
     const leave = screen.getByRole('button', { name: 'Leave call' });
     expect(record).toHaveTextContent('Record');
     expect(leave).toHaveTextContent('Leave');
-    for (const key of [record, leave]) {
-      expect(key.className).not.toMatch(/rec/);
-      expect(key.querySelector('svg')).toHaveClass('text-rec');
-    }
+    for (const key of [record, leave]) expect(key.className).not.toMatch(/rec/);
+    expect(record.querySelector('svg')).toHaveClass('text-rec-fill');
+    expect(leave.querySelector('svg')).toHaveClass('text-rec');
   });
 
-  it('shows End & save in words with a stop square, not the record dot', () => {
+  it('shows End & save in words with the stop icon, not the record dot', () => {
     render(<CallStage {...baseProps} role="host" phase="recording" />);
     const end = screen.getByRole('button', { name: 'End & save recording' });
     expect(end).toHaveTextContent('End & save');
-    expect(end.querySelector('svg rect')).not.toBeNull();
-    expect(end.querySelector('svg circle')).toBeNull();
+    expect(end.querySelector('svg path')).not.toBeNull();
+    expect(end.querySelector('rect, circle')).toBeNull();
   });
 
   it("gives the guest's recovery button the words its banner tells them to press", () => {
@@ -61,7 +71,7 @@ describe('CallStage recording-capability labels', () => {
     );
     const stop = screen.getByRole('button', { name: 'Stop and save my recording' });
     expect(stop).toHaveTextContent('Stop and save');
-    expect(stop.querySelector('svg rect')).not.toBeNull();
+    expect(stop.querySelector('svg path')).not.toBeNull();
   });
 
   it('without getDisplayMedia the Present control offers photo/video and rear camera options', () => {
@@ -517,6 +527,79 @@ describe('CallStage after a take', () => {
     expect(onRecord).toHaveBeenCalledTimes(1);
   });
 
+  describe('in the first second after a save', () => {
+    const record = () => screen.getByRole('button', { name: 'Start recording' });
+    const spies = () => ({ onNewTake: vi.fn(), onRecord: vi.fn() });
+    const advance = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      return () => {
+        vi.useRealTimers();
+      };
+    });
+
+    // A double press on End & save lands on Record, which takes its place.
+    it.each(['recording', 'finalizing'] as const)('keeps Record off after %s, then on, also when the bar is drawn again', (phase) => {
+      const calls = spies();
+      const { rerender } = render(<CallStage {...doneProps} {...calls} phase={phase} />);
+      rerender(<CallStage {...doneProps} {...calls} />);
+      expect(record()).toHaveAttribute('aria-disabled', 'true');
+      expect(record()).toBeEnabled();
+      fireEvent.click(record());
+      record().click();
+
+      advance(500);
+      rerender(<CallStage {...doneProps} {...calls} markerCount={3} />);
+      advance(499);
+      record().click();
+      expect(calls.onNewTake).not.toHaveBeenCalled();
+      expect(calls.onRecord).not.toHaveBeenCalled();
+
+      advance(1);
+      expect(record()).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(record());
+      expect(calls.onNewTake).toHaveBeenCalledTimes(1);
+      expect(calls.onRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws Record off from its first frame', () => {
+      const seen: (string | null | undefined)[] = [];
+      // Read before React runs the effects that follow a frame.
+      const Probe = ({ phase }: { phase: string }) => {
+        useLayoutEffect(() => {
+          seen.push(screen.queryByRole('button', { name: 'Start recording' })?.getAttribute('aria-disabled'));
+        }, [phase]);
+        return null;
+      };
+      const draw = (phase: 'finalizing' | 'done') => (
+        <>
+          <CallStage {...doneProps} phase={phase} />
+          <Probe phase={phase} />
+        </>
+      );
+      const { rerender } = render(draw('finalizing'));
+      rerender(draw('done'));
+      expect(seen).toEqual([undefined, 'true']);
+    });
+
+    it('has Record on at once for a page that opens on a saved take', () => {
+      render(<CallStage {...doneProps} />);
+      expect(record()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('leaves no timer behind when the call goes in that second', () => {
+      const { rerender, unmount } = render(<CallStage {...doneProps} phase="finalizing" />);
+      rerender(<CallStage {...doneProps} />);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   // A take needs no guest, so nobody left to record is no reason to stop.
   it('records another take when everyone else has left', () => {
     const onNewTake = vi.fn();
@@ -626,9 +709,113 @@ describe('CallStage: who is recorded', () => {
     render(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} recoveryBusy />);
 
     const arrow = screen.getByRole('button', { name: 'Choose who is recorded' });
-    expect(arrow).toBeDisabled();
+    expect(arrow).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(arrow);
+    arrow.click();
     expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+  });
+
+  describe('its menu', () => {
+    const host = { ...withGuests, onSetPeerRecorded: vi.fn() };
+    const chevron = () => screen.getByRole('button', { name: 'Choose who is recorded' });
+    const menu = () => screen.queryByRole('menu', { name: 'Who is recorded' });
+    const item = (name: string) => screen.getByRole('menuitem', { name });
+
+    it.each([
+      ['Saving to Podcast', 'Change', 'Podcast'],
+      ['No folder chosen yet', 'Choose folder', null],
+    ])('lists the people, then "%s" with "%s", then the notes', async (line, action, folderName) => {
+      const { container } = render(<CallStage {...host} folderName={folderName} onChooseFolder={vi.fn()} />);
+      fireEvent.click(chevron());
+      expect(Array.from(menu()!.children, (part) => part.textContent)).toEqual([
+        'Who is recordedCarolDan',
+        `${line}${action}`,
+        'Recording starts after a 3-second countdown.You are always recorded.',
+      ]);
+      expect(item(action)).toHaveAccessibleDescription(line);
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it.each([
+      ['there is no way to choose one', { folderName: 'Podcast' }],
+      ['the page says nothing about one', { onChooseFolder: vi.fn() }],
+    ])('has no folder row when %s', (_, props) => {
+      render(<CallStage {...host} {...props} />);
+      fireEvent.click(chevron());
+      expect(within(menu()!).queryByRole('menuitem')).toBeNull();
+      expect(menu()).not.toHaveTextContent(/folder|Saving to/i);
+      expect(menu()).toHaveTextContent('You are always recorded.');
+    });
+
+    it.each([
+      ['Change', 'Podcast'],
+      ['Choose folder', null],
+    ])('%s asks for the folder once, in the press itself, and leaves focus on the arrow', async (action, folderName) => {
+      let picked = () => {};
+      const onChooseFolder = vi.fn(() => new Promise<void>((resolve) => { picked = resolve; }));
+      const { rerender } = render(<CallStage {...host} folderName={folderName} onChooseFolder={onChooseFolder} />);
+      fireEvent.click(chevron());
+      item(action).focus();
+      fireEvent.click(item(action));
+      expect(onChooseFolder).toHaveBeenCalledTimes(1);
+      expect(menu()).toBeNull();
+      expect(chevron()).toHaveFocus();
+
+      await act(async () => picked());
+      rerender(<CallStage {...host} folderName="Interviews" onChooseFolder={onChooseFolder} />);
+      expect(chevron()).toHaveFocus();
+      fireEvent.click(chevron());
+      expect(menu()).toHaveTextContent('Saving to Interviews');
+    });
+
+    // A folder must not move while a take is about to be, or is being, written.
+    it.each([
+      ['a count', { countdownEndsAt: Date.now() + 3000 }, 'Podcast', 'Change'],
+      ['a count', { countdownEndsAt: Date.now() + 3000 }, null, 'Choose folder'],
+      ['a recovery', { recoveryBusy: true }, 'Podcast', 'Change'],
+      ['a recovery', { recoveryBusy: true }, null, 'Choose folder'],
+    ])('stays readable when %s begins, and its folder action does nothing', async (_, during, folderName, action) => {
+      const onChooseFolder = vi.fn(async () => {});
+      const props = { ...host, folderName, onChooseFolder };
+      const { container, rerender } = render(<CallStage {...props} />);
+      fireEvent.click(chevron());
+      expect(item(action)).not.toHaveAttribute('aria-disabled');
+
+      rerender(<CallStage {...props} {...during} />);
+      expect(item(action)).toHaveAttribute('aria-disabled', 'true');
+      expect(item(action)).toBeEnabled();
+      fireEvent.click(item(action));
+      item(action).click();
+      expect(onChooseFolder).not.toHaveBeenCalled();
+      expect(menu()).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    // Left counted as open, it came back by itself with the next pill.
+    it.each([
+      ['a take', { phase: 'recording' as const }],
+      ['the saving of a take', { phase: 'finalizing' as const }],
+      ['the last guest leaving', { remotePeers: [] }],
+      ['an interrupted take that can be resumed', { resumeOffer: { take: 1, canResume: true } }],
+    ])('goes with its arrow on %s, and does not open by itself when the arrow is back', (_, during) => {
+      const { rerender } = render(<CallStage {...host} />);
+      fireEvent.click(chevron());
+      expect(menu()).toBeInTheDocument();
+
+      rerender(<CallStage {...host} {...during} />);
+      expect(screen.queryByRole('button', { name: 'Choose who is recorded' })).toBeNull();
+      expect(menu()).toBeNull();
+
+      rerender(<CallStage {...host} />);
+      expect(chevron()).toHaveAttribute('aria-expanded', 'false');
+      expect(menu()).toBeNull();
+    });
+
+    it('hangs from the bar on a phone, where hanging from its key took it off the screen', () => {
+      render(<CallStage {...host} />);
+      fireEvent.click(chevron());
+      expect(chevron().closest('[data-picker-container]')).toHaveClass('max-sm:static');
+    });
   });
 
   it('offers no arrow while an interrupted take can still be resumed or saved', () => {

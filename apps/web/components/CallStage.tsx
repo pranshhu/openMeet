@@ -753,24 +753,6 @@ export function CallStage({
     void handleRecord();
   };
 
-  // Pause is End & save by another name: the take is closed and saved, every
-  // guest is stopped, and what follows is a new take. Only the words on this
-  // page differ, so a host can tell a break from the end. Dropped when a take
-  // records, not in the Record press: a take can start without that press,
-  // and the word must not outlive the break.
-  const [paused, setPaused] = useState(false);
-  // The summary this page held when Pause was pressed. A save that fails
-  // leaves it in place, and the word must not show over that.
-  const summaryAtPause = useRef(summary);
-  useEffect(() => {
-    if (phase === 'recording') setPaused(false);
-  }, [phase]);
-  const handlePause = () => {
-    summaryAtPause.current = summary;
-    setPaused(true);
-    onEnd();
-  };
-
   const toastPlace = prompterOpen ? 'top-3 sm:top-auto sm:bottom-3' : 'top-3';
   // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
   const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
@@ -879,11 +861,6 @@ export function CallStage({
           phase === 'done' &&
           !roomRecording && (
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-            {/* Only where the take is closed and saved. Over a save that did not
-                finish, or a recorder that still runs, the word would be false. */}
-            {paused && summary && summary !== summaryAtPause.current && (
-              <span className="font-medium text-white">Paused. Continue starts a new take.</span>
-            )}
             {isHost && summary ? (
               <span className={savedWithWarnings ? 'text-[#fdd663]' : 'text-[#81c995]'}>
                 {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in your recording folder.`}
@@ -1171,7 +1148,6 @@ export function CallStage({
               phase,
               canRecord,
               canRecordNext,
-              paused,
               recoveryBusy,
               countdownEndsAt,
               recordNextTake,
@@ -1180,6 +1156,8 @@ export function CallStage({
               roomRecording,
               resumeOffer,
               choosable,
+              folderName,
+              onChooseFolder,
               menu: recordMenu,
               singleKeys,
               markerCount,
@@ -1187,7 +1165,6 @@ export function CallStage({
               noteOpen,
               setNoteOpen,
               isHost,
-              handlePause,
               onEnd,
               recordingError,
             }}
@@ -1233,7 +1210,6 @@ export function CallStage({
                 takes={takes}
                 sidecarsSaved={sidecarsSaved ?? false}
                 onNewTake={recordNextTake}
-                {...(paused ? { nextTakeLabel: 'Continue recording' } : {})}
                 onDiscardTake={onDiscardTake}
                 onClose={closeSummary}
               />

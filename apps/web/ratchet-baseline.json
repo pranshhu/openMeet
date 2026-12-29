@@ -31,7 +31,6 @@
   "components/Teleprompter.tsx": [5, 0],
   "components/VideoTile.tsx": [2, 0],
   "components/WaitingRoom.tsx": [7, 1],
-  "components/bar/RecordKeys.tsx": [3, 1],
   "components/lobby/BackupsPanel.tsx": [15, 0],
   "components/lobby/CheckLobby.tsx": [16, 0],
   "components/lobby/GuestLobby.tsx": [11, 0],
