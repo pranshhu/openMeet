@@ -33,6 +33,7 @@ export function WaitingRoom({
   waitingRoom,
   waitingFor,
   afterTake,
+  camAfterShare,
 }: {
   role: Role | null;
   localStream: MediaStream | null;
@@ -55,6 +56,8 @@ export function WaitingRoom({
   waitingFor?: 'let-in' | 'host' | undefined;
   /** A take has run in this room: the guest's badge says the host records this call. */
   afterTake?: boolean | undefined;
+  /** What Camera returns to when a phone's rear camera share ends; null or absent when there is none. */
+  camAfterShare?: boolean | null | undefined;
 }) {
   const inviteCopy = useCopy();
   const hostCopy = useCopy();
@@ -62,7 +65,9 @@ export function WaitingRoom({
   // Seeded from the tracks, so a camera turned off in the lobby stays off here
   // and whatever is set here carries into the call.
   const [micOn, setMicOn] = useState(() => localStream?.getAudioTracks().some((t) => t.enabled) ?? false);
-  const [camOn, setCamOn] = useState(() => localStream?.getVideoTracks().some((t) => t.enabled) ?? false);
+  const [camOn, setCamOn] = useState(
+    () => camAfterShare ?? localStream?.getVideoTracks().some((t) => t.enabled) ?? false
+  );
   const hasMic = !!onToggleMic && (localStream?.getAudioTracks().length ?? 0) > 0;
   const hasCam = !!onToggleCam && (localStream?.getVideoTracks().length ?? 0) > 0;
   const isHost = role === 'host';
@@ -118,7 +123,8 @@ export function WaitingRoom({
             stream={localStream}
             muted
             label={localName ? `${localName} (You)` : 'You'}
-            camOff={!camOn}
+            // During a phone's rear camera share the front camera is stopped, whatever the button says.
+            camOff={!camOn || camAfterShare != null}
             mirror={!rearCamera}
             // Ends left of the centred toggles, so a long name truncates
             // instead of running under them.

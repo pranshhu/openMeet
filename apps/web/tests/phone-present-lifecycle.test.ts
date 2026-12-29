@@ -545,8 +545,7 @@ describe('present presentation lifecycle with useRoom', () => {
     const press = (room: Room, on: boolean) => act(async () => room.current.setCam(on));
     const presences = (): any[] =>
       mockSignalClient.send.mock.calls.map(([m]: [any]) => m).filter((m: any) => m.type === 'presence');
-    /** The front camera's new track, as the others were given it. */
-    const cameraSentBack = () => {
+    const frontTrackGivenToOthers = () => {
       expect(mockPeers[0].replaceCameraTrack).toHaveBeenCalledTimes(1);
       return mockPeers[0].replaceCameraTrack.mock.calls[0][0];
     };
@@ -560,7 +559,7 @@ describe('present presentation lifecycle with useRoom', () => {
 
       expect(presences().filter((m) => m.camOn)).toEqual([]);
       expect(presences().at(-1)).toMatchObject({ camOn: false, screenSharing: false });
-      expect(cameraSentBack()).toMatchObject({ id: 'front-cam-track', enabled: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: false });
     });
 
     it('keeps the camera off when the rear camera ends by itself', async () => {
@@ -572,7 +571,7 @@ describe('present presentation lifecycle with useRoom', () => {
 
       expect(presences().filter((m) => m.camOn)).toEqual([]);
       expect(presences().at(-1)).toMatchObject({ camOn: false, screenSharing: false });
-      expect(cameraSentBack()).toMatchObject({ id: 'front-cam-track', enabled: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: false });
     });
 
     it('turns the camera on after the stop, and not before, when it was turned on during the share', async () => {
@@ -585,7 +584,7 @@ describe('present presentation lifecycle with useRoom', () => {
 
       await stop(result);
       expect(presences().at(-1)).toMatchObject({ camOn: true, screenSharing: false });
-      expect(cameraSentBack()).toMatchObject({ id: 'front-cam-track', enabled: true });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: true });
     });
 
     it('sends every press at once in the next call after leaving during a share', async () => {
@@ -617,7 +616,7 @@ describe('present presentation lifecycle with useRoom', () => {
 
       await stop(result);
       expect(presences().at(-1)).toMatchObject({ camOn: false, screenSharing: false });
-      expect(cameraSentBack()).toMatchObject({ id: 'front-cam-track', enabled: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: false });
     });
   });
 
