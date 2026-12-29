@@ -236,6 +236,11 @@ describe('VideoTile: who it is, at a glance', () => {
     expect(img('Not recorded')).toBeNull();
   });
 
+  it('still says Not recorded when there is no lane chip to draw', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded laneChip={false} />);
+    expect(img('Not recorded')).toBeInTheDocument();
+  });
+
   // A narrow tile hides the words, so the name must not come from them.
   it('names Not recorded without its words', () => {
     render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);

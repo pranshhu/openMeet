@@ -164,7 +164,7 @@ export function VideoTile({
       )}
       {(laneChip || notRecorded) && (
         <div className="absolute right-1 top-1 @[320px]:right-3 @[320px]:top-3">
-          {laneChip ?? (
+          {laneChip || (
             <span
               role="img"
               aria-label="Not recorded"
