@@ -1181,8 +1181,8 @@ connection takes, which does nothing after a terminal close. A `reconnect` ask i
 down when `role-assigned` arrives again on a socket the page opened again by itself; a
 `microphone` or `camera` ask stays.
 `removePeer(peerId)` only sends `peer-remove`; the host's state follows the Room's `peer-left`.
-`setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one, kept
-only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
+`setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one and
+again after a terminal close, kept only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
 not get never shows; it also takes `waitingRoom` and `passcode` (a string, or `null` to remove it),
 and `state.access` holds `waitingRoom`, `passcode` (true only for `true`) and the
 people at the door, read by `readRoomAccess` (the first eight with a usable `peerId`, names cut

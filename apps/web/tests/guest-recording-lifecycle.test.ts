@@ -9,6 +9,7 @@ import { isTakeLockHeld } from '@/lib/take-lock';
 import { saveRecoveredTake } from '@/lib/take-recovery';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
 import { pickRecordingMime } from '@/lib/recorder';
+import { SignalClient } from '@/lib/signal';
 import { patchRecording } from '@/lib/api';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
@@ -7226,5 +7227,35 @@ describe('what a page says about a folder, a codec and a door it does not have',
     const result = await joinGuest();
     await hostStartsTake();
     expect(result.current.state.recordingError).toMatch(/^This browser cannot record MP4/);
+  });
+
+  const HOST = { role: 'host', peerId: 'p-host', ordinal: 1, peers: [] };
+
+  it('shows nobody waiting once the room closed a recording host’s tab, also after End & save', async () => {
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    const result = await joinGuest(HOST);
+    await act(async () => {
+      emitSignal('room-access', {
+        type: 'room-access',
+        locked: false,
+        waitingRoom: true,
+        passcode: false,
+        waiting: [{ peerId: 'p-wes', displayName: 'Wes', role: 'guest' }],
+      });
+      await result.current.startRecording();
+    });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.access?.waiting).toHaveLength(1);
+
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    act(() => onFatalClose?.(4006, 'signal_lost'));
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.access).toBeNull();
+
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.access).toBeNull();
   });
 });

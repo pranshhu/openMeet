@@ -412,6 +412,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   **Save what was recorded** is no longer told to press Record, which drops that offer.
 - A guest whose browser cannot record MP4 reads one warning about it when a take starts,
   not two.
+- After the room closed a host's tab for good during a take, "… wants to join", the same
+  words in the title of a hidden tab, and the room's lock, waiting room and passcode controls
+  stayed there and did nothing. They now go at once, and the take can still be saved.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until

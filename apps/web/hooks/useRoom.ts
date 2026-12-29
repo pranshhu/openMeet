@@ -1472,8 +1472,8 @@ export function useRoom(slug: string) {
           }
           const settle = () =>
             setState((held) => {
-              // Whatever the Room closed, it is no longer holding this tab.
-              const s = { ...held, door: null };
+              // Whatever the Room closed, it no longer holds this tab, nor hears it answer who may join.
+              const s = { ...held, door: null, access: null };
               const next = phaseOnFatalClose(s.phase, code);
               if (!next) {
                 fatalCloseRef.current = true;
