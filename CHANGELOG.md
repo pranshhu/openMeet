@@ -402,6 +402,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.
+- Ticking **I’m on speakers (reduce echo)** in the lobby with the keyboard keeps the focus on
+  the box. It went to the top of the page while the microphone was opened again.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

@@ -491,7 +491,7 @@ remembered in that browser; to change it, leave the call and join again.
 
 The host sees a ticked box on that person's name tag in the call: "on speakers, echo
 cancelled", or "on speakers" when their browser did not turn echo cancellation on. An
-unticked box shows nothing. Nobody else's screen shows it.
+unticked box shows nothing. Nobody else's screen shows the answer.
 
 After a take, the session summary marks that person's camera and audio files with "echo
 cancellation on", and `sync.json` lists them under `echoCancellation`. A microphone

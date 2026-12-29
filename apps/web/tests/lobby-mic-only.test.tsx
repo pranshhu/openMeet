@@ -339,7 +339,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
   });
 
-  it('stays microphone only when another microphone is picked and when the headphones question is answered', async () => {
+  it('stays microphone only when another microphone is picked and when the speakers box is ticked', async () => {
     const getUserMedia = vi.fn().mockImplementation(async (c: MediaStreamConstraints) =>
       c.video === false ? streamOf(micTrack()) : streamOf(micTrack(), camTrack())
     );
@@ -947,7 +947,7 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
       await refuseTheEchoAnswer();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-      await waitFor(() => expect(speakersBox()).toBeEnabled());
+      await waitFor(() => expect(speakersBox()).toHaveAttribute('aria-disabled', 'false'));
 
       await refuseTheEchoAnswer();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
