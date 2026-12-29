@@ -5,7 +5,10 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 const ITEM = '[role^="menuitem"]';
 
 const enabled = (item: HTMLElement) =>
-  !(item as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true';
+  !(item as HTMLButtonElement).disabled &&
+  item.getAttribute('aria-disabled') !== 'true' &&
+  // A row hidden at this width takes no focus, so the arrows would stop at it.
+  item.checkVisibility?.() !== false;
 
 function focusFirst(panel: Element | null) {
   Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []).find(enabled)?.focus();
