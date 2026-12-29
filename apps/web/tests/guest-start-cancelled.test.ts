@@ -592,6 +592,42 @@ describe('a stop that lands while a guest’s recording is still starting', () =
       expect(backups).toHaveLength(2);
     });
 
+    /** The old take has closed, and the guest is recorded by one camera recorder and two Backups made since. */
+    async function expectRecordedOnce(room: Room) {
+      await tick(12_000);
+      await open(cam, wav);
+      await tick(1000);
+      expect(room.current.state).toMatchObject({ phase: 'recording', peerRecording: true });
+      expect(running('v1')).toBe(1);
+      expect(backups.map((b) => b.running)).toEqual([false, false, true, true]);
+    }
+
+    it('records a guest who was left out and is included again, when the host resumes that take in the wait', async () => {
+      const room = await leftOutAndHostGone();
+      await setRecorded(true);
+      await hostStarts('take-2');
+      await expectRecordedOnce(room);
+    });
+
+    it('records a guest who was left out during the wait and is included again, when the host resumes that take', async () => {
+      const room = await waitingBehindOldTake();
+      await setRecorded(false);
+      hostDrops();
+      await setRecorded(true);
+      await hostStarts('take-2');
+      await expectRecordedOnce(room);
+    });
+
+    it('records a guest once when the host crashes while saving and resumes the take the guest is closing', async () => {
+      const room = await slowToClose();
+      await endAndSave();
+      hostDrops();
+      await hostStarts('take-1');
+      act(() => emitSignal('recording-started', { recordingId: 'take-1' }));
+      expect(room.current.state.phase).toBe('finalizing');
+      await expectRecordedOnce(room);
+    });
+
     it('takes the badge off a guest who was left out while the host’s take ran, once that host drops out', async () => {
       const room = await slowToClose();
       await setRecorded(false);
