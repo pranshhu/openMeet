@@ -73,6 +73,8 @@ export class SwitchableMedia {
   private portrait: boolean;
   private echoCancellation: boolean;
   private options: SwitchableMediaOptions;
+  /** Set by stop(), for good: a device that arrives after it is stopped and used for nothing. */
+  private stopped = false;
 
   constructor(localStream: MediaStream, options: SwitchableMediaOptions = {}) {
     this.options = options;
@@ -272,6 +274,10 @@ export class SwitchableMedia {
       const newStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
       const newTrack = newStream.getVideoTracks()[0];
       if (!newTrack) return;
+      if (this.stopped) {
+        newTrack.stop();
+        return;
+      }
 
       this._currentCameraTrack = newTrack;
       this._activeCamId = newTrack.getSettings?.().deviceId ?? (target !== 'user' && target !== 'environment' ? target : this._activeCamId);
@@ -295,7 +301,7 @@ export class SwitchableMedia {
       const constraints = cameraConstraints(target, qualityId, this.frameRate, this.portrait);
       newStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
     } catch (err) {
-      if (phone && oldTrack) {
+      if (phone && oldTrack && !this.stopped) {
         try {
           const oldDevId = oldTrack.getSettings?.().deviceId;
           const restored = await navigator.mediaDevices.getUserMedia({
@@ -303,7 +309,9 @@ export class SwitchableMedia {
             audio: false,
           });
           const restoredTrack = restored.getVideoTracks()[0] ?? null;
-          if (restoredTrack) {
+          if (this.stopped) {
+            restoredTrack?.stop();
+          } else if (restoredTrack) {
             this._currentCameraTrack = restoredTrack;
             this.startVideoPump(restoredTrack);
           }
@@ -321,6 +329,11 @@ export class SwitchableMedia {
       try {
         await oldReader.cancel();
       } catch {}
+    }
+    // After both waits: stop() can run during either.
+    if (this.stopped) {
+      newTrack.stop();
+      return;
     }
 
     this._currentCameraTrack = newTrack;
@@ -343,6 +356,10 @@ export class SwitchableMedia {
       const newStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
       const newTrack = newStream.getAudioTracks()[0];
       if (!newTrack) return;
+      if (this.stopped) {
+        newTrack.stop();
+        return;
+      }
 
       this._currentMicTrack = newTrack;
       this._activeMicId = newTrack.getSettings?.().deviceId ?? deviceId;
@@ -360,6 +377,10 @@ export class SwitchableMedia {
     const newStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
     const newTrack = newStream.getAudioTracks()[0];
     if (!newTrack) return;
+    if (this.stopped) {
+      newTrack.stop();
+      return;
+    }
 
     if (this.audioSourceNode && this.audioCtx && this.destinationNode) {
       this.audioSourceNode.disconnect();
@@ -411,6 +432,7 @@ export class SwitchableMedia {
   }
 
   stop(): void {
+    this.stopped = true;
     this.stopMicWatch?.();
     this.stopMicWatch = null;
     if (this.currentVideoReader) {

@@ -399,6 +399,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Leaving a call ends your screen share and turns off every camera and microphone it opened,
+  also on a phone that presents its rear camera. The same happens when the host removes you
+  or the call page fails.
 - When a take ends, a guest's camera and microphone stop being recorded at once, also while
   their shared screen is still being sent to the host. On a slow connection they were
   recorded until the screen had been sent, which could take minutes.
