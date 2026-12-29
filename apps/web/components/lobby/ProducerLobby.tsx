@@ -21,7 +21,7 @@ export function ProducerLobby({
   // Kept for this tab, so a reload from a status screen does not ask again.
   const [name, setName] = useState(recallName);
   return (
-    <main className="min-h-screen bg-white text-[#202124]">
+    <main className="theme-light min-h-screen bg-white text-[#202124]">
       <SiteHeader />
 
       <div className="mx-auto flex max-w-sm flex-col items-center gap-6 px-4 pb-16 pt-6 text-center lg:pt-10">

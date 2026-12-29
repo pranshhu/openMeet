@@ -298,6 +298,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
   **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
+  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
+  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
+  guests keep so that the host can resume. A host whose socket was replaced ends nothing.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -523,16 +526,26 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   question is answered while the echo-cancellation answer has stopped the microphone and its
   replacement has not arrived (`micStoppedRef`), and the person presses Join again once the
   preview is back; Try again asks for the microphone alone when Microphone only is on.
-  `Lobby` **requires a name** (Join gated; the name field is a
-  form, so Enter joins). The name is kept for the tab in session storage (`lib/join-name.ts`,
+  `Lobby` **requires a name**: one that is empty once trimmed never joins, and the name field is in a
+  form, so Enter joins. In `HostLobby` Join is `aria-disabled` only while there is no stream or
+  `reopening`; with a blank name it stays on, a line under it says "Add your name to join.", and a
+  press turns those words into the field's error (`aria-invalid`), puts the focus in the field and
+  does not join, until a name is typed. Every other lobby page keeps Join off while the name is
+  blank. Which page it is comes from the host token: `isHost` starts from
+  `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
+  already the host's; the effect after it promotes a token of an older tab. `HostLobby`'s `<main>` is
+  `theme-dark` and the other bodies' are `theme-light`, and the parts they share (`PreviewTile`,
+  `DevicePickers`, `NameField`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
   (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
   the form on the check page); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
-  `deviceId`, new-stream-before-stop-old). Under the name the join panel asks **Headphones or speakers?**
-  (`LISTENING_CHOICES` in `@openmeet/protocol`, wording in `lib/listening.ts`, kept in `localStorage` as
-  `om_listening`). **Speakers, echo cancellation on** opens the microphone again with
-  `echoCancellation: true` (`micConstraints`); noise suppression and gain control stay off. For that one
+  `deviceId`, new-stream-before-stop-old). Under the name the join panel has one checkbox, **I’m on speakers (reduce echo)**
+  (`ListeningField`). Ticked is the answer `speakers-ec`, unticked is no answer: no `listening` field is
+  sent. The answer is kept in `localStorage` as `om_listening`, and only a stored `speakers-ec` is read
+  back, so an old `headphones` or `speakers` leaves the box unticked. Ticking it opens the microphone
+  again with `echoCancellation: true` (`micConstraints`), and unticking it opens it without; noise
+  suppression and gain control stay off either way. For that one
   change the microphone is stopped before it is asked for, because a browser can give a second capture of
   an open microphone the processing of the first; the preview is taken down with it, so Join is off until
   the new one is open, and stays down with Try again when it cannot be opened. The camera, microphone,
@@ -546,10 +559,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   landscape) opens the camera again like a change of quality and is passed to every capture the lobby
   opens. It is not on a phone, which ignores a stored `'1'`, and it is hidden with the quality picker
   for Microphone only. While portrait is chosen the Framing guide is not drawn, and a line says so
-  when the camera's track is not taller than wide. The select shows what the
-  microphone reports (`getSettings().echoCancellation`, anything but `false` counting as on), not what was
-  asked for. Its hint tells a guest that the host sees the answer; a host is not told so, because the
-  host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
+  when the camera's track is not taller than wide. When the microphone does not report the echo
+  cancellation it was asked for (`getSettings().echoCancellation` `false` or missing), the box stays
+  ticked, its hint says the microphone will pick up the others, and the answer sent is `speakers`
+  (`shownListening`), so the host's name tag never claims processing the microphone did not get. The
+  line under the box also tells a guest that the host sees the answer, ticked or not; a host is not
+  told so, because the host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
   with Try again; a producer's lobby opens no camera or mic and joins with a zero-track stream.
   **Microphone only**, a button under the preview, opens the microphone alone
   (`chooseMicOnly` calls `reacquire` with the camera choice `NO_CAMERA`, for which
@@ -560,17 +575,33 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   pickers are hidden. With no preview at all (the microphone is being opened again) the mode
   is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed and
   the placeholder reads "Allow microphone".
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
-  (`components/MicTest.tsx`, `lib/mic-test.ts`): an audio-only `MediaRecorder` on the previewed
+  The strip along the preview's bottom edge says whether the microphone is heard (`MicStatus`, an
+  `AnalyserNode` in `PreviewTile`): "Waiting for permission", "Say something to check your mic", then
+  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes, or "No sound
+  from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
+  switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
+  strip is not drawn under a preview error.
+  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic** on every page
+  but `HostLobby`, which has it under the device pickers and turns the panel's off (`micTest`)
+  (`components/MicTest.tsx`, `lib/mic-test.ts`). It is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
-  ends. Leaving the lobby aborts it, so that recorder never runs into the call.
+  ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
+  microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the
+  control bar. The clip plays out of the speakers, where a person being recorded would record it
+  again, so it is offered only while nobody is: `blocked` is this page's own take (being saved
+  too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
+  "Available between takes", and an open dialog closes as it turns true, which unmounts
+  `MicTest` and aborts the recorder.
   Leftover backups are listed in the join panel, beside Join, and a guest whose backup is of this
   room can choose it with **Send to host**; the choice is handed to the hook on join.
   A host's interrupted takes of this room are listed there as **Unsaved recording**, with Save
   to folder and Delete; both are disabled while a save runs, and a save that left something out
   says so in an alert and keeps the row.
+  The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
+  (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", recording
+  sentence included).
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** in the
-  lobby builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
+  lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
   panel, with the join form hidden and the backup and unsaved-recording lists left out, so a
   guest can test a device ahead of the call. It never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
@@ -649,7 +680,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   too short for it on that side (`fitPanel`, `opensUp`) it opens on the roomier side and
   scrolls inside what room it has, so no entry is left above the top of the window. The lobby preview and the
   local camera tile (WaitingRoom and call) are mirrored via `VideoTile` `mirror` — display only, the
-  recordings are not; a rear camera, a screen or a remote tile never is. Producers get no mic/cam
+  recordings are not; a rear camera, a screen or a remote tile never is. **Mirror my picture** in
+  the call's camera menu turns it off for the own tile in the call, not for the lobby:
+  `lib/mirror.ts` keeps one choice per browser in `localStorage` as `om_mirror`, where `'0'` is
+  off and anything else, or a storage that refuses, is on. Only `useStageFeeds` reads it, so no
+  recorder, capture or message ever does. Producers get no mic/cam
   controls and no media board in the call.
   `components/PeoplePanel.tsx` is the host's list of everyone else in the call, opened by
   **People** in the control bar and laid out like the media board (on a phone the two share a
@@ -659,7 +694,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   has no sound until they turn it back on. The button is there while someone else is in the
   call and also, with nobody else, once the Room has sent the host `room-access`; then the
   panel holds the lock and waiting room checkboxes alone. While someone waits at the door the
-  button carries a dot and reads "People, N waiting to join".
+  key carries the number and is named "People, N waiting to join".
   Each row also has **Remove**, which asks in the row itself before it calls
   `useRoom().removePeer` (a blocking dialog would stall the tab that writes the take), with
   **Cancel** focused and last, at the row's right end where Remove was; during a take, and
@@ -705,9 +740,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
   mobile chat is a
-  full sheet with the control bar hidden while open. The bar's wrapper is one level above the
-  stage's floating pictures, because the pill's backdrop filter makes it a stacking context and a
-  menu's own level counts only inside it. `VideoTile` takes `fit` (cover/contain) +
+  full sheet with the control bar hidden while open. The bar's wrapper (`relative z-35`) is a
+  stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
+  an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
+  recording-start line (`z-50`). A key's accessible name starts with the word on it, and the word
+  says its state (**Mic** or **Muted**, **Share** or **Stop**), so a person who speaks to their
+  computer can say what they see. A key that is off is `aria-disabled`, not `disabled`: it keeps
+  the keyboard's place and `ControlButton` drops the press. `VideoTile` takes `fit` (cover/contain) +
   `className` to fill the spotlight or size a PiP. A picture taller than wide (a phone held
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
@@ -721,7 +760,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   makes `sendEncoding` send a quarter-size camera picture at the floor bitrate and a shared screen
   at 4 fps on every connection, leaves every recorder alone, and stays on until turned off.
   Switching the mode starts the readings over, and while it is on only lost audio counts.
-  The camera menu's **Stop incoming video** (`useRoom().setIncomingVideoOff`,
+  The More menu's **Stop incoming video** (`useRoom().setIncomingVideoOff`,
   `state.incomingVideoOff`) is the other mode a tab keeps for itself: every connection stops
   taking the other side's video, and `useStageFeeds` shows the other people as initials (`camOff`)
   while it is on. The call's sound, what this tab sends and every recorder are left alone.
@@ -790,9 +829,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   when the offer arrives.
 - **Speaker** (`lib/speaker.ts`, `hooks/use-speaker.ts`): one output device per browser plays
   the call, kept in `localStorage` as `om_speaker`; `''` is the system default. The call's
-  microphone menu starts with a **Speaker** `<select>` (`components/SpeakerRow.tsx`) of the
-  outputs the browser names (`speakersIn`: none where `setSinkId` is missing, which hides the
-  row), and `setSpeaker` stores the choice. The lobby has the same choice as a row under its
+  microphone menu has a **Speaker** section under the microphones (`components/SpeakerRow.tsx`):
+  one `menuitemradio` row for the system default and one per output the browser names
+  (`speakersIn`: none where `setSinkId` is missing, which hides the section). `setSpeaker` stores
+  the choice, and the menu stays open so the next one can be tried. The lobby has the same choice as a row under its
   microphone picker, filled once when the preview starts (`listSpeakers`). Every `VideoTile`
   that is not muted follows it (`followSpeaker` calls `setSinkId` on its `<video>`), so the
   other people's cameras and a presented screen move together, and a tile mounted later starts
@@ -806,22 +846,33 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   connect nothing to their graph's own output, because the browser suspends a graph whose
   output device goes away, and those graphs also feed the call and the recordings. Nothing in
   `hooks/` or `lib/` that records reads a media element, so no file depends on the choice.
-- **`components/LevelsPanel.tsx`** — **Levels** in the control bar (not on a present-only device,
+- **The More menu** (`components/bar/MoreMenu.tsx`) — the last key before Leave holds the show
+  tools and the rarer switches, by role. A host has **Show tools** (Teleprompter, Rundown, Sounds,
+  Volume), **In the call** (Raise hand, the reactions), **View** (Pop out, Stop incoming video),
+  then **Use in OBS** and **Keyboard shortcuts**. A guest has **In the call** (Raise hand, the
+  reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
+  incoming video, Pop out) and Keyboard shortcuts; a producer has Teleprompter, Volume and Keyboard
+  shortcuts. A present-only device has no More key. A row whose prop is `null` is not drawn, so
+  `CallStage` decides what there is. A row keeps one name and carries its state in
+  `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
+  back to the key, except **Use in OBS**, which copies the room's address with
+  `?view=stage` alone, never `location.href` (a host's own address can hold the host token), and
+  says in its own line whether it worked. The key's name says what waits: "More, 1 script waiting"
+  with a **1**, else "More, someone is turned down" with a dot.
+- **`components/LevelsPanel.tsx`** — **Volume** in the More menu (not on a present-only device,
   which plays nobody) opens a strip between the stage and the bar with a fader for each person
   who has a tile. `useStageFeeds` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
   that person's `StageFeed.volume`; `VideoTile` sets it as the `volume` of its `<video>`. It is
   this tab's playback only: nothing is sent, and no recorder, backup or call-audio copy reads a
-  tile's element. While someone is below full volume the button carries a dot.
+  tile's element. While someone is below full volume the More key carries a dot and its row says so.
   Each row also has a meter of what arrives from that person, read before the fader: while the
   panel is on screen one `AudioContext` of its own holds a `MediaStreamAudioSourceNode` and an
   `AnalyserNode` per stream, connected to nothing else, and a 100 ms timer writes each bar
   straight to the DOM. Hiding the panel closes the context.
-- **Raise hand** — a button in the call's control bar (`bar/MoreMenu`; not for a producer or a
-  present-only device, which have no tile; below the `sm` width, where a phone's bar is full
-  while a take runs, it is shown only while the hand is up, so that a hand can always be
-  lowered). `useRoom().setHandRaised` keeps the choice in a ref and in
-  `state.handRaised` and sends it with `presence` as `handRaised: true`; the field is left
-  out while the hand is down. Presence is sent again to everyone who joins and after a
+- **Raise hand** — a row of the More menu at every width, ticked while the hand is up (not for a
+  producer or a present-only device, which have no tile). `useRoom().setHandRaised` keeps the choice
+  in a ref and in `state.handRaised` and sends it with `presence` as `handRaised: true`; the field
+  is left out while the hand is down. Presence is sent again to everyone who joins and after a
   reconnect, so a late joiner sees a hand that is already up. `PresenceBadge` draws the
   mark on that person's tile, first and in the accent colour, and `useStageFeeds` gives the
   person's own tile the same mark. The names of the people who have a tile and a raised
@@ -865,8 +916,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the `sm` width and 40 px from it up, at most 96 px wide, `pointer-events-none`, at `z-10`
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
   markup.
-- **Send my recording later** — a ticked item in a guest's camera menu, under **Stop
-  incoming video** (`bar/DeviceKeys`; not for the host, whose files are written directly, and
+- **Send my recording later** — a ticked item in a guest's More menu, first under
+  **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
   nothing of their own to hold back). It calls `useRoom().setSendLater`; while
   `state.sendLater` is on, a toast says that the recording
@@ -877,32 +928,31 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `chunk-sender.ts` bullet; it reaches the host afterwards as a returned backup, offered by
   the guest's page when the host ends the take.
 - **Reactions** (`components/ReactionMenu.tsx`, `components/ReactionBadge.tsx`,
-  `lib/reactions.ts`) — the arrow in one pill with Raise hand opens a row of four (`REACTIONS`
-  in the protocol: thumbs up, applause, laugh, heart). `ReactionMenu` keeps its own open
-  state, as `RoleLinks` does; its pill has no `data-picker-container`, so it and the device
-  menus close each other. The arrow and the row are hidden below the `sm` width by their own
-  classes, also while a raised hand keeps the pill there: the row would leave a narrow
-  screen. `useRoom().sendReaction` puts the choice in `state.reactions` under
-  `OWN_REACTION` and sends `reaction`; one that arrives is put there under its sender's peer
-  id. `takeReaction` is the one gate for both: a code this build knows, one a second from one
-  sender, the rest dropped before any state changes. `CallStage` draws an entry on that
-  person's tile as `ReactionBadge` (`key` = the time it was taken), which removes itself
-  `REACTION_SHOWN_MS` (3 s) after that time with a timer of its own, so a tile drawn again
+  `lib/reactions.ts`) — a row of four in the More menu, under Raise hand (`REACTIONS` in the
+  protocol: thumbs up, clap, laugh, heart). `ReactionMenu` draws the four as items of the
+  menu it sits in, which owns their keys; the caller's `onReact` closes it. The row is hidden
+  below the `sm` width by its own classes, and the menu's keys skip what is hidden.
+  `useRoom().sendReaction` puts the choice in `state.reactions` under `OWN_REACTION` and sends `reaction`; one that arrives is put
+  there under its sender's peer id. `takeReaction` is the one gate for both: a code this build
+  knows, one a second from one sender, the rest dropped before any state changes. `CallStage` draws
+  an entry on that person's tile as `ReactionBadge` (`key` = the time it was taken), which removes
+  itself `REACTION_SHOWN_MS` (3 s) after that time with a timer of its own, so a tile drawn again
   shows what is left of a reaction or nothing. The pictures are elements of the page: no
   recorder, file or crash copy holds one.
-- **The control bar's keyboard** (`components/ui/Menu.tsx`) — the pill row is a
+- **The control bar's keyboard** (`components/ui/Menu.tsx`) — the row of keys is a
   `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels, camera
   settings, slides and rundown strips stay outside). Every bar button stays a Tab stop, with no
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
   `SlideControls` owns the arrows then, and it ignores keys from inside a menu. The microphone,
-  camera, present and record menus are each a `Menu`: the caller keeps the open state, the trigger
-  and the `data-picker-container` around both, and its close-the-others rule. While open, a
+  camera, present, record and More menus are each a `Menu`: the caller keeps the open state, the
+  trigger and the `data-picker-container` around both, and its close-the-others rule. While open, a
   `Menu` closes on a click outside every `data-picker-container` (HelpAsk's box is one, so the
   press that opens a menu is not read as a click outside it), and on Escape, or Tab from an item,
-  after it has put focus on the trigger (the container's `aria-haspopup` button, else its first
-  button) when focus was in the container; Tab is not prevented, so it goes on from the trigger.
+  after it has put focus on the trigger (the container's `aria-haspopup` button, never another
+  key, which the next Space would press) when focus was in the container; Tab is not prevented,
+  so it goes on from the trigger.
   Opened from the keyboard (Enter or Space on its focused trigger, which leaves the trigger
   `:focus-visible`) it focuses its first enabled item; a click or tap keeps focus on the trigger,
   so no ring shows and the single keys still work. Opened with nothing in its container focused,
@@ -911,12 +961,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   enabled `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
   typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
   next entry after the current one whose name starts with it; Space is left to the entry), and
-  stops every printable key there, so no
-  single-key shortcut fires from inside a menu. The Present menu's two file pickers are
-  `<label role="menuitem">` and are focused through their hidden inputs. The microphone menu's
-  Speaker `<select>` is not an entry and keeps its own keys; Up from the first microphone reaches
-  it, and Tab from it lands on the first microphone. `ReactionMenu` keeps its own dismissal and
-  uses `menuKeyDown` on its row, with focus on the first reaction when the keyboard opened it.
+  stops and cancels every printable key there, so no
+  single-key shortcut fires from inside a menu and Firefox opens no Quick Find. An entry that is
+  `aria-disabled`, or hidden at this width, is skipped. Down on the trigger of a menu that a pointer
+  opened enters it. Choosing an entry that closes its menu puts focus back on the trigger, unless
+  the entry put it somewhere itself: the Share menu's rows put it on the Share key, because sharing
+  disables the arrow and a button disabled while it has focus drops the keyboard's place. The Share
+  menu's two file rows are buttons that click a hidden file input in the same press, so the browser
+  opens its file window.
 - **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
   whether the field is open for the take that is running and listens for **N** (ignored while
   typing, as **M** is); the pencil button beside the marker button opens it too. `MarkerNote` is
@@ -931,43 +983,52 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   board pad's file name can be longer) and places the host's own note at `at`, the moment its
   field opened, because typing takes seconds; nothing of `at` is sent, so a guest's note is
   placed when it reaches the host, like every relayed marker.
-- **`components/Shortcuts.tsx`** is the call's keyboard and the list of its keys, mounted last in
-  `CallStage`'s status bar. A key is not wired to an action: a bare letter typed outside a field
+- **`components/Shortcuts.tsx`** is the call's keyboard and the list of its keys, mounted once by
+  `CallStage`. A key is not wired to an action: a bare letter typed outside a field
   presses the button that carries it in `aria-keyshortcuts` (`ControlButton`'s `shortcut`: **A**
-  microphone, **V** camera, **C** chat, **T** teleprompter), so a button that is disabled or not on
+  microphone, **V** camera, **C** chat), so a button that is disabled or not on
   screen has no key; one that is in the document but not displayed is skipped (`checkVisibility`). A
-  held key, and a letter pressed with Shift, Ctrl or Cmd, is left alone. The **?** button (from `sm`
-  up) and the **?** key open the list, a modal `Dialog` ("Keyboard shortcuts", with a **Close**
-  button): 640 px and two columns ("In the call", "For the host") for the host, 480 px and one
-  column, with the two marker keys, for everyone else. While it is open the page behind it is inert
-  and A, V, C, T, Alt+R and Alt+S press nothing (`modalOpen()`), and **?** closes it again. While
-  another modal is open (a confirm), **?** opens nothing, so the list never stacks on it. A Take
-  starting (`StatusBar` passes `recording`) closes the list, so the line that says recording started
-  is seen and spoken. **M** (marker) keeps its own handler in `CallStage` and **N** (marker with a
-  note) its own in `useMarkerNote`; both are only listed. **Alt+R** is carried by Record and
-  **Alt+S** by the host's End & save: two chords, so the key that starts a take can never end one,
-  each under whatever keeps its button off or away. With Alt held the letter is read from `keyCode`,
-  because Option+R types ® on a Mac: `keyCode` is the letter the layout has on that key, or the
-  key's place on a layout without Latin letters. `code` is the place alone, and Colemak has R where
-  QWERTY has S. The single keys (A, V, C, T, M, N and **?**) can be turned off, for a person whose
-  speech input types letters. `hooks/use-single-keys.ts` keeps one choice per browser in
-  `localStorage` as `om_single_keys`: `'0'` is off, and anything else, nothing stored or a storage
-  that refuses is on. Each of the three listeners (`Shortcuts`, the **M** effect in `CallStage`,
-  `useMarkerNote`) asks `singleKeysOn()` as a key arrives, so a change is in force for the next key.
-  Escape, the focus trap and handing focus back are the native dialog's: focus returns to what held
-  it before the list opened, which is the **?** button when the button opened it. The list holds the
-  switch (`useSingleKeys`, `setSingleKeys`) with a hint that says what it does on and off, and
-  `Lobby` has its own box last in the panel of each of its three screens, because the **?** button
-  is not shown below 640 px (the check page, `checkOnly`, joins no call and leaves the box out).
-  While the keys are off, `ControlButton` leaves a one-character `shortcut` out of
-  `aria-keyshortcuts` and of the tooltip, the two marker buttons drop the key from their names, and
-  the list's hint says they are off. Alt+R and Alt+S are chords and stay on. The four slide keys
-  (**Right** and **Page Down**, **Left** and **Page Up**) are `SlideControls`' own listener and are
-  only listed, as one row whose key caps (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they
-  are not single letters, so they stay on while the single keys are off.
-- **`components/Rundown.tsx`** — the host's running order for a show. **Show rundown** in the
-  control bar (`hasRundown`: only for a host who can record, a present-only one included)
-  shows a strip between the stage and the bar, where the Levels strip goes. Outside a take
+  letter that no visible button carries runs its entry in `actions`, while the toolbar is on
+  screen: that is **T**, because the teleprompter is a row of a closed menu; a present-only device
+  is given no `actions`. A held key, and a letter pressed with Shift, Ctrl or Cmd, is left alone.
+  **Keyboard shortcuts** in the More menu and the **?** key open the list: `CallStage` holds `open`,
+  and no button is drawn. A present-only device has no More key, so its `Shortcuts` is mounted
+  without `open`, keeps a **?** button of its own (from `sm` up) and sits last in the status bar
+  (`StatusBar`'s `shortcuts` slot), where the button opens the list with the single keys off too.
+  The list is a modal `Dialog` ("Keyboard shortcuts", with a **Close** button): 640 px and two
+  columns ("In the call", "For the host") for the host, 480 px and one column, with the two marker
+  keys, for everyone else. While it is open the page behind it is inert and A, V, C, T, M, N, Alt+R
+  and Alt+S press nothing (`modalOpen()`), and **?** closes it again, from its switch only while the
+  single keys are on. While another modal is open (a confirm), **?** opens nothing, so the list
+  never stacks on it. A count starting (`counting`) closes the list, and so does a Take starting
+  (`recording`), for a list opened during the count, so the count and the line that says recording
+  started are seen and spoken. **M**
+  (marker) keeps its own handler in `CallStage` and **N** (marker with a note) its own in
+  `useMarkerNote`; both are only listed. **Alt+R** is carried by Record and **Alt+S** by the host's
+  End & save: two chords, so the key that starts a take can never end one, each under whatever keeps
+  its button off or away. With Alt held the letter is read from `keyCode`, because Option+R types ®
+  on a Mac: `keyCode` is the letter the layout has on that key, or the key's place on a layout
+  without Latin letters. `code` is the place alone, and Colemak has R where QWERTY has S. The single
+  keys (A, V, C, T, M, N and **?**) can be turned off, for a person whose speech input types
+  letters. `hooks/use-single-keys.ts` keeps one choice per browser in `localStorage` as
+  `om_single_keys`: `'0'` is off, and anything else, nothing stored or a storage that refuses is on.
+  Each of the three listeners (`Shortcuts`, the **M** effect in `CallStage`, `useMarkerNote`) asks
+  `singleKeysOn()` as a key arrives, so a change is in force for the next key. Escape, the focus
+  trap and handing focus back are the native dialog's: focus returns to what held it before the list
+  opened, which is the More key when its row opened it. The list holds the switch (`useSingleKeys`,
+  `setSingleKeys`) with a hint that says what it does on and off, and `Lobby` has its own box last
+  in the panel of each of its three screens, so the keys can be off before the call starts (the
+  check page, `checkOnly`, joins no call and leaves the box out). While the keys are off,
+  `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the tooltip,
+  the two marker buttons drop the key from their names, and the list's hint says they are off. Alt+R
+  and Alt+S are chords and stay on. The four slide keys (**Right** and **Page Down**, **Left** and
+  **Page Up**) are `SlideControls`' own listener and are only listed, as one row whose key caps
+  (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they are not single letters, so they stay on
+  while the single keys are off.
+- **`components/Rundown.tsx`** — the host's running order for a show. **Rundown** in the
+  More menu (`hasRundown`: only for a host who can record) shows a strip between the stage and the
+  bar, where the Volume strip goes. A present-only device has no More key, so `ControlBar` draws
+  **Show rundown** in the bar for a present-only host. Outside a take
   it is an editor: one segment per line (`parseRundown`, `lib/rundown.ts`), saved on every
   change to `localStorage` under `om_rundown_<slug>` and never sent. During a take it shows
   the running segment and one button, **Start** for the first segment and **Next** for each
@@ -985,11 +1046,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   starts nothing, because a keyboard moves through a list one row at a time and a row passed
   on the way must not become a marker; the choice is dropped when a segment starts and when
   the take ends.
-- **Pop out** (`hooks/use-pop-out.ts`) — the camera menu lists **Pop out <name>** for each
+- **Pop out** (`hooks/use-pop-out.ts`) — the More menu lists **Pop out <name>** for each
   other person who has a camera tile. `popOut(stream, onEnd)` gives the stream to a muted
   `<video>` of its own, which is never put in the page, and asks the browser for its floating
   (Picture-in-Picture) window once the first frame has come. The person's tile is not
-  involved: it keeps playing the sound, so the chosen speaker and the Levels fader apply as
+  involved: it keeps playing the sound, so the chosen speaker and the Volume fader apply as
   before, the window survives a change of layout, and nothing that records reads either
   element. `usePopOut` holds the stream that floats; popping out someone else moves the
   window, and leaving the call screen closes it. `CallStage` hands it the streams of the
@@ -999,11 +1060,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   it or no first frame came within 3 s (`FIRST_FRAME_MS`), shows as the `deviceError` line.
   The items are not offered on a phone (`isPhone()`: the lens is beside the picture there),
   where `document.pictureInPictureEnabled` is false, while incoming video is stopped, or for
-  a person whose stream has not arrived; a producer and a present-only device have no camera
-  menu. `public/_headers` needs nothing for it: `Permissions-Policy` does not name
+  a person whose stream has not arrived, nor to a producer or a present-only device.
+  `public/_headers` needs nothing for it: `Permissions-Policy` does not name
   `picture-in-picture`, which is therefore allowed, and no new document is opened.
 - **Camera settings** (`components/CameraSettings.tsx`, `lib/camera-controls.ts`) — the camera menu
-  lists **Camera settings** when the camera behind the call's video track lists any of background
+  lists **Camera settings…** when the camera behind the call's video track lists any of background
   blur, exposure mode, exposure compensation (shown as **Brightness**), exposure time, white-balance mode, colour
   temperature, zoom, pan, tilt or focus mode in `getCapabilities()`; the list is read only while the menu is open. `cameraControls(track)`
   turns the capabilities and `getSettings()` into the rows (a missing, non-finite or inverted range
@@ -1024,7 +1085,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and it sends the boolean itself. The blur is made by the computer before the browser gets the
   frame, so the call, the camera file and the backup all carry it.
   Nothing is stored, sent to anyone or written to a file. The lobby and the check page mount the same
-  component under the preview, on the previewed video track and keyed by its `id`; that track is the
+  component, for a host from a gear on the preview (`cameraGear`, also for a camera that lists no
+  controls) and on the other pages from a button under it, on the previewed video track and keyed by its `id`; that track is the
   one handed to the call, so what is set there is what the call and the recording get.
 - **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`,
   `ds-select` and `ds-seg` draw the browser's own range, checkbox, select and radio group with
@@ -1032,7 +1094,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   is restyled only when it carries its class, so a screen not yet moved keeps its native look. The range fill reads
   `--p`, the value as a percentage that React sets inline (no `accent-color`, `progress()` or typed `attr()`).
 - **`components/FramingGuide.tsx`** — on a computer the lobby preview carries **Framing
-  guide**: a button that lays a rule-of-thirds grid over the preview while the camera is on.
+  guide**: a button that lays a rule-of-thirds grid over the preview while the camera is on. For a
+  host there is no button: the guide is a switch in Camera settings (`framingGuide`), and the
+  component, given `on`, draws the lines alone.
   The page draws the lines over the tile and the component is given no stream, so nothing of
   them reaches a recording or another participant. Not rendered on a phone (`isPhone()`),
   where the preview draws a tall picture whole inside the wide box, so thirds of the box are
@@ -1101,10 +1165,12 @@ is overwritten.
 role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
 closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
 uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
-The lobby's answer to "headphones or speakers" reaches the hook through `chooseListening`
+The lobby's speakers box reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
 every `recording-capability` this tab sends (`listeningField`); `capabilities` keeps each
-peer's, and the host's name tags show it (`LISTENING_TAG`).
+peer's, and the host's name tags show it (`LISTENING_TAG`): "on speakers, echo cancelled", "on
+speakers" when the browser gave no echo cancellation, nothing for an unticked box, and
+"headphones" only from a tab on an older build.
 `hostMuted` is true from the moment a host's `peer-mute` turned this participant's microphone
 off until they turn it back on: the handler does what `setMic(false)` does (track off,
 `presence` sent), writes `micOnRef` itself, and does nothing for a host or a microphone that is
@@ -1196,7 +1262,13 @@ draws `RecordingCountdown` over the stage and `bar/RecordKeys` keeps Record disa
 A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
-`recording-started`. A lost cue costs the count, never the take.
+`recording-started`, or at the count's own end when no take follows it. A lost cue costs the count, never the take.
+A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
+whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
+on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
+countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
+`recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
@@ -1205,10 +1277,10 @@ person took it or turned it down); nothing else in the state changes.
 `CallStage` hands the three to `components/Teleprompter.tsx`, each person's own script overlay
 (not on a present-only device; its text is kept in `localStorage` per room and is in no file).
 A host's editor has **Send to everyone**, with a line saying whether it went out. Everyone
-else is offered what arrives: a dot on the teleprompter button while the panel is closed, and
-**Use it** / **Ignore** inside it; their own text changes only on **Use it**, and either
-answer clears the offer. The editor shows a script's reading time at 150 words a minute
-(`readingMinutes`).
+else is offered what arrives: a **1** on the More key and a line under its Teleprompter row while
+the panel is closed, and **Use it** / **Ignore** inside it; their own text changes only on **Use
+it**, and either answer clears the offer. The editor shows a script's reading time at 150 words a
+minute (`readingMinutes`).
 
 - `lib/signal.ts`: `SignalClient` — sends `join` on open, type-guards inbound, 30s ping, **exponential
   backoff reconnect** (`backoff.ts`: `min(1000·2^n, 30000)`). `send` **drops** if not OPEN (no queue).
@@ -1304,7 +1376,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   apart.
 - `chunk-sender.ts` (guest egress): `sendChunk` → `hash.update` → `buffer.add` → `enqueueOrSend`.
   Backpressure: `bufferedAmount>16MiB` → queue, drains at ≤8MiB (hysteresis). The pause half exists
-  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the three `new
+  (`setPaused`, `onBackpressure`) but no take-time caller passes the hook — the `new
   ChunkSender` calls in `recording-controller.ts` pass none — so no recorder is ever paused by it.
   Each chunk is split into ≤64 KiB fragments (`DC_MAX_MESSAGE_BYTES`), each with its
   own header `idx`/`offset`; `rawSend` = one fragment's two-frame header+payload. Ack truncates
@@ -1546,7 +1618,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   log at its re-announcement with that list (`resumed`, `fromCrashCopy`) and confirms the
   connections in `told` that the room still lists, and `saveRecoveredTake` writes the
   list alone (`crashCopyNotice`).
-- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone runs one camera at a time, so sharing the rear camera stops the front camera, and a press on Camera meanwhile is kept and takes effect when the share ends. `state.camAfterShare` holds what Camera returns to (null while there is no such share), and a `CallStage` or `WaitingRoom` that mounts during the share starts its Camera button from it, because the front track is disabled then. A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
+- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Share, a phone from the Share menu, which also offers the rear camera (`presentRearCamera`). A phone runs one camera at a time, so sharing the rear camera stops the front camera, and a press on Camera meanwhile is kept and takes effect when the share ends. `state.camAfterShare` holds what Camera returns to (null while there is no such share), and a `CallStage` or `WaitingRoom` that mounts during the share starts its Camera button from it, because the front track is disabled then. A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
 - `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
   (asked for once a session by `useRoom.chooseFolder`, before the countdown; it asks itself
@@ -1707,14 +1779,25 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
    kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
-   signal: `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
+   signal, or who has no channel at all because they never came back after a resume:
+   `ChunkReceiver.resolveEarly()` records it, and the guest's `sync.json` entry carries
    `endedEarly`. `FileWriter.close` closes the stream once and gives every caller that one result,
    so the channel's close and the end of the take can both ask for it. A guest that was not told to
    stop (the Room was down when the host pressed End & save) may still send afterwards: a receiver
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
+   `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
+   sending, so a shared screen that is slow to send keeps nothing recording.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
+   The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
+   sets `RecordingHandles.ending` before its first await, the start keeps one handles object for the
+   whole take, and each of its steps reads that field after its wait and starts nothing more. When the
+   take ended before the recorders had started, the camera and WAV channels it had asked for say
+   `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
+   closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
+   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who
    joins meanwhile is started by `role-assigned.recording` like any late joiner.
@@ -2021,14 +2104,14 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
 - **A looping pad cannot be stopped from the waiting room.** When everyone else leaves and
   the tab shows "Everyone else left", there is no media board on screen; the pad plays on
   until someone joins and the call is back, or until Leave.
-- **A level set in Levels is forgotten when its person reconnects, and on a reload.** It is
+- **A level set in Volume is forgotten when its person reconnects, and on a reload.** It is
   kept by `peerId` in the call screen, and the Room gives a returning connection a new id, so
   that person plays at full volume again. A fader only turns a person down from full volume,
   and the sound of a shared screen or a presented video has no fader.
 - **M does not mark a moment while a fader or a list has the keyboard.** The marker keys skip
   every `<input>` and every `<select>`, as they do the teleprompter's sliders; a list takes a
   typed letter to choose an option. The bookmark button still marks.
-- **A level meter is drawn only while Levels is open.** It shows what arrives, so it does not
+- **A level meter is drawn only while Volume is open.** It shows what arrives, so it does not
   move with the fader, and it has one colour: nothing marks a person who is clipping.
 - **A ready sound plays at the level it was made at.** A pad has no volume of its own: Chime
   and Rimshot peak at about 0.4 of full scale and Soft bed at about 0.13, mixed over the
@@ -2114,13 +2197,13 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   bytes as sent. The host's summary says that file ended early, and the guest's own backup holds
   all of it.
 - **A presented video keeps sounding while its presenter waits alone.** When everyone
-  else leaves and the tab shows "Everyone else left", there is no Stop presenting on
+  else leaves and the tab shows "Everyone else left", there is no **Stop** key on
   screen; on a computer the clip is heard until someone joins and the call is back, or
   until Leave.
 - **Nobody is told that a participant has stopped incoming video.** The others still see
   that person's camera and get no sign that their own picture, or a screen they present, is
   not being watched. The choice is not remembered: a reload or a rejoin starts with video
-  on. A producer and a Present-only device have no camera menu and so no such control.
+  on. A producer and a Present-only device have no such control.
   When everyone else leaves, the waiting screen says nothing about the mode; it is kept,
   and the notice returns with the call.
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
@@ -2241,10 +2324,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   while any input has focus, a teleprompter slider included, with one exception: **?** closes
   the list from its switch. The waiting room has no keys. A key that presses a button does
   nothing while chat or the summary covers the control bar.
-- **In a call on a window narrower than 640 px, single keys that are off cannot be turned on.**
-  Only the **?** button is hidden there: the **?** key still opens the list and its switch while
-  the single keys are on. Once they are off, **?** is off too, so they come back on only from the
-  lobby, a Leave and a Rejoin away, or in a wider window. Two tabs do not share a change while
+- **On a Present-only device in a window narrower than 640 px, single keys that are off cannot be
+  turned on in the call.** Its **?** button is hidden there and it has no More menu; once the single
+  keys are off, **?** is off too, so they come back on only from the lobby, a Leave and a Rejoin
+  away, or in a wider window. Two tabs do not share a change while
   both are open: each reads the stored choice when it loads. In a browser that blocks storage
   the choice lasts until the page is reloaded, so one made in the lobby holds for that call.
 - **On a keyboard without Latin letters, Alt+R and Alt+S are the keys where QWERTY has R and
@@ -2352,7 +2435,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   lobby preview is a 16:9 box that crops any other shape, so with a camera that gives 4:3
   the recording has a little more above and below than the lines show. The guide is not
   offered on a phone, is not remembered from one visit to the next, and the call has none.
-- **A camera that offers the browser none of the camera settings has no Camera settings item.**
+- **A camera that offers the browser none of the camera settings has no Camera settings… item.**
   The item is missing from the camera menu, as it is for a person who joined without a camera.
   Zoom, pan and tilt are listed only where the browser already lists them: a camera whose
   controls the browser opens only after its "use and move your camera" permission shows no such
@@ -2388,13 +2471,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   is refused by the room's closing time as it stands, and a join only moves that to 30 days
   from the join. The host makes the entry within 30 days of the session, after joining the
   room once if it was last used longer ago than that.
-- **A phone held upright has no Raise hand button.** With a take running, a recorded
-  person's control bar there has no room for one more button without a third row, so the
-  button is shown from 640 px of width up: on a computer and on a phone turned on its side.
-  A narrower window still shows every raised hand. A hand raised in a wide window keeps its
-  button when the window gets narrower, so that it can be lowered; during a take Leave is
-  then on a third row until it is. A producer and a Present-only device have no button at
-  any width: they have no tile to show it on.
+- **A producer and a Present-only device cannot raise a hand:** they have no tile to show it on.
+- **A row of a menu that is off for now is skipped by the arrow keys,** so its reason is on screen
+  but not read out from the keyboard: **Test your mic** during a take, and **No camera in this
+  call** in the camera menu, which has no other row then.
 - **A raised hand stays up until its owner lowers it.** Nobody else can lower it, speaking
   does not, and it is still up when the call comes back after everyone else left. A reload
   lowers it. Hands are not kept in order: the tiles show who, not who was first.
@@ -2402,9 +2482,9 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   person has a tile,** so another person's raised hand is not on screen there. A screen
   reader still reads it out.
 - **A reaction is not read out by a screen reader,** and it is drawn only on a tile. A
-  producer and a Present-only device have no tile and no reactions menu, and a window
-  narrower than 640 px (a phone held upright) has no menu either; it still shows the others'
-  reactions. A person whose own tile is not on screen (a screen is presented in a window
+  producer and a Present-only device have no tile and no reactions, and in a window
+  narrower than 640 px (a phone held upright) the More menu has none either; it still shows the
+  others' reactions. A person whose own tile is not on screen (a screen is presented in a window
   narrower than 768 px) sees nothing of a reaction they send.
 - **A reaction sent while the sender's connection to the Room is down is lost.** It shows on
   the sender's own tile and reaches nobody else (`SignalClient.send` drops it), and nothing
@@ -2535,7 +2615,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   A running recorder cannot be given a video track, so the stream keeps the shape it was
   joined with. They leave and join again with a camera. The host is not told before a take
   that such a person has no camera: their tile shows an initial, as it does for a camera
-  that is turned off. On a computer the others' camera menu still lists **Pop out** for
+  that is turned off. On a computer the others' More menu still lists **Pop out** for
   that person; choosing it opens no window and shows the notice about a window that did not
   open.
 - **A file recorded with no camera sits in the camera file's place.** The health panel
@@ -2600,7 +2680,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
 - **Send my recording later is the guest's alone and is not remembered.** The host is not
   asked, and is told only by its track panel ("Stopped. Their backup has the rest."). A
   reload or a rejoin starts with it off, and a guest who reloads during a take is streamed
-  again from there. A present-only device has no camera menu and so no switch, and neither
+  again from there. A present-only device has no such switch, and neither
   has the waiting room: the choice is kept while a guest waits alone and its line is back
   with the call.
 - **A take sent later is still encoded twice.** The recorder that feeds the stream keeps
@@ -2620,7 +2700,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   to the host."** Nothing is sent then: the recorders and the backups stop, and the line
   about the backup follows. For as long as such a take records, the track panel's button
   reads "Check tracks", on the guest's page and on the host's.
-- **A deck is pictures or one PDF.** The Present menu's **Slides (PDF or pictures)** picker
+- **A deck is pictures or one PDF.** The Share menu's **Present slides (PDF or pictures)** picker
   offers images and PDFs. A PDF picked with anything else, or several PDFs, presents
   nothing and the menu closes; a slides file such as a .pptx picked anyway is left out of a
   set of pictures, and when nothing is left nothing is presented and the menu closes. Both
@@ -2647,9 +2727,8 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   chat covers the stage, the row is hidden with the control bar.
 - **Only the presenter turns the slides.** Nobody else in the call can, and a slide change
   drops no chapter marker.
-- **The slide keys do nothing while a field, a fader or a list has the keyboard,** and a window
-  narrower than 640 px has no shortcut list to read them in. They turn nothing while chat covers
-  a phone's stage, as the row is hidden then.
+- **The slide keys do nothing while a field, a fader or a list has the keyboard.** They turn nothing
+  while chat covers a phone's stage, as the row is hidden then.
 - **With incoming video stopped only the first screen carries the note and Show video.** The
   other screens are black tiles under their names, which still play their sound. With four or
   more screens on a phone each tile is small, and nothing enlarges one.
@@ -2663,7 +2742,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
 - **A help request reaches a page still on "Connecting…" but is drawn only on the call screen.**
   The page keeps it and shows it when its call screen appears.
 - **A restart gives that person a new id.** A screen they present starts a new file, and their
-  Levels fader and the chat's **To** are forgotten, as on every reconnect.
+  Volume fader and the chat's **To** are forgotten, as on every reconnect.
 - **A page that does not know `peer-help` shows nothing.** A Worker deployed before this
   message drops it too. In both cases the host's line still reads that the person was asked.
 - **Nothing limits how often the host asks.** After **Not now** the same question can be sent

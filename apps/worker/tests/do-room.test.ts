@@ -2865,6 +2865,69 @@ describe('Room DO — only a joined socket is in the room', () => {
       [h.ws, a.ws, late.ws].forEach((w) => w.close());
     });
   });
+
+  describe('a take whose host dropped out', () => {
+    const cookieOf = (slug: string) => `host_token__${slug}=tok-${slug}`;
+
+    /** A host, a guest and a producer, with a take running unless `take` is false. */
+    async function room(slug: string, take = true) {
+      await seedRoom(slug, `tok-${slug}`);
+      const h = await enter(slug, 'H', {}, cookieOf(slug));
+      const a = await enter(slug, 'A');
+      const p = await enter(slug, 'P', { producer: true });
+      if (take) {
+        h.ws.send(started('r-gone'));
+        await until(() => [a, p].every((w) => ofType(w.heard, 'recording-started').length > 0));
+      }
+      return { h, a, p };
+    }
+
+    it('says with peer-left that the take ended, and sends no stop', async () => {
+      const { h, a, p } = await room('hdr-last-aaa');
+      h.ws.close();
+      await until(() => [a, p].every((w) => ofType(w.heard, 'peer-left').length > 0));
+      await settle();
+      for (const w of [a, p]) {
+        expect(ofType(w.heard, 'peer-left')).toEqual([
+          expect.objectContaining({ role: 'host', peerId: h.me.peerId, recordingEnded: true }),
+        ]);
+        expect(ofType(w.heard, 'recording-stop')).toEqual([]);
+      }
+      [a.ws, p.ws].forEach((w) => w.close());
+    });
+
+    it('says nothing of it for a host that was replaced, while the new host socket is up', async () => {
+      const slug = 'hdr-repl-aaa';
+      const { h, a } = await room(slug);
+      // The cookie proves the host at connect, and that replaces the old socket.
+      const second = await openWs(slug, cookieOf(slug));
+      await until(() => ofType(a.heard, 'peer-left').length > 0);
+      expect(ofType(a.heard, 'peer-left').map((m) => m.peerId)).toEqual([h.me.peerId]);
+      expect(ofType(a.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
+
+      const assigned = waitForRoleAssigned(second);
+      second.send(JSON.stringify({ type: 'join', displayName: 'H', userAgent: 'ua' }));
+      expect((await assigned).recording).toBe(true);
+      // The take is still the room's, so the drop of its last host ends it.
+      second.close();
+      await until(() => ofType(a.heard, 'peer-left').length > 1);
+      expect(ofType(a.heard, 'peer-left')[1]).toHaveProperty('recordingEnded', true);
+      a.ws.close();
+    });
+
+    it('says nothing of it when no take runs, or when a guest leaves during one', async () => {
+      const idle = await room('hdr-idle-aaa', false);
+      idle.h.ws.close();
+      await until(() => ofType(idle.a.heard, 'peer-left').length > 0);
+      expect(ofType(idle.a.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
+
+      const running = await room('hdr-gues-aaa');
+      running.a.ws.close();
+      await until(() => ofType(running.p.heard, 'peer-left').length > 0);
+      expect(ofType(running.p.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
+      [idle.a, idle.p, running.h, running.p].forEach((w) => w.ws.close());
+    });
+  });
 });
 
 describe('Room DO — a producer address never takes the host seat by cookie', () => {

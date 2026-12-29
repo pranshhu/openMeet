@@ -114,6 +114,8 @@ export type ScreenSegment = {
 
 export interface RecordingHandles {
   recordingId: string;
+  /** The take has begun to end: a step of its start that was still waiting must start nothing. */
+  ending?: true;
   hostWriter?: FileWriter;
   guestWriter?: FileWriter;
   hostRecorder?: ChunkRecorder;
@@ -218,7 +220,6 @@ export interface RecordingHandles {
   hostWavWriter?: FileWriter;
   guestWavWriter?: FileWriter;
   wavReceiver?: ChunkReceiver;
-  wavChannelRef?: { current: RTCDataChannel | null };
   guestPcm?: PcmRecorder;
   wavSender?: ChunkSender;
   wavChannel?: RTCDataChannel;
@@ -723,7 +724,6 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
     take,
     ...(hostPcm ? { hostPcm } : {}),
     ...(hostWavWriter ? { hostWavWriter } : {}),
-    wavChannelRef: { current: null },
     hostStartMs,
     videoFps: args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate,
     ...(hostRecorder && args.localStream.getVideoTracks().length === 0 ? { audioOnly: true } : {}),
@@ -815,7 +815,6 @@ async function ingestFor(
       // Keep the fields endHostRecording and the sync report already read.
       h.guestWavWriter = writer;
       h.wavReceiver = receiver;
-      h.wavChannelRef = ref;
     } else {
       h.extraWriters = [...(h.extraWriters ?? []), writer];
     }
@@ -1063,7 +1062,6 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
       if (slot === 0) {
         h.wavReceiver = receiver;
         h.guestWavWriter = writer;
-        h.wavChannelRef = ref;
       } else {
         h.extraWriters = [...(h.extraWriters ?? []), writer];
       }
@@ -1654,42 +1652,15 @@ export function allWriters(h: RecordingHandles): FileWriter[] {
  * host close a WAV still advertising `data size = 0` — a file every editor opens
  * as empty on top of hundreds of MB of good PCM.
  */
-function pendingReceivers(h: RecordingHandles): ChunkReceiver[] {
+function releaseGoneAndListPending(h: RecordingHandles): ChunkReceiver[] {
   const out: ChunkReceiver[] = [];
-  // A resumed take builds slot 0's camera receiver before its guest
-  // reconnects, so it only counts once a channel has actually been bound to it.
-  if (h.receiver && h.channelRef?.current) {
-    if (h.channelRef.current.readyState === 'closed') {
-      h.receiver.resolveEarly();
-    } else {
-      out.push(h.receiver);
-    }
-  }
-  if (h.wavReceiver) {
-    if (h.wavChannelRef) {
-      if (h.wavChannelRef.current) {
-        if (h.wavChannelRef.current.readyState === 'closed') {
-          h.wavReceiver.resolveEarly();
-        } else {
-          out.push(h.wavReceiver);
-        }
-      }
-    } else {
-      out.push(h.wavReceiver);
-    }
-  }
-  // Everything else is created lazily on channel arrival, so in a fresh take
-  // its existence IS the evidence that a channel exists. A resumed take opens
-  // a file for every note, so an entry there can have no channel at all, and
-  // only a channel that exists is waited on.
-  for (const entry of h.guestReceivers?.values() ?? []) {
-    if (!entry.ref.current) continue;
-    if (entry.ref.current.readyState === 'closed') {
-      entry.receiver.resolveEarly();
-    } else {
-      out.push(entry.receiver);
-    }
-  }
+  // No channel at all: a resume opened the file and its guest never came back.
+  const collect = (receiver: ChunkReceiver, channel: RTCDataChannel | null | undefined) => {
+    if (!channel || channel.readyState === 'closed') receiver.resolveEarly();
+    else out.push(receiver);
+  };
+  if (h.receiver) collect(h.receiver, h.channelRef?.current);
+  for (const entry of h.guestReceivers?.values() ?? []) collect(entry.receiver, entry.ref.current);
   out.push(...liveScreenReceivers(h));
   return out;
 }
@@ -1745,7 +1716,7 @@ export async function endHostRecording(
   // settles; collecting before that would leave it unclosed and unwaited.
   await Promise.allSettled(h.guestOpenings?.values() ?? []);
 
-  const pReceivers = pendingReceivers(h);
+  const pReceivers = releaseGoneAndListPending(h);
   const liveScreens = liveScreenReceivers(h);
 
   const peerId0 = h.slotPeerIds?.get(0);
@@ -1871,21 +1842,22 @@ export async function endGuestRecording(
 ): Promise<{ drained: boolean; backup: Blob | null; wavBackup?: Blob | null }> {
   // The recording is over for this guest, so its clock sync stops asking.
   h.clockSync?.stop();
-  // Same reason as the host path: drain() must not start until the last chunk
-  // has actually been handed to the sender, or the tail is silently dropped.
-  await stopScreenRecording(h);
-  await h.guestRecorder?.stopAndFlush();
-  // Must finish before drain(): stopAndFlush emits the final PCM batch AND the
-  // rewritten WAV header, so draining first would leave the header on the wire.
-  await h.guestPcm?.stopAndFlush();
-  // The backups stop with the recorders, not after the drain: a stream that
-  // cannot drain would keep them recording this person until the sender gave
-  // up, long after the take had ended. Settled, not awaited, so a backup that
-  // fails to stop is still reported only after the host was told the file is final.
-  const backupsStopped = Promise.allSettled([
+  // Everything that records this person is told to stop before anything here
+  // waits: a shared screen that cannot be sent, or a recorder that never
+  // answers, must not keep the others recording after the take has ended.
+  const screenStopped = stopScreenRecording(h);
+  const flushed = Promise.all([h.guestRecorder?.stopAndFlush(), h.guestPcm?.stopAndFlush()]);
+  // Settled, not awaited, so a backup that fails to stop is still reported only
+  // after the host was told the file is final.
+  const stopped = Promise.allSettled([
     h.backup ? h.backup.stop() : Promise.resolve(null),
     h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
+    screenStopped,
   ]);
+  // Same reason as the host path: drain() must not start until the last chunk
+  // has actually been handed to the sender, or the tail is silently dropped.
+  // For the WAV that is the final PCM batch AND the rewritten header.
+  await flushed;
   // In parallel, not in series. Each drain is capped at DRAIN_HARD_CAP_MS, so
   // running them one after another put the guest's worst case at 90s while the
   // host waited 20 — the host gave up on a tail that was still legitimately
@@ -1895,10 +1867,9 @@ export async function endGuestRecording(
     h.sender ? h.sender.drain() : Promise.resolve(!h.backup),
     h.wavSender ? h.wavSender.drain() : Promise.resolve(!h.wavBackup),
   ]);
-  // One more clock estimate, taken once the camera channel is empty, so a
-  // ping waits behind nothing. Skipped when that channel is closed or still
-  // holds data: the round would only run out its three seconds before the
-  // host is told the file is final.
+  // One more clock estimate, taken once the camera channel is empty. Skipped
+  // when that channel is closed or still holds data: the round would only run
+  // out its three seconds before the host is told the file is final.
   if (drained && h.channel?.readyState === 'open') await h.clockSync?.again();
   const sha256 = (await h.sender?.digestHex()) ?? '';
   // Finalize EACH channel it owns, not just the camera. The host waits per file
@@ -1918,10 +1889,22 @@ export async function endGuestRecording(
       (await h.wavSender?.digestHex()) ?? ''
     );
   }
-  const [backup, wavBackup] = await backupsStopped;
+  const [backup, wavBackup, screen] = await stopped;
   if (backup.status === 'rejected') throw backup.reason;
   if (wavBackup.status === 'rejected') throw wavBackup.reason;
+  if (screen.status === 'rejected') throw screen.reason;
   return { drained: drained && wavDrained, backup: backup.value, wavBackup: wavBackup.value };
+}
+
+/**
+ * Tells the host that nothing comes on this channel, or its save waits 45 s.
+ * The sender says it again when the host asks where to continue, because a
+ * message sent before the host listens is lost.
+ */
+export function giveUpGuestChannel(recordingId: string, channel: RTCDataChannel): void {
+  const sender = new ChunkSender({ recordingId, channel });
+  bindGuestChannel(channel, sender);
+  sender.defer();
 }
 
 /** Tell the host this channel's file is complete, and hand over its digest. */
@@ -1980,8 +1963,8 @@ export function rolePicker(role: Role | null): 'host' | 'guest' {
  * downscaling defeats the purpose — and rides the `recording-screen` channel so
  * its chunks never interleave with the camera's on the guest side.
  *
- * Safe to call when not recording, or when a screen recording is already
- * running: both are no-ops.
+ * Safe to call when not recording, when the take is ending, or when a screen
+ * recording is already running: all are no-ops.
  */
 export async function startScreenRecording(
   h: RecordingHandles,
@@ -1991,7 +1974,7 @@ export async function startScreenRecording(
   onError?: (err: unknown) => void,
   sharerName?: string
 ): Promise<void> {
-  if (h.screenRecorder) return;
+  if (h.screenRecorder || h.ending) return;
   const mimeType = pickRecordingMime();
   if (!mimeType) return; // no encoder here; camera recording is unaffected
   if (role === 'host' && !h.dir) return;
@@ -2041,7 +2024,7 @@ export async function startScreenRecording(
     }
     const writer = new FileWriter();
     await writer.openIn(h.dir, screenFileName('host', h.recordingId, segment, h.take ?? 1, h.hostName));
-    if (screen.getVideoTracks()[0]?.readyState === 'ended') {
+    if (h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
       await writer.close();
       rollback();
       return;
@@ -2102,15 +2085,10 @@ export async function startScreenRecording(
         resolve(true);
       }
     });
-    if (!opened) {
+    if (!opened && !h.ending) {
       onError?.(new Error('The screen-recording channel did not open; the screen is not being recorded.'));
-      h.screenChannel = undefined;
-      h.screenKey = undefined;
-      rollback();
-      try { channel.close(); } catch { /* already gone */ }
-      return;
     }
-    if (screen.getVideoTracks()[0]?.readyState === 'ended') {
+    if (!opened || h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
       try { channel.close(); } catch { /* already gone */ }
       h.screenChannel = undefined;
       h.screenKey = undefined;
@@ -2169,6 +2147,10 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
   h.screenRecorder = undefined;
   h.screenBackup = undefined;
   await rec?.stopAndFlush();
+  // The recorder feeds the Backup, which now holds the last piece: it stops
+  // here, not after the send. A failure is reported at the end.
+  const backupStopped = sb?.stop();
+  backupStopped?.catch(() => {});
   if (h.screenSender && h.screenChannel?.readyState === 'open') {
     await h.screenSender.drain();
     const canFinalize = !h.screenSender.isAbandoned && !h.screenSender.hasQueuedChunks;
@@ -2185,7 +2167,7 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
     try { h.screenChannel.close(); } catch { /* already gone */ }
     h.screenChannel = undefined;
   }
-  await sb?.stop();
+  await backupStopped;
   if (sb) {
     h.screenBackups = [...(h.screenBackups ?? []), sb];
   }
@@ -2340,7 +2322,7 @@ function followScreenChannel(
     // A closed channel delivers nothing more, so a take being saved stops
     // waiting for this file's finish message.
     receiver.resolveEarly();
-    if (!receiver.receivedFinalized) {
+    if (receiver.endedEarly) {
       (h.screenEndedEarlyByFile ??= new Set()).add(writer.fileName);
     }
     void writer.close().then(async () => {

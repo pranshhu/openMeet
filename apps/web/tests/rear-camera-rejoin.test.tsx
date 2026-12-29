@@ -107,7 +107,7 @@ afterEach(() => {
 
 const emit = (type: string, m: object) => act(async () => handlers[type]?.forEach((h) => h({ type, ...m })));
 const connect = () => act(async () => peers.at(-1)!.opts.onConnectionStateChange('connected'));
-const click = (name: string, role = 'button') =>
+const click = (name: string | RegExp, role = 'button') =>
   act(async () => void fireEvent.click(screen.getByRole(role, { name })));
 
 /** In a call with one other person, the camera as given, sharing the rear camera. */
@@ -118,8 +118,8 @@ async function shareRearCamera(role: 'host' | 'guest', camOn: boolean) {
   await act(async () => room.join(streamOf(track('audio', 'mic'), track('video', 'front')), 'Ana'));
   await emit('role-assigned', { role, peerId: 'me', ordinal: 2, peers: [{ peerId: 'bo-1', ...other }], recording: false });
   await connect();
-  if (!camOn) await click('Turn off camera');
-  await click('Present a photo, video or your rear camera');
+  if (!camOn) await click(button(true));
+  await click(/present a photo, video or your rear camera$/i);
   await click('Rear camera', 'menuitem');
   return {
     ...view,
@@ -131,8 +131,10 @@ async function shareRearCamera(role: 'host' | 'guest', camOn: boolean) {
   };
 }
 
-const button = (camOn: boolean) => (camOn ? 'Turn off camera' : 'Turn on camera');
-const cameraButton = () => screen.getByRole('button', { name: /^Turn (on|off) camera$/ });
+// The call bar puts the word on the key first ("Camera, turn off camera"); the waiting screen does not.
+const button = (camOn: boolean) => (camOn ? /turn off camera$/i : /turn on camera$/i);
+const stopShare = /stop sharing$/i;
+const cameraButton = () => screen.getByRole('button', { name: /turn (on|off) camera$/i });
 
 describe('the Camera button drawn anew during a rear camera share', () => {
   const routes = [
@@ -154,7 +156,7 @@ describe('the Camera button drawn anew during a rear camera share', () => {
     expect(cameraButton()).toHaveAccessibleName(button(kept));
     expect(sent.filter((m) => m.type === 'presence').at(-1)).toMatchObject({ camOn: false, screenSharing: true });
 
-    await click('Stop presenting');
+    await click(stopShare);
     expect(cameraButton()).toHaveAccessibleName(button(kept));
     expect(sent.filter((m) => m.type === 'presence').at(-1)).toMatchObject({ camOn: kept, screenSharing: false });
     expect(peers.at(-1)!.replaceCameraTrack.mock.calls.map(([t]) => [t.id, t.enabled])).toEqual([['front-again', kept]]);
@@ -165,32 +167,32 @@ describe('the Camera button drawn anew during a rear camera share', () => {
     if (press) await click(button(was));
     await otherLeaves();
     await click('Continue alone');
-    expect(screen.getByRole('button', { name: 'Stop presenting' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: stopShare })).toBeInTheDocument();
     expect(cameraButton()).toHaveAccessibleName(button(kept));
   });
 
   it('shows no picture on the waiting screen until the share ends, and keeps a press made there', async () => {
     const { container, otherLeaves, otherReturns } = await shareRearCamera('guest', true);
     await otherLeaves();
-    expect(cameraButton()).toHaveAccessibleName('Turn off camera');
+    expect(cameraButton()).toHaveAccessibleName(button(true));
     expect(container.querySelector('video')).toHaveClass('opacity-0');
     expect(await axe(container)).toHaveNoViolations();
 
-    await click('Turn off camera');
+    await click(button(true));
     await otherReturns();
-    expect(cameraButton()).toHaveAccessibleName('Turn on camera');
+    expect(cameraButton()).toHaveAccessibleName(button(false));
   });
 
   it('follows a press made after the share, not the choice kept during it', async () => {
     const { container, otherLeaves, otherReturns } = await shareRearCamera('guest', false);
-    await click('Stop presenting');
-    await click('Turn on camera');
+    await click(stopShare);
+    await click(button(false));
 
     await otherLeaves();
-    expect(cameraButton()).toHaveAccessibleName('Turn off camera');
+    expect(cameraButton()).toHaveAccessibleName(button(true));
     expect(container.querySelector('video')).not.toHaveClass('opacity-0');
 
     await otherReturns();
-    expect(cameraButton()).toHaveAccessibleName('Turn off camera');
+    expect(cameraButton()).toHaveAccessibleName(button(true));
   });
 });
