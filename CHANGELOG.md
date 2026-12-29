@@ -399,6 +399,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- On a phone, turning your camera off while you presented the rear camera put you back on
+  camera when you stopped presenting, while your own screen said that the camera was off.
+  It stays off now, and a camera turned on while presenting comes on when you stop.
 - A guest whose tab closed during a take is marked `endedEarly` in `sync_<id>.json`, as a
   guest whose recording gave up or timed out already was.
 - A producer or view link opened in the browser that made the room joins as a producer
