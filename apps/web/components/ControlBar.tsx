@@ -110,8 +110,17 @@ export function ControlBar({
         <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
           <DeviceKeys {...devices} />
           <PanelKeys {...panels} />
-          <MoreMenu {...more} />
           <RecordKeys {...record} />
+          <MoreMenu {...more} />
+          {/* A present-only device has no More key, and its host still runs the show. */}
+          {more.companion && more.rundown && (
+            <ControlButton
+              icon="list"
+              label={more.rundown.open ? 'Hide rundown' : 'Show rundown'}
+              variant={more.rundown.open ? 'open' : 'default'}
+              onClick={more.rundown.onToggle}
+            />
+          )}
         </div>
         <LeaveKey {...leave} />
       </div>

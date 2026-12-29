@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { axe } from './helpers/axe';
+import { pressMore } from './helpers/call-stage';
 
 const onMark = vi.fn();
 
@@ -230,7 +231,7 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
   it('ignores N and M typed into the teleprompter script or into editable text', () => {
     render(<CallStage {...props} />);
     // With no script saved for this room the teleprompter opens in its editor.
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     const script = screen.getByLabelText('Teleprompter script');
     expect(script.tagName).toBe('TEXTAREA');
     const editable = document.body.appendChild(document.createElement('div'));
@@ -273,7 +274,7 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
 
   it('sits at the bottom of the stage on a computer while the teleprompter is open', () => {
     render(<CallStage {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     fireEvent.click(noteButton());
     const band = field()!.closest('form')!.parentElement!;
     expect(band).toHaveClass('top-3', 'sm:top-auto', 'sm:bottom-3');

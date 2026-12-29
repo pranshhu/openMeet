@@ -5,7 +5,7 @@ import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { Icon } from '@/components/Icon';
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
-import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, LOGO, logoImgs } from './helpers/call-stage';
+import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, LOGO, logoImgs, pressMore } from './helpers/call-stage';
 import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { notice, notices } from './helpers/notices';
 import { axe } from './helpers/axe';
@@ -1141,7 +1141,7 @@ describe('countdown before a take', () => {
 
   it('sits where the recording notice sits when the teleprompter is open', () => {
     render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     expect(screen.getByText('Recording starts in 3').parentElement!.className).toContain('sm:bottom-3');
   });
 

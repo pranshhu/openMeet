@@ -4,6 +4,7 @@ import { CallStage } from '@/components/CallStage';
 import { PresenceBadge } from '@/components/PresenceBadge';
 import { RoomView } from '@/components/RoomView';
 import { axe } from './helpers/axe';
+import { moreKey, moreRow, pressMore } from './helpers/call-stage';
 
 // RoomView is drawn from a fixed state, as in room-view-screens.test.tsx.
 let state: Record<string, unknown>;
@@ -80,22 +81,21 @@ describe('PresenceBadge: raised hand', () => {
 });
 
 describe('CallStage: raise hand', () => {
-  it('raises the hand from the control bar, then offers to lower it', async () => {
+  it('raises the hand from the More menu, and lowers it from the same row, ticked meanwhile', async () => {
     const spy = vi.fn();
     const { container, rerender } = render(<CallStage {...props} onSetHandRaised={spy} />);
-    const raise = screen.getByRole('button', { name: 'Raise hand' });
+    const raise = moreRow('Raise hand');
     expect(raise.querySelector('svg path')).not.toBeNull();
+    expect(raise).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(raise);
     expect(spy).toHaveBeenLastCalledWith(true);
 
     rerender(<CallStage {...props} handRaised onSetHandRaised={spy} />);
-    expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
-    const lower = screen.getByRole('button', { name: 'Lower hand' });
-    // The bar's "on" skin, as the other toggles carry while they are on.
-    expect(lower).toHaveClass('bg-hover');
+    const lower = moreRow('Raise hand');
+    expect(lower).toHaveAttribute('aria-checked', 'true');
+    expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(lower);
     expect(spy).toHaveBeenLastCalledWith(false);
-    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("marks the person's own tile while their hand is up", () => {
@@ -169,33 +169,29 @@ describe('CallStage: raise hand', () => {
     expect(screen.queryByRole('img', HAND)).toBeNull();
   });
 
-  it('has no button for a producer or a present-only device, and none in a narrow window until the hand is up', () => {
+  it('has no row for a producer or a present-only device, and one at every width for everyone else', () => {
+    const row = () => screen.queryByRole('menuitemcheckbox', { name: 'Raise hand' });
     render(<CallStage {...props} role="producer" onSetHandRaised={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
+    fireEvent.click(moreKey());
+    expect(row()).toBeNull();
     cleanup();
 
     render(<CallStage {...props} companion onSetHandRaised={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
     cleanup();
 
-    // No way to raise it, no button.
+    // No way to raise it, no row.
     render(<CallStage {...props} />);
-    expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
+    fireEvent.click(moreKey());
+    expect(row()).toBeNull();
     cleanup();
 
-    // Hidden below sm: a phone's bar is full while a take runs.
-    render(<CallStage {...props} onSetHandRaised={vi.fn()} />);
-    const box = screen.getByRole('button', { name: 'Raise hand' }).parentElement!;
-    expect(box.className).toMatch(/(^|\s)hidden(\s|$)/);
-    expect(box.className).toMatch(/(^|\s)sm:inline-flex(\s|$)/);
-    cleanup();
-
-    // A hand that is up can be lowered at every width: a phone turned back
-    // upright must not be left with a mark and no button.
-    render(<CallStage {...props} handRaised onSetHandRaised={vi.fn()} />);
-    const shown = screen.getByRole('button', { name: 'Lower hand' }).parentElement!;
-    expect(shown.className).not.toMatch(/(^|\s)hidden(\s|$)/);
-    expect(shown.className).toMatch(/(^|\s)inline-flex(\s|$)/);
+    // A phone held upright has it too, with the hand down or up.
+    for (const handRaised of [false, true]) {
+      render(<CallStage {...props} handRaised={handRaised} onSetHandRaised={vi.fn()} />);
+      expect(moreRow('Raise hand').closest('.hidden')).toBeNull();
+      cleanup();
+    }
   });
 
   // The first other person and the rest are drawn from two feeds.
@@ -213,10 +209,10 @@ describe('CallStage: raise hand', () => {
     expect(within(tileOf('Bob')).queryByRole('img', HAND)).toBeNull();
   });
 
-  it('offers the button and the reactions arrow while a take records', () => {
+  it('offers the row and the reactions while a take records', () => {
     render(<CallStage {...props} phase="recording" onSetHandRaised={vi.fn()} onReact={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Raise hand' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reactions' })).toBeInTheDocument();
+    expect(moreRow('Raise hand')).toBeEnabled();
+    expect(moreRow('Heart')).toBeEnabled();
   });
 });
 
@@ -256,7 +252,7 @@ describe('RoomView: raise hand', () => {
   it('hands the call the hand and its switch', () => {
     render(<RoomView slug="abc-defg-hij" />);
     expect(within(tileOf('Ana (You)')).getByRole('img', HAND)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Lower hand' }));
+    pressMore('Raise hand');
     expect(hook.setHandRaised).toHaveBeenCalledWith(false);
   });
 });

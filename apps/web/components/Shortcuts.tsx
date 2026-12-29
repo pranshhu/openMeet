@@ -174,7 +174,7 @@ export function Shortcuts({
       {/* Outside the wrapper above: a modal under display: none would be open, inert and unseen. */}
       {open && (
         <Dialog title="Keyboard shortcuts" dismissible width={host ? 640 : 480} onClose={() => setOpen(false)}>
-          {/* aria-live off: the status bar is a live region, and the list is not news. */}
+          {/* aria-live off: a Present-only device has this in its status bar, a live region, and the list is not news. */}
           <div ref={list} aria-live="off" className="flex flex-col gap-6">
             <Switch
               label="Single-key shortcuts"

@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
+import { pressMore } from './helpers/call-stage';
 
 const props = {
   role: 'host' as const,
@@ -52,7 +53,7 @@ const MIC_ONLY = 'This take keeps your mic only — pads are recorded from the n
 const MIC_OFF =
   'Your microphone is off, so this take is not recording the pads you play. Turn it on to record them.';
 
-const openBoard = () => fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+const openBoard = () => pressMore('Sounds');
 
 describe('CallStage: a media board first opened during a take', () => {
   it('says nothing about the take while that take records the pads', () => {

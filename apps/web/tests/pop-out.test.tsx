@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { CallStage } from '@/components/CallStage';
 import { popOut } from '@/hooks/use-pop-out';
 import { axe } from './helpers/axe';
+import { moreKey } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
 
 // EventTargets, because a tile listens on the stream it is given.
@@ -100,9 +101,11 @@ afterEach(() => {
   delete (document as { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
 });
 
-const toggleMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-// The rows above the cameras; the mirror row below them is not this file's.
-const listed = () => screen.queryAllByRole('menuitemcheckbox', { name: /^(Stop|Pop)/ }).map((i) => i.textContent);
+const toggleMenu = () => fireEvent.click(moreKey());
+const listed = () =>
+  screen
+    .queryAllByRole('menuitemcheckbox', { name: /^(Stop|Pop)/ })
+    .map((i) => (i.querySelector('[id$="-label"]') ?? i).textContent);
 const item = (name: string) => screen.getByRole('menuitemcheckbox', { name: `Pop out ${name}` });
 /** Whether the menu shows that person as popped out. Opens the menu and closes it again. */
 function ticked(name: string): boolean {
@@ -262,8 +265,9 @@ describe('CallStage: pop out', () => {
     render(<CallStage {...props} />);
     await popOutPerson('Bob');
     toggleMenu();
-    expect(item('Bob').querySelector('svg')).not.toBeNull();
-    expect(item('Carol').querySelector('svg')).toBeNull();
+    // Each row has an icon; the tick is the second drawing.
+    expect(item('Bob').querySelectorAll('svg')).toHaveLength(2);
+    expect(item('Carol').querySelectorAll('svg')).toHaveLength(1);
   });
 
   it('names a person who gave no display name Guest', () => {
@@ -272,16 +276,17 @@ describe('CallStage: pop out', () => {
     expect(listed()).toEqual(['Pop out Guest']);
   });
 
-  it('lists the items after Stop incoming video and before the cameras', () => {
+  it('lists the items after Stop incoming video for a guest, before it for a host, and not in the camera menu', () => {
     render(<CallStage {...props} onSetIncomingVideoOff={vi.fn()} />);
     toggleMenu();
-    const [stop, popBob, popCarol, cameras] = Array.from(screen.getByRole('menu').children);
-    expect([stop, popBob, popCarol].map((c) => c?.textContent)).toEqual([
-      'Stop incoming video',
-      'Pop out Bob',
-      'Pop out Carol',
-    ]);
-    expect(cameras).toHaveAccessibleName('Camera');
+    expect(listed()).toEqual(['Stop incoming video', 'Pop out Bob', 'Pop out Carol']);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
+    expect(listed()).toEqual([]);
+    cleanup();
+
+    render(<CallStage {...props} role="host" onSetIncomingVideoOff={vi.fn()} />);
+    toggleMenu();
+    expect(listed()).toEqual(['Pop out Bob', 'Pop out Carol', 'Stop incoming video']);
   });
 });
 

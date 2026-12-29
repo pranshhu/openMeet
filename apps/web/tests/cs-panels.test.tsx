@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
-import { baseProps, doneProps, bobPeer, patPeer, fromPat } from './helpers/call-stage';
+import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -175,7 +175,7 @@ describe('CallStage media board', () => {
   // Only the take running when the board is first opened misses the pads.
   it('says the pads miss this take only when the board is first opened mid-take', () => {
     const { rerender } = render(<CallStage {...baseProps} phase="recording" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.getByText(/This take keeps your mic only/)).toBeInTheDocument();
 
     rerender(<CallStage {...baseProps} phase="finalizing" />);
@@ -184,7 +184,7 @@ describe('CallStage media board', () => {
 
   it('says nothing about it when opened between takes', () => {
     render(<CallStage {...baseProps} phase="in-call" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });

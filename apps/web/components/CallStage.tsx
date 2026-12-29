@@ -23,6 +23,7 @@ import { Dialog, modalOpen, useConfirm } from './ui/Dialog';
 import { CallNotices } from './CallNotices';
 import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
+import { Shortcuts } from './Shortcuts';
 import { StatusBar } from './StatusBar';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import type { BackupTransfer } from '@/hooks/backup-return';
@@ -37,7 +38,7 @@ import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
 import type { MicWarning } from '@/lib/mic-watch';
-import { usePopOut } from '@/hooks/use-pop-out';
+import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
 import type { RemoteScreen } from '@/lib/remote-screens';
@@ -345,8 +346,9 @@ export function CallStage({
   }, [focusArrow]);
   const [presentMenuOpen, setPresentMenuOpen] = useState(false);
   const [recordMenuOpen, setRecordMenuOpen] = useState(false);
-  // Opening one of the bar's four menus closes the other three.
-  const menuSetters = [setMicMenuOpen, setCamMenuOpen, setPresentMenuOpen, setRecordMenuOpen];
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  // Opening one of the bar's menus closes the others.
+  const menuSetters = [setMicMenuOpen, setCamMenuOpen, setPresentMenuOpen, setRecordMenuOpen, setMoreMenuOpen];
   const menuState = (open: boolean, set: Dispatch<SetStateAction<boolean>>): MenuState => ({
     open,
     toggle: () => {
@@ -359,6 +361,8 @@ export function CallStage({
   const camMenu = menuState(camMenuOpen, setCamMenuOpen);
   const presentMenu = menuState(presentMenuOpen, setPresentMenuOpen);
   const recordMenu = menuState(recordMenuOpen, setRecordMenuOpen);
+  const moreMenu = menuState(moreMenuOpen, setMoreMenuOpen);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [deviceError, setDeviceError] = useState<string | null>(null);
   // A mic that gates to silence makes this note wrong for a setup that is
   // fine, so each kind can be sent away.
@@ -508,6 +512,7 @@ export function CallStage({
     setCamMenuOpen(device === 'camera');
     setPresentMenuOpen(false);
     setRecordMenuOpen(false);
+    setMoreMenuOpen(false);
     setFocusArrow({ device });
   }
   function closeSummary() {
@@ -561,8 +566,18 @@ export function CallStage({
   }, [unread, onUnread]);
 
   const [prompterOpen, setPrompterOpen] = useState(false);
+  const togglePrompter = () => setPrompterOpen((o) => !o);
+  // The list closes for a count too: the page behind a modal is inert, so the count would be neither seen nor spoken.
+  // A present-only device has no More key to open it from, so its list keeps a button of its own in the status bar.
+  const shortcuts = (
+    <Shortcuts
+      role={role}
+      recording={micTestBlocked}
+      {...(!companion && { open: shortcutsOpen, onOpenChange: setShortcutsOpen, actions: { T: togglePrompter } })}
+    />
+  );
   // The host's script is offered inside the teleprompter. While that is
-  // closed its button carries the dot, as Chat's does for an unread message.
+  // closed the More key carries a count, as Chat's does for unread messages.
   const scriptWaiting = incomingScript !== null && !prompterOpen;
   // The host's rundown strip, above the control bar.
   const [rundownOpen, setRundownOpen] = useState(false);
@@ -800,6 +815,7 @@ export function CallStage({
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
         readTrackHealth={readTrackHealth}
+        shortcuts={companion && shortcuts}
         spoken={[
           // Said from the bar, a live region that is always mounted: many screen readers skip one inserted with its text.
           ...(phase === 'finalizing' ? [finalizingCopy] : []),
@@ -1019,7 +1035,6 @@ export function CallStage({
             devices={{
               role,
               companion,
-              phase,
               onDeviceError: setDeviceError,
               mic: {
                 micOn,
@@ -1041,15 +1056,6 @@ export function CallStage({
                 noCamera,
                 camArrowRef,
                 menu: camMenu,
-                incomingVideoOff,
-                onSetIncomingVideoOff,
-                sendLater,
-                sendLaterOffered,
-                onSetSendLater,
-                phone,
-                stagePeers,
-                popped,
-                setPopped,
                 offersCameraSettings,
                 setCameraSettingsOpen,
                 showFallbackNotice,
@@ -1087,13 +1093,49 @@ export function CallStage({
                   : null,
             }}
             more={{
+              menu: moreMenu,
               role,
               companion,
-              levels: { levelsOpen, setLevelsOpen, turnedDown },
-              prompter: { prompterOpen, setPrompterOpen, scriptWaiting },
-              board: { boardOpen, setBoardOpen, board, setBoard, onOpenMediaBoard, setBoardMidTake, phase, setPeopleOpen },
-              rundown: { hasRundown, rundownOpen, setRundownOpen },
-              hand: { handRaised, onSetHandRaised, onReact },
+              hostName,
+              levels: { open: levelsOpen, turnedDown, onToggle: () => setLevelsOpen((o) => !o) },
+              prompter: { open: prompterOpen, scriptWaiting, onToggle: togglePrompter },
+              board: {
+                open: boardOpen,
+                onToggle: () => {
+                  if (!boardOpen && !board) {
+                    setBoard(onOpenMediaBoard());
+                    setBoardMidTake(phase === 'recording');
+                  }
+                  setBoardOpen((o) => !o);
+                  setPeopleOpen(false);
+                },
+              },
+              rundown: hasRundown ? { open: rundownOpen, onToggle: () => setRundownOpen((o) => !o) } : null,
+              hand: onSetHandRaised ? { raised: handRaised, onToggle: () => onSetHandRaised(!handRaised) } : null,
+              onReact,
+              popOut:
+                !phone && !incomingVideoOff && canPopOut()
+                  ? {
+                      peers: stagePeers,
+                      popped,
+                      onPopOut: (stream) => {
+                        setDeviceError(null);
+                        setPopped(stream);
+                      },
+                    }
+                  : null,
+              incomingVideo: onSetIncomingVideoOff ? { off: incomingVideoOff, onChange: onSetIncomingVideoOff } : null,
+              sendLater:
+                onSetSendLater && sendLaterOffered
+                  ? {
+                      on: sendLater,
+                      // A take that was deferred cannot be streamed again, and the
+                      // choice is not changed while a take is being saved.
+                      locked: phase === 'finalizing' || (sendLater && phase === 'recording'),
+                      onChange: onSetSendLater,
+                    }
+                  : null,
+              onShortcuts: () => setShortcutsOpen(true),
             }}
             record={{
               phase,
@@ -1181,6 +1223,7 @@ export function CallStage({
         )}
       </div>
       {dialog}
+      {!companion && shortcuts}
       {micTestOpen && (
         <Dialog
           title="Test your mic"
