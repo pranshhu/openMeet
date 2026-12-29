@@ -1,9 +1,8 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { computeRecordingCapability } from '@/hooks/useRoom';
 import { recordCapability } from '@/components/RoomView';
 
 afterEach(() => {
-  vi.restoreAllMocks();
   delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
   delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
 });
@@ -83,11 +82,8 @@ describe('recordCapability', () => {
     });
   });
 
-  it('tells a host on a phone, which cannot save to a folder, to record from a computer', () => {
+  it('tells a host whose browser has MP4 but no folder access where to record', () => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
-      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36'
-    );
     expect('showDirectoryPicker' in globalThis).toBe(false);
     const res = recordCapability('host');
     expect(res.canRecord).toBe(false);

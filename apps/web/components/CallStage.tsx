@@ -187,7 +187,7 @@ export function CallStage({
   backupQueued?: boolean;
   /** Guest: the last take's camera backup is held in memory only, so no lobby lists it. */
   backupInMemory?: boolean;
-  // Non-fatal: shown as a banner without ending the call.
+  // Non-fatal: it does not end the call.
   recordingError: string | null;
   micWarning?: MicWarning | null;
   // Why Record is disabled, if it is. Computed by the caller so the capability
@@ -616,13 +616,13 @@ export function CallStage({
   // A rundown is stepped through during a take, so it is offered only where
   // one can be started: to a host who can record.
   const hasRundown = isHost && canRecord;
-  // Name tags truncate, so the one warning a host must not miss gets a line of its own.
+  // Name tags truncate, so the one warning a host must not miss gets a notice of its own.
   const unrecordable = isHost
     ? remotePeers
         .filter((p) => !p.notRecorded && capabilities[p.peerId]?.mp4 === false)
         .map((p) => p.name ?? 'A guest')
     : [];
-  // Said to everyone, on a line of its own like the warning above: name tags truncate.
+  // Said to everyone, in a notice of its own like the warning above: name tags truncate.
   const notRecordedNames = remotePeers.filter((p) => p.notRecorded).map((p) => p.name ?? 'A guest');
   // Guests the host can choose. A present-only device is listed only while it
   // is set, so a guest who was set and came back that way can be ticked again.
@@ -833,7 +833,7 @@ export function CallStage({
                 {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in your recording folder.`}
               </span>
             ) : isHost ? (
-              // No summary means the finalize threw; the banner says why.
+              // No summary means the finalize threw; the notice says why.
               <span className="text-[#fdd663]">Saving didn’t finish.</span>
             ) : drained ? (
               <span className="text-[#81c995]">Sent to the host.</span>

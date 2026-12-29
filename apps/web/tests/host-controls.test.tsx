@@ -115,7 +115,7 @@ describe('the People panel in the call', () => {
 });
 
 describe('a person the host muted', () => {
-  it('sees the microphone off and is told, and their own button turns it back on', () => {
+  it('sees the microphone off and is told, and their own button turns it back on', async () => {
     const audio = { kind: 'audio', enabled: true };
     // An EventTarget: the tile that draws it listens on the stream.
     const stream = Object.assign(new EventTarget(), {
@@ -124,13 +124,14 @@ describe('a person the host muted', () => {
     }) as unknown as MediaStream;
     hook.setMic = vi.fn();
     Object.assign(state, { role: 'guest', localStream: stream, hostMuted: false });
-    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
     expect(screen.queryByText(/The host muted your microphone/)).toBeNull();
 
     state = { ...state, hostMuted: true };
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(notice('warn').textContent).toBe('The host muted your microphone. Turn it back on when you want to speak.');
+    expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
     expect(hook.setMic).toHaveBeenCalledWith(true);
   });
