@@ -62,9 +62,11 @@ describe('CallStage: a message typed and not sent', () => {
 });
 
 describe('CallStage: chat on a phone', () => {
-  function windowThatIs(narrow: boolean) {
+  function windowThatIs(narrow: boolean, pointer = 'coarse') {
     const query = Object.assign(new EventTarget(), { matches: narrow });
-    vi.stubGlobal('matchMedia', (q: string) => (q === '(max-width: 639px)' ? query : { matches: false }));
+    vi.stubGlobal('matchMedia', (q: string) =>
+      q === '(max-width: 639px)' ? query : { matches: q === `(pointer: ${pointer})` }
+    );
     return (next: boolean) =>
       act(() => {
         query.matches = next;
@@ -140,7 +142,7 @@ describe('CallStage: chat on a phone', () => {
   ])('keeps the focus in the message field when the phone is turned %s while typing', (_way, narrow) => {
     const turn = windowThatIs(narrow);
     const onToggleMic = vi.fn();
-    // Strict, as the app is in development: there the sheet takes the focus twice as it opens.
+    // Strict, as the app is in development: there the sheet's effect runs twice as it opens.
     render(<CallStage {...baseProps} onToggleMic={onToggleMic} />, { wrapper: StrictMode });
     fireEvent.click(screen.getByLabelText('Chat'));
     act(() => screen.getByLabelText('Message').focus());
@@ -150,6 +152,61 @@ describe('CallStage: chat on a phone', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'a' });
     expect(onToggleMic).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
+  it.each([
+    ['wider', 'fine', true],
+    ['wider', 'coarse', true],
+    ['narrower', 'fine', false],
+    ['narrower', 'coarse', false],
+  ])('keeps the focus in the script when the window turns %s, with a %s pointer', (_way, pointer, narrow) => {
+    const turn = windowThatIs(narrow, pointer);
+    const onSendChat = vi.fn();
+    render(<CallStage {...baseProps} onSendChat={onSendChat} />, { wrapper: StrictMode });
+    pressMore('Teleprompter');
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'not sent yet' } });
+    const script = screen.getByLabelText<HTMLTextAreaElement>('Teleprompter script');
+    act(() => script.focus());
+
+    turn(!narrow);
+    // What Enter does in a field: it submits the form the field is in.
+    const { form } = document.activeElement as HTMLInputElement;
+    if (form) fireEvent.submit(form);
+    expect(onSendChat).not.toHaveBeenCalled();
+    expect(script).toHaveFocus();
+  });
+
+  it.each([
+    ['wider', 'fine', true],
+    ['wider', 'coarse', true],
+    ['narrower', 'fine', false],
+    ['narrower', 'coarse', false],
+  ])('keeps the focus on To when the window turns %s, with a %s pointer', (_way, pointer, narrow) => {
+    const turn = windowThatIs(narrow, pointer);
+    const onToggleMic = vi.fn();
+    render(<CallStage {...baseProps} remotePeers={[bobPeer, patPeer]} onToggleMic={onToggleMic} />, { wrapper: StrictMode });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('To').focus());
+
+    turn(!narrow);
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('To')).toHaveFocus();
+  });
+
+  it('closes People when a wide window with chat open turns narrow, keeps the teleprompter, and gives the sheet the focus', () => {
+    const turn = windowThatIs(false);
+    render(<CallStage {...baseProps} remotePeers={[bobPeer]} onMutePeer={vi.fn()} />, { wrapper: StrictMode });
+    pressMore('Teleprompter');
+    fireEvent.click(screen.getByLabelText('People'));
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('Close people').focus());
+
+    turn(true);
+    expect(screen.queryByLabelText('Close people')).toBeNull();
+    expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+    expect(sheet()).toHaveFocus();
   });
 
   it('gives the focus to the sheet, not the message field, when the phone is turned and nobody types', () => {

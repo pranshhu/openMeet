@@ -174,14 +174,6 @@ export function ChatPanel({
     return () => watch.disconnect();
   }, [sheet]);
 
-  // Opening chat means "I want to type": focus the composer. Mouse/trackpad
-  // only, so a phone or tablet doesn't throw its keyboard over the call. The
-  // sheet takes the focus itself.
-  const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!sheet && window.matchMedia?.('(pointer: fine)')?.matches) inputRef.current?.focus();
-  }, []);
-
   // In the sheet its first line stays at the top of the block when To has scrolled away; the message box gives up its gaps there for it.
   const noteBox = sheet ? 'sticky -top-2 bg-float px-4 pt-2' : 'mb-2 px-1';
   const content = (
@@ -298,7 +290,9 @@ export function ChatPanel({
             }
           >
             <input
-              ref={inputRef}
+              // Opening chat means "I want to type". Mouse/trackpad only, so a phone or tablet doesn't throw its
+              // keyboard over the call. The sheet takes the focus itself.
+              autoFocus={!sheet && !!window.matchMedia?.('(pointer: fine)')?.matches}
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
@@ -329,7 +323,7 @@ export function ChatPanel({
   if (sheet) {
     return (
       // The basis keeps the sheet from growing with every message. The margin is this box less half the file button's
-      // 44 px: a focused file button scrolls to the top, clear of the block at the end whatever that holds.
+      // 44 px and 2 px of slack: a focused file button scrolls to the top, clear of the block at the end whatever that holds.
       <div className="relative flex min-h-0 basis-[100dvh] flex-col overflow-y-auto [container-type:size] [&_[type=file]]:scroll-mb-[calc(100cqh-1.5rem)]">
         {content}
       </div>
