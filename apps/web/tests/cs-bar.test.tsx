@@ -176,6 +176,8 @@ describe('CallStage recording-capability labels', () => {
     const menu = screen.getByRole('menu', { name: 'Present options' });
     expect(menu.className).toMatch(/bottom-full/);
     expect(menu.className).toMatch(/left-1\/2 -translate-x-1\/2/);
+    // On a phone it is centred on the bar, or it would leave a 360 px screen.
+    expect(menu.parentElement).toHaveClass('max-sm:static');
 
     rerender(<CallStage {...baseProps} screenShareSupported={false} />);
     expect(

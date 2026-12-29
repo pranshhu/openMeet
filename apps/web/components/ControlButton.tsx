@@ -62,7 +62,7 @@ export function ControlButton({
   const named = shortcut && (singleKeys || shortcut.length > 1) ? shortcut : undefined;
   // 44 px wide below 384 px: a take on a 360 px phone has nine buttons and
   // Leave, which fit two rows only at that width.
-  const shape = `h-12 w-11 rounded-full min-[384px]:w-12${text ? ' sm:h-16 sm:w-auto sm:min-w-18 sm:flex-col sm:gap-1 sm:rounded-lg sm:px-1.5' : ''}`;
+  const shape = `h-12 w-11 rounded-full min-[384px]:w-12 ${text ? 'sm:h-16 sm:w-auto sm:min-w-18 sm:flex-col sm:gap-1 sm:rounded-lg sm:px-1' : ''}`;
   // Only their icon is red, so Record and Leave never read as twins of a filled button.
   const redIcon = !disabled && (variant === 'record' || variant === 'leave');
   const quietWord = !disabled && variant !== 'off' && variant !== 'active';

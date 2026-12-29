@@ -346,7 +346,11 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
           typeof MediaStream !== 'undefined';
         const fileArrow = screenShareSupported && canPresentFile;
         return (
-          <div data-picker-container className={fileArrow ? SPLIT_KEY : 'relative inline-flex items-center'}>
+          <div
+            data-picker-container
+            // On a phone the menu is centred on the bar: centred on this key it would leave a 360 px screen.
+            className={`${fileArrow ? SPLIT_KEY : 'relative inline-flex items-center'} max-sm:static`}
+          >
             <ControlButton
               icon={screenSharing ? 'stop_screen_share' : 'present'}
               text={shareWord}

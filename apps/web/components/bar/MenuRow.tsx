@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../Icon';
 
 /** The panel of a device menu; its caller places it. */
 export const MENU_PANEL =
-  'absolute bottom-full z-30 mb-2 max-h-[min(24rem,60dvh)] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-float p-2 text-fg shadow-elev';
+  'absolute bottom-full z-30 mb-2 max-h-[min(28rem,60dvh)] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-float p-2 text-fg shadow-elev [scrollbar-width:thin]';
 
 /** Rows that belong together: a line sets them apart from what is above. */
 export const MENU_GROUP = 'not-first:mt-2 not-first:border-t not-first:border-hairline not-first:pt-2';
