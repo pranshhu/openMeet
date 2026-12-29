@@ -492,6 +492,11 @@ export function CallStage({
   function openChat(open: boolean) {
     setChatOpen(open);
     if (open) setSummaryOpen(false);
+    // Over the sheet only a strip of these would show. The teleprompter stays: the host reads it.
+    if (open && narrow) {
+      setPeopleOpen(false);
+      setBoardOpen(false);
+    }
     // Opened on "Everyone" with a private message among those that arrived
     // while chat was closed: address the sender of the newest one, so the
     // answer does not go to everyone. A person the reader chose is never
@@ -777,6 +782,11 @@ export function CallStage({
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
+  // Turning a phone puts chat in another place, with a new message field. Asked while rendering: the old field is gone after it.
+  const typing = document.activeElement?.matches('[aria-label="Message"]');
+  useEffect(() => {
+    if (typing) document.querySelector<HTMLElement>('[aria-label="Message"]')?.focus();
+  }, [narrow]);
   const chatPanel = (
     <ChatPanel
       variant={narrow ? 'sheet' : 'panel'}
@@ -933,7 +943,7 @@ export function CallStage({
             {popupEl}
             <CallNotices
               covered={chatOpen || showSummary}
-              chatSheet={narrow && chatOpen && !showSummary}
+              chatSheet={narrow && chatOpen}
               role={role}
               phase={phase}
               companion={companion}
@@ -1185,10 +1195,7 @@ export function CallStage({
           />
         </div>
 
-        {/* Chat: a sheet over the lower half of a phone, a card beside the
-            stage on desktop, top level with the stage tile and bottom level
-            with the control bar. On a phone the control bar hides while chat
-            is open (above), so the chat input and the bar never collide. */}
+        {/* On a phone the control bar hides while chat is open, so the message box and the bar never collide. */}
         {chatOpen &&
           (narrow ? (
             <Sheet title="Chat" onClose={closeChat}>
@@ -1203,8 +1210,7 @@ export function CallStage({
             </div>
           ))}
 
-        {/* The summary sits where chat does, as the same card: a sheet over the
-            stage on a phone, a column beside it on desktop. */}
+        {/* A column beside the stage, as chat is; on a phone, unlike chat, it still covers the whole stage. */}
         {showSummary && (
           <aside
             data-testid="summary-column"

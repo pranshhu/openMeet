@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Sheet } from '@/components/ui/Sheet';
 import { axe } from './helpers/axe';
 
 describe('Sheet', () => {
+  afterEach(() => vi.unstubAllGlobals());
   const show = () => {
     const onClose = vi.fn();
     const { container } = render(
@@ -20,6 +21,13 @@ describe('Sheet', () => {
     expect(sheet).toContainElement(screen.getByLabelText('Message'));
     expect(sheet).not.toHaveAttribute('aria-modal');
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('stands on the keyboard', () => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: window.innerHeight - 300, scale: 1 }));
+    const { sheet } = show();
+    expect(sheet.style.getPropertyValue('--kb')).toBe('300px');
+    expect(sheet).toHaveClass('bottom-[var(--kb,0px)]');
   });
 
   it('closes once on its Close button', () => {

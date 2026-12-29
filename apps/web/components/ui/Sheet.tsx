@@ -17,7 +17,10 @@ export function Sheet({
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
   useKeyboardInset(ref);
-  useEffect(() => ref.current?.focus(), []);
+  // Not from a field in it that already has it: in development this runs twice.
+  useEffect(() => {
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+  }, []);
   return (
     <div
       ref={ref}

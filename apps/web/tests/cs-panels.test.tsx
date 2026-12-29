@@ -1,9 +1,10 @@
+import { StrictMode } from 'react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
 import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
-import { notice } from './helpers/notices';
+import { notice, notices } from './helpers/notices';
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -14,14 +15,14 @@ describe('CallStage layout', () => {
     await waitFor(() => expect(screen.getByLabelText('Chat')).toHaveFocus());
   });
 
-  // The mobile chat sheet is `absolute inset-0`: it fills whichever box is its
+  // Below `sm` the chat column is `absolute inset-0`: it fills whichever box is its
   // positioned ancestor. That box must not be the one holding the Recording
   // pill, or opening chat hides the only on-screen sign of the recording.
-  it('keeps the Recording pill outside the box the mobile chat sheet fills', () => {
+  it('keeps the Recording pill outside the box the chat column fills in a narrow window', () => {
     render(<CallStage {...baseProps} role="guest" roomRecording />);
     fireEvent.click(screen.getByLabelText('Chat'));
-    const sheetBox = screen.getByTestId('chat-column').parentElement!.closest('.relative')!;
-    expect(sheetBox.contains(screen.getByText('Recording'))).toBe(false);
+    const columnBox = screen.getByTestId('chat-column').parentElement!.closest('.relative')!;
+    expect(columnBox.contains(screen.getByText('Recording'))).toBe(false);
   });
 
   it('scopes the floating control bar to the stage column, not the chat column, so it stays centred over the stage when chat is open', () => {
@@ -61,7 +62,6 @@ describe('CallStage: a message typed and not sent', () => {
 });
 
 describe('CallStage: chat on a phone', () => {
-  /** A window that is narrow or wide, and says when that changes. */
   function windowThatIs(narrow: boolean) {
     const query = Object.assign(new EventTarget(), { matches: narrow });
     vi.stubGlobal('matchMedia', (q: string) => (q === '(max-width: 639px)' ? query : { matches: false }));
@@ -91,15 +91,20 @@ describe('CallStage: chat on a phone', () => {
     await waitFor(() => expect(screen.getByLabelText('Chat')).toHaveFocus());
   });
 
-  it('draws the recording notice at the top and over the sheet', () => {
+  it('draws the recording notice at the top and over the sheet, and an ordinary notice over it too', () => {
     windowThatIs(true);
-    render(<CallStage {...baseProps} role="guest" roomRecording />);
+    const { rerender } = render(<CallStage {...baseProps} role="guest" roomRecording />);
     fireEvent.click(screen.getByLabelText('Chat'));
     const layer = (el: HTMLElement) => Number(/(?:^|\s)z-(\d+)/.exec(el.className)?.[1]);
     expect(notice('toast')).toHaveTextContent(/^Recording started\./);
     expect(layer(notice('toast'))).toBeGreaterThan(layer(sheet()));
     // The gap that pushes the notices down to the bar is gone.
     expect(screen.getByTestId('notice-tray').firstElementChild).toHaveClass('hidden');
+
+    rerender(<CallStage {...baseProps} role="guest" lowPower />);
+    const ordinary = notices('toast').find((n) => n.textContent?.startsWith('Low-power mode is on'))!;
+    expect(layer(ordinary)).toBe(30);
+    expect(layer(ordinary)).toBeGreaterThan(layer(sheet()));
   });
 
   it('says that chat is saved, but not to a person set as not recorded', () => {
@@ -127,6 +132,51 @@ describe('CallStage: chat on a phone', () => {
     expect(within(screen.getByTestId('chat-column')).getByLabelText('Message')).toHaveValue('hello');
     turn(true);
     expect(within(sheet()).getByLabelText('Message')).toHaveValue('hello');
+  });
+
+  it.each([
+    ['on its side', true],
+    ['upright', false],
+  ])('keeps the focus in the message field when the phone is turned %s while typing', (_way, narrow) => {
+    const turn = windowThatIs(narrow);
+    const onToggleMic = vi.fn();
+    // Strict, as the app is in development: there the sheet takes the focus twice as it opens.
+    render(<CallStage {...baseProps} onToggleMic={onToggleMic} />, { wrapper: StrictMode });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('Message').focus());
+
+    turn(!narrow);
+    // The bar is back in a wide window: a letter that is not typed in a field is its shortcut.
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
+  it('gives the focus to the sheet, not the message field, when the phone is turned and nobody types', () => {
+    const turn = windowThatIs(true);
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    turn(false);
+    expect(screen.getByLabelText('Message')).not.toHaveFocus();
+    turn(true);
+    expect(sheet()).toHaveFocus();
+  });
+
+  it.each([
+    ['People', () => fireEvent.click(screen.getByLabelText('People')), 'Close people'],
+    ['the media board', () => pressMore('Sounds'), 'Close media board'],
+  ])('closes %s when chat opens over it, keeps the teleprompter, and closes neither in a wide window', (_panel, open, close) => {
+    for (const narrow of [true, false]) {
+      windowThatIs(narrow);
+      const { unmount } = render(<CallStage {...baseProps} remotePeers={[bobPeer]} onMutePeer={vi.fn()} />);
+      pressMore('Teleprompter');
+      open();
+      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('Chat'));
+      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
+      expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('stays the column where the browser cannot say that the width changed', () => {
