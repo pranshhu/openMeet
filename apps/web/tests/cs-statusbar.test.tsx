@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { baseProps, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 describe('CallStage layout', () => {
   it("puts the guest's recording hint above the stage, not over it", () => {
@@ -227,9 +228,9 @@ describe('CallStage after a take', () => {
     expect(bar).toHaveTextContent('Saving didn’t finish.');
     expect(bar).not.toHaveTextContent(/Saved/);
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(/disk full/);
+    expect(notice('alert')).toHaveTextContent(/disk full/);
     const leave = screen.getByRole('button', { name: 'Leave call' });
-    expect(leave).toBeEnabled();
+    expect(leave).not.toHaveAttribute('aria-disabled');
     fireEvent.click(leave);
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
@@ -310,10 +311,9 @@ describe('CallStage track panel', () => {
     expect(screen.getByTestId('track-health')).toBeTruthy();
   });
 
-  // The panel is positioned against the status bar and paints over the
-  // in-flow notices, so a banner only wins the stack by its own positioning.
-  it('keeps an alert banner above an open track panel', () => {
-    render(
+  // The panel hangs from the status bar over the stage, so an alert wins only by its own layer.
+  it('keeps an alert above an open track panel', async () => {
+    const { container } = render(
       <CallStage
         {...baseProps}
         phase="recording"
@@ -321,10 +321,9 @@ describe('CallStage track panel', () => {
         readTrackHealth={read}
       />
     );
-    const banner = screen.getByRole('alert');
-    expect(banner).toHaveTextContent('The disk is full. Press End & save.');
-    expect(banner.className).toMatch(/\brelative\b/);
-    expect(banner.className).toMatch(/\bz-50\b/);
+    expect(notice('alert')).toHaveTextContent('The disk is full. Press End & save.');
+    expect(notice('alert').className).toMatch(/\bz-50\b/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('leaves the track panel unmounted while the room records and this browser does not', () => {

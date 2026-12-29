@@ -150,6 +150,9 @@ describe('a host records with nobody else in the room', () => {
   it('counts down first, and the take stays up when a guest joins', async () => {
     vi.mocked(pickRecordingDirectory).mockResolvedValue({} as never);
     const { result } = await joinAs('host', []);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
     vi.useFakeTimers();
     let done = Promise.resolve();
     await act(async () => {
@@ -225,6 +228,56 @@ describe('a host presents with nobody else in the room', () => {
     });
     expect(vi.mocked(startScreenRecording)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(startScreenRecording).mock.calls[0]![1]).toBe(screenStream);
+  });
+
+  // Its camera file is open by then, so the next take must not carry its number.
+  it('keeps the number of a take whose screen file could not be opened', async () => {
+    const { result } = await joinAs('host', []);
+    await act(async () => {
+      await result.current.toggleScreenShare();
+    });
+    vi.mocked(startScreenRecording).mockRejectedValueOnce(new Error('no screen file'));
+    for (let press = 0; press < 2; press++) {
+      await act(async () => {
+        await result.current.startRecording();
+      });
+    }
+    expect(vi.mocked(startHostRecording).mock.calls.map(([o]) => o.take)).toEqual([1, 2]);
+    expect(result.current.state.take).toBe(2);
+  });
+
+  // The refused start leaves its handles behind, and they are not a take that runs.
+  it('asks for a folder and records after a start whose screen file was refused', async () => {
+    vi.mocked(pickRecordingDirectory).mockResolvedValue({ name: 'Podcast' } as never);
+    const { result } = await joinAs('host', []);
+    await act(async () => {
+      await result.current.toggleScreenShare();
+      await result.current.chooseFolder();
+    });
+    const pressRecord = async () => {
+      vi.useFakeTimers();
+      await act(async () => {
+        const done = result.current.recordWithCountdown();
+        await vi.advanceTimersByTimeAsync(3000);
+        await done;
+      });
+      vi.useRealTimers();
+    };
+    vi.mocked(startScreenRecording).mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NotFoundError' }));
+    await pressRecord();
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    expect(result.current.state.phase).toBe('waiting');
+    expect(result.current.state.folderName).toBeNull();
+
+    vi.mocked(pickRecordingDirectory).mockClear();
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(1);
+    expect(result.current.state.folderName).toBe('Podcast');
+    await pressRecord();
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(2);
+    expect(result.current.state.phase).toBe('recording');
   });
 
   it('lets a guest with no connection to the host present nothing', async () => {

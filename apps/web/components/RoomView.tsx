@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useRoom, type CallPhase } from '@/hooks/useRoom';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
-import { detectBrowserDevice } from '@/lib/browser-guidance';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isRecordingSupported } from '@/lib/recorder';
 import { isScreenShareSupported } from '@/lib/screen';
@@ -24,6 +23,9 @@ import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
 import { Button } from './ui/Button';
+
+// "New", because only this browser holds the host’s claim to this room; "on a computer", because no phone can write to a folder.
+const HOST_ELSEWHERE = 'To record, start a new room in Chrome, Edge or Arc on a computer.';
 
 /**
  * Whether this peer may START a recording, and why not if it may not.
@@ -49,13 +51,16 @@ export function recordCapability(
       reason: 'You’re a producer — you are watching and are not recorded.',
     };
   }
-  // The line under the status bar says it; "you’ll be captured automatically" would be false.
+  // A notice over the stage says it; "you’ll be captured automatically" would be false.
   if (notRecorded && role !== 'host') return { canRecord: false, blocked: false, reason: null };
   if (!isRecordingSupported()) {
     return {
       canRecord: false,
       blocked: true,
-      reason: 'This browser can’t record MP4. Use a Chromium browser such as Google Chrome.',
+      reason:
+        role === 'host'
+          ? HOST_ELSEWHERE
+          : 'This browser can’t record MP4. Use a Chromium browser such as Google Chrome.',
     };
   }
   if (role !== 'host') {
@@ -71,11 +76,7 @@ export function recordCapability(
     return {
       canRecord: false,
       blocked: true,
-      // No phone browser can write to a folder, so naming a browser there
-      // would send someone already in Chrome to Chrome.
-      reason: detectBrowserDevice().isMobile
-        ? 'Phones can’t save recordings. To record, host this room from Chrome, Edge or Arc on a computer.'
-        : 'Saving recordings needs the File System Access API — use Chrome, Edge, or Arc (Brave works as host only after enabling brave://flags/#file-system-access-api).',
+      reason: HOST_ELSEWHERE,
     };
   }
   return { canRecord: true, blocked: false, reason: null };
@@ -147,7 +148,7 @@ export function RoomView({ slug }: { slug: string }) {
   const {
     state, join, leave, setMic, setCam, switchCamera, switchMic, sendChat, setPeerRecorded, toggleScreenShare,
     mutePeer, askPeer, dismissHelpAsk, restartConnection, removePeer, setRoomAccess, sendPasscode, admitPeer,
-    recordWithCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
+    chooseFolder, recordWithCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
     readTrackHealth, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
@@ -164,6 +165,7 @@ export function RoomView({ slug }: { slug: string }) {
   // person chosen before everyone left is still the choice when the call
   // screen is back, or a message written for them would go to everyone.
   const [chatTo, setChatTo] = useState('');
+  const [chatDraft, setChatDraft] = useState('');
   // A take ran in this room: held here, not in the call screen, which is away while everyone else is.
   const [afterTake, setAfterTake] = useState(false);
   if (!afterTake && (state.peerRecording || state.phase === 'recording')) setAfterTake(true);
@@ -390,6 +392,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         title="Enter the room passcode"
         note="The host gave you this with the link."
         extra={<PasscodeForm wrong={state.door === 'wrong-passcode'} onSubmit={sendPasscode} />}
@@ -411,6 +414,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         waitingFor="let-in"
       />
     );
@@ -426,6 +430,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
@@ -446,6 +451,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         busy
         title={state.connectionWarning ? 'Having trouble connecting' : 'Connecting…'}
         note={state.connectionWarning ?? companionNote ?? 'Joining the call. This usually takes a few seconds.'}
@@ -466,6 +472,7 @@ export function RoomView({ slug }: { slug: string }) {
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         title="Everyone else left"
         note="You’re still in the room. The call picks up again when someone joins."
         {...goAlone}
@@ -544,6 +551,8 @@ export function RoomView({ slug }: { slug: string }) {
       chatNumbers={chatNumbers}
       chatTo={chatTo}
       onChatTo={setChatTo}
+      chatDraft={chatDraft}
+      onChatDraft={setChatDraft}
       board={board}
       onBoard={setBoard}
       peerPresence={state.remotePeers.find(isStagePeer)?.presence ?? null}
@@ -578,6 +587,7 @@ export function RoomView({ slug }: { slug: string }) {
       onReact={sendReaction}
       onToggleMic={setMic}
       onToggleCam={setCam}
+      camAfterShare={state.camAfterShare}
       onMark={addMarker}
       markerCount={state.markers.length}
       chaptersUrl={state.chaptersUrl}
@@ -591,6 +601,8 @@ export function RoomView({ slug }: { slug: string }) {
       }}
       onDiscardTake={discardTake}
       onOpenMediaBoard={openMediaBoard}
+      folderName={state.folderName}
+      onChooseFolder={chooseFolder}
       onRecord={() => void recordWithCountdown()}
       onEnd={() => void endRecording()}
       onLeave={leave}

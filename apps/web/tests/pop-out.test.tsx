@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { popOut } from '@/hooks/use-pop-out';
+import { axe } from './helpers/axe';
+import { moreKey } from './helpers/call-stage';
+import { notice, notices } from './helpers/notices';
 
 // EventTargets, because a tile listens on the stream it is given.
 const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
@@ -98,7 +101,11 @@ afterEach(() => {
   delete (document as { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
 });
 
-const toggleMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+const toggleMenu = () => fireEvent.click(moreKey());
+const listed = () =>
+  screen
+    .queryAllByRole('menuitemcheckbox', { name: /^(Stop|Pop)/ })
+    .map((i) => (i.querySelector('[id$="-label"]') ?? i).textContent);
 const item = (name: string) => screen.getByRole('menuitemcheckbox', { name: `Pop out ${name}` });
 /** Whether the menu shows that person as popped out. Opens the menu and closes it again. */
 function ticked(name: string): boolean {
@@ -124,7 +131,7 @@ describe('CallStage: pop out', () => {
     const { container } = render(<CallStage {...props} />);
     toggleMenu();
     // Everyone on camera, and nobody else.
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual([
+    expect(listed()).toEqual([
       'Pop out Bob',
       'Pop out Carol',
     ]);
@@ -155,7 +162,7 @@ describe('CallStage: pop out', () => {
     expect(floating).toBeNull();
     expect(made[0]!.srcObject).toBeNull();
     expect(ticked('Bob')).toBe(false);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('moves the window to the next person picked, and closes it with the call screen', async () => {
@@ -183,7 +190,7 @@ describe('CallStage: pop out', () => {
     expect(ticked('Bob')).toBe(false);
     expect(made[0]!.srcObject).toBeNull();
     expect(exit).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('is not offered on a phone, where the browser has no such window, or for a person whose picture has not arrived', () => {
@@ -195,7 +202,7 @@ describe('CallStage: pop out', () => {
       });
       render(<CallStage {...props} />);
       toggleMenu();
-      expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+      expect(listed()).toEqual([]);
     } finally {
       Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true });
     }
@@ -204,7 +211,7 @@ describe('CallStage: pop out', () => {
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: false });
     render(<CallStage {...props} />);
     toggleMenu();
-    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+    expect(listed()).toEqual([]);
     cleanup();
 
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true });
@@ -212,7 +219,7 @@ describe('CallStage: pop out', () => {
       <CallStage {...props} remotePeers={[...props.remotePeers, { peerId: 'p-eve', name: 'Eve', stream: null }]} />
     );
     toggleMenu();
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual([
+    expect(listed()).toEqual([
       'Pop out Bob',
       'Pop out Carol',
     ]);
@@ -223,21 +230,22 @@ describe('CallStage: pop out', () => {
     delete (document as { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
     render(<CallStage {...props} />);
     toggleMenu();
-    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+    expect(listed()).toEqual([]);
   });
 
   it('says so when the browser refuses the window, and forgets that on the next try', async () => {
     request.mockImplementationOnce(() => Promise.reject(new Error('refused')));
-    render(<CallStage {...props} />);
+    const { container } = render(<CallStage {...props} />);
     await popOutPerson('Bob');
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(await axe(container)).toHaveNoViolations();
+    expect(notice('alert')).toHaveTextContent(
       'Could not open the pop-out window. Try again once you can see them.'
     );
     expect(ticked('Bob')).toBe(false);
     expect(made[0]!.srcObject).toBeNull();
 
     await popOutPerson('Bob');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
     expect(ticked('Bob')).toBe(true);
   });
 
@@ -250,32 +258,26 @@ describe('CallStage: pop out', () => {
       await Promise.resolve();
     });
     expect(request).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('draws the tick only on the person popped out', async () => {
-    render(<CallStage {...props} />);
-    await popOutPerson('Bob');
-    toggleMenu();
-    expect(item('Bob').querySelector('svg')).not.toBeNull();
-    expect(item('Carol').querySelector('svg')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('names a person who gave no display name Guest', () => {
     render(<CallStage {...props} remotePeers={[{ peerId: 'p-gus', name: null, stream: streamOf('stream-gus') }]} />);
     toggleMenu();
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual(['Pop out Guest']);
+    expect(listed()).toEqual(['Pop out Guest']);
   });
 
-  it('lists the items after Stop incoming video and before the cameras', () => {
+  it('lists the items after Stop incoming video for a guest, before it for a host, and not in the camera menu', () => {
     render(<CallStage {...props} onSetIncomingVideoOff={vi.fn()} />);
     toggleMenu();
-    expect(Array.from(screen.getByRole('menu').children).slice(0, 4).map((c) => c.textContent)).toEqual([
-      'Stop incoming video',
-      'Pop out Bob',
-      'Pop out Carol',
-      'Camera',
-    ]);
+    expect(listed()).toEqual(['Stop incoming video', 'Pop out Bob', 'Pop out Carol']);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
+    expect(listed()).toEqual([]);
+    cleanup();
+
+    render(<CallStage {...props} role="host" onSetIncomingVideoOff={vi.fn()} />);
+    toggleMenu();
+    expect(listed()).toEqual(['Pop out Bob', 'Pop out Carol', 'Stop incoming video']);
   });
 });
 
@@ -298,7 +300,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     );
     expect(exit).toHaveBeenCalledTimes(2);
     expect(floating).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 
   it('closes, and the items go, while incoming video is stopped', async () => {
@@ -308,7 +310,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     expect(exit).toHaveBeenCalledTimes(1);
     expect(floating).toBeNull();
     toggleMenu();
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual(['Stop incoming video']);
+    expect(listed()).toEqual(['Stop incoming video']);
     toggleMenu();
 
     view.rerender(<CallStage {...props} onSetIncomingVideoOff={vi.fn()} />);
@@ -324,11 +326,11 @@ describe('CallStage: a popped-out window without its picture', () => {
       act(() => {
         vi.advanceTimersByTime(2999);
       });
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(notices('alert')).toEqual([]);
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(screen.getByRole('alert')).toHaveTextContent(
+      expect(notice('alert')).toHaveTextContent(
         'Could not open the pop-out window. Try again once you can see them.'
       );
       expect(made[0]!.srcObject).toBeNull();
@@ -363,7 +365,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     expect(exit).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
     expect(ticked('Bob')).toBe(true);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
   });
 });
 
