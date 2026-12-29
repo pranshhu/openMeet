@@ -53,11 +53,8 @@ interface PeerAttachment {
   userAgent: string | null;
   joined: boolean;
   /**
-   * False from `joined`, which holds the seat while the join is being written,
-   * until this socket has been sent its `role-assigned`. Only announced people
-   * are listed to a newcomer and told of one, so each pair meets once. Missing
-   * on a socket that an older version seated before a deploy: that one counts
-   * as announced.
+   * Whether this socket has been sent its `role-assigned`. Missing on a socket
+   * that an older version seated before a deploy: that one counts as announced.
    */
   announced?: boolean;
   /**
@@ -629,19 +626,18 @@ export class Room implements DurableObject {
             id: partId,
             session_id: this.sessionId,
             role: p.role,
-            // Not stored: the name is passed to the others and lives in the
-            // socket's attachment. The column is NOT NULL, so it stays empty.
+            // Names are not stored, and the column is NOT NULL.
             display_name: '',
             joined_at: Date.now(),
             left_at: null,
             user_agent: null,
           }).catch((e) => console.error('room:insertParticipant', e));
         }
-        // It closed while its join was being written. Its `peer-left` has gone
-        // out, so a `peer-joined` now would leave a tile nobody takes away.
+        // Nobody may be told of a person who closed during their join.
         if (this.peer(ws).left) return;
         // No `await` from here to the last `peer-joined`: that is what makes
         // each pair meet exactly once, whichever join finishes first.
+        const others = this.joinedPeers().filter(({ ws: pws, p: pp }) => pws !== ws && pp.announced !== false);
         this.send(ws, {
           type: 'role-assigned',
           role: p.role,
@@ -650,25 +646,22 @@ export class Room implements DurableObject {
           ordinal: p.ordinal,
           recording: this.recording,
           ...(this.isNotRecorded(p) ? { notRecorded: true } : {}),
-          // Everyone already here, so a late joiner can open a connection to
-          // each of them rather than only learning about future arrivals.
-          peers: this.joinedPeers()
-            .filter(({ ws: pws, p: pp }) => pws !== ws && pp.announced !== false)
-            .map(({ p: pp }) => ({
-              peerId: pp.peerId,
-              role: pp.role,
-              displayName: pp.displayName,
-              ordinal: pp.ordinal,
-              ...(pp.companion ? { companion: true } : {}),
-              ...(this.isNotRecorded(pp) ? { notRecorded: true } : {}),
-              ...(this.isAudioOnlySeat(pp) ? { audioOnly: true } : {}),
-            })),
+          // So a late joiner can open a connection to each of them rather than
+          // only learning about future arrivals.
+          peers: others.map(({ p: pp }) => ({
+            peerId: pp.peerId,
+            role: pp.role,
+            displayName: pp.displayName,
+            ordinal: pp.ordinal,
+            ...(pp.companion ? { companion: true } : {}),
+            ...(this.isNotRecorded(pp) ? { notRecorded: true } : {}),
+            ...(this.isAudioOnlySeat(pp) ? { audioOnly: true } : {}),
+          })),
         });
         p.announced = true;
         this.save(ws, p);
         if (p.role === 'host') this.send(ws, this.accessMessage());
-        for (const { ws: to, p: pp } of this.joinedPeers()) {
-          if (to === ws || pp.announced === false) continue;
+        for (const { ws: to } of others) {
           this.send(to, {
             type: 'peer-joined',
             role: p.role,

@@ -98,7 +98,6 @@ const storedAccess = (slug: string) =>
 const count = async (sql: string, ...bind: unknown[]) =>
   (await env.DB.prepare(sql).bind(...bind).first<{ n: number }>())!.n;
 
-/** The guests of this room who have a row and have not left. */
 const guestRows = (slug: string) =>
   count(
     "SELECT COUNT(*) AS n FROM participants WHERE role = 'guest' AND left_at IS NULL AND session_id IN (SELECT id FROM sessions WHERE room_slug = ?)",
@@ -219,7 +218,6 @@ describe('Room DO: the waiting room holds a newcomer until the host lets them in
     admit(h.ws, lastAccess(h.heard).waiting[0]!.peerId);
     await until(() => ofType(h.heard, 'peer-joined').length > 0);
     expect(ofType(h.heard, 'peer-joined')[0]).toMatchObject({ displayName: 'Wanda', role: 'guest' });
-    // One row, for Wanda: the second `join` made none of its own.
     expect(await guestRows(slug)).toBe(1);
 
     [h.ws, w.ws].forEach((x) => x.close());

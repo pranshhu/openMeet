@@ -2262,7 +2262,6 @@ describe('Room DO — only a joined socket is in the room', () => {
   describe('each pair of people is announced once', () => {
     type Person = { ws: WebSocket; heard: ServerMessage[] };
 
-    /** Open a socket for each person, then send every `join` in the same moment. */
     async function joinTogether(slug: string, joins: Array<Record<string, unknown>>): Promise<Person[]> {
       const people: Person[] = [];
       for (const _ of joins) {
@@ -2277,7 +2276,6 @@ describe('Room DO — only a joined socket is in the room', () => {
 
     const me = (p: Person) => ofType(p.heard, 'role-assigned')[0]!;
 
-    /** Every id this person was told of, once for each time: from its list, then from `peer-joined`. */
     const toldOf = (p: Person) =>
       [...me(p).peers, ...ofType(p.heard, 'peer-joined')].map((other) => other.peerId).sort();
 
@@ -2327,7 +2325,6 @@ describe('Room DO — only a joined socket is in the room', () => {
       await until(() => ofType(host.heard, 'peer-left').length > 0);
       await settle();
 
-      // Nothing would take the tile away again: the leave has been told already.
       expect(ofType(host.heard, 'peer-joined')).toEqual([]);
       const late = await enter(slug, 'L');
       expect(late.me.peers.map((p) => p.peerId)).toEqual([host.me.peerId]);
