@@ -31,8 +31,7 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
     return () => URL.revokeObjectURL(clip);
   }, [clip]);
 
-  // A test ends with its microphone: when that changes or the lobby is left, the recorder must not
-  // run on, and the old clip must not play again beside the new microphone.
+  // Without a microphone this renders nothing but stays mounted, so a kept clip would play again with the next one.
   useEffect(
     () => () => {
       run.current?.abort();

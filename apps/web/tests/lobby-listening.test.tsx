@@ -249,6 +249,33 @@ describe('Lobby: the speakers box', () => {
     expect(getUserMedia).toHaveBeenCalledTimes(2);
   });
 
+  it('takes no press while the first preview is still being asked for', async () => {
+    const { getUserMedia } = stubMedia();
+    let open!: (s: MediaStream) => void;
+    getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: BOX }));
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('checkbox', { name: BOX })).not.toBeChecked();
+
+    open(streamWith(false).stream);
+    const box = await ready();
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+  });
+
+  it('takes no press after the first preview was refused', async () => {
+    const { getUserMedia } = stubMedia();
+    getUserMedia.mockRejectedValueOnce(busy());
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    await screen.findByText('Camera or mic is busy');
+    const box = screen.getByRole('checkbox', { name: BOX });
+    fireEvent.click(box);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(box).not.toBeChecked();
+  });
+
   it('does not tell a host that the host sees the answer', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     stubMedia();

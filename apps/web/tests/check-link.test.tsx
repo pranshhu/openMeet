@@ -191,7 +191,6 @@ describe('check link', () => {
     const button = await screen.findByRole('button', { name: 'Couldn’t copy' });
     const help = screen.getByText('Add ?check=1 to this page’s address.');
     expect(button.nextElementSibling).toBe(help);
-    // Heard once, as a whole: the line on the page is not a live region of its own.
     expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Add \?check=1 to this page’s address\.$/);
     expect(help.closest('[role], [aria-live]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();

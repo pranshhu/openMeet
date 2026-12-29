@@ -3243,7 +3243,6 @@ describe('Lobby: the host’s page', () => {
       expect(button.nextElementSibling).toBe(help);
       expect(help).toHaveClass('basis-full');
       expect(help.parentElement).toHaveClass('flex-wrap');
-      // Heard once, as a whole: the line on the page is not a live region of its own.
       expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Use the address bar\.$/);
       expect(help.closest('[role], [aria-live]')).toBeNull();
     }
