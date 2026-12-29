@@ -162,7 +162,7 @@ in_repo() {
 # in Git Bash can print a short name for a long path.
 if [ "$MODE" = local ]; then
   if in_repo; then _root=.; else _root=$DIR; fi
-  node -e 'process.exit(process.platform==="win32"&&require("path").resolve(process.argv[1]).length>110?1:0)' "$_root" \
+  node -e 'process.exit(process.platform==="win32"&&require("path").resolve(process.argv[1]).length>110?1:0)' -- "$_root" \
     || die "The path of the openMeet folder is too long for Windows: the local database would not open. Put openMeet in a shorter place, for example C:/openMeet, and run the installer again there."
 fi
 
