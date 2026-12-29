@@ -720,12 +720,50 @@ describe('CallStage: marks on the tiles', () => {
     expect(tileOf('Bob').getByRole('img', { name: 'Not recorded' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['second', [peers[1]!, peers[0]!, peers[2]!]],
+    ['third', [peers[1]!, peers[2]!, peers[0]!]],
+  ])('shows the Host pill on the tile of a host who is listed %s, and on no other', (_, remotePeers) => {
+    render(<CallStage {...baseProps} role="guest" remoteStream={stream()} remotePeers={remotePeers} />);
+    expect(within(screen.getByTestId('stage-main')).getAllByText('Host')).toHaveLength(1);
+    expect(tileOf('Maya').getByText('Host')).toBeInTheDocument();
+  });
+
   it('shows the host the Host pill on their own tile, and no muted mark there with their mic off', () => {
     render(<CallStage {...baseProps} role="host" remoteStream={stream()} remotePeers={peers.slice(1)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Mic, turn off microphone' }));
     expect(screen.getByRole('button', { name: 'Muted, turn on microphone' })).toBeInTheDocument();
     expect(tileOf('Alice (you)').getByText('Host')).toBeInTheDocument();
     expect(tileOf('Alice (you)').queryByRole('img', { name: 'Muted' })).toBeNull();
+  });
+});
+
+describe('CallStage: a person keeps their own picture', () => {
+  const stream = () => new EventTarget() as unknown as MediaStream;
+  const peers = ['Bob', 'Cara', 'Dan'].map((name) => ({ peerId: `p-${name}`, name, stream: null, role: 'guest' as const }));
+  /** The <video> under a name tag, without the picture that floats over a screen on a phone: that one changes person. */
+  const pictureOf = (name: string) => {
+    const tags = Array.from(screen.getByTestId('stage-main').querySelectorAll(`[title="${name}"]`));
+    const [tag, ...more] = tags.filter((t) => !t.closest('.md\\:hidden'));
+    expect(more).toHaveLength(0);
+    return tag!.parentElement!.querySelector('video');
+  };
+
+  it.each([
+    ['in the grid', null],
+    ['beside a presentation', stream()],
+  ])('%s, when the first other person leaves', (_, remoteScreenStream) => {
+    const call = (remotePeers: typeof peers) => (
+      <CallStage {...baseProps} remoteStream={stream()} remoteScreenStream={remoteScreenStream} remotePeers={remotePeers} />
+    );
+    const { rerender } = render(call(peers));
+    const stay = ['Alice (you)', 'Cara', 'Dan'];
+    const before = stay.map(pictureOf);
+    expect(new Set(before).size).toBe(3);
+
+    rerender(call(peers.slice(1)));
+    expect(document.querySelector('[title="Bob"]')).toBeNull();
+    stay.forEach((name, i) => expect(pictureOf(name) === before[i], `${name} keeps their <video>`).toBe(true));
   });
 });
 
@@ -759,6 +797,26 @@ describe('CallStage: the host logo', () => {
     expect(marksTop()).toBe('');
     rerender(<CallStage {...baseProps} />);
     expect(marksTop()).toBe('');
+  });
+
+  it('starts the marks of a tile where the logo says, in a narrow tile and in a wide one', () => {
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null, presence: { micOn: true, camOn: true, screenSharing: false, handRaised: true } };
+    render(<CallStage {...baseProps} remoteStream={stream()} remotePeers={[bob]} look={{ logo: LOGO }} />);
+    const box = within(screen.getByTestId('stage-main')).getByRole('img', { name: 'Hand raised' }).parentElement;
+    expect(box).toHaveClass('top-[var(--om-marks-top,0.25rem)]');
+    expect(box).toHaveClass('@[320px]:top-[var(--om-marks-top,0.75rem)]');
+  });
+
+  it('leaves the marks of both corner pictures at their own place', () => {
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null };
+    const call = (screenStream: MediaStream | null) => (
+      <CallStage {...baseProps} remoteStream={stream()} remotePeers={[bob]} remoteScreenStream={screenStream} look={{ logo: LOGO }} />
+    );
+    const { rerender } = render(call(null));
+    expect(screen.getByRole('button', { name: 'Swap spotlight' })).toHaveClass('[--om-marks-top:initial]');
+    rerender(call(stream()));
+    const floating = screen.getByTestId('stage-main').querySelector('.md\\:hidden video')!;
+    expect(floating.closest('.md\\:hidden')).toHaveClass('[--om-marks-top:initial]');
   });
 
   it('puts it top left, 32 px high on a phone and 40 px from sm up, at most 96 px wide, and lets taps through', () => {
