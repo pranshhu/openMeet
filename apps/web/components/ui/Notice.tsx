@@ -112,7 +112,7 @@ export function Notice({
         )
       )}
       {/* The basis is what sends the actions to a line of their own where they do not fit beside the words. */}
-      <div ref={words} className="min-w-0 flex-[1_1_12rem] wrap-anywhere">
+      <div ref={words} className="max-h-48 min-w-0 flex-[1_1_12rem] overflow-y-auto wrap-anywhere">
         <div className="font-semibold">{title}</div>
         {text && <div className={kind === 'alert' ? '' : 'text-fg-2'}>{text}</div>}
       </div>
