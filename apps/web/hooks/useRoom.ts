@@ -70,6 +70,7 @@ import {
   bindHostScreenChannel,
   rolePicker,
   startScreenRecording,
+  undoHostStart,
   stopScreenRecording,
   rebindGuestRecordingWhenConnected,
   collectGuestReports,
@@ -532,6 +533,10 @@ export async function handleGuestRecordingStarted(opts: {
 /** The errors that say a folder cannot be written to or is gone; a full disk or a codec is no reason to choose another. */
 const LOST_FOLDER = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'InvalidStateError', 'TypeMismatchError'];
 
+/** A share that starts during a take and gets no recording: the take itself goes on. */
+const SCREEN_NOT_SAVED =
+  'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
+
 /** Why a take could not be deferred: only a backup on disk can be sent after it. */
 const SEND_LATER_REFUSED =
   'This browser can’t keep your recording on disk, so it is sent to the host while it records.';
@@ -911,7 +916,7 @@ export function useRoom(slug: string) {
     setState((s) => (s.folderName === folderName ? s : { ...s, folderName }));
   }, []);
 
-  /** By the phase: a start that failed after its files opened leaves recordingRef set with no take running. */
+  /** A take is recording or being saved. */
   const takeRuns = useCallback(() => phaseRef.current === 'recording' || phaseRef.current === 'finalizing', []);
 
   /** This page records a take itself, or is about to. A Present-only device does so only while its screen is being recorded. */
@@ -3053,16 +3058,14 @@ export function useRoom(slug: string) {
         // otherwise a twenty-minute deck presentation leaves no trace on disk.
         const rec = recordingRef.current;
         if (rec && phaseRef.current === 'recording') {
-          const onError = (e: unknown) =>
-            setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
           void startScreenRecording(
             rec,
             screen,
             rolePicker(roleRef.current),
             peer,
-            onError,
+            (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
             localNameRef.current
-          ).catch(onError);
+          ).catch(() => setState((s) => ({ ...s, recordingError: SCREEN_NOT_SAVED })));
         }
         // Stop via the browser's native "Stop sharing" affordance.
         track.addEventListener('ended', () => stopScreenShare());
@@ -3096,6 +3099,10 @@ export function useRoom(slug: string) {
     const localStream = localStreamRef.current;
     if (!localStream) return;
     const recordingId = crypto.randomUUID();
+    const lastTake = takeRef.current;
+    // Out here, because the warning callback has to tell a take that is still
+    // starting (no handles yet) from one that has ended, and a start that fails is undone below.
+    let handles: RecordingHandles | null = null;
     takeTroubleRef.current = false;
     setState((s) => ({ ...s, recordingError: null, resumeOffer: null, takeNotice: null }));
     resumeJournalRef.current = null;
@@ -3118,7 +3125,6 @@ export function useRoom(slug: string) {
       markersRef.current = [];
       relayedMarkersCountRef.current = 0;
       setState((s) => ({ ...s, markers: [] }));
-      const lastTake = takeRef.current;
       takeRef.current += 1;
       // Nobody is proven told for this take until its recording channel arrives.
       setToldPeers([]);
@@ -3139,9 +3145,6 @@ export function useRoom(slug: string) {
       } catch {
         /* estimate() failed; the take records without the crash copy */
       }
-      // Declared before the call: the warning callback has to tell a take that
-      // is still starting (no handles yet) from one that has ended.
-      let handles: RecordingHandles | null = null;
       recordingRef.current = handles = await startHostRecording({
         recordingId,
         localStream: withBoardAudio(localStream, boardRef.current),
@@ -3166,10 +3169,6 @@ export function useRoom(slug: string) {
           const lost = lostCrashCopy(msg, handles?.journal);
           setState((s) => ({ ...s, recordingError: msg, ...(lost ? { unprotectedRecording: true } : {}) }));
         },
-      }).catch((e: unknown) => {
-        // No take ran, so the next one is not a second take.
-        takeRef.current = lastTake;
-        throw e;
       });
       setFolder(recordingRef.current?.dir ?? dirRef.current);
       hostStartRef.current = recordingRef.current?.hostStartMs ?? Date.now();
@@ -3205,9 +3204,19 @@ export function useRoom(slug: string) {
       unprotectedRecording: recordingRef.current?.unprotected === true,
     }));
     } catch (e) {
+      // Leave ended this take and saved it: there is no start left to undo.
+      if (handles?.ending) return;
+      if (handles) {
+        // Let go of first, so Leave does not save a take that never ran.
+        recordingRef.current = null;
+        hostStartRef.current = null;
+        await undoHostStart(handles);
+      }
+      // No take ran, so the next one is not a second take.
+      takeRef.current = lastTake;
       const name = (e as { name?: string })?.name;
       // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
-      if (name === 'AbortError') return;
+      if (name === 'AbortError' && !dirRef.current) return;
       if (name && LOST_FOLDER.includes(name)) setFolder(null);
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
     }
@@ -3217,7 +3226,6 @@ export function useRoom(slug: string) {
   const recordWithCountdown = useCallback(async () => {
     if (startingRef.current || !dirRef.current || takeRuns()) return;
     startingRef.current = true;
-    const held = recordingRef.current;
     try {
       const ms = RECORD_COUNTDOWN_S * 1000;
       const endsAt = Date.now() + ms;
@@ -3229,7 +3237,7 @@ export function useRoom(slug: string) {
       });
       setState((s) => ({ ...s, countdownEndsAt: null }));
       // A take that took the room while this one counted, a resume, keeps it.
-      if (recordingRef.current !== held) return;
+      if (recordingRef.current) return;
       await startRecording();
     } catch (e) {
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));

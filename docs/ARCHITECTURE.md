@@ -1247,8 +1247,13 @@ never throws and opens no picker while a count, a start, a take, a resume or a r
 `setFolder` is the one writer of `dirRef` and `folderName` (the folder's own name, or "your folder"
 when it has none); a resume and an accepted backup set the folder through it too. A take that cannot
 start because its folder is refused or gone (`LOST_FOLDER`) clears both, so the next Record asks
-again; a full disk or a codec error keeps them. A take that `startHostRecording` refuses gives its
-number back.
+again; a full disk or a codec error keeps them. A take that cannot start gives its
+number back and leaves nothing running: `undoHostStart` stops every recorder it started, closes
+every file it opened and removes its crash copy and its spare copies, by the names its own handles
+hold, never by a search. `startHostRecording` calls it for a failure of its own and `startRecording`
+for one after it, such as a shared screen whose file cannot be opened. No step of it can fail the
+page or replace the reason shown. A share that starts during a running take and cannot be saved
+stops nothing: the page says so (`SCREEN_NOT_SAVED`) and the folder is kept.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
 press while a folder is being chosen, or while a take runs, does nothing): it counts
 `RECORD_COUNTDOWN_S` seconds (`CallStage`

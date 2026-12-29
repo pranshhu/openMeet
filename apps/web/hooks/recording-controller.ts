@@ -5,10 +5,17 @@ import {
   type DirectoryPicker,
   type FsDirectoryHandle,
 } from '@/lib/fs-writer';
-import { ChunkRecorder, pickRecordingMime, UnsupportedCodecError, pickCallAudioMime } from '@/lib/recorder';
+import {
+  ChunkRecorder,
+  pickRecordingMime,
+  UnsupportedCodecError,
+  pickCallAudioMime,
+  RECORDER_STOP_TIMEOUT_MS,
+} from '@/lib/recorder';
 import { ChunkSender } from '@/lib/chunk-sender';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
-import { BackupRecorder, type OpfsRootGetter } from '@/lib/backup-recorder';
+import { afterRunningTime } from '@/lib/running-time';
+import { BackupRecorder, deleteBackup, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
@@ -622,28 +629,58 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
   // single transient user activation this click carries, so the second would be
   // rejected — and two dialogs per recording is hostile anyway.
   const dir = args.dir ?? (await pickRecordingDirectory(args.directoryPicker));
-  const take = args.take ?? 1;
+  const h: RecordingHandles = {
+    recordingId: args.recordingId,
+    dir,
+    take: args.take ?? 1,
+    ...(args.room ? { room: args.room } : {}),
+    ...(args.hostName ? { hostName: args.hostName } : {}),
+    ...(args.onWarn ? { onWarn: args.onWarn } : {}),
+  };
+  try {
+    await startHostTracks(h, args, dir, mimeType);
+  } catch (e) {
+    await undoHostStart(h);
+    throw e;
+  }
+  return h;
+}
+
+/**
+ * Open and start everything a new take records of the host. Each part is put
+ * on the handles as it is made, so a step that fails leaves nothing that
+ * `undoHostStart` cannot find.
+ */
+async function startHostTracks(
+  h: RecordingHandles,
+  args: StartHostArgs,
+  dir: FsDirectoryHandle,
+  mimeType: string | null
+): Promise<void> {
+  const take = h.take ?? 1;
   const hostRole = roleWithName('host', args.hostName);
-  let hostWriter: FileWriter | undefined;
-  if (hasLocalMedia) {
-    hostWriter = new FileWriter();
-    await hostWriter.openIn(dir, takeName(hostRole, args.recordingId, take, 'mp4'));
+  if (mimeType) {
+    const writer = new FileWriter();
+    await writer.openIn(dir, takeName(hostRole, args.recordingId, take, 'mp4'));
+    h.hostWriter = writer;
   }
 
   // One start time for the take: the recorders' origin, the sync sidecar and
   // the journal's directory name must agree.
   const hostStartMs = Date.now();
+  h.hostStartMs = hostStartMs;
   const journal = args.journal === false
     ? null
     : await openTakeJournal(
         { room: args.room ?? '', recordingId: args.recordingId, take, hostStartMs },
         args.journalRoot
       ).catch(() => null);
+  if (journal) h.journal = journal;
+  else h.unprotected = true;
 
-  let hostRecorder: ChunkRecorder | undefined;
-  if (hasLocalMedia && mimeType && hostWriter) {
-    const hw = hostWriter;
-    hostRecorder = new ChunkRecorder({
+  if (mimeType && h.hostWriter) {
+    const hw = h.hostWriter;
+    h.hostRecorder = new ChunkRecorder({
       mimeType,
       stream: args.localStream,
       // From the ACTUAL negotiated resolution: capture constraints are `ideal`, so
@@ -660,13 +697,12 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
   // Uncompressed WAV master for the host's own mic, straight to disk — no
   // network hop, same as the host's own video. Optional: if raw PCM capture is
   // unavailable the MP4 recording is unaffected.
-  let hostPcm: PcmRecorder | undefined;
-  let hostWavWriter: FileWriter | undefined;
-  if (hasLocalMedia && isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0) {
-    hostWavWriter = new FileWriter();
-    await hostWavWriter.openIn(dir, takeName(hostRole, args.recordingId, take, 'wav'));
-    const w = hostWavWriter;
-    hostPcm = new PcmRecorder({
+  const recordsPcm = isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0;
+  if (recordsPcm) {
+    const w = new FileWriter();
+    await w.openIn(dir, takeName(hostRole, args.recordingId, take, 'wav'));
+    h.hostWavWriter = w;
+    h.hostPcm = new PcmRecorder({
       stream: args.micStream ?? args.localStream,
       onChunk: (c) => { w.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
       ...(args.onError ? { onError: args.onError } : {}),
@@ -675,9 +711,8 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
 
   const onWarn = args.onWarn ?? (args.onError ? (msg: string) => args.onError?.(new Error(msg)) : undefined);
   // Known limit: a second concurrent encode on the host; drop it if CPU telemetry shows encode overload.
-  let backup: BackupRecorder | undefined;
-  if (hasLocalMedia && mimeType) {
-    backup = new BackupRecorder({
+  if (mimeType) {
+    h.backup = new BackupRecorder({
       mimeType,
       stream: args.localStream,
       fileName: 'openmeet-backup-host',
@@ -686,9 +721,8 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
     });
   }
 
-  let wavBackup: BackupRecorder | undefined;
-  if (hasLocalMedia && isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0) {
-    wavBackup = new BackupRecorder({
+  if (recordsPcm) {
+    h.wavBackup = new BackupRecorder({
       mimeType: 'audio/wav',
       stream: args.micStream ?? args.localStream,
       fileName: 'openmeet-backup-host-audio',
@@ -697,10 +731,12 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
     });
   }
 
-  hostRecorder?.start();
-  hostPcm?.start();
-  backup?.start();
-  wavBackup?.start();
+  h.hostRecorder?.start();
+  h.hostPcm?.start();
+  h.backup?.start();
+  h.wavBackup?.start();
+  h.videoFps = args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate;
+  if (h.hostRecorder && args.localStream.getVideoTracks().length === 0) h.audioOnly = true;
 
   // The backups' storage probe must not hold up the take's start, so their
   // directory names land in the notes once the probe settles.
@@ -711,27 +747,47 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
       if (dirName) journal.note((n) => n.backups.push({ dir: dirName, file, kind }));
     });
   };
-  recordBackup(backup, 'camera', hostWriter?.fileName);
-  recordBackup(wavBackup, 'wav', hostWavWriter?.fileName);
+  recordBackup(h.backup, 'camera', h.hostWriter?.fileName);
+  recordBackup(h.wavBackup, 'wav', h.hostWavWriter?.fileName);
+}
 
-  return {
-    recordingId: args.recordingId,
-    ...(hostWriter ? { hostWriter } : {}),
-    ...(hostRecorder ? { hostRecorder } : {}),
-    ...(backup ? { backup } : {}),
-    ...(wavBackup ? { wavBackup } : {}),
-    dir,
-    take,
-    ...(hostPcm ? { hostPcm } : {}),
-    ...(hostWavWriter ? { hostWavWriter } : {}),
-    hostStartMs,
-    videoFps: args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate,
-    ...(hostRecorder && args.localStream.getVideoTracks().length === 0 ? { audioOnly: true } : {}),
-    ...(args.room ? { room: args.room } : {}),
-    ...(args.hostName ? { hostName: args.hostName } : {}),
-    ...(journal ? { journal } : { unprotected: true }),
-    ...(args.onWarn ? { onWarn: args.onWarn } : {}),
+/**
+ * Take back a start that failed: every recorder stops, every file is closed,
+ * and the take's crash copy and spare copies are removed, so the lobby offers
+ * no take that never ran. It touches only what these handles opened. Never
+ * rejects: a step that fails holds up no other one and hides no reason.
+ */
+export async function undoHostStart(h: RecordingHandles): Promise<void> {
+  h.ending = true;
+  const { screenBackup, journal } = h;
+  const remove = async (copy?: BackupRecorder) => {
+    if (!copy) return;
+    // A recorder that never answers its stop must not hold back the reason.
+    const givenUp = new Promise<void>((r) => afterRunningTime(RECORDER_STOP_TIMEOUT_MS, r));
+    await Promise.race([copy.stop().catch(() => null), givenUp]);
+    // The mark lets the next lobby clear a copy that cannot be removed now.
+    await copy.markFinalized();
+    if (copy.dirName) await deleteBackup(copy.dirName);
   };
+  const screenStopped = stopScreenRecording(h).catch(() => {});
+  const copiesRemoved = Promise.allSettled([
+    remove(h.backup),
+    remove(h.wavBackup),
+    // Fed by the screen's recorder, which has to hand over its last piece first.
+    screenStopped.then(() => remove(screenBackup)),
+  ]);
+  await Promise.allSettled([
+    screenStopped,
+    h.hostRecorder?.stopAndFlush(),
+    h.hostPcm?.stopAndFlush(),
+    ...(h.guestOpenings?.values() ?? []),
+  ]);
+  await Promise.allSettled([
+    ...allWriters(h).map((w) => w.close()),
+    // A directory that was already there keeps its own take's notes, and is not this take's to remove.
+    journal?.notes.recordingId === h.recordingId ? journal.finish() : null,
+  ]);
+  await copiesRemoved;
 }
 
 /**
@@ -2051,10 +2107,10 @@ export async function startScreenRecording(
       h.screenWriter = writer;
       h.screenRecorder = rec;
     } catch (e) {
-      await writer.close();
-      await screenBackup.stop();
+      await Promise.allSettled([rec.stopAndFlush(), screenBackup.stop()]);
+      await writer.close().catch(() => {});
       rollback();
-      onError?.(e);
+      throw e;
     }
   } else {
     if (!peer) return;

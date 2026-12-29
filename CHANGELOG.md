@@ -399,6 +399,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- When a take cannot start, nothing goes on recording. If the file for your shared screen
+  could not be opened, the page said so, but your camera and microphone went on being
+  written to your folder, with no REC mark and no button to stop them. Everything the start
+  opened is now closed, the page says why, and the next press of Record starts take 1. The
+  lobby does not offer such a take for recovery.
+- When your shared screen cannot be saved during a running take, the page says so and how to
+  try again. It told you to press Record and choose a folder, which cannot be done during a take.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until
