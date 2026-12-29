@@ -7,7 +7,8 @@ const QUERY = /(\/[^\s?#"']*)\?[^\s#"']*/g;
 // stacked in front (`/R/r/<slug>`) are swallowed, or the real route segment is taken for the slug.
 const ROOM = /\/+(r|rooms)(?:\/+(?:r|rooms)(?=\/))*\/+(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/gi;
 // The path after this site's origin when it is none of the site's own, such as a room code typed
-// without `/r/`. It ends at the last letter, digit or `/`, so punctuation around an address stays.
+// without `/r/`. It ends at the last letter, digit or underscore, with a `]` or `/` right behind it,
+// so a second scrub adds no second `]` and other punctuation around an address stays.
 const UNKNOWN_PAGE = /^(?!(?:r|rooms|api|ws|_next)(?:[/\s?#"]|$))[^\s?#"]*\w\]?\/?/;
 // Sentry describes a clicked or shifting element by these attributes, and here they can hold a
 // guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
