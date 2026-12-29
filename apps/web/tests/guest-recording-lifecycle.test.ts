@@ -8,6 +8,7 @@ import { findTakeJournals, type TakeJournal } from '@/lib/take-journal';
 import { isTakeLockHeld } from '@/lib/take-lock';
 import { saveRecoveredTake } from '@/lib/take-recovery';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
+import { pickRecordingMime } from '@/lib/recorder';
 import { patchRecording } from '@/lib/api';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
@@ -7207,4 +7208,23 @@ describe('what a page says about a folder, a codec and a door it does not have',
       expect(result.current.state.recordingError).toBe('Recording failed: the reason');
     }
   );
+
+  it('leaves the codec warning to the page when a guest’s browser records no MP4', async () => {
+    const result = await joinGuest();
+    // Its page has read the codec for itself by now; this answer is the take's.
+    vi.mocked(pickRecordingMime).mockReturnValueOnce(null);
+    await hostStartsTake();
+    expect(vi.mocked(startGuestRecording)).not.toHaveBeenCalled();
+    expect(result.current.state.phase).not.toBe('recording');
+    expect(result.current.state.recordingError).toBeNull();
+  });
+
+  it('says so when the recorder itself refuses the codec', async () => {
+    vi.mocked(startGuestRecording).mockImplementationOnce(() => {
+      throw named('UnsupportedCodecError');
+    });
+    const result = await joinGuest();
+    await hostStartsTake();
+    expect(result.current.state.recordingError).toMatch(/^This browser cannot record MP4/);
+  });
 });

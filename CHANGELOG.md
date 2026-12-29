@@ -410,6 +410,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   "That folder is not there any more. Press Record and choose a folder.", and a guest has no
   folder and no Record button. A host whose folder is refused by **Resume recording** or
   **Save what was recorded** is no longer told to press Record, which drops that offer.
+- A guest whose browser cannot record MP4 reads one warning about it when a take starts,
+  not two.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until

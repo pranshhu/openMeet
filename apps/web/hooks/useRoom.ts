@@ -31,7 +31,7 @@ import { buildIceServers } from '@/lib/ice';
 import { lookFrom, readLook, type Look } from '@/lib/look';
 import { getScreenStream, presentFile, presentRearCamera } from '@/lib/screen';
 import { presentSlides, type PresentedSlides } from '@/lib/slides';
-import { pickRecordingMime, UnsupportedCodecError } from '@/lib/recorder';
+import { pickRecordingMime } from '@/lib/recorder';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
@@ -1152,10 +1152,8 @@ export function useRoom(slug: string) {
     setState((s) => ({ ...s, recordingError: null, markers: [] }));
 
     const mimeType = pickRecordingMime();
-    if (!mimeType) {
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(new UnsupportedCodecError()) }));
-      return;
-    }
+    // RoomView's own alert already says that this browser can't record MP4.
+    if (!mimeType) return;
     const backup = new BackupRecorder({ mimeType, stream: localStream, room: slug, onWarn });
     backup.start();
 
