@@ -182,7 +182,7 @@ export function ChatPanel({
     if (!sheet && window.matchMedia?.('(pointer: fine)')?.matches) inputRef.current?.focus();
   }, []);
 
-  // In the sheet its first line stays at the top of the block when To has scrolled away; the message box gives up its gap there for the second.
+  // In the sheet its first line stays at the top of the block when To has scrolled away; the message box gives up its gaps there for it.
   const noteBox = sheet ? 'sticky -top-2 bg-float px-4 pt-2' : 'mb-2 px-1';
   const content = (
     <>
@@ -293,7 +293,7 @@ export function ChatPanel({
           <div
             className={
               sheet
-                ? 'relative flex gap-2 bg-float px-4 pt-2 pb-1 [@container_(max-height:6.25rem)]:pt-0.5'
+                ? 'relative flex gap-2 bg-float px-4 pt-2 pb-1 [@container_(max-height:6.25rem)]:py-0 [@container_(max-height:6.25rem)]:*:-outline-offset-2'
                 : 'flex items-center gap-2 rounded-full bg-[#3c4043] pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-[#8ab4f8]'
             }
           >
