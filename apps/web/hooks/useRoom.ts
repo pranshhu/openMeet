@@ -3032,7 +3032,6 @@ export function useRoom(slug: string) {
               keepCamAfterShare(null);
               setCam(camOn);
             }
-            // Someone who has left gets no camera opened again.
             if (!releasedRef.current) void switchCamera(target).catch(() => {});
           };
         }
@@ -3546,10 +3545,7 @@ export function useRoom(slug: string) {
     endRecordingRef.current = endRecording;
   }, [endRecording]);
 
-  /**
-   * End every capture of this page: the shared screen, the cameras and the mic.
-   * Not stopScreenShare, which also ends the take's screen file and sends presence.
-   */
+  /** Not stopScreenShare, which also ends the take's screen file and sends presence. */
   const stopCaptures = useCallback(() => {
     // Before customStop: the end of a rear camera share reads it.
     releasedRef.current = true;

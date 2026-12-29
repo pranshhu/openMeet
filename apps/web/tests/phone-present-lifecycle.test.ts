@@ -934,8 +934,7 @@ describe('present presentation lifecycle with useRoom', () => {
       );
       expect(mockPeers).toHaveLength(peersBefore + 1);
       const peer = mockPeers.at(-1);
-      // The second argument is the screen the new connection is given.
-      expect(peer.setLocalStreamAfterFirstOffer.mock.calls.map((c: unknown[]) => c[1])).toEqual([null]);
+      expect(peer.setLocalStreamAfterFirstOffer.mock.calls.map(([, screen]: unknown[]) => screen)).toEqual([null]);
       expect(mockSignalClient.send).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'presence', screenSharing: false })
       );

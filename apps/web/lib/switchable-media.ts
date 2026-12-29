@@ -73,7 +73,7 @@ export class SwitchableMedia {
   private portrait: boolean;
   private echoCancellation: boolean;
   private options: SwitchableMediaOptions;
-  /** Set by stop(), for good: a device that arrives after it is stopped and used for nothing. */
+  /** Never reset: every join makes a new SwitchableMedia. */
   private stopped = false;
 
   constructor(localStream: MediaStream, options: SwitchableMediaOptions = {}) {
