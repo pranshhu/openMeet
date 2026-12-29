@@ -690,7 +690,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   spoken politely, once. For
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
-  chat if chat covers the control bar, opens the asked person's own menu for that device (the
+  chat, which hides the control bar on a phone, opens the asked person's own menu for that device (the
   other menus closed), and moves focus to its arrow button. The box is a `data-picker-container`,
   so the press that opens the menu is not read as a click outside it. Nothing is switched by the
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
@@ -715,10 +715,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
   over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
   `visualViewport`; the sheet sits that far above the bottom, so the message box is above the
-  keyboard. Where there is little room, **To** and the message box stay and the rest scrolls. The
-  sheet says "Chat is saved with the recording while a take runs." only while **To** is on Everyone,
-  and not to a person the host set as not recorded: `chat_<id>.txt` leaves out private lines and
-  that person's lines. The bar's wrapper (`relative z-35`) is a
+  keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
+  end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
+  message field that has the focus keeps it when the phone is turned, and opening the sheet closes
+  the People panel and the media board. The sheet says "Chat is saved with the recording while a
+  take runs." only while **To** is on Everyone, and not to a person the host set as not recorded:
+  `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
   an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
   recording-start line (`z-50`). A key's accessible name starts with the word on it, and the word
@@ -2276,7 +2278,7 @@ minute (`readingMinutes`).
   after clicking outside the chat field switches the microphone and the camera. No key works
   while any input has focus, a teleprompter slider included, with one exception: **?** closes
   the list from its switch. The waiting room has no keys. A key that presses a button does
-  nothing while chat or the summary covers the control bar.
+  nothing while chat or the summary hides the control bar on a phone.
 - **On a Present-only device in a window narrower than 640 px, single keys that are off cannot be
   turned on in the call.** Its **?** button is hidden there and it has no More menu; once the single
   keys are off, **?** is off too, so they come back on only from the lobby, a Leave and a Rejoin
@@ -2676,12 +2678,12 @@ minute (`readingMinutes`).
   count includes it.
 - **The Previous and Next row is not always on screen.** While the presenter waits alone
   ("Everyone else left") the call screen is unmounted and there are no buttons; the deck
-  keeps its slide and the row is back, on that slide, when the call is. On a phone, while
-  chat covers the stage, the row is hidden with the control bar.
+  keeps its slide and the row is back, on that slide, when the call is. On a phone the
+  row is hidden with the control bar while chat is open.
 - **Only the presenter turns the slides.** Nobody else in the call can, and a slide change
   drops no chapter marker.
 - **The slide keys do nothing while a field, a fader or a list has the keyboard.** They turn nothing
-  while chat covers a phone's stage, as the row is hidden then.
+  while chat is open on a phone, as the row is hidden then.
 - **With incoming video stopped only the first screen carries the note and Show video.** The
   other screens are black tiles under their names, which still play their sound. With four or
   more screens on a phone each tile is small, and nothing enlarges one.

@@ -16,7 +16,10 @@ function isNarrow(): boolean {
   return !!narrow?.addEventListener && narrow.matches;
 }
 
-/** Whether the window is a phone's width, below Tailwind's `sm`. */
+/**
+ * Whether the window is a phone's width.
+ * shortcut: pixels where Tailwind's `sm` is 40rem, so with a browser font size other than 16 px the two part, ask in rem when a width shows the sheet and the bar together.
+ */
 export function useNarrow(): boolean {
   return useSyncExternalStore(onChange, isNarrow, () => false);
 }
