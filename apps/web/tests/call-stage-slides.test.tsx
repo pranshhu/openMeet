@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
 import type { PresentedSlides } from '@/lib/slides';
 import { CallStage } from '@/components/CallStage';
+import { axe } from './helpers/axe';
+import { notice, notices } from './helpers/notices';
 
 const props = {
   role: 'guest' as const,
@@ -145,7 +147,7 @@ describe('CallStage: slides', () => {
       .fn()
       .mockResolvedValueOnce('Could not open this PDF.')
       .mockResolvedValueOnce(null);
-    render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
+    const { container } = render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
     const choose = () => {
       const menu = openPresentMenu();
       const input = within(menu).getByText('Slides (PDF or pictures)').closest('label')!.querySelector('input')!;
@@ -153,10 +155,11 @@ describe('CallStage: slides', () => {
     };
 
     choose();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open this PDF.');
+    await waitFor(() => expect(notice('alert').textContent).toBe('Could not open this PDF.'));
+    expect(await axe(container)).toHaveNoViolations();
 
     choose();
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(notices('alert')).toEqual([]));
     expect(onToggleScreen).toHaveBeenCalledTimes(2);
   });
 });

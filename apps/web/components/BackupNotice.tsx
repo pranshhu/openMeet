@@ -5,11 +5,7 @@ import type { Role } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from '@/lib/backup-recorder';
 import { formatBytes } from '@/lib/sync-report';
-
-export const quietBtn =
-  'inline-flex min-h-11 items-center rounded-full px-2 py-0.5 text-xs text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-8';
-export const filledBtn =
-  'inline-flex min-h-11 items-center rounded-full bg-[#8ab4f8] px-4 font-medium text-[#202124] transition-colors hover:bg-[#aecbfa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-8';
+import { Notice } from './ui/Notice';
 
 /** The names of a row's senders, or a stand-in when the offer carried none. */
 export function whoOf(row: BackupTransfer[]): string {
@@ -24,29 +20,17 @@ export function pctOf(row: BackupTransfer[]): number {
   return Math.floor(row.reduce((sum, t) => sum + t.size * t.percent, 0) / total);
 }
 
-function files(n: number): string {
-  return `${n} backup file${n === 1 ? '' : 's'}`;
+/** The percent of a row as it is drawn: a screen reader is not told every tick. */
+export function pct(row: BackupTransfer[]): ReactNode {
+  return (
+    <span className="tabular-nums" aria-hidden="true">
+      {pctOf(row)}%
+    </span>
+  );
 }
 
-export function Row({
-  tone,
-  silent,
-  children,
-}: {
-  tone: 'status' | 'saved' | 'alert';
-  silent?: boolean | undefined;
-  children: ReactNode;
-}): ReactNode {
-  const colour =
-    tone === 'alert' ? 'text-[#f6aea9]' : tone === 'saved' ? 'text-[#81c995]' : 'text-white/90';
-  return (
-    <div
-      role={silent ? undefined : tone === 'alert' ? 'alert' : 'status'}
-      className={`mb-1 flex max-w-[92vw] flex-wrap items-center justify-center gap-2 self-center rounded-2xl bg-black/40 px-3 py-1 text-center text-xs ${colour}`}
-    >
-      {children}
-    </div>
-  );
+function files(n: number): string {
+  return `${n} backup file${n === 1 ? '' : 's'}`;
 }
 
 /**
@@ -97,27 +81,24 @@ export function BackupNotice(props: {
     if (tellEngine) for (const t of row) props.onDismiss?.(t.id);
     setDismissed((d) => [...d, ...row]);
   };
-  const dismissBtn = (row: BackupTransfer[], tellEngine = false) => (
-    <button type="button" onClick={() => dismiss(row, tellEngine)} className={quietBtn}>
-      Dismiss
-    </button>
-  );
 
   const rows: ReactNode[] = [];
 
   if (failed.length > 0) {
     const who = whoOf(failed);
     rows.push(
-      <Row key="failed" tone="alert">
-        <span>
-          {props.role !== 'host'
+      <Notice
+        key="failed"
+        kind="alert"
+        title={
+          props.role !== 'host'
             ? 'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
             : failed.some((t) => t.diskFull)
               ? `Your disk is full, so a backup wasn’t saved. Free up space, then ask ${who} to send it again.`
-              : `${files(failed.length)} from ${who} didn’t arrive intact. Ask them to send it again.`}
-        </span>
-        {dismissBtn(failed, props.role === 'host')}
-      </Row>
+              : `${files(failed.length)} from ${who} didn’t arrive intact. Ask them to send it again.`
+        }
+        actions={[{ label: 'Dismiss', onClick: () => dismiss(failed, props.role === 'host') }]}
+      />
     );
   }
 
@@ -126,124 +107,102 @@ export function BackupNotice(props: {
       // A mix keeps the usual sentence: it is the one that is true of a call's backups.
       const alone = offered.every((t) => parseBackupName(t.id)?.solo === true);
       rows.push(
-        <Row key="offered" tone="status">
-          <span>
-            {`${whoOf(offered)} ${new Set(offered.map((t) => t.from)).size > 1 ? 'want' : 'wants'} to send you ${
-              alone
-                ? `${offered.length} file${offered.length === 1 ? '' : 's'}`
-                : files(offered.length)
-            } (${formatBytes(offered.reduce((sum, t) => sum + t.size, 0))}) ${
-              alone ? 'recorded on their own.' : 'from a recording in this room.'
-            }`}
-          </span>
-          <button type="button" onClick={props.onAccept} className={filledBtn}>
-            Save to folder
-          </button>
-          <button type="button" onClick={props.onDecline} className={quietBtn}>
-            Not now
-          </button>
-        </Row>
+        <Notice
+          key="offered"
+          kind="offer"
+          title={`${whoOf(offered)} ${new Set(offered.map((t) => t.from)).size > 1 ? 'want' : 'wants'} to send you ${
+            alone
+              ? `${offered.length} file${offered.length === 1 ? '' : 's'}`
+              : files(offered.length)
+          } (${formatBytes(offered.reduce((sum, t) => sum + t.size, 0))}) ${
+            alone ? 'recorded on their own.' : 'from a recording in this room.'
+          }`}
+          actions={[
+            { label: 'Save to folder', onClick: () => props.onAccept?.() },
+            { label: 'Not now', onClick: () => props.onDecline?.() },
+          ]}
+        />
       );
     }
 
     if (active.length > 0) {
       rows.push(
-        <Row key="moving" tone="status">
-          <span>
-            Receiving {files(active.length)} —{' '}
-            <span className="tabular-nums" aria-hidden="true">
-              {pctOf(active)}%
-            </span>
-            . Keep this tab open.
-          </span>
-          <button
-            type="button"
-            onClick={() => active.forEach((t) => props.onStop?.(t.id))}
-            className={quietBtn}
-          >
-            Stop
-          </button>
-        </Row>
+        <Notice
+          key="moving"
+          kind="toast"
+          title={<>Receiving {files(active.length)} — {pct(active)}. Keep this tab open.</>}
+          actions={[{ label: 'Stop', onClick: () => active.forEach((t) => props.onStop?.(t.id)) }]}
+        />
       );
     }
 
     if (stalled.length > 0) {
       rows.push(
-        <Row key="stalled" tone="status">
-          <span>
-            A backup stopped at{' '}
-            <span className="tabular-nums" aria-hidden="true">
-              {pctOf(stalled)}%
-            </span>
-            . It continues when {whoOf(stalled)} reconnects.
-          </span>
-          {dismissBtn(stalled, true)}
-        </Row>
+        <Notice
+          key="stalled"
+          kind="warn"
+          title={<>A backup stopped at {pct(stalled)}. It continues when {whoOf(stalled)} reconnects.</>}
+          onDismiss={() => dismiss(stalled, true)}
+        />
       );
     }
 
     if (saved.length > 0) {
       rows.push(
-        <Row key="saved" tone="saved">
-          <span>{files(saved.length)} saved to your recording folder and verified.</span>
-          {dismissBtn(saved)}
-        </Row>
+        <Notice
+          key="saved"
+          kind="toast"
+          tone="ok"
+          title={`${files(saved.length)} saved to your recording folder and verified.`}
+          onDismiss={() => dismiss(saved, false)}
+        />
       );
     }
   } else {
     if (active.length > 0 && props.takeActive) {
       rows.push(
-        <Row key="paused" tone="status">
-          <span>Sending your backup is paused while this take records.</span>
-        </Row>
+        <Notice key="paused" kind="toast" title="Sending your backup is paused while this take records." />
       );
     } else if (active.length > 0) {
       rows.push(
-        <Row key="sending" tone="status">
-          <span>
-            Sending your backup to the host —{' '}
-            <span className="tabular-nums" aria-hidden="true">
-              {pctOf(active)}%
-            </span>
-            . Keep this tab open.
-          </span>
-        </Row>
+        <Notice
+          key="sending"
+          kind="toast"
+          title={<>Sending your backup to the host — {pct(active)}. Keep this tab open.</>}
+        />
       );
     } else if (stalled.length > 0) {
       rows.push(
-        <Row key="lost" tone="status">
-          <span>
-            Lost the connection to the host at{' '}
-            <span className="tabular-nums" aria-hidden="true">
-              {pctOf(stalled)}%
-            </span>
-            . Sending continues when it’s back.
-          </span>
-          {dismissBtn(stalled)}
-        </Row>
+        <Notice
+          key="lost"
+          kind="warn"
+          title={<>Lost the connection to the host at {pct(stalled)}. Sending continues when it’s back.</>}
+          onDismiss={() => dismiss(stalled, false)}
+        />
       );
     }
 
     if (offered.length > 0 && moving.length === 0) {
       rows.push(
-        <Row key="waiting" tone="status">
-          <span>
-            Waiting for the host to accept your backup ({offered.length} file
-            {offered.length === 1 ? '' : 's'},{' '}
-            {formatBytes(offered.reduce((sum, t) => sum + t.size, 0))}). Keep this tab open.
-          </span>
-        </Row>
+        <Notice
+          key="waiting"
+          kind="toast"
+          title={`Waiting for the host to accept your backup (${offered.length} file${
+            offered.length === 1 ? '' : 's'
+          }, ${formatBytes(offered.reduce((sum, t) => sum + t.size, 0))}). Keep this tab open.`}
+        />
       );
     }
 
     if (saved.length > 0 && offered.length === 0 && moving.length === 0) {
       rows.push(
-        <Row key="saved" tone="saved">
-          <span>
-            The host saved your backup and verified it. You can delete it from this device in the lobby.
-          </span>
-          {dismissBtn(saved)}
-        </Row>
+        <Notice
+          key="saved"
+          kind="toast"
+          tone="ok"
+          title="The host saved your backup and verified it. You can delete it from this device in the lobby."
+          onDismiss={() => dismiss(saved, false)}
+        />
       );
     }
   }
