@@ -63,8 +63,8 @@ class FakeMR {
   }
 }
 
-/** Waits until the backups in this storage hold `count` closed parts. A part has no bytes until it is closed. */
-const partsSaved = (root: FakeDirectoryHandle, count: number) =>
+/** A part has no bytes until it is closed. */
+const waitForSavedParts = (root: FakeDirectoryHandle, count: number) =>
   vi.waitFor(() => {
     const files = [...root.entries.values()].flatMap((dir) => (dir.kind === 'directory' ? [...dir.entries.values()] : []));
     expect(files.filter((f) => f.kind === 'file' && f.content.length > 0)).toHaveLength(count);
@@ -174,11 +174,11 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     const chunk3 = new Uint8Array([6, 7, 8, 9]);
 
     FakeMR.last!.emit(chunk1);
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     FakeMR.last!.emit(chunk2);
-    await partsSaved(root, 2);
+    await waitForSavedParts(root, 2);
     FakeMR.last!.emit(chunk3);
-    await partsSaved(root, 3);
+    await waitForSavedParts(root, 3);
 
     // Simulated crash: no br.stop() called!
 
@@ -206,11 +206,11 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     const chunk3 = new Uint8Array([6, 7, 8, 9]);
 
     FakeMR.last!.emit(chunk1);
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     FakeMR.last!.emit(chunk2);
-    await partsSaved(root, 2);
+    await waitForSavedParts(root, 2);
     FakeMR.last!.emit(chunk3);
-    await partsSaved(root, 3);
+    await waitForSavedParts(root, 3);
 
     const stoppedFile = await br.stop();
     expect(stoppedFile).not.toBeNull();
@@ -236,7 +236,7 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     await Promise.resolve();
 
     FakeMR.last!.emit(new Uint8Array([1, 2, 3]));
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
 
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
@@ -263,7 +263,7 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     br1.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([1, 2, 3]));
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     await br1.stop();
 
     const br2 = new BackupRecorder({
@@ -274,7 +274,7 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     br2.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([4, 5, 6, 7]));
-    await partsSaved(root, 2);
+    await waitForSavedParts(root, 2);
     await br2.stop();
 
     // Two directories should exist in root
@@ -697,7 +697,7 @@ describe('backup room labels', () => {
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([1]));
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     const [found] = await findBackups(async () => root as never);
     expect(backupRoom(found!.name)).toBe('abc-defg-hij');
   });
@@ -778,7 +778,7 @@ describe('backup room labels', () => {
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]));
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
     expect(backups[0]!.name).toMatch(/\.mp4$/);
@@ -1050,11 +1050,11 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     pcm2.fill(2);
 
     br.writeChunk(placeholderHeader);
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     br.writeChunk(pcm1.buffer as ArrayBuffer);
-    await partsSaved(root, 2);
+    await waitForSavedParts(root, 2);
     br.writeChunk(pcm2.buffer as ArrayBuffer);
-    await partsSaved(root, 3);
+    await waitForSavedParts(root, 3);
 
     // Simulated crash: br.stop() was never called!
     const backups = await findBackups(async () => root as never);
@@ -1105,12 +1105,12 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     ascii(72, 'data');
 
     br.writeChunk(head.buffer as ArrayBuffer);
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     br.writeChunk(new Uint8Array(144).fill(1).buffer as ArrayBuffer);
-    await partsSaved(root, 2);
+    await waitForSavedParts(root, 2);
     // Ends part-way through a 3-byte frame.
     br.writeChunk(new Uint8Array(290).fill(2).buffer as ArrayBuffer);
-    await partsSaved(root, 3);
+    await waitForSavedParts(root, 3);
 
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
@@ -1137,7 +1137,7 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     });
     br.start();
     await Promise.resolve();
-    await partsSaved(root, 1); // the header, written when the frame was read
+    await waitForSavedParts(root, 1); // the header, written when the frame was read
 
     const file = await br.stop();
     expect(file).not.toBeNull();
@@ -1185,9 +1185,9 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     first.set(head);
     first.fill(1, 44);
     br.writeChunk(first.buffer as ArrayBuffer);
-    await partsSaved(root, 1);
+    await waitForSavedParts(root, 1);
     br.writeChunk(new Uint8Array(288).fill(2).buffer as ArrayBuffer);
-    await partsSaved(root, 2);
+    await waitForSavedParts(root, 2);
 
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
@@ -2227,7 +2227,7 @@ describe('take journal — small closed parts in browser storage', () => {
     file.append(100, ab(100));
     await file.commit(2);
     expect(journal.dead).toBe(true);
-    // The mark is written without holding the commit: wait for it.
+    // The mark is written without holding the commit.
     await vi.waitFor(() => expect(takeDir.entries.has('dead')).toBe(true));
 
     const [again] = await listed(root);

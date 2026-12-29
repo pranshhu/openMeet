@@ -9,13 +9,10 @@ let running: Promise<unknown> | undefined;
 export const axe: typeof check = (...args) => {
   const result = check(...args);
   running = result.catch(() => {});
-  return result;
+  return result.then((r) => r);
 };
 
 // axe refuses a second check while one runs, and a test that passed its time limit leaves its check running:
 // the next test starts once that check has ended, so one slow test does not fail the tests after it.
-afterEach(() => {
-  const left = running;
-  running = undefined;
-  return left;
-});
+// shortcut: waits at most Vitest's 10 s hook limit, raise hookTimeout when a check runs longer than that past its test.
+afterEach(() => running);

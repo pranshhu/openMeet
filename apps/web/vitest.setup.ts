@@ -7,8 +7,9 @@ import * as matchers from 'vitest-axe/matchers';
 // registered here and typed in tests/vitest-axe.d.ts.
 expect.extend(matchers);
 
-// One second, the default of both, is too short for a wait on a busy computer. `vi.waitFor` has no setting for it,
-// so it is wrapped; a call that gives its own limit keeps it.
+// One second, the default of both, is too short for a wait on a busy computer, and `vi.waitFor` has no setting for it.
+// Do not go above 5 s: the app itself gives up on storage and on a recorder after 5 s, and a longer wait would let
+// those fallbacks satisfy a test.
 configure({ asyncUtilTimeout: 5_000 });
 const viWaitFor = vi.waitFor;
 vi.waitFor = (callback, options) =>

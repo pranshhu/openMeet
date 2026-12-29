@@ -10,7 +10,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
     passWithNoTests: true,
-    // Room for a computer that is busy with other work: a test that hangs still fails.
+    // Room for a computer that is busy with other work.
     testTimeout: 20_000,
   },
   resolve: {
