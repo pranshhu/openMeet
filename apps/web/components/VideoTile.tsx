@@ -135,8 +135,9 @@ export function VideoTile({
         className={`h-full w-full ${whole ? 'object-contain' : 'object-cover'} transition-opacity duration-200 ${showVideo ? 'opacity-100' : 'opacity-0'} ${mirror ? '-scale-x-100' : ''}`}
       />
       {!showVideo && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="flex size-10 items-center justify-center rounded-full bg-(--stage-3) text-sm font-semibold tracking-[0.02em] select-none @[320px]:size-16 @[320px]:text-xl">
+        // Above the tag and sized by the tile, so the smallest tile still shows whole letters.
+        <div className="absolute inset-x-0 top-0 bottom-7 flex items-center justify-center @[320px]:bottom-0">
+          <div className="flex size-[25cqw] items-center justify-center rounded-full bg-(--stage-3) text-[10cqw] font-semibold tracking-[0.02em] select-none @[320px]:size-16 @[320px]:text-xl">
             {initial(label)}
           </div>
         </div>
