@@ -33,6 +33,7 @@ export function PreflightPanel({
   frameRate,
   isHost,
   onLevel,
+  micTest = true,
 }: {
   slug: string;
   stream: MediaStream | null;
@@ -44,6 +45,8 @@ export function PreflightPanel({
   isHost?: boolean;
   /** The worst level across the checks, whenever it changes. */
   onLevel?: (level: CheckLevel) => void;
+  /** Off where the page has the mic test elsewhere. */
+  micTest?: boolean | undefined;
 }) {
   const host = isHost ?? (typeof window !== 'undefined' ? !!getHostToken(slug) : false);
   const [peak, setPeak] = useState(0);
@@ -90,10 +93,8 @@ export function PreflightPanel({
       ?.estimate?.()
       .then((e) => setDisk(diskCheck(e.quota, e.usage, preset, host)))
       .catch(() => setDisk(diskCheck(undefined, undefined, preset, host)));
-    // `host` is false on the first render and set by Lobby's own effect, so the
-    // check has to re-run when it arrives — a host's disk line differs. The two
-    // ids and the rate are primitives: atBitrate and presetAt return new objects
-    // and would re-run per frame.
+    // The two ids and the rate are primitives: atBitrate and presetAt return new
+    // objects and would re-run per frame.
   }, [qualityId, bitrateId, frameRate, host]);
 
   useEffect(() => {
@@ -160,7 +161,7 @@ export function PreflightPanel({
         </div>
       </div>
 
-      <MicTest stream={stream} />
+      {micTest && <MicTest stream={stream} />}
       <ul className="space-y-1 text-[#5f6368]">
         {checks.map((c) => (
           <li key={c.id} className="flex items-start gap-2">

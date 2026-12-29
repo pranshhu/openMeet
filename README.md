@@ -77,7 +77,8 @@ retention policy to trust, because there's nothing retained.
   30 fps, and 50 or 60 where the camera offers them, and on a computer a portrait
   (9:16) shape for vertical video
 - Raw audio — echo cancellation, noise suppression and AGC are all **off**, unless
-  someone on speakers turns echo cancellation on for their own microphone in the lobby
+  someone ticks **I’m on speakers (reduce echo)** in the lobby, which turns echo
+  cancellation on for their own microphone
   (see [Headphones](#headphones-really))
 - Host-driven: the host presses Record once and everyone in the room is captured,
   except anyone the host has set as not recorded
@@ -106,8 +107,8 @@ retention policy to trust, because there's nothing retained.
   press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
   **M** marker, **N** marker with a note, and for the host **Alt+R** to record and
-  **Alt+S** to end and save; the **?** button in the call lists them, and a switch
-  in that list or a tick box in the lobby turns the single keys off for people who use
+  **Alt+S** to end and save; **Keyboard shortcuts** in the call's **More** menu lists them, and a
+  switch in that list or a tick box in the lobby turns the single keys off for people who use
   speech input
 - A rundown for the host: list the show's segments, step through them during a take,
   and each one becomes a chapter marker with its name
@@ -141,7 +142,7 @@ retention policy to trust, because there's nothing retained.
   first, and a file it accepts goes peer-to-peer into the recording folder
 - Private messages: with three or more in the call, a chat message can go to one
   person instead of everyone, and is left out of the take's chat file
-- **Send my recording later**, in a guest's camera menu, for a weak connection: the take
+- **Send my recording later**, in a guest's **More** menu, for a weak connection: the take
   stays on the guest's device while it records and is offered to the host when it ends
 - Switch camera or mic mid-take without breaking the files (Chromium; on Safari and
   iPhone, switch between takes)
@@ -151,18 +152,18 @@ retention policy to trust, because there's nothing retained.
   notification when the tab is in the background
 - A note in the call when your own microphone has sent no sound for 10 seconds
   (unplugged, muted on the device, wrong input) or keeps clipping
-- **Levels**: see how loud each person arrives and turn one down for your own ears;
-  what the others hear and what is recorded do not change
-- **Raise hand**: one click puts a mark on your tile for everyone, so a panel can take
-  turns without talking over the recording (a phone held upright shows the hands and
-  has no button)
+- **Volume**, in the **More** menu: see how loud each person arrives and turn one down for
+  your own ears; what the others hear and what is recorded do not change
+- **Raise hand**, in the **More** menu: one click puts a mark on your tile for everyone, so
+  a panel can take turns without talking over the recording
 - **A title under your name**: type it in the lobby and it shows as a second line on your
   name tag, on your tile and on everyone's screen
 - **A colour and a logo for the show**: the host picks a colour in the lobby and every
   name tag in the call carries a bar in it; the host can also add a logo, which sits in
   the top left corner of the call for everyone and is not drawn into any recording
-- Quick reactions (thumbs up, applause, laugh, heart) from the arrow beside **Raise
-  hand**: the picture shows on your tile for a few seconds, silently, for everyone
+- Quick reactions (thumbs up, clap, laugh, heart) under **Raise hand** in the same menu:
+  the picture shows on your tile for a few seconds, silently, for everyone (a phone held
+  upright shows them and has none to send)
 - Screen kept awake during a take, REC badge when the tab is hidden, and
   warnings if the tab was in the background or the battery is low
 - A notice during a take when this device is struggling to keep up, with a low-power
@@ -482,15 +483,15 @@ exactly what a studio recorder exists to avoid. The trade is that anyone listeni
 speakers is echoed into the other person's file. Every serious remote-recording tool
 makes the same trade.
 
-The lobby asks each person whether they are on headphones or speakers. Someone on
-speakers can pick **Speakers, echo cancellation on**: the browser then takes the other
-voices out of that one person's microphone, for the call and for every recording of
-it, so their files hold processed audio, not raw. Noise suppression and gain control
-stay off. The answer is given before joining and remembered in that browser; to change
-it, leave the call and join again.
+Someone on speakers can tick **I’m on speakers (reduce echo)** in the lobby: the
+browser then takes the other voices out of that one person's microphone, for the call
+and for every recording of it, so their files hold processed audio, not raw. Noise
+suppression and gain control stay off. The answer is given before joining and
+remembered in that browser; to change it, leave the call and join again.
 
-The host sees each person's answer on their name tag in the call: "headphones", "on
-speakers" or "on speakers, echo cancelled". Nobody else's screen shows it.
+The host sees a ticked box on that person's name tag in the call: "on speakers, echo
+cancelled", or "on speakers" when their browser did not turn echo cancellation on. An
+unticked box shows nothing. Nobody else's screen shows it.
 
 After a take, the session summary marks that person's camera and audio files with "echo
 cancellation on", and `sync.json` lists them under `echoCancellation`. A microphone

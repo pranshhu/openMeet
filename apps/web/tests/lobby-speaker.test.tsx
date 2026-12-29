@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 import { setSpeaker, speakerId } from '@/lib/speaker';
+import { axe } from './helpers/axe';
 
 // The preview tile listens to its stream, so the stream is an EventTarget.
 function fakeStream(): MediaStream {
@@ -58,21 +59,23 @@ describe('Lobby speaker picker', () => {
   });
 
   it('offers the speakers between the microphone and the recording settings, on the system default', async () => {
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const select = (await speakerSelect()) as HTMLSelectElement;
 
     expect(Array.from(select.options).map((o) => [o.value, o.text])).toEqual([
-      ['', 'Speaker: System default'],
-      ['out-speakers', 'Speaker: Speakers'],
-      ['out-headphones', 'Speaker: Output 2'],
+      ['', 'System default'],
+      ['out-speakers', 'Speakers'],
+      ['out-headphones', 'Output 2'],
     ]);
     expect(select).toHaveValue('');
-    const row = select.closest('label')!;
-    // The select drops its native outline, so its box shows focus.
-    expect(row.className).toMatch(/focus-within:ring/);
+    // The label says what the options no longer do, and the select keeps the page's focus outline.
+    expect(select.closest('label')).toHaveTextContent(/^Speaker/);
+    expect(select).toHaveClass('ds-select');
+    expect(select.className).not.toMatch(/outline-(none|hidden)/);
     const after = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
     expect(after(screen.getByLabelText('Microphone'), select)).toBeTruthy();
     expect(after(select, screen.getByLabelText('Recording quality'))).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('keeps a choice made here for the call and for the next visit', async () => {

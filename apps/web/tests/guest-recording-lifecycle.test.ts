@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, cleanup } from '@testing-library/react';
 import { useRoom, MAX_RELAYED_MARKERS } from '@/hooks/useRoom';
 import { PeerConnection } from '@/lib/peer';
 import { BackupRecorder } from '@/lib/backup-recorder';
@@ -6680,6 +6680,45 @@ describe('the countdown before a take', () => {
       });
       expect(result.current.state.countdownEndsAt).toBeNull();
     }
+  });
+
+  const says = (seconds: number) => act(() => emitSignal('recording-countdown', countdown(seconds)));
+  const passes = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('ends a guest’s countdown by itself when no take follows it', async () => {
+    const result = await joinGuest();
+    vi.useFakeTimers();
+    says(3);
+    passes(2999);
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    passes(1);
+    expect(result.current.state.countdownEndsAt).toBeNull();
+  });
+
+  it('lets a cancelled countdown end nothing of the one that follows it', async () => {
+    const result = await joinGuest();
+    vi.useFakeTimers();
+    says(3);
+    passes(400);
+    says(0);
+    passes(400);
+    says(3);
+    const endsAt = Date.now() + 3000;
+    expect(vi.getTimerCount()).toBe(1);
+    passes(2500);
+    expect(result.current.state.countdownEndsAt).toBe(endsAt);
+    passes(500);
+    expect(result.current.state.countdownEndsAt).toBeNull();
+  });
+
+  it('leaves no countdown timer behind when the page goes away', async () => {
+    await joinGuest();
+    vi.useFakeTimers();
+    const before = vi.getTimerCount();
+    says(3);
+    expect(vi.getTimerCount()).toBe(before + 1);
+    cleanup();
+    expect(vi.getTimerCount()).toBe(before);
   });
 
   it('shows no countdown over a take that is already running', async () => {

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { axe } from './helpers/axe';
+import { moreKey, moreRow, pressMore } from './helpers/call-stage';
 
 // The starting props of tests/helpers/call-stage.ts: a host in a call, nothing recording.
 const baseProps = {
@@ -51,14 +53,15 @@ const offer = () => screen.queryByRole('group', { name: 'Script from the host' }
 beforeEach(() => localStorage.clear());
 
 describe('CallStage: a script from the host', () => {
-  it('puts a dot on the teleprompter button and announces the script while the offer is out of sight', () => {
-    const { rerender } = render(<CallStage {...guest} incomingScript="Welcome to the show" />);
-    const button = screen.getByRole('button', { name: 'Show teleprompter' });
-    expect(within(button).getByTestId('badge')).toBeInTheDocument();
+  it('puts a 1 on the More key and announces the script while the offer is out of sight', async () => {
+    const { container, rerender } = render(<CallStage {...guest} incomingScript="Welcome to the show" />);
+    expect(within(screen.getByRole('button', { name: 'More, 1 script waiting' })).getByTestId('badge')).toHaveTextContent('1');
     expect(screen.getByTestId('status-bar')).toHaveTextContent(announced);
+    expect(moreRow('Teleprompter')).toHaveAccessibleDescription('The host sent a script');
+    expect(await axe(container)).toHaveNoViolations();
 
-    // Opened: the offer is in sight, so the dot goes.
-    fireEvent.click(button);
+    // Opened: the offer is in sight, so the 1 goes.
+    pressMore('Teleprompter');
     expect(offer()).toBeInTheDocument();
     expect(screen.queryByTestId('badge')).toBeNull();
 
@@ -66,14 +69,14 @@ describe('CallStage: a script from the host', () => {
     rerender(<CallStage {...guest} />);
     expect(offer()).toBeNull();
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent('The host sent a script');
-    fireEvent.click(screen.getByRole('button', { name: 'Hide teleprompter' }));
+    pressMore('Teleprompter');
     expect(screen.queryByTestId('badge')).toBeNull();
   });
 
   it('offers it inside the teleprompter and reports the answer', () => {
     const onDismissScript = vi.fn();
     render(<CallStage {...guest} incomingScript="Welcome to the show" onDismissScript={onDismissScript} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     fireEvent.click(within(offer()!).getByRole('button', { name: 'Use it' }));
     expect(onDismissScript).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Welcome to the show')).toBeInTheDocument();
@@ -82,7 +85,7 @@ describe('CallStage: a script from the host', () => {
   it('gives the host, and only the host, a way to send the script', () => {
     const onSendScript = vi.fn(() => true);
     const { unmount } = render(<CallStage {...baseProps} onSendScript={onSendScript} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     fireEvent.change(screen.getByPlaceholderText(/paste your script/i), {
       target: { value: 'Intro, then the news' },
     });
@@ -91,7 +94,7 @@ describe('CallStage: a script from the host', () => {
     unmount();
 
     render(<CallStage {...guest} onSendScript={onSendScript} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByPlaceholderText(/paste your script/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send to everyone' })).toBeNull();
@@ -100,6 +103,8 @@ describe('CallStage: a script from the host', () => {
   it('says nothing on a present-only device, which has no teleprompter', () => {
     render(<CallStage {...guest} companion incomingScript="Welcome to the show" />);
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent('The host sent a script');
+    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
+    fireEvent.keyDown(document.body, { key: 't' });
     expect(screen.queryByRole('button', { name: /teleprompter/ })).toBeNull();
   });
 
@@ -108,11 +113,10 @@ describe('CallStage: a script from the host', () => {
     render(
       <CallStage {...guest} role="producer" incomingScript="Welcome to the show" onSendScript={onSendScript} />
     );
-    const button = screen.getByRole('button', { name: 'Show teleprompter' });
-    expect(within(button).getByTestId('badge')).toBeInTheDocument();
+    expect(within(moreKey()).getByTestId('badge')).toHaveTextContent('1');
     expect(screen.getByTestId('status-bar')).toHaveTextContent(announced);
 
-    fireEvent.click(button);
+    pressMore('Teleprompter');
     expect(offer()).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/paste your script/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send to everyone' })).toBeNull();
