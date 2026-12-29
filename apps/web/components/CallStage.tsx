@@ -347,7 +347,6 @@ export function CallStage({
   const [presentMenuOpen, setPresentMenuOpen] = useState(false);
   const [recordMenuOpen, setRecordMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  // Opening one of the bar's menus closes the others.
   const menuSetters = [setMicMenuOpen, setCamMenuOpen, setPresentMenuOpen, setRecordMenuOpen, setMoreMenuOpen];
   const menuState = (open: boolean, set: Dispatch<SetStateAction<boolean>>): MenuState => ({
     open,
@@ -567,12 +566,12 @@ export function CallStage({
 
   const [prompterOpen, setPrompterOpen] = useState(false);
   const togglePrompter = () => setPrompterOpen((o) => !o);
-  // The list closes for a count too: the page behind a modal is inert, so the count would be neither seen nor spoken.
   // A present-only device has no More key to open it from, so its list keeps a button of its own in the status bar.
   const shortcuts = (
     <Shortcuts
       role={role}
-      recording={micTestBlocked}
+      recording={takeActive}
+      counting={countdownEndsAt !== null}
       {...(!companion && { open: shortcutsOpen, onOpenChange: setShortcutsOpen, actions: { T: togglePrompter } })}
     />
   );

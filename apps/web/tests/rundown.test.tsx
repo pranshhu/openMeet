@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_RUNDOWN_LENGTH, loadRundown, parseRundown, saveRundown } from '@/lib/rundown';
 import { axe } from './helpers/axe';
-import { moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { moreRow, openMore, pressMore } from './helpers/call-stage';
 
 const onMark = vi.fn();
 
@@ -52,7 +52,7 @@ const props = {
 const KEY = 'om_rundown_abc-defg-hij';
 const toggleStrip = () => pressMore('Rundown');
 const noRow = () => {
-  if (moreKey().getAttribute('aria-expanded') !== 'true') fireEvent.click(moreKey());
+  openMore();
   expect(screen.queryByRole('menuitemcheckbox', { name: 'Rundown' })).toBeNull();
 };
 const strip = () => screen.getByRole('region', { name: 'Rundown' });
@@ -79,7 +79,6 @@ describe('CallStage: the rundown', () => {
   it('is offered to a host who can record, and to nobody else', async () => {
     const { container, rerender } = render(<CallStage {...props} />);
     toggleStrip();
-    // Ticked while the strip is shown.
     expect(moreRow('Rundown')).toHaveAttribute('aria-checked', 'true');
     expect(strip()).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();

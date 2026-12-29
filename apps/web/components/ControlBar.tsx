@@ -96,8 +96,8 @@ export function ControlBar({
         />
       )}
       {/* Below 384 px the gaps, the side padding and the buttons give up a few
-          pixels, so that a bar with a take running fills two rows at 360 px
-          and Leave does not drop to a third. */}
+          pixels, so that a recorded guest's bar during a take fills two rows at
+          360 px and Leave does not drop to a third. */}
       <div
         role="toolbar"
         aria-label="Call controls"

@@ -45,9 +45,14 @@ export const baseProps = {
 /** The key of the More menu, whatever it says is waiting. */
 export const moreKey = () => screen.getByRole('button', { name: /^More/ });
 
-/** A row of the More menu, which this opens if it is closed. */
-export function moreRow(name: string): HTMLElement {
+/** Opens the More menu if it is closed. */
+export function openMore(): void {
   if (moreKey().getAttribute('aria-expanded') !== 'true') fireEvent.click(moreKey());
+}
+
+/** A row of the More menu. */
+export function moreRow(name: string): HTMLElement {
+  openMore();
   return screen.queryByRole('menuitemcheckbox', { name }) ?? screen.getByRole('menuitem', { name });
 }
 

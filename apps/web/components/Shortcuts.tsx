@@ -8,7 +8,6 @@ import { Dialog, modalOpen } from '@/components/ui/Dialog';
 import { Kbd } from '@/components/ui/Kbd';
 import { Switch } from '@/components/ui/Switch';
 
-/** What a letter does where no button on screen carries it. */
 export type ShortcutActions = Partial<Record<string, () => void>>;
 
 type Row = [keys: ReactNode, does: string];
@@ -67,21 +66,20 @@ function Column({ title, rows, children }: { title: string; rows: Row[]; childre
  *
  * A key presses the button that carries it in `aria-keyshortcuts`, so a button
  * that is disabled or not on screen cannot be reached from the keyboard either,
- * whatever the reason it is off. A letter whose control is inside a menu has no
- * such button: its caller gives it in `actions`, and it works while the toolbar
- * shows.
- *
- * Given `open`, the caller opens the list and no button is drawn here.
+ * whatever the reason it is off. A letter that no button on screen carries runs
+ * its entry in `actions`, while the toolbar shows.
  */
 export function Shortcuts({
   role,
   recording,
+  counting,
   open: asked,
   onOpenChange,
   actions,
 }: {
   role: Role | null;
   recording: boolean;
+  counting?: boolean | undefined;
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
   actions?: ShortcutActions | undefined;
@@ -101,10 +99,10 @@ export function Shortcuts({
     else if (!modalOpen()) latest.current.setOpen(true);
   };
 
-  // A modal makes the page inert, so the line that says recording started would be neither seen nor spoken.
+  // A modal makes the page inert: the count, and the line that says recording started, would be neither seen nor spoken.
   useEffect(() => {
-    if (recording) list.current?.closest('dialog')?.close();
-  }, [recording]);
+    if (recording || counting) list.current?.closest('dialog')?.close();
+  }, [recording, counting]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -114,8 +112,7 @@ export function Shortcuts({
       const el = e.target as Element | null;
       if (el?.closest?.('input, textarea, select, [contenteditable]') && !list.current?.contains(el)) return;
       // Speech input types letters, so a person who dictates turns the single
-      // keys off. Asked as the key arrives: this listener is added once. A
-      // chord with Alt is not a single key and stays.
+      // keys off. A chord with Alt is not a single key and stays.
       if (!e.altKey && !singleKeysOn()) return;
       if (e.key === '?' && !e.altKey) {
         toggle();

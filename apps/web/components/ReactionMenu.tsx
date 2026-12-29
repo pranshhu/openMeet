@@ -5,7 +5,7 @@ import { REACTIONS } from '@openmeet/protocol';
 import { REACTION_FACE } from './ReactionBadge';
 import type { Reaction } from '@/lib/reactions';
 
-/** The four reactions as one row of items of the menu it sits in, which owns its keys and closes on a choice. */
+/** The four reactions as one row of items of the menu it sits in, which owns its keys. `onReact` closes that menu. */
 export function ReactionMenu({ onReact }: { onReact: (reaction: Reaction) => void }): ReactNode {
   return (
     <div className="hidden gap-1 px-2 py-1 sm:flex">

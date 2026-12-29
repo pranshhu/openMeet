@@ -338,7 +338,6 @@ describe('Shortcuts: opened by its caller, with actions of its own', () => {
     expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
     press('?', { shiftKey: true });
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
-    // The caller decides: nothing opens until it says so.
     expect(screen.queryByRole('dialog')).toBeNull();
 
     rerender(<Shortcuts role="host" recording={false} open onOpenChange={onOpenChange} />);
@@ -359,7 +358,6 @@ describe('Shortcuts: opened by its caller, with actions of its own', () => {
     press('t', { ctrlKey: true });
     press('t', { metaKey: true });
     press('T', { shiftKey: true });
-    // A letter alone: Alt+T is another key.
     expect(press('t', { altKey: true, keyCode: 84 })).toBe(true);
     expect(press('x')).toBe(true);
     expect(t).toHaveBeenCalledTimes(1);
@@ -611,7 +609,6 @@ describe('CallStage: shortcut keys', () => {
     ['a count begins', { countdownEndsAt: Date.now() + 3000 }],
     ['the room starts recording', { roomRecording: true }],
     ['its own take starts', { phase: 'recording' as const }],
-    ['a take is being saved', { phase: 'finalizing' as const }],
   ])('closes the list when %s, and leaves it closed', (_, started) => {
     const guest = { ...callProps, role: 'guest' as const, canRecord: false };
     const { rerender } = render(<CallStage {...guest} />);
@@ -621,6 +618,33 @@ describe('CallStage: shortcut keys', () => {
     expect(document.querySelector('dialog[open]')).toBeNull();
     rerender(<CallStage {...guest} />);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe.each([
+    ['a guest', {}],
+    ['a Present-only device', { companion: true }],
+  ])('a list opened during the count, for %s', (_, who) => {
+    const guest = { ...callProps, role: 'guest' as const, canRecord: false, ...who };
+    const openInTheCount = () => {
+      const view = render(<CallStage {...guest} countdownEndsAt={Date.now() + 3000} />);
+      press('?', { shiftKey: true });
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+      return view;
+    };
+
+    it('closes when the take starts, and can be opened again during it', () => {
+      const { rerender } = openInTheCount();
+      rerender(<CallStage {...guest} roomRecording countdownEndsAt={null} />);
+      expect(document.querySelector('dialog[open]')).toBeNull();
+      press('?', { shiftKey: true });
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+    });
+
+    it('stays when the count ends without a take', () => {
+      const { rerender } = openInTheCount();
+      rerender(<CallStage {...guest} countdownEndsAt={null} />);
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+    });
   });
 
   it('still drops one marker for M, not two', () => {
@@ -926,6 +950,7 @@ describe('Shortcuts: the switch for the single keys', () => {
       expect(button).not.toHaveAttribute('aria-keyshortcuts');
       expect(button).toHaveAttribute('title', name);
     }
+    expect(within(moreRow('Keyboard shortcuts')).queryByText('?')).toBeNull();
     const record = screen.getByRole('button', { name: 'Start recording' });
     expect(record).toHaveAttribute('aria-keyshortcuts', 'Alt+R');
     expect(record).toHaveAttribute('title', 'Start recording (Alt+R)');

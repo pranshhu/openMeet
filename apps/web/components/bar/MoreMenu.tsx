@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { RemotePeer } from '@/hooks/useRoom';
 import { useCopy } from '@/hooks/use-copy';
@@ -48,17 +48,13 @@ export function MoreMenu({
   sendLater,
   onShortcuts,
 }: MoreMenuProps): ReactNode {
-  const box = useRef<HTMLDivElement>(null);
   const singleKeys = useSingleKeys();
   // Said as well as shown: a row's note is not a live region.
   const obs = useCopy({ say: OBS_WORDS });
-  // A present-only device keeps its two controls outside this menu: the rundown key and the shortcuts button.
   if (companion) return null;
   const isHost = role === 'host';
 
-  // The key has focus before the row acts: the shortcuts dialog hands focus back to what had it as it opened.
   const leave = (act: () => void) => {
-    box.current?.querySelector('button')?.focus();
     menu.close();
     act();
   };
@@ -131,7 +127,7 @@ export function MoreMenu({
 
   return (
     // On a phone the menu is centred on the bar: centred on this key it would leave the screen.
-    <div ref={box} data-picker-container className="relative inline-flex max-sm:static">
+    <div data-picker-container className="relative inline-flex max-sm:static">
       <ControlButton
         icon="more_horiz"
         text="More"
