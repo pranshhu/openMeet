@@ -886,6 +886,8 @@ export function useRoom(slug: string) {
   const startingRef = useRef(false);
   // The countdown's timer, so a page that goes away takes it along.
   const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
+  const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
@@ -1989,6 +1991,7 @@ export function useRoom(slug: string) {
       // nothing here reacts to a message that is not from the host.
       signal.on('recording-started', (m) => {
         if (m.from !== 'host') return;
+        clearTimeout(countdownExpiryRef.current);
         setState((s) => ({ ...s, peerRecording: true, countdownEndsAt: null }));
         if (roleRef.current !== 'guest' || asProducer) return;
         const id =
@@ -2026,6 +2029,13 @@ export function useRoom(slug: string) {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;
         const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : null;
+        clearTimeout(countdownExpiryRef.current);
+        if (endsAt !== null) {
+          countdownExpiryRef.current = setTimeout(
+            () => setState((s) => (s.countdownEndsAt === endsAt ? { ...s, countdownEndsAt: null } : s)),
+            seconds * 1000
+          );
+        }
         setState((s) => (s.peerRecording ? s : { ...s, countdownEndsAt: endsAt }));
       });
 
@@ -3551,6 +3561,7 @@ export function useRoom(slug: string) {
   useEffect(() => {
     return () => {
       if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
+      clearTimeout(countdownExpiryRef.current);
       // Same reason as pagehide: never unmount holding an open writer.
       for (const b of backupSendsRef.current) b.cancel();
       void backupIntakeRef.current?.close();
