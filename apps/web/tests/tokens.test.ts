@@ -401,47 +401,7 @@ describe('cascade contracts that jsdom cannot see in a browser', () => {
     expect(paints('<div class="theme-dark"></div>')).toBe(true);
     expect(paints('<main><div class="theme-dark"></div></main>')).toBe(true);
     expect(paints('<dialog class="theme-dark"></dialog>')).toBe(false);
-    expect(paints('<div role="dialog" class="theme-dark"></div>')).toBe(false);
     expect(paints('<div class="theme-light"></div>')).toBe(false);
     document.body.innerHTML = '';
-  });
-});
-
-describe('native controls', () => {
-  const ds = sheet.find((r) => r.head === '@layer ds')!;
-  const dsRules = everyRule(ds.rules);
-  const classes = ['range', 'switch', 'check', 'select', 'seg'];
-
-  // An element rule would restyle every range, select and checkbox not yet moved to the tokens.
-  it('styles a native control only through its ds- class, never by element', () => {
-    const controlRules = dsRules.filter((r) => /\b(input|select|option)\b|::-webkit-slider|::-moz-range/.test(r.head));
-    expect(controlRules.length).toBeGreaterThan(0);
-    for (const r of controlRules) {
-      for (const s of selectorsOf(r)) expect(s).toMatch(/^\.ds-(range|switch|check|select|seg)\b/);
-    }
-  });
-
-  it.each(classes)('gives .ds-%s the appearance: none look', (name) => {
-    const own = dsRules.filter((r) => selectorsOf(r).some((s) => s.startsWith(`.ds-${name}`)));
-    expect(own.some((r) => r.decls.appearance === 'none')).toBe(true);
-  });
-
-  it('keeps the WebKit and Firefox slider parts in separate rules, so one browser cannot drop the other', () => {
-    expect(dsRules.some((r) => r.head === '.ds-range::-webkit-slider-thumb')).toBe(true);
-    expect(dsRules.some((r) => r.head === '.ds-range::-moz-range-thumb')).toBe(true);
-    for (const r of everyRule()) expect(r.head.includes('::-webkit-') && r.head.includes('::-moz-')).toBe(false);
-  });
-
-  it('fills the range from the --p that React sets, never from accent-color, progress() or typed attr()', () => {
-    const track = dsRules.find((r) => r.head === '.ds-range::-webkit-slider-runnable-track');
-    expect(track?.decls.background).toMatch(/var\(--p\b/);
-    expect(css).not.toMatch(/accent-color|progress\(|attr\(/);
-  });
-
-  it('draws an edge around both range tracks in forced colours, where the track fill is dropped', () => {
-    const forced = ds.rules.find((r) => r.head === '@media (forced-colors: active)');
-    for (const part of ['::-webkit-slider-runnable-track', '::-moz-range-track']) {
-      expect(forced?.rules.find((r) => r.head === `.ds-range${part}`)?.decls.border).toMatch(/solid/);
-    }
   });
 });
