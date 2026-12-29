@@ -353,6 +353,132 @@ describe('Shortcuts', () => {
   });
 });
 
+describe('Shortcuts: opened by its caller, with actions of its own', () => {
+  const bar = (children?: React.ReactNode) => (
+    <div role="toolbar" aria-label="Call controls">
+      {children}
+    </div>
+  );
+
+  it('draws no button of its own once it is given open, and ? asks its caller for the other state', async () => {
+    const onOpenChange = vi.fn();
+    const { container, rerender } = render(
+      <Shortcuts role="host" recording={false} open={false} onOpenChange={onOpenChange} />
+    );
+    expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
+    press('?', { shiftKey: true });
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    // The caller decides: nothing opens until it says so.
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(<Shortcuts role="host" recording={false} open onOpenChange={onOpenChange} />);
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveAttribute('open');
+    expect(await axe(container)).toHaveNoViolations();
+    press('?', { shiftKey: true });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs the action of a letter no button carries, and takes the key', () => {
+    const t = vi.fn();
+    render(<Shortcuts role="host" recording={false} actions={{ T: t }} />);
+    // No toolbar in the page counts as one that shows.
+    expect(press('t')).toBe(false);
+    expect(t).toHaveBeenCalledTimes(1);
+    press('t', { repeat: true });
+    press('t', { ctrlKey: true });
+    press('t', { metaKey: true });
+    press('T', { shiftKey: true });
+    // A letter alone: Alt+T is another key.
+    expect(press('t', { altKey: true, keyCode: 84 })).toBe(true);
+    expect(press('x')).toBe(true);
+    expect(t).toHaveBeenCalledTimes(1);
+  });
+
+  it('presses a visible button before an action for the same letter, and runs the action when the button is hidden', () => {
+    const t = vi.fn();
+    const onClick = vi.fn();
+    render(
+      <>
+        <Shortcuts role="host" recording={false} actions={{ T: t }} />
+        {bar(<ControlButton icon="subject" label="Teleprompter" shortcut="T" onClick={onClick} />)}
+      </>
+    );
+    press('t');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(t).not.toHaveBeenCalled();
+
+    screen.getByRole('button', { name: 'Teleprompter' }).checkVisibility = () => false;
+    press('t');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(t).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs no action while the toolbar is hidden, in a field, with the single keys off, or under a dialog', () => {
+    const t = vi.fn();
+    const page = (dialog: boolean) => (
+      <>
+        <Shortcuts role="host" recording={false} actions={{ T: t }} />
+        {bar()}
+        <input aria-label="Message" />
+        {dialog && (
+          <Dialog title="Delete this backup?" onClose={vi.fn()}>
+            <p>It can’t be recovered.</p>
+          </Dialog>
+        )}
+      </>
+    );
+    const { rerender } = render(page(false));
+    const toolbar = screen.getByRole('toolbar');
+    toolbar.checkVisibility = () => false;
+    expect(press('t')).toBe(true);
+    toolbar.checkVisibility = () => true;
+
+    press('t', {}, screen.getByLabelText('Message'));
+
+    act(() => setSingleKeys(false));
+    expect(press('t')).toBe(true);
+    act(() => setSingleKeys(true));
+    localStorage.removeItem('om_single_keys');
+
+    rerender(page(true));
+    expect(press('t')).toBe(true);
+    expect(t).not.toHaveBeenCalled();
+
+    rerender(page(false));
+    press('t');
+    expect(t).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the props of the moment without listening again', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const keydowns = () => add.mock.calls.filter(([type]) => type === 'keydown').length;
+    try {
+      const first = vi.fn();
+      const second = vi.fn();
+      const onOpenChange = vi.fn();
+      const { rerender } = render(
+        <Shortcuts role="host" recording={false} open={false} onOpenChange={vi.fn()} actions={{ T: first }} />
+      );
+      const before = keydowns();
+      rerender(
+        <Shortcuts role="host" recording={false} open={false} onOpenChange={onOpenChange} actions={{ T: second }} />
+      );
+      press('t');
+      press('?', { shiftKey: true });
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(onOpenChange).toHaveBeenCalledWith(true);
+      rerender(<Shortcuts role="host" recording={false} open={false} onOpenChange={onOpenChange} />);
+      press('t');
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(keydowns()).toBe(before);
+    } finally {
+      add.mockRestore();
+    }
+  });
+});
+
 describe('CallStage: shortcut keys', () => {
   it('A and V press the microphone and camera buttons', () => {
     const onToggleMic = vi.fn();

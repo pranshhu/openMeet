@@ -8,6 +8,9 @@ import { Dialog, modalOpen } from '@/components/ui/Dialog';
 import { Kbd } from '@/components/ui/Kbd';
 import { Switch } from '@/components/ui/Switch';
 
+/** What a letter does where no button on screen carries it. */
+export type ShortcutActions = Partial<Record<string, () => void>>;
+
 type Row = [keys: ReactNode, does: string];
 const ARROWS = (
   <>
@@ -62,19 +65,40 @@ function Column({ title, rows, children }: { title: string; rows: Row[]; childre
 /**
  * The call's keyboard shortcuts, and the list of them.
  *
- * A key is not wired to an action. It presses the button that carries it in
- * `aria-keyshortcuts`, so a button that is disabled or not on screen cannot
- * be reached from the keyboard either, whatever the reason it is off.
+ * A key presses the button that carries it in `aria-keyshortcuts`, so a button
+ * that is disabled or not on screen cannot be reached from the keyboard either,
+ * whatever the reason it is off. A letter whose control is inside a menu has no
+ * such button: its caller gives it in `actions`, and it works while the toolbar
+ * shows.
+ *
+ * Given `open`, the caller opens the list and no button is drawn here.
  */
-export function Shortcuts({ role, recording }: { role: Role | null; recording: boolean }): ReactNode {
-  const [open, setOpen] = useState(false);
+export function Shortcuts({
+  role,
+  recording,
+  open: asked,
+  onOpenChange,
+  actions,
+}: {
+  role: Role | null;
+  recording: boolean;
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  actions?: ShortcutActions | undefined;
+}): ReactNode {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = asked ?? ownOpen;
+  const setOpen = (next: boolean) => (asked === undefined ? setOwnOpen(next) : onOpenChange?.(next));
+  // The key listener is added once and reads these as the key arrives.
+  const latest = useRef({ setOpen, actions });
+  latest.current = { setOpen, actions };
   const singleKeys = useSingleKeys();
   const list = useRef<HTMLDivElement>(null);
 
   const toggle = () => {
     const own = list.current?.closest('dialog');
     if (own) own.close();
-    else if (!modalOpen()) setOpen(true);
+    else if (!modalOpen()) latest.current.setOpen(true);
   };
 
   // A modal makes the page inert, so the line that says recording started would be neither seen nor spoken.
@@ -113,10 +137,17 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
       );
       // A narrow window hides the control bar while chat or the summary covers
       // the stage; a button nobody can see is not pressed.
-      if (!button || button.checkVisibility?.() === false) return;
+      const shown = (el: Element | null) => el?.checkVisibility?.() !== false;
+      const press =
+        button && shown(button)
+          ? () => button.click()
+          : !e.altKey && shown(document.querySelector('[role="toolbar"]'))
+            ? latest.current.actions?.[letter]
+            : undefined;
+      if (!press) return;
       // Chat focuses its field as it opens, and the letter would be typed into it.
       e.preventDefault();
-      button.click();
+      press();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -126,18 +157,20 @@ export function Shortcuts({ role, recording }: { role: Role | null; recording: b
   return (
     <>
       {/* Not below sm: a phone has no keyboard, and its top bar has no room. */}
-      <div className="-my-2 ml-auto hidden shrink-0 sm:block">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label="Keyboard shortcuts"
-          title={singleKeys ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
-          aria-expanded={open}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-base font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-        >
-          ?
-        </button>
-      </div>
+      {asked === undefined && (
+        <div className="-my-2 ml-auto hidden shrink-0 sm:block">
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label="Keyboard shortcuts"
+            title={singleKeys ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
+            aria-expanded={open}
+            className="flex h-11 w-11 items-center justify-center rounded-full text-base font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
+          >
+            ?
+          </button>
+        </div>
+      )}
       {/* Outside the wrapper above: a modal under display: none would be open, inert and unseen. */}
       {open && (
         <Dialog title="Keyboard shortcuts" dismissible width={host ? 640 : 480} onClose={() => setOpen(false)}>
