@@ -276,6 +276,8 @@ export class SwitchableMedia {
       this._currentCameraTrack = newTrack;
       this._activeCamId = newTrack.getSettings?.().deviceId ?? (target !== 'user' && target !== 'environment' ? target : this._activeCamId);
       if (oldTrack) {
+        // A camera opens enabled: one that is off must not send a frame before the caller turns it off.
+        newTrack.enabled = oldTrack.enabled;
         this.stream.removeTrack(oldTrack);
         this.stream.addTrack(newTrack);
         this.options.onTrackReplaced?.('video', newTrack, oldTrack);

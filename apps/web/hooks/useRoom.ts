@@ -230,6 +230,8 @@ export interface RoomState {
   localName: string;
   screenSharing: boolean; // local user is sharing their screen
   presentingRearCamera?: boolean;
+  /** What Camera returns to when a phone's rear camera share ends. Null while there is none. */
+  camAfterShare: boolean | null;
   /** The deck this page presents; null when it presents none. */
   slides: PresentedSlides | null;
   error: string | null;
@@ -255,6 +257,16 @@ export interface RoomState {
   backupQueued: boolean;
   /** Guest: the last take's camera backup is held in memory only, under no name. */
   backupInMemory: boolean;
+  /**
+   * A file of the last take lives only in this tab, so closing it loses the file:
+   * sync.json or the chapters not written to the folder, a Backup that is the
+   * only complete copy, or a guest's camera or WAV Backup that did not all reach
+   * the host and is not whole in OPFS: some of it stayed in memory, because
+   * storage was unavailable or filled part way. A guest's is true from the start
+   * of its local Backup until End & save decides. In memory only: never sent.
+   * False at join and after a clean save.
+   */
+  heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
   sidecarsSaved: boolean;
@@ -706,6 +718,7 @@ export function useRoom(slug: string) {
     slides: null,
     localName: '',
     screenSharing: false,
+    camAfterShare: null,
     error: null,
     recordingError: null,
     connectionWarning: null,
@@ -718,6 +731,7 @@ export function useRoom(slug: string) {
     drained: true,
     backupQueued: false,
     backupInMemory: false,
+    heldInTab: false,
     syncReportUrl: null,
     sidecarsSaved: false,
     markers: [],
@@ -805,6 +819,8 @@ export function useRoom(slug: string) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const micOnRef = useRef(true);
   const camOnRef = useRef(true);
+  // Mirrors `state.camAfterShare` for setCam and the end of the share, which read refs.
+  const camAfterShareRef = useRef<boolean | null>(null);
   const screenSharingRef = useRef(false);
   // A present that is still waiting for its source: a picker, a file, a deck.
   const presentPendingRef = useRef(false);
@@ -893,7 +909,7 @@ export function useRoom(slug: string) {
       }
       stream.getTracks().forEach((tk) => tk.stop());
     }
-    // A presented file's canvas/video, or the face camera coming back after the rear one.
+    // A presented file's canvas/video, or the front camera coming back after the rear one.
     const customStop = customStopRef.current;
     customStopRef.current = null;
     try {
@@ -1090,6 +1106,8 @@ export function useRoom(slug: string) {
       wavBackup.start();
     }
     recordingRef.current = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
+    // The local Backup may be the take's only copy until End & save.
+    setState((s) => ({ ...s, heldInTab: true }));
 
     try {
       // Chrome never negotiates a DataChannel created before this
@@ -2243,14 +2261,23 @@ export function useRoom(slug: string) {
     },
     [sendPresence]
   );
+  const keepCamAfterShare = useCallback((camAfterShare: boolean | null) => {
+    camAfterShareRef.current = camAfterShare;
+    setState((s) => ({ ...s, camAfterShare }));
+  }, []);
   const setCam = useCallback(
     (on: boolean) => {
+      // The front camera is stopped and the others know it is off: the press takes effect when the share ends.
+      if (camAfterShareRef.current !== null) {
+        keepCamAfterShare(on);
+        return;
+      }
       switchableMediaRef.current?.setVideoEnabled(on);
       mediaRef.current?.setVideoEnabled(on);
       camOnRef.current = on;
       sendPresence();
     },
-    [sendPresence]
+    [sendPresence, keepCamAfterShare]
   );
 
   const switchCamera = useCallback(async (target: string) => {
@@ -2514,6 +2541,8 @@ export function useRoom(slug: string) {
       summary: null,
       backupBlobUrl: null,
       wavBackupBlobUrl: null,
+      // The Backups go with the take; sync.json and the chapters stay in this tab until a take saves them.
+      heldInTab: !s.sidecarsSaved && Boolean(s.syncReportUrl || s.chaptersUrl),
       unprotectedRecording: false,
       resumeOffer: null,
       takeNotice: null,
@@ -2903,17 +2932,22 @@ export function useRoom(slug: string) {
         screenStreamRef.current = screen;
 
         if (isRearCamera) {
-          // Stopping the share must bring the face camera back (on a phone the rear
+          // Stopping the share must bring the front camera back (on a phone the rear
           // camera replaced it: one camera at a time), so hand that to stopScreenShare.
           const target = switchableMediaRef.current?.activeCamId || 'user';
-          const phone = isPhone();
-          const camWasOn = camOnRef.current;
-          if (phone) {
+          if (isPhone()) {
+            const camOn = camOnRef.current;
             setCam(false);
+            // After setCam: from here on it only keeps what it is given.
+            keepCamAfterShare(camOn);
             switchableMediaRef.current?.currentCameraTrack?.stop?.();
           }
           customStop = () => {
-            if (phone) setCam(camWasOn);
+            const camOn = camAfterShareRef.current;
+            if (camOn !== null) {
+              keepCamAfterShare(null);
+              setCam(camOn);
+            }
             void switchCamera(target).catch(() => {});
           };
         }
@@ -2965,7 +2999,7 @@ export function useRoom(slug: string) {
       }
       return null;
     },
-    [sendPresence, stopScreenShare, switchCamera, setCam]
+    [sendPresence, stopScreenShare, switchCamera, setCam, keepCamAfterShare]
   );
 
   const startRecording = useCallback(async () => {
@@ -3190,6 +3224,10 @@ export function useRoom(slug: string) {
               // Send to host in the lobby does the same by hand.
             }
           }
+          const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+          // Whole in OPFS, not only started there: a disk that filled part way keeps the first chunks, and the complete copy is this tab's.
+          const heldInTab =
+            !drained && ((!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk));
           setState((s) => ({
             ...s,
             // A removed tab has no call to go back to. Its take is saved, so
@@ -3201,7 +3239,8 @@ export function useRoom(slug: string) {
               : {}),
             drained,
             backupQueued,
-            backupInMemory: !!backup && !h.backup?.wroteToDisk,
+            backupInMemory,
+            heldInTab,
             backupBlobUrl,
             wavBackupBlobUrl,
           }));
@@ -3337,6 +3376,10 @@ export function useRoom(slug: string) {
 
           await patchPromise;
           recordingRef.current = null;
+          // Read now: the updater runs later, and takeTroubleRef may have moved by then.
+          const heldInTab =
+            !sidecarsSaved ||
+            ((takeTroubleRef.current || hostFileEmpty) && Boolean(backupBlobUrl || wavBackupBlobUrl));
           setState((s) => ({
             ...s,
             phase: 'done',
@@ -3350,6 +3393,7 @@ export function useRoom(slug: string) {
             syncReportUrl,
             chaptersUrl,
             sidecarsSaved,
+            heldInTab,
             summary: report.data,
             takes: [
               ...s.takes,
@@ -3380,15 +3424,19 @@ export function useRoom(slug: string) {
         backupUrlRef.current = backupBlobUrl;
         wavBackupUrlRef.current = wavBackupBlobUrl;
         const reason = e instanceof Error ? e.message : String(e);
+        const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+        const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
+        const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
         setState((s) => ({
           ...s,
           phase: 'done',
           finalizingGuests: [],
           backupBlobUrl,
           wavBackupBlobUrl,
+          // A host keeps what an earlier take left only in this tab: its sync.json is still there.
           ...(guest
-            ? { drained: false, backupQueued: false, backupInMemory: !!backup && !h.backup?.wroteToDisk }
-            : {}),
+            ? { drained: false, backupQueued: false, backupInMemory, heldInTab: guestHeld }
+            : { heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`
             : `Saving didn’t finish (${reason}). Some files in your recording folder may be incomplete.`,

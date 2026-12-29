@@ -56,6 +56,27 @@ describe('telemetry is opt-in per build', () => {
       expect.objectContaining({ dataCollection: { userInfo: false, urlQueryParams: false } }),
     );
   });
+
+  // The tab title names the room, and PostHog adds it to every page view.
+  it('drops the page title from a PostHog event and still scrubs the rest', async () => {
+    await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
+    const { before_send } = posthogInit.mock.calls[0]![1] as { before_send: (event: unknown) => unknown };
+    const pageview = {
+      uuid: 'u-1',
+      event: '$pageview',
+      properties: {
+        title: 'In my-show · openMeet',
+        $current_url: 'https://openmeet.example/r/my-show/?view=guest&name=Asha',
+        $pathname: '/r/my-show/',
+      },
+    };
+    expect(before_send(pageview)).toEqual({
+      uuid: 'u-1',
+      event: '$pageview',
+      properties: { $current_url: 'https://openmeet.example/r/[slug]/', $pathname: '/r/[slug]/' },
+    });
+    expect(before_send(null)).toBeNull();
+  });
 });
 
 describe('scrub', () => {
@@ -87,6 +108,42 @@ describe('scrub', () => {
   it('removes the slug from API and socket addresses', () => {
     expect(scrub('GET https://api.example/api/rooms/my-show')).toBe('GET https://api.example/api/rooms/[slug]');
     expect(scrub('wss://api.example/ws/r/my-show?producer=1')).toBe('wss://api.example/ws/r/[slug]');
+  });
+
+  it('removes the slug from an address in another case or with repeated slashes', () => {
+    expect(scrub('https://openmeet.example/R/my-show/')).toBe('https://openmeet.example/r/[slug]/');
+    expect(scrub('https://openmeet.example/r//my-show/')).toBe('https://openmeet.example/r/[slug]/');
+    expect(scrub('https://openmeet.example//r/my-show')).toBe('https://openmeet.example/r/[slug]');
+    expect(scrub('GET https://api.example/api/ROOMS/x')).toBe('GET https://api.example/api/rooms/[slug]');
+  });
+
+  it('removes an off-pattern slug from a breadcrumb and a page-view property', () => {
+    const breadcrumb = { category: 'navigation', data: { from: '/R/my-show/', to: '/r//my-show/' } };
+    expect(scrub(breadcrumb).data).toEqual({ from: '/r/[slug]/', to: '/r/[slug]/' });
+    const pageview = {
+      event: '$pageview',
+      properties: { $current_url: 'http://localhost:3000//r/my-show', $pathname: '/ROOMS/x' },
+    };
+    expect(scrub(pageview).properties).toEqual({ $current_url: 'http://localhost:3000/r/[slug]', $pathname: '/rooms/[slug]' });
+  });
+
+  // A route segment in front of the real one must not be taken for the room, or the slug after it stays.
+  const stacked = [
+    ['/R/r/my-show/', '/r/[slug]/'],
+    ['/Rooms/r/my-show/', '/rooms/[slug]/'],
+    ['/R/rooms/my-show/', '/r/[slug]/'],
+    ['/r/r/my-show/', '/r/[slug]/'],
+    ['/r/rooms/my-show/', '/r/[slug]/'],
+  ];
+
+  it.each(stacked)('removes the slug from %s inside a URL', (path, clean) => {
+    expect(scrub(`https://openmeet.example${path}`)).toBe(`https://openmeet.example${clean}`);
+  });
+
+  it.each(stacked)('removes the slug from %s inside a breadcrumb and a page-view property', (path, clean) => {
+    expect(scrub({ category: 'navigation', data: { from: path, to: path } }).data).toEqual({ from: clean, to: clean });
+    const pageview = { event: '$pageview', properties: { $current_url: `http://localhost:3000${path}`, $pathname: path } };
+    expect(scrub(pageview).properties).toEqual({ $current_url: `http://localhost:3000${clean}`, $pathname: clean });
   });
 
   it('reaches strings nested anywhere in an event', () => {

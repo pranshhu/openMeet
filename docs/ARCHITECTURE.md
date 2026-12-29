@@ -449,21 +449,27 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - `RoomView` switches on `state.phase` → Lobby / WaitingRoom (also for `connecting`, with a spinner
   and any connection warning, and for `peer-left`; while `state.door` is `'waiting'` it reads
   "Waiting for the host to let you in", without a spinner, in `connecting`, `waiting` and
-  `peer-left`; while it is `'passcode'` or `'wrong-passcode'` it reads "This room needs a
-  passcode" with `PasscodeForm` as the `extra`, in the same three phases) / CallStage, plus dark
+  `peer-left`, and after 45 s adds a Callout "Still waiting?" with **Copy a message for the host**
+  (`lib/host-message.ts`: a name and the room link, never a passcode); while it is `'passcode'` or
+  `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
+  three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
+  waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
+  taken from the link until the Room gives one) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
   with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
   `replaced` (4006: another tab/device took the host seat), `refused` (4008: the room is locked,
   "This room is locked" with Try again + Back to home; `refused` reads "The host didn’t let you
-  in", `busy` "Too many people are waiting" and `passcode` "Too many wrong passcodes"; a reason
+  in", `busy` "Too many people are waiting" and `passcode` "Too many wrong tries", with a key glyph,
+  **Copy a message for the host**, Try again and Leave; a reason
   other than these reads "You
   can’t join this room right now"), `removed` (4007: the host removed
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
   **Download your WAV backup** when this tab holds the backup of a recording it saved, drawn by
   the same `FileLinks` as the `left` screen's), `left` (Rejoin + Back to home, plus
-  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; a host
-  holding those gets a `beforeunload` prompt, since Rejoin reloads), `error`; the terminal ones
+  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
+  or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
+  reloads), `error`; the terminal ones
   release camera/mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
@@ -472,6 +478,26 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` for `waiting`, `connecting` and `peer-left` too, drawn as `in-call`, so
   Record, the countdown, the teleprompter and the media board are there with nobody else in
   the room. The hook's phase is not changed by it.
+  **The tab title and the link preview.** `RoomView` is the one writer of `document.title`:
+  `useDocumentTitle` (`hooks/use-document-title.ts`) sets `roomTitle(phase, slug)` while the page
+  is visible and `hiddenTitle(...)` while it is hidden, on every change and on `visibilitychange`,
+  and puts back the title it found when it unmounts. `roomTitle` reads "Get ready · <room> ·
+  openMeet" in the lobby, "Waiting · <room> · openMeet" in `waiting`, `connecting` and
+  `peer-left`, "In <room> · openMeet" in the call and plain "openMeet" on every status screen;
+  `<room>` is the slug only when `isRoomName` says a host chose it, so a random slug gives "Get
+  ready · openMeet", "Waiting · openMeet" and "In a call · openMeet". `hiddenTitle` puts `● REC `
+  in front during a take (`recording` or `finalizing`), then `(n) ` for the unread chat messages
+  (`CallStage` reports them through `onUnread`, and 0 when it unmounts) plus the host's people at
+  the door, then the base, or "<name> wants to join" for one knock and "<n> people want to join"
+  for several. An ended screen (`ENDED_PHASES`) names no knock. A knock in a hidden tab also plays
+  one 660 Hz chime (`useChime`, below). The title names the room, and in a host's hidden tab a
+  guest at the door, so both reach the browser's history and tab strip, and PostHog's `before_send`
+  deletes `properties.title` from every event before `scrub`. The link preview is static:
+  `app/r/[slug]/layout.tsx`, a Server Component (the page is `'use client'`, and `metadata` works
+  only in a Server Component), exports `metadata` with the title "Join the call · openMeet" and
+  the description "You’ve been invited to a call on openMeet. The host may record it.", the same
+  pair as Open Graph, no image. The export serves one `/r/placeholder/` shell for every room, so
+  every room's preview shows the same words and names no room.
   `Lobby` keeps the hand-off, and the capture lives in `useLobbyCapture` (`hooks/use-lobby-capture.ts`),
   which runs in `Lobby` above every early return and opens nothing for a producer or a Present only
   device. Its `handedOffRef`, which the hand-off sets, keeps unmount from stopping the MediaStream
@@ -680,8 +706,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
-  wake lock, prefixes the tab title with `● REC ` while hidden, and surfaces calm notices if the
-  tab was backgrounded or the battery drops to 10%. `useOverloadWatch` polls `useRoom().readLoad`
+  wake lock and surfaces calm notices if the tab was backgrounded or the battery drops to 10%;
+  the tab title's `● REC ` while hidden is `RoomView`'s, which composes the whole title (above).
+  `useOverloadWatch` polls `useRoom().readLoad`
   every 5 s while a take records (audio the WAV recorder had to pad, and whether the browser
   reports a live encoder as limited by the CPU) and shows a notice for the rest of the take once
   the device is not keeping up; the notice offers low-power mode (`useRoom().setLowPower`), which
@@ -708,6 +735,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   too, and for no one but a host. The two buttons answer with `admitPeer`. Every row is silent
   (`Row`'s `silent`: no `role`): an effect on `waiting` calls `announce("<name> wants to join")`
   once for each peer id not yet in the set of ids it has spoken, then adds them, for a host only.
+  While the tab is hidden the same effect plays one chime for such a run of new knocks, never
+  again for a person already in the set (`useChime` in `hooks/use-problem-alert.ts`: one 660 Hz
+  tone of a quarter second at the recording alarm's gain, through the alarm's `playTones`, on an
+  `AudioContext` of the notice's own, made on first use and closed on unmount; without
+  `AudioContext` it does nothing, and it never throws).
   The waiting screen and the call each mount a `KnockNotice`, so `RoomView` holds that set
   (`heardKnocks`, beside `chatNumbers`) and gives it to both (`heard`, and `CallStage`'s
   `heardKnocks`): a guest still at the door is not spoken again when the call replaces the screen.
@@ -1009,7 +1041,32 @@ backups, shown as offers on the host), `remoteScreens` (one screen per presenter
 first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
-`countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null).
+`countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
+`heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
+The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
+earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
+last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
+and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`: every chunk reached
+OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
+part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
+Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
+queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
+guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
+host opens, and that channel may never open: the connection dropped before Record, or the guest joined
+mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
+rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
+same for the WAV with `wavBackup`), so "Sent to the host." does not show and its Backup is offered to the
+host. With no OPFS (Safari 15.2 to 25, a private window) the Backup has no name to be offered under, so it
+stays in the tab as a download and `heldInTab` stays true. A guest whose camera arrived in full but whose
+WAV channel never opened offers both files again; the host's intake writes under a free name, so nothing
+is overwritten.
+`RoomView` calls `useLeaveGuard`
+(`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
+role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
+closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
+uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's answer to "headphones or speakers" reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
 every `recording-capability` this tab sends (`listeningField`); `capabilities` keeps each
@@ -1444,7 +1501,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   log at its re-announcement with that list (`resumed`, `fromCrashCopy`) and confirms the
   connections in `told` that the room still lists, and `saveRecoveredTake` writes the
   list alone (`crashCopyNotice`).
-- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
+- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone runs one camera at a time, so sharing the rear camera stops the front camera, and a press on Camera meanwhile is kept and takes effect when the share ends. `state.camAfterShare` holds what Camera returns to (null while there is no such share), and a `CallStage` or `WaitingRoom` that mounts during the share starts its Camera button from it, because the front track is disabled then. A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
 - `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
   (asked for once a session by `useRoom.recordWithCountdown`, before the countdown; it asks itself
@@ -1958,9 +2015,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   in `sync.json` shows it: align by waveform a clip that sits wrong by a second or more.
   A clock set between a guest's two estimates does not move the offset of that guest's
   camera file and WAV.
-- **A room's passcode is given at the door and shown nowhere.** The host cannot read it back: a
-  host who forgot it removes it and sets another. After 20 wrong tries everyone new, also someone
-  with the right passcode, reads "Too many wrong passcodes" for up to ten minutes; the host and
+- **A room's passcode is given at the door and shown nowhere else.** The host cannot read it back: a
+  host who forgot it removes it and sets another; the person at the door sees what they type only
+  after pressing Show. After 20 wrong tries everyone new, also someone
+  with the right passcode, reads "Too many wrong tries" for up to ten minutes; the host and
   the people in the call are not affected, and the host can remove the passcode to let people in
   at once. The invite link does not carry the passcode, so the host sends it separately. A person
   asked for the passcode during their own running capture (their id was forgotten) keeps the call
