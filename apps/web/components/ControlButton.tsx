@@ -75,7 +75,7 @@ export function ControlButton({
     >
       <Icon name={icon} size={24} className={redIcon ? 'text-rec' : ''} />
       {text && (
-        <span className={`hidden whitespace-nowrap text-xs/4 sm:inline${quietWord ? ' text-fg-2' : ''}`}>{text}</span>
+        <span className={`hidden whitespace-nowrap text-xs/4 sm:inline ${quietWord ? 'text-fg-2' : ''}`}>{text}</span>
       )}
       {typeof badge === 'number' && badge > 0 ? (
         <span
