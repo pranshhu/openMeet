@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { RoomView } from '@/components/RoomView';
 import type { TakeJournal } from '@/lib/take-journal';
+import { liveRegion } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 const SLUG = 'xyz-abcd-pqr';
@@ -177,13 +179,21 @@ describe('check link', () => {
   ])('says how to build the check link by hand when it cannot be copied: %s', async (_why, clipboard) => {
     Object.assign(navigator, clipboard);
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
-    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    render(
+      <>
+        <Announcer />
+        <Lobby slug={SLUG} onJoin={vi.fn()} />
+      </>
+    );
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
 
-    expect(
-      await screen.findByRole('button', { name: 'Couldn’t copy. Add ?check=1 to this page’s address.' })
-    ).toBeInTheDocument();
+    const button = await screen.findByRole('button', { name: 'Couldn’t copy' });
+    const help = screen.getByText('Add ?check=1 to this page’s address.');
+    expect(button.nextElementSibling).toBe(help);
+    // Heard once, as a whole: the line on the page is not a live region of its own.
+    expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Add \?check=1 to this page’s address\.$/);
+    expect(help.closest('[role], [aria-live]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy link only' })).toBeInTheDocument();
   });

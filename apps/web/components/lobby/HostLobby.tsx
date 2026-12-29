@@ -32,7 +32,6 @@ import { BackupsPanel } from './BackupsPanel';
 import { UnsavedRecordings } from './UnsavedRecordings';
 
 const NAME_MISSING = 'Add your name to join.';
-const COPY_FAILED = 'Couldn’t copy. Use the address bar.';
 
 // The plain room link: never the query this page has.
 const roomLink = () => `${location.origin}${location.pathname}`;
@@ -50,16 +49,20 @@ function CopyButton({
   done: string;
   children: ReactNode;
 }) {
-  const { state, copy } = useCopy({ say: { copied: done, failed: COPY_FAILED } });
+  const { state, copy } = useCopy({ say: { copied: done, failed: 'Couldn’t copy. Use the address bar.' } });
   return (
-    <Button
-      kind={kind}
-      size={size}
-      icon={kind === 'link' ? undefined : state === 'copied' ? 'check' : 'copy'}
-      onClick={() => void copy(text())}
-    >
-      {state === 'copied' ? done : state === 'failed' ? COPY_FAILED : children}
-    </Button>
+    <>
+      <Button
+        kind={kind}
+        size={size}
+        icon={kind === 'link' ? undefined : state === 'copied' ? 'check' : 'copy'}
+        onClick={() => void copy(text())}
+      >
+        {state === 'copied' ? done : state === 'failed' ? 'Couldn’t copy' : children}
+      </Button>
+      {/* Not in the button, whose words never wrap, and not a live region: `say` reads it out. */}
+      {state === 'failed' && <p className="basis-full text-sm/5 text-fg-2">Use the address bar.</p>}
+    </>
   );
 }
 
@@ -86,8 +89,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
   // Typed per visit: nothing keeps it for the next one.
   const [title, setTitle] = useState('');
   const [checkLevel, setCheckLevel] = useState<CheckLevel>('ok');
-  // Join was pressed with no name, and none has been typed since.
-  const [nameAsked, setNameAsked] = useState(false);
+  const [joinPressedWithoutName, setJoinPressedWithoutName] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const noName = !name.trim();
   const joinOff = !stream || reopening;
@@ -96,7 +98,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
     e.preventDefault();
     if (joinOff) return;
     if (noName) {
-      setNameAsked(true);
+      setJoinPressedWithoutName(true);
       nameInput.current?.focus();
       return;
     }
@@ -112,7 +114,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           </a>
           <Chip kind="room">{slug}</Chip>
         </div>
-        {/* Only where it is true: this browser can record and save, and the camera and mic are not refused. */}
+        {/* It says "Ready to record", so it is not shown where a recording could not start. */}
         {isRecordingSupported() && isFsAccessSupported() && !previewError && <RecBadge state="idle" />}
       </header>
 
@@ -127,7 +129,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em]">
             Get ready to record
           </h1>
-          <div className="flex min-h-12 items-center gap-2 rounded-lg border border-hairline bg-control py-1.5 pr-2 pl-4">
+          <div className="flex min-h-12 flex-wrap items-center gap-2 rounded-lg border border-hairline bg-control py-1.5 pr-2 pl-4">
             <span className="min-w-0 flex-1 truncate font-mono text-sm/5">{`${location.host}${location.pathname}`}</span>
             <CopyButton kind="secondary" size="sm" text={roomLink} done="Link copied">
               Copy<span className="sr-only"> room link</span>
@@ -139,9 +141,9 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               onName={(value) => {
                 setName(value);
                 rememberName(value);
-                if (value.trim()) setNameAsked(false);
+                if (value.trim()) setJoinPressedWithoutName(false);
               }}
-              error={nameAsked && NAME_MISSING}
+              error={joinPressedWithoutName && NAME_MISSING}
               autoFocus
               inputRef={nameInput}
             />
@@ -168,7 +170,8 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                   Join opens once your {(pendingCam ?? camId) === NO_CAMERA ? 'microphone is' : 'camera and mic are'} on.
                 </p>
               ) : (
-                noName && !nameAsked && <p className="text-center text-sm/5 text-fg-2">{NAME_MISSING}</p>
+                noName &&
+                !joinPressedWithoutName && <p className="text-center text-sm/5 text-fg-2">{NAME_MISSING}</p>
               )}
               {/* On a phone the checklist sits below the fold, after Join. */}
               {checkLevel === 'fail' && (

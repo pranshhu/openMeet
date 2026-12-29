@@ -524,7 +524,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   does not join, until a name is typed. Every other lobby page keeps Join off while the name is
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
-  already the host's; the effect after it promotes a token of an older tab. `HostLobby`'s `<main>` is
+  already the host's; the effect after it copies a token that an old version left in session storage
+  into local storage (`lib/host-token.ts`). `HostLobby`'s `<main>` is
   `theme-dark` and the other bodies' are `theme-light`, and the parts they share (`PreviewTile`,
   `DevicePickers`, `NameField`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
@@ -573,9 +574,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
   switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
   strip is not drawn under a preview error.
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic** on every page
-  but `HostLobby`, which has it under the device pickers and turns the panel's off (`micTest`)
-  (`components/MicTest.tsx`, `lib/mic-test.ts`). It is an audio-only `MediaRecorder` on the previewed
+  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
+  (`components/MicTest.tsx`, `lib/mic-test.ts`) on every page but `HostLobby`, which has it under the
+  device pickers and turns the panel's off (`micTest`). The test is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
   microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the

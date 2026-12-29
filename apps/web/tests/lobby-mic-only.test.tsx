@@ -195,7 +195,6 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     expect(micOnlyButton()).toHaveAttribute('type', 'button');
     expect(micOnlyButton()).toHaveAccessibleDescription('No camera, or a slow computer? Join with sound only.');
     expect(micOnlyButton()).toHaveClass('min-h-11');
-    // The page's own focus outline draws it: nothing on the button takes it away.
     expect(micOnlyButton().className).not.toMatch(/outline-(none|hidden)/);
     expect(screen.queryByRole('status')).toBeNull();
   });
