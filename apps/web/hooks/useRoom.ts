@@ -332,7 +332,7 @@ export interface RoomState {
   finalizingGuests: string[];
   /** Backups on their way from a guest to the host: incoming on the host, outgoing on a guest. */
   backupTransfers: BackupTransfer[];
-  /** A backup made on this page was not all received and was not offered to the host. Never false again. */
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. Never false again. */
   backupUnsent: boolean;
   /** The running take has no crash copy in this browser (storage unavailable or too small). */
   unprotectedRecording: boolean;
@@ -3284,6 +3284,9 @@ export function useRoom(slug: string) {
       const h = recordingRef.current;
       if (!h) return;
       h.ending = true;
+      /** A shared screen that the host may not have, and that is not among the `offered` backups. */
+      const screenUnsent = (offered: typeof h.screenBackups = []) =>
+        [...(h.screenUnsent ?? [])].some((b) => !offered.includes(b));
       // The record of who was told is the ending take's and no other's. It
       // leaves the ref here, before anything below can throw, so a take this
       // page does not announce cannot inherit it after a save that failed.
@@ -3331,7 +3334,7 @@ export function useRoom(slug: string) {
           // keep the take from ending; the backup stays on this device
           // and in its lobby either way.
           let backupQueued = false;
-          let backupUnsent = !drained && Boolean(backup || wavBackup);
+          let backupUnsent = (!drained && Boolean(backup || wavBackup)) || screenUnsent();
           if (
             !drained &&
             !notRecordedRef.current &&
@@ -3340,11 +3343,13 @@ export function useRoom(slug: string) {
           ) {
             try {
               let leftOut = false;
-              const files = await takeBackupFiles(backup, wavBackup, h.screenBackups, () => {
+              // A stretch that is still being sent joins this list later, and is not offered.
+              const screens = h.screenBackups;
+              const files = await takeBackupFiles(backup, wavBackup, screens, () => {
                 leftOut = true;
               });
               sendBackups(files);
-              backupUnsent = leftOut;
+              backupUnsent = leftOut || screenUnsent(screens);
               backupQueued = files.length > 0;
             } catch {
               // Send to host in the lobby does the same by hand.
@@ -3553,6 +3558,7 @@ export function useRoom(slug: string) {
         const reason = e instanceof Error ? e.message : String(e);
         const backupInMemory = !!backup && !h.backup?.wroteToDisk;
         const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
+        const backupUnsent = backupHeld || screenUnsent();
         const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
         setState((s) => ({
           ...s,
@@ -3565,7 +3571,7 @@ export function useRoom(slug: string) {
             ? {
                 drained: false,
                 backupQueued: false,
-                backupUnsent: s.backupUnsent || backupHeld,
+                backupUnsent: s.backupUnsent || backupUnsent,
                 backupInMemory,
                 heldInTab: guestHeld,
               }

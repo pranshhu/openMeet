@@ -246,6 +246,8 @@ export interface RecordingHandles {
   screenSender?: ChunkSender | undefined;
   screenBackup?: BackupRecorder | undefined;
   screenBackups?: BackupRecorder[] | undefined;
+  /** Guest: the backup of each stretch that stopped and is not known to have reached the host in full. */
+  screenUnsent?: Set<BackupRecorder>;
   screenChannel?: RTCDataChannel | undefined;
   /** The key the running stretch's channel label carries, so a rebuilt connection can continue it. */
   screenKey?: string | undefined;
@@ -2214,17 +2216,21 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
   if (!rec && !sb) return;
   h.screenRecorder = undefined;
   h.screenBackup = undefined;
+  // Noted before anything is waited for: the take can end while this stretch is still being sent.
+  if (sb) (h.screenUnsent ??= new Set()).add(sb);
   await rec?.stopAndFlush();
   // The recorder feeds the Backup, which now holds the last piece: it stops
   // here, not after the send. A failure is reported at the end.
   const backupStopped = sb?.stop();
   backupStopped?.catch(() => {});
   if (h.screenSender && h.screenChannel?.readyState === 'open') {
-    await h.screenSender.drain();
+    const drained = await h.screenSender.drain();
     const canFinalize = !h.screenSender.isAbandoned && !h.screenSender.hasQueuedChunks;
     if (canFinalize) {
       const sha256 = (await h.screenSender.digestHex()) ?? '';
       finalizeChannel(h.screenChannel, h.recordingId, h.screenSender.lastAckedIdx ?? 0, sha256);
+      // The same proof as for the camera, and the host was told on a channel that is still there.
+      if (sb && drained && h.screenChannel?.readyState === 'open') h.screenUnsent?.delete(sb);
     }
   }
   await h.screenWriter?.close();
