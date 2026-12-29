@@ -761,8 +761,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
-  control bar, or at the top on a phone while chat or the summary covers that bar.
-  There it starts them under the summary's header, so its close button stays in reach. The tray has
+  control bar, or at the top on a phone while chat or the summary hides that bar.
+  Over the chat sheet (`chatSheet`) they start at the very top; over the summary they start under its
+  header, so its close button stays in reach. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).

@@ -933,6 +933,7 @@ export function CallStage({
             {popupEl}
             <CallNotices
               covered={chatOpen || showSummary}
+              chatSheet={narrow && chatOpen && !showSummary}
               role={role}
               phase={phase}
               companion={companion}

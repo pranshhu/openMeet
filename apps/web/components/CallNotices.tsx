@@ -15,8 +15,10 @@ import { Notice } from './ui/Notice';
 import { NoticeTray } from './ui/NoticeTray';
 
 export interface CallNoticesProps {
-  /** On a phone chat or the summary covers the stage. */
+  /** On a phone chat or the summary hides the bar. */
   covered: boolean;
+  /** On a phone only chat's sheet is open: the top is free, so the notices start there. */
+  chatSheet?: boolean | undefined;
   role: Role | null;
   phase: CallPhase;
   companion?: boolean | undefined;
@@ -79,7 +81,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   };
 
   return (
-    <NoticeTray covered={props.covered}>
+    <NoticeTray covered={props.covered} chatSheet={props.chatSheet}>
       {props.unrecordable.length > 0 && (
         <Notice
           kind="alert"
