@@ -62,8 +62,8 @@ export function WaitingRoom({
   const inviteCopy = useCopy();
   const hostCopy = useCopy();
   const [stillWaiting, setStillWaiting] = useState(false);
-  // Seeded from the tracks, so a camera turned off in the lobby stays off here
-  // and whatever is set here carries into the call.
+  // Seeded from the tracks, so what is set in the lobby or here carries on. During a phone's
+  // rear camera share the front track is off, so the camera starts from the kept choice.
   const [micOn, setMicOn] = useState(() => localStream?.getAudioTracks().some((t) => t.enabled) ?? false);
   const [camOn, setCamOn] = useState(
     () => camAfterShare ?? localStream?.getVideoTracks().some((t) => t.enabled) ?? false

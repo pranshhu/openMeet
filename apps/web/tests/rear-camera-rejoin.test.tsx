@@ -180,4 +180,17 @@ describe('the Camera button drawn anew during a rear camera share', () => {
     await otherReturns();
     expect(cameraButton()).toHaveAccessibleName('Turn on camera');
   });
+
+  it('follows a press made after the share, not the choice kept during it', async () => {
+    const { container, otherLeaves, otherReturns } = await shareRearCamera('guest', false);
+    await click('Stop presenting');
+    await click('Turn on camera');
+
+    await otherLeaves();
+    expect(cameraButton()).toHaveAccessibleName('Turn off camera');
+    expect(container.querySelector('video')).not.toHaveClass('opacity-0');
+
+    await otherReturns();
+    expect(cameraButton()).toHaveAccessibleName('Turn off camera');
+  });
 });
