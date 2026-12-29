@@ -10,6 +10,12 @@ import { Menu } from '../ui/Menu';
 import type { MenuState } from '../ControlBar';
 import { MENU_GROUP, MENU_NOTE, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
 
+export interface MicTestSlot {
+  /** Somebody's mic is, or is about to be, recorded. */
+  blocked: boolean;
+  onOpen(): void;
+}
+
 export interface MirrorSlot {
   on: boolean;
   onChange(on: boolean): void;
@@ -31,6 +37,7 @@ export interface DeviceKeysProps {
     audioInputs: MediaDeviceInfo[];
     currentMicId: string | undefined;
     handleSwitchMic: (deviceId: string) => Promise<void>;
+    test: MicTestSlot;
   };
   camera: {
     camOn: boolean;
@@ -146,7 +153,7 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 {mic.showFallbackNotice ? (
                   <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
                 ) : audioInputs.length === 0 ? (
-                  <div className={MENU_NOTE}>No microphones found</div>
+                  <div className={`${MENU_NOTE} text-fg-2`}>No microphones found</div>
                 ) : (
                   audioInputs.map((d, i) => (
                     <MenuRow
@@ -161,6 +168,18 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 )}
               </MenuSection>
               <SpeakerRow devices={devices} />
+              <div className={MENU_GROUP}>
+                <MenuRow
+                  icon="mic"
+                  unavailable={mic.test.blocked ? 'Available between takes' : undefined}
+                  onClick={() => {
+                    mic.menu.close();
+                    mic.test.onOpen();
+                  }}
+                >
+                  Test your mic
+                </MenuRow>
+              </div>
             </Menu>
           </div>
 
@@ -244,7 +263,7 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 )}
               <MenuSection title="Camera">
                 {noCamera ? (
-                  <div className={MENU_NOTE}>You joined without a camera. To use one, leave and join again.</div>
+                  <div className={`${MENU_NOTE} text-fg-2`}>You joined without a camera. To use one, leave and join again.</div>
                 ) : camera.showFallbackNotice ? (
                   <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
                 ) : (
@@ -258,7 +277,7 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                       </MenuRow>
                     )}
                     {videoInputs.length === 0 ? (
-                      <div className={MENU_NOTE}>No cameras found</div>
+                      <div className={`${MENU_NOTE} text-fg-2`}>No cameras found</div>
                     ) : (
                       videoInputs.map((d, i) => (
                         <MenuRow

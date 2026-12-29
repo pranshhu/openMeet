@@ -1,9 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { recordMicSample } from '@/lib/mic-test';
 import type { PresentedSlides } from '@/lib/slides';
 import { baseProps, doneProps } from './helpers/call-stage';
 import { axe } from './helpers/axe';
+
+vi.mock('@/lib/mic-test', async (original) => ({
+  ...(await original<typeof import('@/lib/mic-test')>()),
+  recordMicSample: vi.fn(() => new Promise<Blob>(() => {})),
+}));
 
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
@@ -806,5 +812,88 @@ describe('CallStage: background blur', () => {
     const panel = screen.getByRole('dialog', { name: 'Camera settings' });
     expect((within(panel).getByRole('switch', { name: 'Background blur' }) as HTMLInputElement).checked).toBe(false);
     expect(await axe(panel)).toHaveNoViolations();
+  });
+});
+
+describe('CallStage: test your mic', () => {
+  const mic = { kind: 'audio', enabled: true, getSettings: () => ({}) };
+  const guest = {
+    ...baseProps,
+    role: 'guest' as const,
+    localStream: Object.assign(new EventTarget(), {
+      getTracks: () => [mic],
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => [],
+    }) as unknown as MediaStream,
+  };
+  // Everything that ends with this mic, or somebody else's in the room, in a recording.
+  const recorded = [
+    ['your own Take', { phase: 'recording' as const }],
+    ['a Take being saved', { phase: 'finalizing' as const }],
+    ['the room recording without you', { roomRecording: true }],
+    ['a count that is running', { countdownEndsAt: Date.now() + 3000 }],
+  ] as const;
+  const chevron = () => screen.getByRole('button', { name: 'Mic options' });
+  const row = () => screen.getByRole('menuitem', { name: 'Test your mic' });
+  const dialog = () => screen.queryByRole('dialog', { name: 'Test your mic' });
+
+  // In braces: a function that this returns, vitest would call after the test.
+  beforeEach(() => {
+    vi.mocked(recordMicSample).mockClear();
+  });
+
+  it('opens from the mic menu in a dialog outside the bar, and closing it ends the test', async () => {
+    const { container } = render(<CallStage {...guest} />);
+    chevron().focus();
+    fireEvent.click(chevron());
+    expect(row()).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(row());
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('toolbar', { name: 'Call controls' })).not.toContainElement(dialog());
+    // The test alone never starts by itself: it listens only once its own button is pressed.
+    expect(recordMicSample).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test your mic' }));
+    const [track, , signal] = vi.mocked(recordMicSample).mock.calls[0]!;
+    expect(track).toBe(mic);
+    expect(signal.aborted).toBe(false);
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Close' }));
+    expect(dialog()).toBeNull();
+    expect(signal.aborted).toBe(true);
+    expect(document.activeElement).toBe(chevron());
+  });
+
+  it.each(recorded)('opens nothing during %s, says when it can, and works again after', async (_, during) => {
+    const { container, rerender } = render(<CallStage {...guest} {...during} />);
+    fireEvent.click(chevron());
+    expect(row()).toHaveAttribute('aria-disabled', 'true');
+    expect(row()).toHaveAccessibleDescription('Available between takes');
+    expect(within(row()).getByText('Available between takes')).toBeInTheDocument();
+    fireEvent.click(row());
+    row().click();
+    expect(dialog()).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...guest} />);
+    expect(row()).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(row());
+    expect(dialog()).toBeInTheDocument();
+  });
+
+  it.each(recorded)('closes and stops listening as soon as %s begins', (_, during) => {
+    const { rerender } = render(<CallStage {...guest} />);
+    fireEvent.click(chevron());
+    fireEvent.click(row());
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test your mic' }));
+    const signal = vi.mocked(recordMicSample).mock.calls[0]![2];
+    expect(signal.aborted).toBe(false);
+
+    rerender(<CallStage {...guest} {...during} />);
+    expect(signal.aborted).toBe(true);
+    expect(dialog()).toBeNull();
+    // It does not come back by itself.
+    rerender(<CallStage {...guest} />);
+    expect(dialog()).toBeNull();
   });
 });

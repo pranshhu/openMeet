@@ -18,7 +18,8 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
-import { modalOpen, useConfirm } from './ui/Dialog';
+import { MicTest } from './MicTest';
+import { Dialog, modalOpen, useConfirm } from './ui/Dialog';
 import { CallNotices } from './CallNotices';
 import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
@@ -371,6 +372,13 @@ export function CallStage({
   const micNote = micWarning && !micDismissed.includes(micWarning) ? micWarning : null;
   const inviteCopy = useCopy({ say: false });
   const isTakeActive = phase === 'recording' || phase === 'finalizing';
+  // The test plays out of the speakers, where anybody recorded in this room would record it again.
+  const micTestBlocked = isTakeActive || roomRecording || countdownEndsAt !== null;
+  const [micTestOpen, setMicTestOpen] = useState(false);
+  const micTestRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (micTestBlocked) micTestRef.current?.closest('dialog')?.close();
+  }, [micTestBlocked]);
   // A guest who is not recorded has nothing of its own to hold back.
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
   const { backgroundNote, dismissBackgroundNote, batteryNote } = useTakeGuard(isTakeActive);
@@ -1024,6 +1032,7 @@ export function CallStage({
                 audioInputs,
                 currentMicId,
                 handleSwitchMic,
+                test: { blocked: micTestBlocked, onOpen: () => setMicTestOpen(true) },
               },
               camera: {
                 camOn,
@@ -1172,6 +1181,21 @@ export function CallStage({
         )}
       </div>
       {dialog}
+      {micTestOpen && (
+        <Dialog
+          title="Test your mic"
+          dismissible
+          onClose={() => {
+            setMicTestOpen(false);
+            micArrowRef.current?.focus();
+          }}
+        >
+          {/* MicTest's colours are made for white. */}
+          <div ref={micTestRef} className="theme-light rounded-xl bg-surface px-4 pb-1 pt-3 text-fg">
+            <MicTest stream={localStream} />
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

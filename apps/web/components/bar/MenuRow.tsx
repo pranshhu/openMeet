@@ -11,7 +11,7 @@ export const MENU_PANEL =
 export const MENU_GROUP = 'not-first:mt-2 not-first:border-t not-first:border-hairline not-first:pt-2';
 
 /** A line of text in place of rows. */
-export const MENU_NOTE = 'px-3 py-2 text-sm/5 text-fg-2';
+export const MENU_NOTE = 'px-3 py-2 text-sm/5';
 
 export function MenuSection({ title, children }: { title: string; children: ReactNode }): ReactNode {
   const titleId = useId();
@@ -31,6 +31,7 @@ export function MenuRow({
   icon,
   end,
   disabled = false,
+  unavailable,
   onClick,
   children,
 }: {
@@ -41,22 +42,39 @@ export function MenuRow({
   /** Drawn at the end of the row. */
   end?: ReactNode;
   disabled?: boolean | undefined;
+  /** Why the row does nothing for now: shown under it and read with it. */
+  unavailable?: string | undefined;
   onClick: (row: HTMLButtonElement) => void;
   children: string;
 }): ReactNode {
+  const id = useId();
   return (
     <button
       type="button"
       role={role}
       aria-checked={checked}
       disabled={disabled}
-      onClick={(e) => onClick(e.currentTarget)}
-      className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm/5 text-fg transition-colors focus-visible:-outline-offset-2 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-3 sm:min-h-10"
+      aria-disabled={unavailable ? true : undefined}
+      aria-labelledby={unavailable ? `${id}-label` : undefined}
+      aria-describedby={unavailable ? `${id}-why` : undefined}
+      onClick={(e) => {
+        if (!unavailable) onClick(e.currentTarget);
+      }}
+      className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm/5 text-fg transition-colors focus-visible:-outline-offset-2 hover:not-disabled:not-aria-disabled:bg-hover disabled:cursor-not-allowed disabled:text-fg-3 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 sm:min-h-10"
     >
       <span className="flex w-5 shrink-0 justify-center">
         {icon ? <Icon name={icon} size={20} className="text-fg-2" /> : checked && <Icon name="check" size={20} />}
       </span>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1">
+        <span id={`${id}-label`} className="block truncate">
+          {children}
+        </span>
+        {unavailable && (
+          <span id={`${id}-why`} className="block text-xs/4">
+            {unavailable}
+          </span>
+        )}
+      </span>
       {end}
     </button>
   );
