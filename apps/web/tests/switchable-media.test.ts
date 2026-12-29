@@ -620,6 +620,21 @@ describe('SwitchableMedia', () => {
       expect((getUserMedia.mock.calls[0]![0].video as MediaTrackConstraints).frameRate).toEqual({ ideal: 25 });
     });
 
+    it.each([false, true])('hands over the new camera as on or off as the old one was (%s)', async (enabled) => {
+      const oldCam = createMockTrack('video', 'cam-1');
+      oldCam.enabled = enabled;
+      const getUserMedia = vi.fn().mockResolvedValue(createMockStream(undefined, createMockTrack('video', 'cam-2')));
+      vi.stubGlobal('navigator', { userAgent: 'test-safari', mediaDevices: { getUserMedia } });
+      const handedOver: boolean[] = [];
+
+      const sm = new SwitchableMedia(createMockStream(createMockTrack('audio', 'mic-1'), oldCam), {
+        onTrackReplaced: (_kind, newTrack) => handedOver.push(newTrack.enabled),
+      });
+      await sm.switchCamera('cam-2');
+
+      expect(handedOver).toEqual([enabled]);
+    });
+
     it('uses replaceTrack on peer senders and refuses switching during a take', async () => {
       const initialCam = createMockTrack('video', 'cam-1');
       const initialMic = createMockTrack('audio', 'mic-1');

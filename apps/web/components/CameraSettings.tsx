@@ -1,19 +1,10 @@
 'use client';
 
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState } from 'react';
 import { applyCameraSetting, cameraControls, type CameraControl } from '@/lib/camera-controls';
-import { Button } from './ui/Button';
-import { Switch } from './ui/Switch';
 
 // The slider that only means something while its automatic switch is off.
 const AUTO_OF: Record<string, string> = { exposureTime: 'exposureMode', colorTemperature: 'whiteBalanceMode' };
-
-/** A slider's value as the screen shows it: Brightness signed, Zoom as a factor, the rest the number. */
-function shown(key: string, value: number): string {
-  const n = Math.round(value * 100) / 100;
-  if (key === 'exposureCompensation') return n > 0 ? `+${n}` : String(n);
-  return key === 'zoom' ? `${n}×` : String(n);
-}
 
 /**
  * Sliders for the settings this camera offers the browser. A change goes to the
@@ -63,61 +54,62 @@ export function CameraSettings({ track, onClose }: { track: MediaStreamTrack; on
     for (const c of opened) if (c.kind === 'range') ask(c.key, c.value);
   }
 
-  const id = useId();
   const on = (key: string) => controls.some((c) => c.key === key && c.kind === 'switch' && c.on);
 
   return (
-    <div
-      role="dialog"
-      aria-labelledby={`${id}-title`}
-      className="theme-dark mb-2 flex max-h-[40dvh] w-full max-w-90 flex-col gap-4 overflow-y-auto overflow-x-hidden rounded-2xl border border-hairline bg-float p-4 text-fg shadow-elev"
+    <section
+      aria-label="Camera settings"
+      className="mb-2 max-h-[40dvh] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-2xl bg-[#2a2b2e] px-4 py-3 text-white ring-1 ring-white/5"
     >
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={`${id}-title`} className="text-sm/5 font-semibold">
-            Camera settings
-          </h2>
-          <Button kind="link" size="sm" onClick={reset}>
-            Reset
-          </Button>
-        </div>
-        <p className="text-sm/5 text-fg-2">Changes your picture in the call and in your recording.</p>
+      <h2 className="text-sm font-medium">Camera settings</h2>
+      <p className="text-xs text-white/70">Changes your picture in the call and in your recording.</p>
+      <div className="mt-1">
+        {controls.map((c) => (
+          <label key={c.key} className="flex items-center gap-3">
+            <span className="w-36 shrink-0 truncate text-sm">{c.label}</span>
+            {c.kind === 'range' ? (
+              <input
+                type="range"
+                min={c.min}
+                max={c.max}
+                step={c.step}
+                value={c.value}
+                disabled={on(AUTO_OF[c.key] ?? '')}
+                onChange={(e) => change(c.key, { value: Number(e.target.value) })}
+                className="h-11 min-w-0 flex-1 accent-[#8ab4f8] disabled:opacity-40"
+              />
+            ) : (
+              <input
+                type="checkbox"
+                checked={c.on}
+                onChange={(e) => change(c.key, { on: e.target.checked })}
+                className="h-11 w-5 accent-[#8ab4f8]"
+              />
+            )}
+          </label>
+        ))}
       </div>
-      {controls.map((c) =>
-        c.kind === 'range' ? (
-          <div key={c.key} className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-2 text-sm/5 font-semibold">
-              <label htmlFor={`${id}-${c.key}`}>{c.label}</label>
-              <span className="font-mono text-xs/4 font-medium text-fg-2">{shown(c.key, c.value)}</span>
-            </div>
-            <input
-              id={`${id}-${c.key}`}
-              type="range"
-              min={c.min}
-              max={c.max}
-              step={c.step}
-              value={c.value}
-              aria-valuetext={shown(c.key, c.value)}
-              disabled={on(AUTO_OF[c.key] ?? '')}
-              onChange={(e) => change(c.key, { value: Number(e.target.value) })}
-              className="ds-range"
-              style={{ '--p': `${((c.value - c.min) / (c.max - c.min)) * 100}%` } as CSSProperties}
-            />
-          </div>
-        ) : (
-          <Switch key={c.key} label={c.label} checked={c.on} onChange={(on) => change(c.key, { on })} />
-        )
-      )}
       {refused && (
-        <p role="alert" className="text-sm/5 text-rec">
+        <p role="alert" className="mt-2 text-xs text-[#f28b82]">
           Your camera did not take that setting.
         </p>
       )}
-      <div className="flex justify-end">
-        <Button kind="ghost" size="sm" onClick={onClose}>
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={reset}
+          className="min-h-11 rounded-full px-4 text-sm text-[#8ab4f8] hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
+        >
+          Reset
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-11 rounded-full px-4 text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
+        >
           Close
-        </Button>
+        </button>
       </div>
-    </div>
+    </section>
   );
 }
