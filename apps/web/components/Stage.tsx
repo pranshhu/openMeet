@@ -5,12 +5,20 @@ import { VideoTile } from './VideoTile';
 import { Icon } from './Icon';
 
 export interface StageFeed {
+  /** 'local' or the peerId. The React key, so a <video> stays its person's own when somebody leaves. */
+  id: string;
   stream: MediaStream | null;
   name: string;
   /** The person's own title, a second line on the name tag. */
   title?: string;
   muted: boolean;
   camOff: boolean;
+  isHost?: boolean | undefined;
+  /** Never set on the viewer's own feed. */
+  micOff?: boolean | undefined;
+  notRecorded?: boolean | undefined;
+  /** Takes the place of "Not recorded" on the tile. */
+  laneChip?: ReactNode;
   presence?: ReactNode;
   /** Flip the picture, for your own camera. Display only. */
   mirror?: boolean;
@@ -25,6 +33,10 @@ function feedProps(f: StageFeed) {
     label: f.name,
     camOff: f.camOff,
     ...(f.title ? { title: f.title } : {}),
+    ...(f.isHost ? { isHost: true } : {}),
+    ...(f.micOff ? { micOff: true } : {}),
+    ...(f.notRecorded ? { notRecorded: true } : {}),
+    ...(f.laneChip !== undefined ? { laneChip: f.laneChip } : {}),
     // Avoid passing an explicit `presence: undefined` (exactOptionalPropertyTypes).
     ...(f.presence !== undefined ? { presence: f.presence } : {}),
     ...(f.mirror ? { mirror: true } : {}),
@@ -100,8 +112,8 @@ export function Stage({
         className="grid h-full w-full gap-2 p-2"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
       >
-        {all.map((f, i) => (
-          <VideoTile key={`${f.name}-${i}`} {...feedProps(f)} fit="cover" className="h-full w-full" />
+        {all.map((f) => (
+          <VideoTile key={f.id} {...feedProps(f)} fit="cover" className="h-full w-full" />
         ))}
       </div>
     );
@@ -177,9 +189,10 @@ export function Stage({
           ) : (
             firstScreen
           )}
-          {/* Mobile: floating PiP of the peer over the screen */}
+          {/* Mobile: floating PiP of the peer over the screen. The logo is never over a corner picture,
+              so its marks start at their own place. */}
           {remote && (
-            <div className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden rounded-xl shadow-lg ring-1 ring-white/15 md:hidden">
+            <div className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden [--om-marks-top:initial] rounded-xl shadow-lg ring-1 ring-white/15 md:hidden">
               <VideoTile {...feedProps(remote)} className="aspect-video w-full" />
             </div>
           )}
@@ -187,8 +200,8 @@ export function Stage({
         {/* Desktop: camera side column */}
         {cams.length > 0 && (
           <div className="hidden shrink-0 flex-col gap-2 md:flex md:w-52 lg:w-60">
-            {cams.map((c, i) => (
-              <VideoTile key={c === local ? 'local' : `remote-${i}`} {...feedProps(c)} className="aspect-video w-full" />
+            {cams.map((c) => (
+              <VideoTile key={c.id} {...feedProps(c)} className="aspect-video w-full" />
             ))}
           </div>
         )}
@@ -227,7 +240,7 @@ export function Stage({
         type="button"
         onClick={onSwapSpotlight}
         aria-label="Swap spotlight"
-        className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden rounded-xl shadow-lg ring-1 ring-white/15 transition-transform hover:scale-[1.03] sm:bottom-6 sm:right-6 sm:w-48"
+        className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden [--om-marks-top:initial] rounded-xl shadow-lg ring-1 ring-white/15 transition-transform hover:scale-[1.03] sm:bottom-6 sm:right-6 sm:w-48"
       >
         <VideoTile {...feedProps(pip)} className="aspect-video w-full" />
       </button>

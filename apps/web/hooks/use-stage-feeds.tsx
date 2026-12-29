@@ -105,14 +105,26 @@ export function useStageFeeds({
 }: StageFeedsInput): StageFeeds {
   // A reaction is drawn on its sender's tile. Keyed by the time it was taken,
   // so a second one from the same person is a new element and shows again.
-  const reactionOn = (key: string | undefined) => {
-    const r = key === undefined ? undefined : reactions?.get(key);
+  const reactionOn = (key: string) => {
+    const r = reactions?.get(key);
     return r ? <ReactionBadge key={r.at} reaction={r.reaction} at={r.at} /> : null;
   };
 
+  const marks = (
+    p: { camOn: boolean; screenSharing: boolean; handRaised?: boolean | undefined } | null | undefined,
+    reactionKey: string
+  ) => (
+    <>
+      {p && <PresenceBadge camOn={p.camOn} screenSharing={p.screenSharing} handRaised={p.handRaised} />}
+      {reactionOn(reactionKey)}
+    </>
+  );
+
   const local: StageFeed = {
+    id: 'local',
     stream: localStream,
-    name: localName ? `${localName} (You)` : 'You',
+    name: localName ? `${localName} (you)` : 'You',
+    isHost: role === 'host',
     ...(joinedTitle() ? { title: joinedTitle() } : {}),
     muted: true,
     camOff: !camOn || rearCameraEndsFace,
@@ -120,12 +132,7 @@ export function useStageFeeds({
     mirror: currentFacingMode !== 'environment' && mirror,
     // The mark the others see on this tile, so a raised hand is not forgotten,
     // and this person's own reaction, so they see that it went out.
-    presence: (
-      <>
-        {handRaised && <PresenceBadge micOn camOn screenSharing={false} handRaised />}
-        {reactionOn(OWN_REACTION)}
-      </>
-    ),
+    presence: marks({ camOn: true, screenSharing: false, handRaised }, OWN_REACTION),
   };
   const stagePeers = remotePeers.filter(isStagePeer);
   // Who has a hand raised, in tile order. Only people with a tile: a mark
@@ -144,38 +151,36 @@ export function useStageFeeds({
   // With one other person the stage stays on this camera until theirs arrives.
   // With more, everyone listed has a tile, the first one too: their initial
   // until their own camera arrives.
-  const remote: StageFeed | null = stagePeers.length > 0 && (remoteStream || stagePeers.length > 1)
+  const remote: StageFeed | null = firstRemote && (remoteStream || stagePeers.length > 1)
     ? {
+        id: firstRemote.peerId,
         stream: remoteStream,
-        volume: volumeOf(firstRemote?.peerId),
-        name: nameWithCapability(firstRemote?.name ?? peerName ?? peerFallback, firstRemote?.peerId, isHost, capabilities),
-        ...(firstRemote?.title ? { title: firstRemote.title } : {}),
+        volume: volumeOf(firstRemote.peerId),
+        name: nameWithCapability(firstRemote.name ?? peerName ?? peerFallback, firstRemote.peerId, isHost, capabilities),
+        ...(firstRemote.title ? { title: firstRemote.title } : {}),
         muted: companion ? true : false,
-        camOff: incomingVideoOff || firstRemote?.audioOnly === true || (firstRemotePresence ? !firstRemotePresence.camOn : false),
-        presence: (
-          <>
-            {firstRemotePresence && <PresenceBadge {...firstRemotePresence} />}
-            {reactionOn(firstRemote?.peerId)}
-          </>
-        ),
+        camOff: incomingVideoOff || firstRemote.audioOnly === true || (firstRemotePresence ? !firstRemotePresence.camOn : false),
+        isHost: firstRemote.role === 'host',
+        micOff: firstRemotePresence?.micOn === false,
+        notRecorded: firstRemote.notRecorded,
+        presence: marks(firstRemotePresence, firstRemote.peerId),
       }
     : null;
 
   const others = stagePeers.slice(1).map((r) => {
     const presence = r.presence;
     return {
+      id: r.peerId,
       stream: r.stream,
       volume: volumeOf(r.peerId),
       name: nameWithCapability(r.name ?? 'Guest', r.peerId, isHost, capabilities),
       ...(r.title ? { title: r.title } : {}),
       muted: companion ? true : false,
       camOff: incomingVideoOff || r.audioOnly === true || (presence ? !presence.camOn : !r.stream),
-      presence: (
-        <>
-          {presence && <PresenceBadge {...presence} />}
-          {reactionOn(r.peerId)}
-        </>
-      ),
+      isHost: r.role === 'host',
+      micOff: presence?.micOn === false,
+      notRecorded: r.notRecorded,
+      presence: marks(presence, r.peerId),
     };
   });
   const otherScreens = [

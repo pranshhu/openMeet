@@ -114,7 +114,7 @@ describe('CallStage recording-capability labels', () => {
       />
     );
 
-    expect(screen.getByText('Alice (You)')).toBeInTheDocument();
+    expect(screen.getByText('Alice (you)')).toBeInTheDocument();
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(screen.getByText('Carol')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Muted' })).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe('CallStage recording-capability labels', () => {
   it('keeps the stage on this camera until the only other person’s camera arrives', () => {
     render(<CallStage {...baseProps} remotePeers={[{ peerId: 'p-bob', name: 'Bob', stream: null }]} />);
     expect(screen.queryByText('Bob')).toBeNull();
-    expect(screen.getByText('Alice (You)')).toBeInTheDocument();
+    expect(screen.getByText('Alice (you)')).toBeInTheDocument();
   });
 
   it('draws no tile for a stream when nobody on the stage is listed', () => {
@@ -302,7 +302,7 @@ describe('CallStage initial device state from stream', () => {
       />
     );
 
-    expect(screen.getByText('Alice (You)')).toBeInTheDocument();
+    expect(screen.getByText('Alice (you)')).toBeInTheDocument();
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(screen.queryByText('Pat Producer')).toBeNull();
   });
@@ -334,7 +334,7 @@ describe('CallStage initial device state from stream', () => {
       />
     );
 
-    expect(screen.getByText('Alice (You)')).toBeInTheDocument();
+    expect(screen.getByText('Alice (you)')).toBeInTheDocument();
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(screen.queryByText('Colin Companion')).toBeNull();
   });
@@ -637,9 +637,9 @@ describe('CallStage: a title under a name', () => {
     chooseTitle('Host, Acme');
     try {
       render(<CallStage {...baseProps} remoteStream={stream()} remotePeers={[fay]} remoteScreenStream={stream()} />);
-      const own = document.querySelector('[title^="Alice (You)"]') as HTMLElement;
-      expect(own.title).toBe('Alice (You)\nHost, Acme');
-      expect(Array.from(own.children).map((c) => c.textContent)).toEqual(['Alice (You)', 'Host, Acme']);
+      const own = document.querySelector('[title^="Alice (you)"]') as HTMLElement;
+      expect(own.title).toBe('Alice (you)\nHost, Acme');
+      expect(Array.from(own.children).map((c) => c.textContent)).toEqual(['HostAlice (you)', 'Host, Acme']);
       expect(screen.queryAllByText('Host, Acme')).toHaveLength(1);
     } finally {
       chooseTitle('');
@@ -669,7 +669,7 @@ describe('CallStage: the name tag colour', () => {
   it('sets the tag bar on the root in the colour of the look, and draws it on a tag', () => {
     render(<CallStage {...baseProps} remoteStream={stream()} look={{ accent: 'red' }} />);
     expect(root().style.getPropertyValue('--om-tag-bar')).toBe('3px solid #f28b82');
-    const tag = document.querySelector('[title="Alice (You)"]') as HTMLElement;
+    const tag = document.querySelector('[title="Alice (you)"]') as HTMLElement;
     expect(tag.className).toContain('[border-left:var(--om-tag-bar,none)]');
   });
 
@@ -688,6 +688,44 @@ describe('CallStage: the name tag colour', () => {
     expect(root().getAttribute('style')).toBeNull();
     rerender(<CallStage {...baseProps} />);
     expect(root().style.getPropertyValue('--om-tag-bar')).toBe('');
+  });
+});
+
+describe('CallStage: marks on the tiles', () => {
+  const stream = () => new EventTarget() as unknown as MediaStream;
+  const tileOf = (name: string) => within(screen.getByText(name).parentElement!);
+  const on = { micOn: true, camOn: true, screenSharing: false };
+  const peers = [
+    { peerId: 'p-maya', name: 'Maya', stream: null, role: 'host' as const, presence: on },
+    { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' as const, presence: { ...on, micOn: false } },
+    { peerId: 'p-cara', name: 'Cara', stream: null, role: 'guest' as const, presence: on, notRecorded: true },
+  ];
+
+  it('tells a guest who hosts, who is muted and who is not recorded, each on that tile alone', async () => {
+    const { container } = render(<CallStage {...baseProps} role="guest" remoteStream={stream()} remotePeers={peers} />);
+    const stage = within(screen.getByTestId('stage-main'));
+    expect(tileOf('Maya').getByText('Host')).toBeInTheDocument();
+    expect(stage.getAllByText('Host')).toHaveLength(1);
+    expect(tileOf('Bob').getByRole('img', { name: 'Muted' })).toBeInTheDocument();
+    expect(stage.getAllByRole('img', { name: 'Muted' })).toHaveLength(1);
+    expect(tileOf('Cara').getByRole('img', { name: 'Not recorded' })).toBeInTheDocument();
+    expect(stage.getAllByRole('img', { name: 'Not recorded' })).toHaveLength(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('marks the first other person too, whose tile is drawn from a feed of its own', () => {
+    const first = { ...peers[1]!, notRecorded: true };
+    render(<CallStage {...baseProps} role="host" remoteStream={stream()} remotePeers={[first, peers[2]!]} />);
+    expect(tileOf('Bob').getByRole('img', { name: 'Muted' })).toBeInTheDocument();
+    expect(tileOf('Bob').getByRole('img', { name: 'Not recorded' })).toBeInTheDocument();
+  });
+
+  it('shows the host the Host pill on their own tile, and no muted mark there with their mic off', () => {
+    render(<CallStage {...baseProps} role="host" remoteStream={stream()} remotePeers={peers.slice(1)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mic, turn off microphone' }));
+    expect(screen.getByRole('button', { name: 'Muted, turn on microphone' })).toBeInTheDocument();
+    expect(tileOf('Alice (you)').getByText('Host')).toBeInTheDocument();
+    expect(tileOf('Alice (you)').queryByRole('img', { name: 'Muted' })).toBeNull();
   });
 });
 
@@ -710,6 +748,17 @@ describe('CallStage: the host logo', () => {
     expect(logoImgs()).toHaveLength(0);
     rerender(<CallStage {...baseProps} look={{ logo: LOGO }} />);
     expect(logoImgs()).toHaveLength(1);
+  });
+
+  it('sets the marks of a tile below the logo, and only while there is one', () => {
+    const marksTop = () =>
+      (document.querySelector('.h-\\[100dvh\\]') as HTMLElement).style.getPropertyValue('--om-marks-top');
+    const { rerender } = render(<CallStage {...baseProps} look={{ logo: LOGO }} />);
+    expect(marksTop()).toBe('3rem');
+    rerender(<CallStage {...baseProps} look={{ accent: 'red' }} />);
+    expect(marksTop()).toBe('');
+    rerender(<CallStage {...baseProps} />);
+    expect(marksTop()).toBe('');
   });
 
   it('puts it top left, 32 px high on a phone and 40 px from sm up, at most 96 px wide, and lets taps through', () => {

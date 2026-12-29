@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { followSpeaker } from '@/lib/speaker';
+import { Icon } from './Icon';
+import { initials } from './ui/Avatar';
 
+/** What a tile without a picture shows for the person: the host's note after the name is no part of it. */
 export function initial(label: string): string {
-  const m = label.trim().match(/[a-z0-9]/i);
-  return m ? m[0]!.toUpperCase() : '?';
+  const name = label.split(' — ')[0]!;
+  return initials(name) || (name.match(/[0-9]/)?.[0] ?? '?');
 }
 
 export function VideoTile({
@@ -15,6 +18,10 @@ export function VideoTile({
   label,
   title,
   presence,
+  isHost,
+  micOff,
+  notRecorded,
+  laneChip,
   camOff = false,
   fit = 'cover',
   // Outer-box sizing. Default 16:9 (lobby preview); pass 'h-full w-full' to fill
@@ -22,7 +29,7 @@ export function VideoTile({
   className = 'aspect-video w-full',
   // Width cap for the name tag, which truncates to it. Stage's focused spotlight
   // passes a tighter one so the tag ends left of the corner PiP.
-  tagClassName = 'max-w-[calc(100%-1rem)]',
+  tagClassName = 'max-w-[calc(100%-0.5rem)] @[320px]:max-w-[calc(100%-1.5rem)]',
   // Flip the picture like a mirror, as a self-view should be. Display only: the
   // stream (and so the recording) is untouched.
   mirror = false,
@@ -36,7 +43,14 @@ export function VideoTile({
   label: string;
   /** The person's own title, a second line under the name. Not shown in a narrow tile. */
   title?: string;
+  /** The marks at the top left: a raised hand and a reaction. */
   presence?: ReactNode;
+  isHost?: boolean | undefined;
+  /** This person's microphone is off. Never set on your own tile: your Mic key says it. */
+  micOff?: boolean | undefined;
+  notRecorded?: boolean | undefined;
+  /** Drawn at the top right as given, in place of "Not recorded". */
+  laneChip?: ReactNode;
   camOff?: boolean;
   fit?: 'cover' | 'contain';
   className?: string;
@@ -54,6 +68,17 @@ export function VideoTile({
   // The black box belongs to a picture that is shown; a tile with the camera off
   // keeps the colour every such tile has.
   const black = fit === 'contain' || (tall && showVideo);
+  // The label stays a text node of the tag itself: a wrapper would hide the tile from whoever looks up the name.
+  const name = (
+    <>
+      {isHost && (
+        <span className="mr-1.5 inline-block rounded-md bg-(--white) px-1.5 align-middle text-xs/4 text-(--stage-0) @[320px]:mr-2 @[320px]:rounded-lg @[320px]:px-2 @[320px]:py-0.5">
+          Host
+        </span>
+      )}
+      {label}
+    </>
+  );
 
   useEffect(() => {
     const el = ref.current;
@@ -94,9 +119,11 @@ export function VideoTile({
     if (ref.current) ref.current.volume = volume;
   }, [volume]);
 
+  // The palette's own names, not a scope's roles: a tile is dark in the light lobby too.
+  // Without a prefix a class is for a tile under 320 px wide, which has no room for words.
   return (
     <div
-      className={`@container group relative overflow-hidden rounded-2xl ring-1 ring-white/5 ${black ? 'bg-black' : 'bg-[#3c4043]'} ${className}`}
+      className={`@container group relative overflow-hidden rounded-2xl text-(--text-1) ring-1 ring-(--stage-line) ${black ? 'bg-black' : 'bg-(--stage-2)'} ${className}`}
     >
       <video
         ref={ref}
@@ -109,26 +136,46 @@ export function VideoTile({
       />
       {!showVideo && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#5f6368] text-2xl font-medium text-white select-none sm:h-20 sm:w-20 sm:text-3xl">
+          <div className="flex size-10 items-center justify-center rounded-full bg-(--stage-3) text-sm font-semibold tracking-[0.02em] select-none @[320px]:size-16 @[320px]:text-xl">
             {initial(label)}
           </div>
         </div>
       )}
       <span
         title={title ? `${label}\n${title}` : label}
-        className={`absolute bottom-2 left-2 truncate rounded-md bg-black/55 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm [border-left:var(--om-tag-bar,none)] sm:bottom-3 sm:left-3 sm:px-2.5 sm:py-1 sm:text-[13px] ${tagClassName}`}
+        className={`absolute bottom-1 left-1 truncate rounded-lg bg-scrim pl-2 text-xs/6 font-semibold [border-left:var(--om-tag-bar,none)] @[320px]:bottom-3 @[320px]:left-3 @[320px]:pl-3 @[320px]:text-sm/7 ${micOff ? 'pr-7 @[320px]:pr-10' : 'pr-2 @[320px]:pr-3'} ${tagClassName}`}
       >
-        {title ? (
-          <>
-            <span className="block truncate">{label}</span>
-            {/* The tile is the container: below 224 px wide the line is left out. */}
-            <span className="hidden truncate text-[11px] font-normal text-white/70 @[224px]:block">{title}</span>
-          </>
-        ) : (
-          label
+        {title ? <span className="block truncate">{name}</span> : name}
+        {/* Outside the text that truncates, so a long name never cuts it off. */}
+        {micOff && (
+          <span role="img" aria-label="Muted" title="Muted" className="absolute right-2 top-1 @[320px]:right-3">
+            <Icon name="mic_off" size={20} className="size-4 @[320px]:size-5" />
+          </span>
         )}
+        {title && <span className="hidden truncate pb-1.5 text-xs/4 font-normal @[320px]:block">{title}</span>}
       </span>
-      {presence}
+      {/* One row in a narrow tile. In a wide one the reaction goes under the hand, or beside it where the
+          tile is too low to keep both off the name tag. */}
+      {presence && (
+        <div className="absolute left-1 top-[var(--om-marks-top,0.25rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
+          {presence}
+        </div>
+      )}
+      {(laneChip || notRecorded) && (
+        <div className="absolute right-1 top-1 @[320px]:right-3 @[320px]:top-3">
+          {laneChip ?? (
+            <span
+              role="img"
+              aria-label="Not recorded"
+              title="Not recorded"
+              className="flex size-6 items-center justify-center gap-2 rounded-full bg-scrim text-sm/5 font-semibold whitespace-nowrap @[320px]:h-7 @[320px]:w-auto @[320px]:rounded-lg @[320px]:px-3"
+            >
+              <Icon name="visibility_off" size={16} />
+              <span className="hidden @[320px]:inline">Not recorded</span>
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

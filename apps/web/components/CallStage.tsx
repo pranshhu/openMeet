@@ -798,7 +798,13 @@ export function CallStage({
   return (
     <div
       className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden bg-[#202124] text-white [color-scheme:dark]"
-      style={look?.accent ? ({ '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } as React.CSSProperties) : undefined}
+      style={
+        {
+          ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
+          // The logo lies over the first tile's top left corner, where the marks are: they start below it.
+          ...(look?.logo ? { '--om-marks-top': '3rem' } : {}),
+        } as React.CSSProperties
+      }
     >
       <StatusBar
         role={role}

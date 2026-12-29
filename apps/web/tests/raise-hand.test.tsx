@@ -75,7 +75,7 @@ describe('PresenceBadge: raised hand', () => {
   });
 
   it('puts the hand first among the marks', () => {
-    render(<PresenceBadge micOn={false} camOn={false} screenSharing={false} handRaised />);
+    render(<PresenceBadge camOn={false} screenSharing={false} handRaised />);
     expect(screen.getAllByRole('img')[0]).toHaveAccessibleName('Hand raised');
   });
 });
@@ -100,12 +100,12 @@ describe('CallStage: raise hand', () => {
 
   it("marks the person's own tile while their hand is up", () => {
     const { rerender } = render(<CallStage {...props} />);
-    expect(within(tileOf('Alice (You)')).queryByRole('img', HAND)).toBeNull();
+    expect(within(tileOf('Alice (you)')).queryByRole('img', HAND)).toBeNull();
 
     rerender(<CallStage {...props} handRaised />);
-    expect(within(tileOf('Alice (You)')).getByRole('img', HAND)).toBeInTheDocument();
+    expect(within(tileOf('Alice (you)')).getByRole('img', HAND)).toBeInTheDocument();
     // Nothing else is said about their own tile: no muted or camera mark.
-    expect(within(tileOf('Alice (You)')).getAllByRole('img')).toHaveLength(1);
+    expect(within(tileOf('Alice (you)')).getAllByRole('img')).toHaveLength(1);
     expect(within(tileOf('Bob')).queryByRole('img', HAND)).toBeNull();
   });
 
@@ -122,7 +122,7 @@ describe('CallStage: raise hand', () => {
     );
     expect(within(tileOf('Bob')).getByRole('img', HAND)).toBeInTheDocument();
     expect(within(tileOf('Carol')).queryByRole('img', HAND)).toBeNull();
-    expect(within(tileOf('Alice (You)')).queryByRole('img', HAND)).toBeNull();
+    expect(within(tileOf('Alice (you)')).queryByRole('img', HAND)).toBeNull();
     const said = within(screen.getByTestId('status-bar')).getByText('Hand raised: Bob');
     expect(said.className).toMatch(/\bsr-only\b/);
 
@@ -251,7 +251,7 @@ describe('RoomView: raise hand', () => {
 
   it('hands the call the hand and its switch', () => {
     render(<RoomView slug="abc-defg-hij" />);
-    expect(within(tileOf('Ana (You)')).getByRole('img', HAND)).toBeInTheDocument();
+    expect(within(tileOf('Ana (you)')).getByRole('img', HAND)).toBeInTheDocument();
     pressMore('Raise hand');
     expect(hook.setHandRaised).toHaveBeenCalledWith(false);
   });
