@@ -38,9 +38,9 @@ function LeaveKey({ phase, onLeave }: LeaveKeyProps) {
   return (
     <ControlButton
       icon="call_end"
+      text="Leave"
       label={phase === 'finalizing' ? 'Leave call (available when saving finishes)' : 'Leave call'}
-      variant="danger"
-      wide
+      variant="leave"
       disabled={phase === 'finalizing'}
       onClick={onLeave}
     />
@@ -70,7 +70,7 @@ export function ControlBar({
   // covers the stage.
   return (
     <div
-      className={`relative z-20 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
+      className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
           panel, and it hides with the bar while chat covers a phone. */}
@@ -96,20 +96,32 @@ export function ControlBar({
         />
       )}
       {/* Below 384 px the gaps, the side padding and the buttons give up a few
-          pixels: with a take running a recorded guest has nine buttons and
-          Leave, and at 360 px they fill two rows only at this spacing. At the
-          wider one Leave drops to a third row. */}
+          pixels, so that a recorded guest's bar during a take fills two rows at
+          360 px and Leave does not drop to a third. */}
       <div
         role="toolbar"
         aria-label="Call controls"
         // SlideControls owns the arrows while a deck is shown.
         onKeyDown={strips.slides ? undefined : toolbarKeyDown}
-        className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] bg-[#2a2b2e]/80 px-1 py-2 shadow-2xl ring-1 ring-white/5 backdrop-blur min-[384px]:gap-2 min-[384px]:px-3 sm:gap-3"
+        // On a phone the Share and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
+        className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
       >
-        <DeviceKeys {...devices} />
-        <PanelKeys {...panels} />
-        <MoreMenu {...more} />
-        <RecordKeys {...record} />
+        {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and is never drawn over. */}
+        <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
+          <DeviceKeys {...devices} />
+          <PanelKeys {...panels} />
+          <RecordKeys {...record} />
+          <MoreMenu {...more} />
+          {/* A present-only device has no More key, and its host still runs the show. */}
+          {more.companion && more.rundown && (
+            <ControlButton
+              icon="list"
+              label={more.rundown.open ? 'Hide rundown' : 'Show rundown'}
+              variant={more.rundown.open ? 'open' : 'default'}
+              onClick={more.rundown.onToggle}
+            />
+          )}
+        </div>
         <LeaveKey {...leave} />
       </div>
     </div>

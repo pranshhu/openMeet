@@ -4,8 +4,10 @@ import { isServerMessage, isClientMessage, type ServerMessage } from '@openmeet/
 import { RoomView } from '@/components/RoomView';
 import { RoomAccess } from '@/components/RoomAccess';
 import { PasscodeForm } from '@/components/PasscodeForm';
+import { Icon } from '@/components/Icon';
 import { useRoom } from '@/hooks/useRoom';
 import { readRoomAccess } from '@/lib/room-access';
+import { axe } from './helpers/axe';
 
 /**
  * The room passcode as the page sees it. The network (signal, peer, REST) is
@@ -309,27 +311,70 @@ describe('the screens of a person asked for a passcode', () => {
   };
 
   for (const phase of ['connecting', 'waiting', 'peer-left']) {
-    it(`draws the form, with the focus in the field and no spinner, in the ${phase} phase`, () => {
+    it(`draws the form, with the focus in the field and no spinner, in the ${phase} phase`, async () => {
       fake = { state: { ...baseState, phase, door: 'passcode' }, hook: {} };
       const { container } = render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('heading', { name: 'This room needs a passcode' })).toBeInTheDocument();
-      expect(screen.getByText('Ask the host for it.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Enter the room passcode' })).toBeInTheDocument();
+      expect(screen.getByText('The host gave you this with the link.')).toBeInTheDocument();
+      expect(screen.queryByText(/This room needs a passcode|Ask the host for it/)).toBeNull();
       const field = screen.getByLabelText('Passcode');
       expect(field).toHaveAttribute('type', 'password');
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(field).not.toHaveAttribute('aria-describedby');
       expect(field).toHaveFocus();
-      expect(screen.getByRole('button', { name: 'Join' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Join' })).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Show passcode' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+      expect(screen.getByText('The host may record this call')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
       expect(container.querySelector('.animate-spin')).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
     });
   }
 
-  it('says the passcode was not right after a wrong one', () => {
-    fake = { state: { ...baseState, phase: 'connecting', door: 'wrong-passcode' }, hook: {} };
+  it('draws the field, then Join, then Leave', () => {
+    fake = { state: { ...baseState, phase: 'connecting', door: 'passcode' }, hook: {} };
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('That passcode isn’t right. Try again.');
-    expect(screen.getByLabelText('Passcode')).toHaveValue('');
-    expect(screen.getByLabelText('Passcode')).toHaveFocus();
+    const order = [
+      screen.getByLabelText('Passcode'),
+      screen.getByRole('button', { name: 'Join' }),
+      screen.getByRole('button', { name: 'Leave' }),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('draws no badge for a producer at the door', () => {
+    window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
+    try {
+      fake = { state: { ...baseState, role: null, phase: 'connecting', door: 'passcode' }, hook: {} };
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'Enter the room passcode' })).toBeInTheDocument();
+      expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('draws the guest’s badge for a person whose role is not given yet, with no producer link', () => {
+    fake = { state: { ...baseState, role: null, phase: 'connecting', door: 'passcode' }, hook: {} };
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+  });
+
+  it('says the passcode did not work after a wrong one, with the field emptied, focused and marked', async () => {
+    fake = { state: { ...baseState, phase: 'connecting', door: 'wrong-passcode' }, hook: {} };
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/^That passcode didn’t work\. Try again\.$/);
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    const field = screen.getByLabelText('Passcode');
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('hands what was typed to sendPasscode', () => {
@@ -374,17 +419,83 @@ describe('the screens of a person asked for a passcode', () => {
       };
       render(<RoomView slug="abc-defg-hij" />);
       expect(screen.queryByLabelText('Passcode')).toBeNull();
-      expect(screen.queryByRole('heading', { name: 'This room needs a passcode' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Enter the room passcode' })).toBeNull();
     });
   }
 
-  it('says too many wrong passcodes, with a way to try again and a way home', () => {
-    fake = { state: { ...baseState, phase: 'refused', refusal: 'passcode', door: null }, hook: {} };
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Too many wrong passcodes' })).toBeInTheDocument();
-    expect(screen.getByText('Wait ten minutes, then try again, or ask the host.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+  describe('too many wrong tries', () => {
+    const lockedOut = { ...baseState, phase: 'refused', refusal: 'passcode', door: null };
+    // The 48 px chip around the key icon, found by the key's own path.
+    const keyGlyph = (root: HTMLElement) => {
+      const { container, unmount } = render(<Icon name="key" />);
+      const d = container.querySelector('path')!.getAttribute('d');
+      unmount();
+      const path = Array.from(root.querySelectorAll('path')).find((p) => p.getAttribute('d') === d);
+      return path?.closest('svg')?.parentElement ?? null;
+    };
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'clipboard');
+      window.history.replaceState({}, '', '/');
+    });
+
+    it('says so with the key glyph, a message for the host to copy, Try again and Leave', async () => {
+      fake = { state: lockedOut, hook: {} };
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Too many wrong tries' })).toBeInTheDocument();
+      expect(screen.getByText('Ask the host to send the passcode again, then try once more.')).toBeInTheDocument();
+      expect(screen.queryByText(/Too many wrong passcodes|Wait ten minutes/)).toBeNull();
+      const mark = keyGlyph(container)!;
+      expect(mark).toHaveAttribute('aria-hidden', 'true');
+      expect(mark).toHaveClass('size-12');
+      const copy = screen.getByRole('button', { name: 'Copy a message for the host' });
+      expect(copy).toHaveClass('min-h-12', 'bg-primary');
+      expect(copy.querySelector('svg')).not.toBeNull();
+      const again = screen.getByRole('button', { name: 'Try again' });
+      expect(again).toHaveClass('min-h-12', 'bg-transparent');
+      const leave = screen.getByRole('link', { name: 'Leave' });
+      expect(leave).toHaveAttribute('href', '/');
+      expect(leave).toHaveClass('underline', 'text-fg-2');
+      expect(screen.queryByRole('link', { name: 'Back to home' })).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('copies the locked-out message with the room link, no query and no passcode, and says Copied', async () => {
+      window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      fake = { state: lockedOut, hook: {} };
+      render(<RoomView slug="abc-defg-hij" />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy a message for the host' }));
+      });
+      expect(writeText).toHaveBeenCalledWith(
+        `Hi, I’m Bo. I typed the passcode for ${location.origin}/r/abc-defg-hij/ wrong too many times. Could you send it to me again?`
+      );
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    });
+
+    it('says it could not copy when the browser refuses', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+        configurable: true,
+      });
+      fake = { state: lockedOut, hook: {} };
+      render(<RoomView slug="abc-defg-hij" />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy a message for the host' }));
+      });
+      expect(screen.getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
+    });
+
+    it('leaves the other refusals their words and buttons', () => {
+      fake = { state: { ...lockedOut, refusal: 'locked' }, hook: {} };
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'This room is locked' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+      expect(screen.queryByRole('button', { name: 'Copy a message for the host' })).toBeNull();
+      expect(keyGlyph(container)).toBeNull();
+    });
   });
 });
 
@@ -396,7 +507,7 @@ describe('PasscodeForm', () => {
     expect(field).toHaveAttribute('maxlength', '64');
     expect(field).toHaveAttribute('autocomplete', 'off');
     fireEvent.change(field, { target: { value: 'tuesday7' } });
-    expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Join' })).not.toHaveAttribute('aria-disabled');
     screen.getByRole('button', { name: 'Join' }).focus();
     fireEvent.click(screen.getByRole('button', { name: 'Join' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -405,25 +516,58 @@ describe('PasscodeForm', () => {
     expect(field).toHaveFocus();
   });
 
-  it('submits on Enter, and does not submit an empty field', () => {
+  it('submits on Enter, and does not submit an empty field, by Join or by Enter', () => {
     const onSubmit = vi.fn();
     render(<PasscodeForm wrong={false} onSubmit={onSubmit} />);
     const field = screen.getByLabelText('Passcode');
     fireEvent.submit(field.closest('form')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.change(field, { target: { value: 'tuesday7' } });
     fireEvent.submit(field.closest('form')!);
     expect(onSubmit).toHaveBeenCalledWith('tuesday7');
   });
 
-  it('has a field and a button 44 px tall, side by side', () => {
+  it('has a full-width, 48 px primary Join that submits the form', () => {
     render(<PasscodeForm wrong={false} onSubmit={vi.fn()} />);
-    const field = screen.getByLabelText('Passcode');
     const join = screen.getByRole('button', { name: 'Join' });
-    expect(field).toHaveClass('h-11');
-    expect(join).toHaveClass('h-11');
-    expect(field.parentElement).toBe(join.parentElement);
-    expect(field.parentElement).toHaveClass('flex');
+    expect(join).toHaveAttribute('type', 'submit');
+    expect(join).toHaveClass('min-h-12', 'w-full');
+  });
+
+  it('shows the passcode only when asked, and hides it again', async () => {
+    const { container } = render(
+      <div className="theme-dark">
+        <PasscodeForm wrong={false} onSubmit={vi.fn()} />
+      </div>
+    );
+    const field = screen.getByLabelText('Passcode');
+    expect(field).toHaveAttribute('type', 'password');
+    const show = screen.getByRole('button', { name: 'Show passcode' });
+    expect(show).toHaveAttribute('type', 'button');
+    expect(show).toHaveTextContent(/^Show$/);
+    expect(show).toHaveClass('min-h-8', 'bg-transparent');
+
+    fireEvent.click(show);
+    expect(field).toHaveAttribute('type', 'text');
+    const hide = screen.getByRole('button', { name: 'Hide passcode' });
+    expect(hide).toHaveTextContent(/^Hide$/);
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(hide);
+    expect(field).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('button', { name: 'Show passcode' })).toBeInTheDocument();
+  });
+
+  it('draws the visibility icon for Show and visibility_off for Hide', () => {
+    const { container: icons } = render(<Icon name="visibility" />);
+    const { container: offIcons } = render(<Icon name="visibility_off" />);
+    const path = (root: Element) => root.querySelector('path')?.getAttribute('d');
+    render(<PasscodeForm wrong={false} onSubmit={vi.fn()} />);
+    const show = screen.getByRole('button', { name: 'Show passcode' });
+    expect(path(show)).toBe(path(icons));
+    fireEvent.click(show);
+    expect(path(screen.getByRole('button', { name: 'Hide passcode' }))).toBe(path(offIcons));
   });
 });
 

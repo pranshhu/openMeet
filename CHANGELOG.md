@@ -236,12 +236,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   runs (Option on a Mac). Neither does anything while its button is greyed out or
   not on screen.
 - The single-key shortcuts (**A**, **V**, **C**, **T**, **M**, **N** and **?**) can be
-  turned off, for people whose speech input types letters: untick **Single-key
-  shortcuts** in the list the **?** button opens. The browser remembers the choice,
-  and **Alt+R** and **Alt+S** stay on. The list names **N** as well.
+  turned off, for people whose speech input types letters: switch off
+  **Single-key shortcuts** in the list the **?** button opens. The browser remembers the
+  choice, and **Alt+R** and **Alt+S** stay on. The list names **N** as well.
 - While the single-key shortcuts are turned off, no button names one in its tooltip or
-  its name, and the list says they are off. The lobby has the same tick box, so it can
-  be reached on a window too narrow to show the **?** button.
+  its name, and the list says they are off. The lobby has a tick box for the same
+  choice, so it can be reached on a window too narrow to show the **?** button.
 - Record alone: a host with nobody else in the room presses **Continue alone** in the
   waiting room and records from the call screen. Anyone who joins during the take is
   recorded from then on.
@@ -399,6 +399,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- On a phone, turning your camera off while you presented the rear camera put you back on
+  camera when you stopped presenting, while your own screen said that the camera was off.
+  It stays off now, and a camera turned on while presenting comes on when you stop. Your
+  Camera button also stays right when the other person reloads the page meanwhile: it said
+  that the camera was off, and after you stopped presenting they saw you.
 - A guest whose tab closed during a take is marked `endedEarly` in `sync_<id>.json`, as a
   guest whose recording gave up or timed out already was.
 - A producer or view link opened in the browser that made the room joins as a producer

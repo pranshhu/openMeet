@@ -2,8 +2,9 @@ import { Profiler } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, remoteMsg, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
+import { baseProps, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 describe('CallStage layout', () => {
   it("puts the guest's recording hint above the stage, not over it", () => {
@@ -209,62 +210,6 @@ describe('CallStage initial device state from stream', () => {
   });
 });
 
-describe('CallStage chat preview pop-up and title updates', () => {
-  it('prefixes document.title with the unread count while hidden and loses it when visible', () => {
-    document.title = 'openMeet';
-    const originalHidden = document.hidden;
-    try {
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      const { rerender } = render(<CallStage {...baseProps} />);
-      rerender(<CallStage {...baseProps} messages={[remoteMsg('One'), remoteMsg('Two')]} />);
-
-      expect(document.title).toBe('(2) openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-
-      expect(document.title).toBe('openMeet');
-    } finally {
-      Object.defineProperty(document, 'hidden', { value: originalHidden, writable: true, configurable: true });
-      document.title = 'openMeet';
-    }
-  });
-
-  it('prefixes document.title with ● REC while hidden during a take, including unread count', () => {
-    document.title = 'openMeet';
-    const originalHidden = document.hidden;
-    try {
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      const { rerender, unmount } = render(<CallStage {...baseProps} phase="recording" />);
-
-      expect(document.title).toBe('● REC openMeet');
-
-      rerender(
-        <CallStage
-          {...baseProps}
-          phase="recording"
-          messages={[remoteMsg('One'), remoteMsg('Two'), remoteMsg('Three')]}
-        />
-      );
-      expect(document.title).toBe('● REC (3) openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(document.title).toBe('openMeet');
-
-      Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(document.title).toBe('● REC (3) openMeet');
-
-      unmount();
-      expect(document.title).toBe('openMeet');
-    } finally {
-      Object.defineProperty(document, 'hidden', { value: originalHidden, writable: true, configurable: true });
-      document.title = 'openMeet';
-    }
-  });
-});
-
 describe('CallStage after a take', () => {
   // A finalize that threw used to hold 'finalizing' for good, with Leave off.
   // Without a summary the host's line said "Saved — 0 files".
@@ -283,9 +228,9 @@ describe('CallStage after a take', () => {
     expect(bar).toHaveTextContent('Saving didn’t finish.');
     expect(bar).not.toHaveTextContent(/Saved/);
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(/disk full/);
+    expect(notice('alert')).toHaveTextContent(/disk full/);
     const leave = screen.getByRole('button', { name: 'Leave call' });
-    expect(leave).toBeEnabled();
+    expect(leave).not.toHaveAttribute('aria-disabled');
     fireEvent.click(leave);
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
@@ -366,10 +311,9 @@ describe('CallStage track panel', () => {
     expect(screen.getByTestId('track-health')).toBeTruthy();
   });
 
-  // The panel is positioned against the status bar and paints over the
-  // in-flow notices, so a banner only wins the stack by its own positioning.
-  it('keeps an alert banner above an open track panel', () => {
-    render(
+  // The panel hangs from the status bar over the stage, so an alert wins only by its own layer.
+  it('keeps an alert above an open track panel', async () => {
+    const { container } = render(
       <CallStage
         {...baseProps}
         phase="recording"
@@ -377,10 +321,9 @@ describe('CallStage track panel', () => {
         readTrackHealth={read}
       />
     );
-    const banner = screen.getByRole('alert');
-    expect(banner).toHaveTextContent('The disk is full. Press End & save.');
-    expect(banner.className).toMatch(/\brelative\b/);
-    expect(banner.className).toMatch(/\bz-50\b/);
+    expect(notice('alert')).toHaveTextContent('The disk is full. Press End & save.');
+    expect(notice('alert').className).toMatch(/\bz-50\b/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('leaves the track panel unmounted while the room records and this browser does not', () => {

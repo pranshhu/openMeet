@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 
 export const baseProps = {
   role: 'host' as const,
@@ -41,6 +41,22 @@ export const baseProps = {
   onToggleScreen: vi.fn(),
   capabilities: {},
 };
+
+/** The key of the More menu, whatever it says is waiting. */
+export const moreKey = () => screen.getByRole('button', { name: /^More/ });
+
+/** Opens the More menu if it is closed. */
+export function openMore(): void {
+  if (moreKey().getAttribute('aria-expanded') !== 'true') fireEvent.click(moreKey());
+}
+
+/** A row of the More menu. */
+export function moreRow(name: string): HTMLElement {
+  openMore();
+  return screen.queryByRole('menuitemcheckbox', { name }) ?? screen.getByRole('menuitem', { name });
+}
+
+export const pressMore = (name: string) => fireEvent.click(moreRow(name));
 
 export const remoteMsg = (text: string, fromName?: string) => ({
   from: 'guest' as const,

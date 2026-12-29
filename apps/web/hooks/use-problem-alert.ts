@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 /**
  * Requests browser permission for problem notifications if Notification exists
@@ -16,14 +16,8 @@ export function requestProblemNotifications(): void {
   }
 }
 
-/**
- * Alerts the user with a sound and, when the tab is hidden, a system notification
- * whenever a recording problem appears during an active take.
- */
-export function useProblemAlert(opts: { active: boolean; message: string | null }): void {
-  const { active, message } = opts;
+function useOwnAudioContext(): React.MutableRefObject<AudioContext | null> {
   const audioCtxRef = useRef<AudioContext | null>(null);
-
   useEffect(() => {
     return () => {
       const ctx = audioCtxRef.current;
@@ -37,18 +31,39 @@ export function useProblemAlert(opts: { active: boolean; message: string | null 
       }
     };
   }, []);
+  return audioCtxRef;
+}
+
+/**
+ * Alerts the user with a sound and, when the tab is hidden, a system notification
+ * whenever a recording problem appears during an active take.
+ */
+export function useProblemAlert(opts: { active: boolean; message: string | null }): void {
+  const { active, message } = opts;
+  const audioCtxRef = useOwnAudioContext();
 
   useEffect(() => {
     if (!active || !message) {
       return;
     }
 
-    playAlertBeeps(audioCtxRef);
+    playTones(audioCtxRef, ALARM);
     showProblemNotification(message);
-  }, [active, message]);
+  }, [active, message, audioCtxRef]);
 }
 
-function playAlertBeeps(audioCtxRef: React.MutableRefObject<AudioContext | null>): void {
+// shortcut: the context starts at the first knock, so a browser that wants a gesture to start one (Safari) may stay silent; start it on the Join click if that proves real.
+export function useChime(): () => void {
+  const audioCtxRef = useOwnAudioContext();
+  return useCallback(() => playTones(audioCtxRef, CHIME), [audioCtxRef]);
+}
+
+// beeps: when the gain goes up and when it goes back to 0; end: when the oscillator stops. Seconds from now.
+type Tones = { frequency: number; beeps: readonly (readonly [on: number, off: number])[]; end: number };
+const ALARM: Tones = { frequency: 880, beeps: [[0, 0.12], [0.22, 0.34]], end: 0.35 };
+const CHIME: Tones = { frequency: 660, beeps: [[0, 0.25]], end: 0.26 };
+
+function playTones(audioCtxRef: React.MutableRefObject<AudioContext | null>, tones: Tones): void {
   try {
     if (typeof AudioContext === 'undefined') {
       return;
@@ -65,20 +80,20 @@ function playAlertBeeps(audioCtxRef: React.MutableRefObject<AudioContext | null>
       const gain = ctx.createGain();
 
       osc.type = 'sine';
-      osc.frequency.value = 880;
+      osc.frequency.value = tones.frequency;
       gain.gain.value = 0.15;
 
       const now = ctx.currentTime;
-      gain.gain.setValueAtTime(0.15, now);
-      gain.gain.setValueAtTime(0, now + 0.12);
-      gain.gain.setValueAtTime(0.15, now + 0.22);
-      gain.gain.setValueAtTime(0, now + 0.34);
+      for (const [on, off] of tones.beeps) {
+        gain.gain.setValueAtTime(0.15, now + on);
+        gain.gain.setValueAtTime(0, now + off);
+      }
 
       osc.connect(gain);
       gain.connect(ctx.destination);
 
       osc.start(now);
-      osc.stop(now + 0.35);
+      osc.stop(now + tones.end);
     }).catch(() => {});
   } catch {
     // Alert failures must never break the call.

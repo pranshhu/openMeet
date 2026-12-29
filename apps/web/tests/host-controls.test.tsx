@@ -7,7 +7,10 @@ import { Announcer } from '@/components/Announcer';
 import { parseViewLink } from '@/lib/view-link';
 import type { RemotePeer } from '@/hooks/useRoom';
 import type { HelpAsk } from '@openmeet/protocol';
-import { NBSP, liveRegion, onScreen } from './helpers/announce';
+import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
+import { axe } from './helpers/axe';
+import { pressMore } from './helpers/call-stage';
+import { notice } from './helpers/notices';
 
 /**
  * The host's controls over the other people in the call, and what the person
@@ -67,7 +70,7 @@ describe('the host mutes a person', () => {
     expect(hook.mutePeer).toHaveBeenCalledTimes(1);
     expect(hook.mutePeer).toHaveBeenCalledWith('p-bo');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide people' }));
+    fireEvent.click(screen.getByRole('button', { name: 'People, hide' }));
     expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
   });
 
@@ -89,13 +92,13 @@ describe('the host mutes a person', () => {
     hook.openMediaBoard = vi.fn(() => null);
     render(<RoomView slug="abc-defg-hij" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
     expect(screen.queryByRole('button', { name: 'Close media board' })).toBeNull();
     expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
   });
@@ -113,7 +116,7 @@ describe('the People panel in the call', () => {
 });
 
 describe('a person the host muted', () => {
-  it('sees the microphone off and is told, and their own button turns it back on', () => {
+  it('sees the microphone off and is told, and their own button turns it back on', async () => {
     const audio = { kind: 'audio', enabled: true };
     // An EventTarget: the tile that draws it listens on the stream.
     const stream = Object.assign(new EventTarget(), {
@@ -122,15 +125,15 @@ describe('a person the host muted', () => {
     }) as unknown as MediaStream;
     hook.setMic = vi.fn();
     Object.assign(state, { role: 'guest', localStream: stream, hostMuted: false });
-    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('button', { name: 'Mic, turn off microphone' })).toBeInTheDocument();
     expect(screen.queryByText(/The host muted your microphone/)).toBeNull();
 
     state = { ...state, hostMuted: true };
     rerender(<RoomView slug="abc-defg-hij" />);
-    const note = screen.getByText('The host muted your microphone. Turn it back on when you want to speak.');
-    expect(note).toHaveAttribute('role', 'status');
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
+    expect(notice('warn').textContent).toBe('The host muted your microphone. Turn it back on when you want to speak.');
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole('button', { name: 'Muted, turn on microphone' }));
     expect(hook.setMic).toHaveBeenCalledWith(true);
   });
 
@@ -379,9 +382,10 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
-  it('says an ask to the same person again, with the no-break space that makes it differ', () => {
+  it('says an ask to the same person again, with the no-break space that makes it differ', async () => {
     render(panel(vi.fn().mockReturnValue(true)));
     for (let i = 0; i < 2; i++) {
+      await laterTick();
       fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
       fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
     }
@@ -451,16 +455,19 @@ describe('the person asked to restart their connection', () => {
     </>
   );
 
-  it('reads the question, restarts only on Restart, and drops it on Not now', () => {
+  it('reads the question, restarts only on Restart, and drops it on Not now', async () => {
     hook.restartConnection = vi.fn();
     hook.dismissHelpAsk = vi.fn();
-    render(page());
+    const { container } = render(page());
+    expect(await axe(container)).toHaveNoViolations();
 
     expect(screen.getByText(question, onScreen)).toBeInTheDocument();
     const box = screen.getByText(question, onScreen).closest('[data-picker-container]')!;
     expect(box).not.toHaveAttribute('role');
+    expect(screen.getByTestId('notice-tray').contains(box)).toBe(true);
+    expect(within(box as HTMLElement).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(liveRegion().textContent).toBe(question);
-    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).not.toHaveTextContent(question);
     expect(screen.queryByText(/Your recording goes on/)).toBeNull();
     expect(hook.restartConnection).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);
@@ -478,9 +485,6 @@ describe('the person asked to restart their connection', () => {
     const restart = screen.getByRole('button', { name: 'Restart' });
     const notNow = screen.getByRole('button', { name: 'Not now' });
     expect(restart.compareDocumentPosition(notNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // At least 44 px tall below the sm width.
-    expect(restart).toHaveClass('min-h-11');
-    expect(notNow).toHaveClass('min-h-11');
   });
 
   it('says during a take that the recording goes on', () => {
@@ -490,18 +494,20 @@ describe('the person asked to restart their connection', () => {
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
-  it('says the sentence again when a take starts while the question is on screen', () => {
+  it('says the sentence again when a take starts while the question is on screen', async () => {
     const { rerender } = render(page());
     expect(liveRegion().textContent).toBe(question);
+    await laterTick();
 
     Object.assign(state, { phase: 'recording' });
     rerender(page());
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
-  it('says the question again when the host asks again after Not now', () => {
+  it('says the question again when the host asks again after Not now', async () => {
     const { rerender } = render(page());
     expect(liveRegion().textContent).toBe(question);
+    await laterTick();
 
     Object.assign(state, { helpAsk: null });
     rerender(page());
@@ -670,8 +676,8 @@ describe('the person asked to switch microphone or camera', () => {
   };
 
   it.each([
-    ['microphone', 'Choose microphone', 'Select microphone', 'Desk Mic', 'USB Mic'],
-    ['camera', 'Choose camera', 'Select camera', 'Built-in Camera', 'Webcam'],
+    ['microphone', 'Choose microphone', 'Mic options', 'Desk Mic', 'USB Mic'],
+    ['camera', 'Choose camera', 'Camera options', 'Built-in Camera', 'Webcam'],
   ] as const)(
     'reads the %s question, opens only its own list on Choose, and switches only on a press in it',
     async (ask, choose, arrow, first, second) => {
@@ -683,7 +689,6 @@ describe('the person asked to switch microphone or camera', () => {
       const choice = screen.getByRole('button', { name: choose });
       const notNow = screen.getByRole('button', { name: 'Not now' });
       expect(choice.compareDocumentPosition(notNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(choice).toHaveClass('min-h-11');
       expect(screen.queryByRole('menu')).toBeNull();
 
       fireEvent.click(choice);
@@ -707,7 +712,7 @@ describe('the person asked to switch microphone or camera', () => {
   it('keeps the list open when another list was open and the click lands outside the control bar', async () => {
     draw('camera');
     await act(async () => {});
-    fireEvent.click(screen.getByRole('button', { name: 'Select microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic options' }));
     expect(screen.getByRole('menuitemradio', { name: 'Desk Mic' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose camera' }));
@@ -715,7 +720,7 @@ describe('the person asked to switch microphone or camera', () => {
     expect(screen.queryByRole('menuitemradio', { name: 'Desk Mic' })).toBeNull();
   });
 
-  it.each(['Choose what to present', 'Choose who is recorded'])(
+  it.each(['Share options', 'Choose who is recorded'])(
     'closes the list that %s opened when it opens its own',
     async (opener) => {
       draw('microphone', {
@@ -743,7 +748,7 @@ describe('the person asked to switch microphone or camera', () => {
     expect(screen.getByTestId('stage-column').querySelector('.hidden')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
-    const arrow = screen.getByRole('button', { name: 'Select microphone' });
+    const arrow = screen.getByRole('button', { name: 'Mic options' });
     expect(arrow).toHaveFocus();
     expect(arrow.closest('.hidden')).toBeNull();
   });

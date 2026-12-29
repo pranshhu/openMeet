@@ -13,16 +13,14 @@ describe('host-block copy for Brave', () => {
     delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
   });
 
-  it('informs the host that Brave requires enabling brave://flags/#file-system-access-api and does not list Brave as a plain working host', () => {
+  it('names only browsers that can save to a folder as they come, so not Brave', () => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
     delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
 
     const res = recordCapability('host');
     expect(res.canRecord).toBe(false);
     expect(res.blocked).toBe(true);
-    expect(res.reason).toMatch(/brave:\/\/flags\/#file-system-access-api/);
-    expect(res.reason).not.toMatch(/Chrome, Edge, Brave, or Arc/);
-    expect(res.reason).toMatch(/Brave works as host only after enabling/i);
+    expect(res.reason).toBe('To record, start a new room in Chrome, Edge or Arc on a computer.');
   });
 });
 

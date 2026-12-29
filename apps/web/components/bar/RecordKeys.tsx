@@ -1,7 +1,7 @@
 'use client';
 
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
-import { ControlButton } from '../ControlButton';
+import { ControlButton, KeyChevron, SPLIT_KEY } from '../ControlButton';
 import { Icon } from '../Icon';
 import { Menu } from '../ui/Menu';
 import type { MenuState } from '../ControlBar';
@@ -58,7 +58,7 @@ export function RecordKeys({
   return (
     <>
       {((phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext)) && (
-        <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
+        <div data-picker-container className={SPLIT_KEY}>
           <ControlButton
             icon="record"
             text={paused ? 'Continue' : 'Record'}
@@ -73,18 +73,13 @@ export function RecordKeys({
               under a capture in progress. */}
           {onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0 && (
             <>
-              <button
-                type="button"
+              <KeyChevron
+                label="Choose who is recorded"
+                open={menu.open}
+                variant={menu.open ? 'open' : 'default'}
                 disabled={recoveryBusy}
                 onClick={menu.toggle}
-                aria-label="Choose who is recorded"
-                title="Choose who is recorded"
-                aria-haspopup="menu"
-                aria-expanded={menu.open}
-                className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Icon name={menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-              </button>
+              />
               <Menu
                 open={menu.open}
                 onClose={menu.close}
@@ -122,7 +117,7 @@ export function RecordKeys({
           <ControlButton
             icon="edit"
             label={`Mark with a note${singleKeys ? ' (N)' : ''}`}
-            variant={noteOpen ? 'active' : 'default'}
+            variant={noteOpen ? 'open' : 'default'}
             onClick={() => setNoteOpen(!noteOpen)}
           />
           {isHost && (

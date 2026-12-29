@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { axe } from './helpers/axe';
+import { moreRow } from './helpers/call-stage';
 
 const baseProps = {
   role: 'guest' as const,
@@ -75,7 +77,7 @@ describe('CallStage for a person who joined without a camera', () => {
   it('has no camera to turn on or pick, and says how to get one', async () => {
     const onToggleCam = vi.fn();
     const onSwitchCamera = vi.fn();
-    render(
+    const { container } = render(
       <CallStage
         {...baseProps}
         localStream={localStream(false)}
@@ -84,28 +86,29 @@ describe('CallStage for a person who joined without a camera', () => {
         onSetIncomingVideoOff={vi.fn()}
       />
     );
-    const button = screen.getByRole('button', { name: 'No camera in this call' });
-    expect(button).toBeDisabled();
-    // Grey, not the red of a camera that is turned off: there is nothing to turn on.
-    expect(button).not.toHaveClass('bg-[#ea4335]');
+    const button = screen.getByRole('button', { name: 'Camera off, no camera in this call' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toHaveAttribute('disabled');
     // A disabled button still names its key, as Record does.
     expect(button).toHaveAttribute('aria-keyshortcuts', 'V');
-    expect(button).toHaveAttribute('title', 'No camera in this call (V)');
+    expect(button).toHaveAttribute('title', 'Camera off, no camera in this call (V)');
     expect(screen.queryByRole('button', { name: /turn (on|off) camera/i })).toBeNull();
     fireEvent.click(button);
+    button.click();
     expect(onToggleCam).not.toHaveBeenCalled();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Camera off options' }));
     });
     await waitFor(() => expect(enumerateDevices).toHaveBeenCalled());
-    expect(
-      screen.getByText('You joined without a camera. To use one, leave and join again.')
-    ).toBeInTheDocument();
+    const row = screen.getByRole('menuitem', { name: 'No camera in this call' });
+    expect(row).toHaveAccessibleDescription('You joined without a camera. To use one, leave and join again.');
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText('Webcam')).toBeNull();
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' })).toBeInTheDocument();
     expect(screen.getByText('Camera')).toBeInTheDocument();
     expect(onSwitchCamera).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+    expect(moreRow('Stop incoming video')).toBeEnabled();
   });
 
   it('shows their own initial where a picture would be', () => {
@@ -116,13 +119,13 @@ describe('CallStage for a person who joined without a camera', () => {
   it('keeps the camera button and the camera list for a person with a camera', async () => {
     const onToggleCam = vi.fn();
     render(<CallStage {...baseProps} localStream={localStream(true)} onToggleCam={onToggleCam} />);
-    const button = screen.getByRole('button', { name: 'Turn off camera' });
-    expect(button).toBeEnabled();
+    const button = screen.getByRole('button', { name: 'Camera, turn off camera' });
+    expect(button).not.toHaveAttribute('aria-disabled');
     fireEvent.click(button);
     expect(onToggleCam).toHaveBeenCalledWith(false);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Camera off options' }));
     });
     expect(await screen.findByText('Webcam')).toBeInTheDocument();
     expect(screen.queryByText('You joined without a camera. To use one, leave and join again.')).toBeNull();
@@ -132,7 +135,7 @@ describe('CallStage for a person who joined without a camera', () => {
     const line = 'You joined without a camera. To use one, leave and join again.';
     render(<CallStage {...baseProps} localStream={localStream(false)} />);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Camera off options' }));
     });
     expect(screen.getByText(line)).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });

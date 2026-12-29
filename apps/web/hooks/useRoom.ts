@@ -34,7 +34,7 @@ import { presentSlides, type PresentedSlides } from '@/lib/slides';
 import { pickRecordingMime, UnsupportedCodecError } from '@/lib/recorder';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
-import { isFsAccessSupported, pickRecordingDirectory } from '@/lib/fs-writer';
+import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
 import { journalSpaceCheck } from '@/lib/preflight';
@@ -230,10 +230,12 @@ export interface RoomState {
   localName: string;
   screenSharing: boolean; // local user is sharing their screen
   presentingRearCamera?: boolean;
+  /** What Camera returns to when a phone's rear camera share ends. Null while there is none. */
+  camAfterShare: boolean | null;
   /** The deck this page presents; null when it presents none. */
   slides: PresentedSlides | null;
   error: string | null;
-  // Recording-specific failure, surfaced as a banner INSIDE the call rather than
+  // Recording-specific failure, surfaced as a notice INSIDE the call rather than
   // as phase:'error'. Switching phase unmounts CallStage, which takes the
   // "End & save" button with it and strands the file unclosed — so a recording
   // problem must never be allowed to end the call.
@@ -255,6 +257,16 @@ export interface RoomState {
   backupQueued: boolean;
   /** Guest: the last take's camera backup is held in memory only, under no name. */
   backupInMemory: boolean;
+  /**
+   * A file of the last take lives only in this tab, so closing it loses the file:
+   * sync.json or the chapters not written to the folder, a Backup that is the
+   * only complete copy, or a guest's camera or WAV Backup that did not all reach
+   * the host and is not whole in OPFS: some of it stayed in memory, because
+   * storage was unavailable or filled part way. A guest's is true from the start
+   * of its local Backup until End & save decides. In memory only: never sent.
+   * False at join and after a clean save.
+   */
+  heldInTab: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
   sidecarsSaved: boolean;
@@ -334,6 +346,8 @@ export interface RoomState {
   look: Look;
   /** When the countdown before a take ends, on this tab's own clock; null while none runs. */
   countdownEndsAt: number | null;
+  /** Host: the name of the folder the takes are saved in; null while none is chosen. */
+  folderName: string | null;
 }
 
 /** One reading of how this device is coping with the take it is recording. */
@@ -387,7 +401,7 @@ function refusalOf(reason: string): 'locked' | 'refused' | 'busy' | 'passcode' |
  * unmounts CallStage, which takes "End & save" with it, and that button is the
  * only thing that closes the file handles. This path used to switch
  * unconditionally, so a 4001/4002/4003 arriving mid-recording left every file
- * at zero bytes. Returning null means "hold the phase, show a banner instead".
+ * at zero bytes. Returning null means "hold the phase, show a notice instead".
  */
 export function phaseOnFatalClose(phase: RoomPhase, code: number): { phase: RoomPhase } | null {
   if (phase === 'recording' || phase === 'finalizing') return null;
@@ -514,6 +528,9 @@ export async function handleGuestRecordingStarted(opts: {
   await opts.beginGuestRecording();
 }
 
+/** The errors that say a folder cannot be written to or is gone; a full disk or a codec is no reason to choose another. */
+const LOST_FOLDER = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'InvalidStateError', 'TypeMismatchError'];
+
 /** Why a take could not be deferred: only a backup on disk can be sent after it. */
 const SEND_LATER_REFUSED =
   'This browser can’t keep your recording on disk, so it is sent to the host while it records.';
@@ -539,6 +556,9 @@ export function recordingErrorMessage(e: unknown): string {
   }
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return 'Permission to write to that folder was denied. Press Record again and choose a folder you own.';
+  }
+  if (name === 'NotFoundError' || name === 'InvalidStateError') {
+    return 'That folder is not there any more. Press Record and choose a folder.';
   }
   const msg = e instanceof Error ? e.message : String(e);
   return `Recording failed: ${msg}`;
@@ -706,6 +726,7 @@ export function useRoom(slug: string) {
     slides: null,
     localName: '',
     screenSharing: false,
+    camAfterShare: null,
     error: null,
     recordingError: null,
     connectionWarning: null,
@@ -718,6 +739,7 @@ export function useRoom(slug: string) {
     drained: true,
     backupQueued: false,
     backupInMemory: false,
+    heldInTab: false,
     syncReportUrl: null,
     sidecarsSaved: false,
     markers: [],
@@ -745,6 +767,7 @@ export function useRoom(slug: string) {
     incomingScript: null,
     look: {},
     countdownEndsAt: null,
+    folderName: null,
   });
   // Peer ids whose camera recording channel has arrived for the take in
   // progress, or whose channels the resume that continued it bound.
@@ -805,6 +828,8 @@ export function useRoom(slug: string) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const micOnRef = useRef(true);
   const camOnRef = useRef(true);
+  // Mirrors `state.camAfterShare` for setCam and the end of the share, which read refs.
+  const camAfterShareRef = useRef<boolean | null>(null);
   const screenSharingRef = useRef(false);
   // A present that is still waiting for its source: a picker, a file, a deck.
   const presentPendingRef = useRef(false);
@@ -846,10 +871,10 @@ export function useRoom(slug: string) {
   // every way on from a removed tab reloads the page or leaves it.
   const removedRef = useRef(false);
   const lastIceReconnectRef = useRef(0);
-  // Chosen once per session and reused: showDirectoryPicker needs transient user
-  // activation, so a second take could not prompt again from a non-click path.
   const boardRef = useRef<MediaBoard | null>(null);
-  const dirRef = useRef<import('@/lib/fs-writer').FsDirectoryHandle | null>(null);
+  // Kept for the takes that follow: showDirectoryPicker needs transient user
+  // activation, so a take could not prompt again from a non-click path.
+  const dirRef = useRef<FsDirectoryHandle | null>(null);
   const backupIntakeRef = useRef<BackupIntake | null>(null);
   // The offers the host was last shown, as handed back by the intake: accept
   // takes those and only those, so an offer that arrives after the click does
@@ -861,15 +886,40 @@ export function useRoom(slug: string) {
   // warning, even one that later cleared — means its backup may hold the only
   // complete copy, so it must not be marked finalized. Reset as a take starts.
   const takeTroubleRef = useRef(false);
-  // A Record click, from its first line until its take has started or been
-  // dropped: a press while the folder prompt or the countdown is up is the
-  // same press again.
+  // A Record click, from its count until its take has started or been
+  // dropped: a press while the countdown is up is the same press again.
   const startingRef = useRef(false);
   // The countdown's timer, so a page that goes away takes it along.
   const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
+  const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
+
+  /** The one writer of the folder and of its name on screen, so the two never disagree. */
+  const setFolder = useCallback((dir: FsDirectoryHandle | null) => {
+    dirRef.current = dir;
+    const folderName = dir && (dir.name || 'your folder');
+    setState((s) => (s.folderName === folderName ? s : { ...s, folderName }));
+  }, []);
+
+  /** By the phase: a start that failed after its files opened leaves recordingRef set with no take running. */
+  const takeRuns = useCallback(() => phaseRef.current === 'recording' || phaseRef.current === 'finalizing', []);
+
+  /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError`. */
+  const chooseFolder = useCallback(async () => {
+    if (startingRef.current || recoveryBusyRef.current || takeRuns()) return;
+    try {
+      setFolder(await pickRecordingDirectory());
+    } catch (e) {
+      const name = (e as { name?: string })?.name;
+      // Dismissing the folder prompt is a normal outcome, not a failure.
+      if (name === 'AbortError') return;
+      if (name === 'NotAllowedError' || name === 'SecurityError') setFolder(null);
+      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+    }
+  }, [setFolder, takeRuns]);
 
   const sendPresence = useCallback(() => {
     signalRef.current?.send({
@@ -893,7 +943,7 @@ export function useRoom(slug: string) {
       }
       stream.getTracks().forEach((tk) => tk.stop());
     }
-    // A presented file's canvas/video, or the face camera coming back after the rear one.
+    // A presented file's canvas/video, or the front camera coming back after the rear one.
     const customStop = customStopRef.current;
     customStopRef.current = null;
     try {
@@ -1090,6 +1140,8 @@ export function useRoom(slug: string) {
       wavBackup.start();
     }
     recordingRef.current = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
+    // The local Backup may be the take's only copy until End & save.
+    setState((s) => ({ ...s, heldInTab: true }));
 
     try {
       // Chrome never negotiates a DataChannel created before this
@@ -1946,6 +1998,7 @@ export function useRoom(slug: string) {
       // nothing here reacts to a message that is not from the host.
       signal.on('recording-started', (m) => {
         if (m.from !== 'host') return;
+        clearTimeout(countdownExpiryRef.current);
         setState((s) => ({ ...s, peerRecording: true, countdownEndsAt: null }));
         if (roleRef.current !== 'guest' || asProducer) return;
         const id =
@@ -1983,6 +2036,13 @@ export function useRoom(slug: string) {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;
         const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : null;
+        clearTimeout(countdownExpiryRef.current);
+        if (endsAt !== null) {
+          countdownExpiryRef.current = setTimeout(
+            () => setState((s) => (s.countdownEndsAt === endsAt ? { ...s, countdownEndsAt: null } : s)),
+            seconds * 1000
+          );
+        }
         setState((s) => (s.peerRecording ? s : { ...s, countdownEndsAt: endsAt }));
       });
 
@@ -2243,14 +2303,23 @@ export function useRoom(slug: string) {
     },
     [sendPresence]
   );
+  const keepCamAfterShare = useCallback((camAfterShare: boolean | null) => {
+    camAfterShareRef.current = camAfterShare;
+    setState((s) => ({ ...s, camAfterShare }));
+  }, []);
   const setCam = useCallback(
     (on: boolean) => {
+      // The front camera is stopped and the others know it is off: the press takes effect when the share ends.
+      if (camAfterShareRef.current !== null) {
+        keepCamAfterShare(on);
+        return;
+      }
       switchableMediaRef.current?.setVideoEnabled(on);
       mediaRef.current?.setVideoEnabled(on);
       camOnRef.current = on;
       sendPresence();
     },
-    [sendPresence]
+    [sendPresence, keepCamAfterShare]
   );
 
   const switchCamera = useCallback(async (target: string) => {
@@ -2347,11 +2416,11 @@ export function useRoom(slug: string) {
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files. A warning for a take that has ended must not
-          // put a banner over the saved take or mark the take after it. Before
+          // put a notice over the saved take or mark the take after it. Before
           // the handles exist the take is still being resumed, and what it
           // reports then belongs on screen.
           if (handles && recordingRef.current !== handles) return;
-          // The banner is shared and the next problem replaces it, so a lost
+          // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
           const lost = lostCrashCopy(msg, journal);
@@ -2377,7 +2446,7 @@ export function useRoom(slug: string) {
       setToldPeers([...told]);
       pendingChannelsRef.current = [];
       resumeJournalRef.current = null;
-      dirRef.current = h.dir ?? dirRef.current;
+      setFolder(h.dir ?? dirRef.current);
       // Still the original take's start: the markers and every offset in the
       // report are measured from it, across both host files.
       hostStartRef.current = h.hostStartMs ?? Date.now();
@@ -2441,7 +2510,7 @@ export function useRoom(slug: string) {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
     }
-  }, []);
+  }, [setFolder]);
 
   /** Rebuild the interrupted take into a folder this browser can write to. */
   const saveRecordingFromCall = useCallback(async () => {
@@ -2514,6 +2583,8 @@ export function useRoom(slug: string) {
       summary: null,
       backupBlobUrl: null,
       wavBackupBlobUrl: null,
+      // The Backups go with the take; sync.json and the chapters stay in this tab until a take saves them.
+      heldInTab: !s.sidecarsSaved && Boolean(s.syncReportUrl || s.chaptersUrl),
       unprotectedRecording: false,
       resumeOffer: null,
       takeNotice: null,
@@ -2551,10 +2622,10 @@ export function useRoom(slug: string) {
       } catch {
         return; // the prompt was dismissed: the offers stay, and Save can be pressed again
       }
-      dirRef.current = dir;
+      setFolder(dir);
     }
     await intake.accept(dir, shown);
-  }, []);
+  }, [setFolder]);
 
   const declineBackups = useCallback(
     () => backupIntakeRef.current?.decline(backupShownRef.current.filter((t) => t.kind !== 'file')),
@@ -2641,7 +2712,7 @@ export function useRoom(slug: string) {
         peerId: p.peerId,
         name: p.name,
         // Only a guest sends the host a camera, and one whose browser said
-        // it cannot record is already named in its own warning line.
+        // it cannot record is already named in a notice of its own.
         expected:
           p.role === 'guest' && !p.companion && !p.notRecorded && capabilitiesRef.current[p.peerId]?.mp4 !== false,
       }))
@@ -2903,17 +2974,22 @@ export function useRoom(slug: string) {
         screenStreamRef.current = screen;
 
         if (isRearCamera) {
-          // Stopping the share must bring the face camera back (on a phone the rear
+          // Stopping the share must bring the front camera back (on a phone the rear
           // camera replaced it: one camera at a time), so hand that to stopScreenShare.
           const target = switchableMediaRef.current?.activeCamId || 'user';
-          const phone = isPhone();
-          const camWasOn = camOnRef.current;
-          if (phone) {
+          if (isPhone()) {
+            const camOn = camOnRef.current;
             setCam(false);
+            // After setCam: from here on it only keeps what it is given.
+            keepCamAfterShare(camOn);
             switchableMediaRef.current?.currentCameraTrack?.stop?.();
           }
           customStop = () => {
-            if (phone) setCam(camWasOn);
+            const camOn = camAfterShareRef.current;
+            if (camOn !== null) {
+              keepCamAfterShare(null);
+              setCam(camOn);
+            }
             void switchCamera(target).catch(() => {});
           };
         }
@@ -2965,7 +3041,7 @@ export function useRoom(slug: string) {
       }
       return null;
     },
-    [sendPresence, stopScreenShare, switchCamera, setCam]
+    [sendPresence, stopScreenShare, switchCamera, setCam, keepCamAfterShare]
   );
 
   const startRecording = useCallback(async () => {
@@ -3000,6 +3076,7 @@ export function useRoom(slug: string) {
       markersRef.current = [];
       relayedMarkersCountRef.current = 0;
       setState((s) => ({ ...s, markers: [] }));
+      const lastTake = takeRef.current;
       takeRef.current += 1;
       // Nobody is proven told for this take until its recording channel arrives.
       setToldPeers([]);
@@ -3007,8 +3084,7 @@ export function useRoom(slug: string) {
       // Record runs either way and the folder recording is untouched.
       let journal = false;
       try {
-        // The folder prompt that follows needs the click to be recent, and Record must never
-        // hang on a storage question: no answer within a second is no promise.
+        // Record must never hang on a storage question: no answer within a second is no promise.
         const estimate = await Promise.race([
           navigator.storage?.estimate?.(),
           new Promise<undefined>((resolve) => setTimeout(resolve, 1000)),
@@ -3040,16 +3116,20 @@ export function useRoom(slug: string) {
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files; a warning for a take that has ended must
-          // not put a banner over the saved take or mark the one after it.
+          // not put a notice over the saved take or mark the one after it.
           if (handles && recordingRef.current !== handles) return;
-          // The banner is shared and the next problem replaces it, so a lost
+          // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
           const lost = lostCrashCopy(msg, handles?.journal);
           setState((s) => ({ ...s, recordingError: msg, ...(lost ? { unprotectedRecording: true } : {}) }));
         },
+      }).catch((e: unknown) => {
+        // No take ran, so the next one is not a second take.
+        takeRef.current = lastTake;
+        throw e;
       });
-      dirRef.current = recordingRef.current?.dir ?? dirRef.current;
+      setFolder(recordingRef.current?.dir ?? dirRef.current);
       hostStartRef.current = recordingRef.current?.hostStartMs ?? Date.now();
     }
     // Already presenting when Record was pressed: start the screen file too,
@@ -3084,25 +3164,19 @@ export function useRoom(slug: string) {
     }));
     } catch (e) {
       const name = (e as { name?: string })?.name;
-      // Cancelling the folder picker is a normal outcome, not a failure.
+      // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
       if (name === 'AbortError') return;
-      // A folder the browser will not let this page write to is not kept, so
-      // the next Record asks for one, as the message says.
-      if (name === 'NotAllowedError' || name === 'SecurityError') dirRef.current = null;
+      if (name && LOST_FOLDER.includes(name)) setFolder(null);
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
     }
-  }, [beginGuestRecording, slug]);
+  }, [beginGuestRecording, setFolder, slug]);
 
-  /**
-   * The Record click. The folder is chosen first, while the click is recent;
-   * then the seconds are counted down; only then does the take start.
-   */
+  /** The Record click. With no folder it does nothing, so nobody sits through a count while the host looks for one. */
   const recordWithCountdown = useCallback(async () => {
-    if (startingRef.current) return;
+    if (startingRef.current || !dirRef.current || takeRuns()) return;
     startingRef.current = true;
     const held = recordingRef.current;
     try {
-      if (!dirRef.current) dirRef.current = await pickRecordingDirectory();
       const ms = RECORD_COUNTDOWN_S * 1000;
       const endsAt = Date.now() + ms;
       setState((s) => ({ ...s, countdownEndsAt: endsAt }));
@@ -3116,13 +3190,11 @@ export function useRoom(slug: string) {
       if (recordingRef.current !== held) return;
       await startRecording();
     } catch (e) {
-      // Dismissing the folder prompt is a normal outcome, not a failure.
-      if ((e as { name?: string })?.name === 'AbortError') return;
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
     } finally {
       startingRef.current = false;
     }
-  }, [startRecording]);
+  }, [startRecording, takeRuns]);
 
   const endRecording = useCallback(
     async (opts?: { from?: 'recording-stop' | 'leave'; internal?: boolean } | boolean) => {
@@ -3190,6 +3262,10 @@ export function useRoom(slug: string) {
               // Send to host in the lobby does the same by hand.
             }
           }
+          const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+          // Whole in OPFS, not only started there: a disk that filled part way keeps the first chunks, and the complete copy is this tab's.
+          const heldInTab =
+            !drained && ((!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk));
           setState((s) => ({
             ...s,
             // A removed tab has no call to go back to. Its take is saved, so
@@ -3201,7 +3277,8 @@ export function useRoom(slug: string) {
               : {}),
             drained,
             backupQueued,
-            backupInMemory: !!backup && !h.backup?.wroteToDisk,
+            backupInMemory,
+            heldInTab,
             backupBlobUrl,
             wavBackupBlobUrl,
           }));
@@ -3337,6 +3414,10 @@ export function useRoom(slug: string) {
 
           await patchPromise;
           recordingRef.current = null;
+          // Read now: the updater runs later, and takeTroubleRef may have moved by then.
+          const heldInTab =
+            !sidecarsSaved ||
+            ((takeTroubleRef.current || hostFileEmpty) && Boolean(backupBlobUrl || wavBackupBlobUrl));
           setState((s) => ({
             ...s,
             phase: 'done',
@@ -3350,6 +3431,7 @@ export function useRoom(slug: string) {
             syncReportUrl,
             chaptersUrl,
             sidecarsSaved,
+            heldInTab,
             summary: report.data,
             takes: [
               ...s.takes,
@@ -3380,15 +3462,19 @@ export function useRoom(slug: string) {
         backupUrlRef.current = backupBlobUrl;
         wavBackupUrlRef.current = wavBackupBlobUrl;
         const reason = e instanceof Error ? e.message : String(e);
+        const backupInMemory = !!backup && !h.backup?.wroteToDisk;
+        const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
+        const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
         setState((s) => ({
           ...s,
           phase: 'done',
           finalizingGuests: [],
           backupBlobUrl,
           wavBackupBlobUrl,
+          // A host keeps what an earlier take left only in this tab: its sync.json is still there.
           ...(guest
-            ? { drained: false, backupQueued: false, backupInMemory: !!backup && !h.backup?.wroteToDisk }
-            : {}),
+            ? { drained: false, backupQueued: false, backupInMemory, heldInTab: guestHeld }
+            : { heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`
             : `Saving didn’t finish (${reason}). Some files in your recording folder may be incomplete.`,
@@ -3496,6 +3582,7 @@ export function useRoom(slug: string) {
   useEffect(() => {
     return () => {
       if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
+      clearTimeout(countdownExpiryRef.current);
       // Same reason as pagehide: never unmount holding an open writer.
       for (const b of backupSendsRef.current) b.cancel();
       void backupIntakeRef.current?.close();
@@ -3542,6 +3629,7 @@ export function useRoom(slug: string) {
     admitPeer,
     toggleScreenShare,
     startRecording,
+    chooseFolder,
     recordWithCountdown,
     resumeRecording,
     saveRecordingFromCall,
