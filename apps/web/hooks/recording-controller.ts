@@ -2136,6 +2136,14 @@ export async function startScreenRecording(
     const channel = peer.createRecordingScreenChannel(key);
     h.screenKey = key;
     h.screenChannel = channel;
+    const letGo = () => {
+      try { channel.close(); } catch { /* already gone */ }
+      // Another share can have started during a wait here: the fields are its own then.
+      if (h.screenChannel !== channel) return;
+      h.screenChannel = undefined;
+      h.screenKey = undefined;
+      rollback();
+    };
     // Bounded. Unbounded, a channel whose SCTP negotiation stalled never
     // settled — and this is awaited from beginGuestRecording, so the guest sat
     // in the call with no recording, no phase change and no error: the catch
@@ -2159,10 +2167,7 @@ export async function startScreenRecording(
       onError?.(new Error('The screen-recording channel did not open; the screen is not being recorded.'));
     }
     if (!opened || h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
-      try { channel.close(); } catch { /* already gone */ }
-      h.screenChannel = undefined;
-      h.screenKey = undefined;
-      rollback();
+      letGo();
       return;
     }
     const sender = new ChunkSender({
@@ -2198,12 +2203,9 @@ export async function startScreenRecording(
         });
       }
     } catch (e) {
-      try { channel.close(); } catch { /* already gone */ }
-      await screenBackup.stop();
-      h.screenChannel = undefined;
-      h.screenKey = undefined;
+      letGo();
       h.screenSender = undefined;
-      rollback();
+      await screenBackup.stop();
       onError?.(e);
     }
   }
@@ -2214,6 +2216,8 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
   const rec = h.screenRecorder;
   const sb = h.screenBackup;
   if (!rec && !sb) return;
+  // This stretch's own: another share can start, and fill the fields, during any wait below.
+  const { screenSender: sender, screenChannel: channel, screenWriter: writer } = h;
   h.screenRecorder = undefined;
   h.screenBackup = undefined;
   // Noted before anything is waited for: the take can end while this stretch is still being sent.
@@ -2223,24 +2227,23 @@ export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
   // here, not after the send. A failure is reported at the end.
   const backupStopped = sb?.stop();
   backupStopped?.catch(() => {});
-  if (h.screenSender && h.screenChannel?.readyState === 'open') {
-    const drained = await h.screenSender.drain();
-    const canFinalize = !h.screenSender.isAbandoned && !h.screenSender.hasQueuedChunks;
-    if (canFinalize) {
-      const sha256 = (await h.screenSender.digestHex()) ?? '';
-      finalizeChannel(h.screenChannel, h.recordingId, h.screenSender.lastAckedIdx ?? 0, sha256);
+  if (sender && channel?.readyState === 'open') {
+    const drained = await sender.drain();
+    if (!sender.isAbandoned && !sender.hasQueuedChunks) {
+      const sha256 = (await sender.digestHex()) ?? '';
+      finalizeChannel(channel, h.recordingId, sender.lastAckedIdx ?? 0, sha256);
       // The same proof as for the camera, and the host was told on a channel that is still there.
-      if (sb && drained && h.screenChannel?.readyState === 'open') h.screenUnsent?.delete(sb);
+      if (sb && drained && channel.readyState === 'open') h.screenUnsent?.delete(sb);
     }
   }
-  await h.screenWriter?.close();
-  h.screenWriter = undefined;
-  h.screenSender = undefined;
-  h.screenKey = undefined;
-  if (h.screenChannel) {
-    try { h.screenChannel.close(); } catch { /* already gone */ }
+  await writer?.close();
+  if (h.screenWriter === writer) h.screenWriter = undefined;
+  if (h.screenSender === sender) h.screenSender = undefined;
+  if (h.screenChannel === channel) {
     h.screenChannel = undefined;
+    h.screenKey = undefined;
   }
+  try { channel?.close(); } catch { /* already gone */ }
   await backupStopped;
   if (sb) {
     h.screenBackups = [...(h.screenBackups ?? []), sb];
