@@ -57,7 +57,6 @@ describe('telemetry is opt-in per build', () => {
     expect(posthogInit).toHaveBeenCalledOnce();
   });
 
-  // These addresses show "This page doesn’t exist", and can hold a room code typed in the wrong place.
   it.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij', '/R/abc-defg-hij/', '/r/', '/r//abc-defg-hij/'])(
     'starts neither SDK at %s',
     async (path) => {

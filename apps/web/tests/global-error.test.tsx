@@ -2,11 +2,7 @@ import { render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import GlobalError from '@/app/global-error';
 
-const { captureException, sentry } = vi.hoisted(() => {
-  const captureException = vi.fn();
-  return { captureException, sentry: () => ({ captureException }) };
-});
-vi.mock('@sentry/nextjs', sentry);
+const captureException = vi.fn();
 const unhandled = vi.fn();
 const error = new Error('render failed');
 
@@ -21,7 +17,7 @@ async function show(dsn: string) {
 
 beforeEach(() => {
   vi.resetModules();
-  vi.doMock('@sentry/nextjs', sentry);
+  vi.doMock('@sentry/nextjs', () => ({ captureException }));
   process.on('unhandledRejection', unhandled);
 });
 

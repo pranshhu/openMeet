@@ -65,7 +65,6 @@ if (isPage && posthogToken) {
     .catch(() => {});
 }
 
-// Next reads this export when the page starts, before Sentry has loaded.
 export function onRouterTransitionStart(href: string, navigationType: string): void {
   captureTransition?.(href, navigationType);
 }

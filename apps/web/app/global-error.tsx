@@ -1,7 +1,7 @@
 'use client';
 
 // A render error that nothing below caught. Reported when the build set a Sentry DSN and
-// instrumentation-client.ts started Sentry; without a DSN Sentry is not even loaded.
+// instrumentation-client.ts started Sentry.
 import NextError from 'next/error';
 import { useEffect } from 'react';
 
