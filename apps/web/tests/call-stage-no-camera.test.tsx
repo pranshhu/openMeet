@@ -110,7 +110,7 @@ describe('CallStage for a person who joined without a camera', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('shows their own initial where a picture would be', async () => {
+  it('shows their own initial where a picture would be', () => {
     render(<CallStage {...baseProps} localStream={localStream(false)} />);
     expect(screen.getByText('A')).toBeInTheDocument();
   });

@@ -103,13 +103,12 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
   const { screenSharing, screenShareSupported, onToggleScreen } = present;
   const slidesInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
-  // Focus goes to the Share key, not to its chevron: sharing disables the chevron, and a button that is disabled
-  // while it has focus drops the keyboard's place.
-  const leaveShareMenu = (from: Element) => {
-    from.closest('[data-picker-container]')?.querySelector('button')?.focus();
+  const shareBox = useRef<HTMLDivElement>(null);
+  // To the key, not its chevron: sharing disables the chevron, and a focused button that is disabled drops the keyboard's place.
+  const leaveShareMenu = () => {
+    shareBox.current?.querySelector('button')?.focus();
     present.menu.close();
   };
-  // The word on a key, which starts its name and its chevron's, and the fill both share.
   const micWord = micOn ? 'Mic' : 'Muted';
   const micFill: ControlVariant = !micOn ? 'off' : mic.menu.open ? 'open' : 'default';
   const camWord = camOn && !noCamera ? 'Camera' : 'Camera off';
@@ -118,11 +117,9 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
   const shareFill: ControlVariant = screenSharing ? 'active' : present.menu.open ? 'open' : 'default';
   return (
     <>
-      {/* A producer joins with no camera or mic, so these would only
-          show red and do nothing. */}
+      {/* A producer joins with no camera or mic, so these would do nothing. */}
       {!companion && role !== 'producer' && (
         <>
-          {/* Mic key + device picker */}
           <div data-picker-container className={SPLIT_KEY}>
             <ControlButton
               icon={micOn ? 'mic' : 'mic_off'}
@@ -183,7 +180,6 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
             </Menu>
           </div>
 
-          {/* Camera key + device picker */}
           <div data-picker-container className={SPLIT_KEY}>
             <ControlButton
               icon={camWord === 'Camera' ? 'videocam' : 'videocam_off'}
@@ -311,9 +307,8 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                     checked={mirror.on}
                     icon="flip"
                     onClick={() => mirror.onChange(!mirror.on)}
-                    // Drawn, not a Switch: a switch is not allowed inside a menu. The knob is a border, so forced
-                    // colours keep it.
-                    end={
+                    // Drawn, as a menu may not hold a switch. The knob is a border, so forced colours keep it.
+                    trailing={
                       <span
                         aria-hidden="true"
                         className={`relative h-6 w-11 shrink-0 rounded-full border-2 ${mirror.on ? 'border-fg bg-fg' : 'border-edge bg-hover'}`}
@@ -333,12 +328,6 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
           </div>
         </>
       )}
-      {/* Share key:
-          With getDisplayMedia the key shares the screen in one click and the
-          chevron beside it opens the menu.
-          Without it (phones) the key itself opens the menu, which offers
-          "Rear camera" as well.
-          Where neither is possible, disabled with explanation. */}
       {(() => {
         const canPresentFile =
           typeof window !== 'undefined' &&
@@ -347,6 +336,7 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
         const fileArrow = screenShareSupported && canPresentFile;
         return (
           <div
+            ref={shareBox}
             data-picker-container
             // On a phone the menu is centred on the bar: centred on this key it would leave a 360 px screen.
             className={`${fileArrow ? SPLIT_KEY : 'relative inline-flex items-center'} max-sm:static`}
@@ -393,8 +383,8 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
               {screenShareSupported && (
                 <MenuRow
                   icon="screen_share"
-                  onClick={(row) => {
-                    leaveShareMenu(row);
+                  onClick={() => {
+                    leaveShareMenu();
                     onToggleScreen();
                   }}
                 >
@@ -410,8 +400,8 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
               {!screenShareSupported && (
                 <MenuRow
                   icon="videocam"
-                  onClick={(row) => {
-                    leaveShareMenu(row);
+                  onClick={() => {
+                    leaveShareMenu();
                     onToggleScreen('rear-camera');
                   }}
                 >
@@ -427,7 +417,7 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []);
                   if (files.length === 0) return;
-                  leaveShareMenu(e.target);
+                  leaveShareMenu();
                   setDeviceError(null);
                   void Promise.resolve(onToggleScreen(files)).then((reason) => {
                     if (typeof reason === 'string') setDeviceError(reason);
@@ -442,7 +432,7 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
-                  leaveShareMenu(e.target);
+                  leaveShareMenu();
                   onToggleScreen(file);
                 }}
               />

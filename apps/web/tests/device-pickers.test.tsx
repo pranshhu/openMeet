@@ -473,7 +473,6 @@ describe('CallStage speaker picker', () => {
     const silent = videos.filter((v) => v.muted);
     expect(silent.length).toBeGreaterThan(0);
     expect(silent.map((v) => v.sinkId)).toEqual(silent.map(() => undefined));
-    // The menu stays open, so the next one can be tried.
     expect(rows(group)).toEqual([
       ['System default', 'false'],
       ['Speakers', 'false'],

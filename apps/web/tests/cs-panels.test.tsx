@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
 import { baseProps, doneProps, bobPeer, patPeer, fromPat } from './helpers/call-stage';
@@ -132,7 +132,9 @@ describe('CallStage after a take', () => {
         }}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'People, 1 waiting to join' }));
+    const people = screen.getByRole('button', { name: 'People, 1 waiting to join' });
+    expect(within(people).getByTestId('badge')).toHaveTextContent('1');
+    fireEvent.click(people);
     fireEvent.click(screen.getByRole('button', { name: 'Close people' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'People, 1 waiting to join' })).toHaveFocus());
     expect(await axe(container)).toHaveNoViolations();

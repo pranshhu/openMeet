@@ -51,7 +51,6 @@ export interface StageFeedsInput {
   camOn: boolean;
   rearCameraEndsFace: boolean;
   currentFacingMode: string | undefined;
-  /** This person wants their own picture mirrored. */
   mirror: boolean;
   handRaised: boolean;
   reactions: ShownReactions | undefined;

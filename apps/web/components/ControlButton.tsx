@@ -22,25 +22,16 @@ export type ControlButtonProps = {
   describedBy?: string | undefined;
   /** True is a dot in the corner, a number above 0 a count. Put the count in `label` too. */
   badge?: boolean | number | undefined;
-  /** The key opens a menu. */
   popup?: { open: boolean } | undefined;
 };
 
 const FILL: Record<ControlVariant, string> = {
-  default: 'bg-control text-fg',
-  record: 'bg-control text-fg',
-  leave: 'bg-control text-fg',
-  open: 'bg-hover text-fg',
-  off: 'bg-hover text-fg',
-  active: 'bg-fg text-bg',
-};
-const HOVER: Record<ControlVariant, string> = {
-  default: 'hover:bg-hover',
-  record: 'hover:bg-hover',
-  leave: 'hover:bg-hover',
-  open: 'hover:bg-hover/80',
-  off: 'hover:bg-hover/80',
-  active: 'hover:bg-fg/90',
+  default: 'bg-control text-fg hover:not-disabled:not-aria-disabled:bg-hover',
+  record: 'bg-control text-fg hover:not-disabled:not-aria-disabled:bg-hover',
+  leave: 'bg-control text-fg hover:not-disabled:not-aria-disabled:bg-hover',
+  open: 'bg-hover text-fg hover:not-disabled:not-aria-disabled:bg-hover/80',
+  off: 'bg-hover text-fg hover:not-disabled:not-aria-disabled:bg-hover/80',
+  active: 'bg-fg text-bg hover:not-disabled:not-aria-disabled:bg-fg/90',
 };
 
 /** A key of the call's control bar: a circle below sm or without a word, else the icon over its word. */
@@ -63,7 +54,6 @@ export function ControlButton({
   // 44 px wide below 384 px: a take on a 360 px phone has nine buttons and
   // Leave, which fit two rows only at that width.
   const shape = `h-12 w-11 rounded-full min-[384px]:w-12 ${text ? 'sm:h-16 sm:w-auto sm:min-w-18 sm:flex-col sm:gap-1 sm:rounded-lg sm:px-1' : ''}`;
-  // Only their icon is red, so Record and Leave never read as twins of a filled button.
   const redIcon = !disabled && (variant === 'record' || variant === 'leave');
   const quietWord = !disabled && variant !== 'off' && variant !== 'active';
 
@@ -81,7 +71,7 @@ export function ControlButton({
       aria-haspopup={popup && 'menu'}
       aria-expanded={popup?.open}
       title={named ? `${label} (${named})` : label}
-      className={`relative inline-flex shrink-0 items-center justify-center transition-colors duration-150 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 ${shape} ${FILL[variant]}${disabled ? '' : ` ${HOVER[variant]}`}`}
+      className={`relative inline-flex shrink-0 items-center justify-center transition-colors duration-150 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 ${shape} ${FILL[variant]}`}
     >
       <Icon name={icon} size={24} className={redIcon ? 'text-rec' : ''} />
       {text && (
@@ -112,7 +102,6 @@ export function ControlButton({
 export const SPLIT_KEY =
   'relative inline-flex items-center rounded-full bg-control sm:gap-px sm:rounded-none sm:bg-transparent sm:[&>button:first-child]:rounded-r-none';
 
-/** The second half of a split key: it opens the key's menu. */
 export function KeyChevron({
   ref,
   label,
@@ -124,7 +113,6 @@ export function KeyChevron({
   ref?: RefObject<HTMLButtonElement | null> | undefined;
   label: string;
   open: boolean;
-  /** The fill of the key it belongs to. */
   variant?: ControlVariant | undefined;
   disabled?: boolean | undefined;
   onClick: () => void;
@@ -139,7 +127,7 @@ export function KeyChevron({
       title={label}
       aria-haspopup="menu"
       aria-expanded={open}
-      className={`inline-flex h-12 w-11 shrink-0 items-center justify-center rounded-r-full transition-colors duration-150 focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-fg-3 sm:h-16 sm:w-6 sm:rounded-r-lg ${FILL[variant]} ${disabled ? '' : HOVER[variant]}`}
+      className={`inline-flex h-12 w-11 shrink-0 items-center justify-center rounded-r-full transition-colors duration-150 focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-fg-3 sm:h-16 sm:w-6 sm:rounded-r-lg ${FILL[variant]}`}
     >
       <Icon name={open ? 'expand_less' : 'expand_more'} size={20} className={disabled || variant === 'active' ? '' : 'text-fg-2'} />
     </button>

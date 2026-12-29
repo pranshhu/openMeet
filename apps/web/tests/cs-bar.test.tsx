@@ -66,7 +66,7 @@ describe('CallStage recording-capability labels', () => {
     const onToggleScreen = vi.fn();
     render(<CallStage {...baseProps} screenShareSupported={false} onToggleScreen={onToggleScreen} />);
 
-    // Present button is enabled (not disabled with phones can't present message),
+    // The Share key is enabled (not disabled with phones can't present message),
     // and says what a phone can actually present.
     const presentBtn = screen.getByRole('button', { name: /^Share/ });
     expect(presentBtn).not.toHaveAttribute('aria-disabled');
@@ -163,8 +163,6 @@ describe('CallStage recording-capability labels', () => {
     expect(screen.queryByRole('button', { name: /^(Share|Stop) options$/ })).toBeNull();
   });
 
-  // The arrow is a 44 px half of one pill on a phone, and attached to its key, 24 px wide, from sm. Its menu sits
-  // above the control, centred on it. Without screen sharing the key itself opens the menu.
   it('draws the present arrow attached to its key with its menu above the control', () => {
     const { rerender } = render(<CallStage {...baseProps} />);
     const arrow = screen.getByRole('button', { name: 'Share options' });
@@ -854,7 +852,7 @@ describe('CallStage: test your mic', () => {
       getVideoTracks: () => [],
     }) as unknown as MediaStream,
   };
-  // Everything that ends with this mic, or somebody else's in the room, in a recording.
+  // Every state in which somebody's mic is, or is about to be, recorded.
   const recorded = [
     ['your own Take', { phase: 'recording' as const }],
     ['a Take being saved', { phase: 'finalizing' as const }],
@@ -920,8 +918,24 @@ describe('CallStage: test your mic', () => {
     rerender(<CallStage {...guest} {...during} />);
     expect(signal.aborted).toBe(true);
     expect(dialog()).toBeNull();
-    // It does not come back by itself.
     rerender(<CallStage {...guest} />);
     expect(dialog()).toBeNull();
+  });
+
+  it('stops a clip that is playing as soon as a count begins, and drops it', async () => {
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:mic-test');
+    URL.revokeObjectURL = vi.fn();
+    vi.mocked(recordMicSample).mockResolvedValueOnce(new Blob(['sound']));
+    const { container, rerender } = render(<CallStage {...guest} />);
+    fireEvent.click(chevron());
+    fireEvent.click(row());
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test your mic' }));
+    expect(await screen.findByLabelText('Your microphone test')).toHaveAttribute('src', 'blob:mic-test');
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+
+    rerender(<CallStage {...guest} countdownEndsAt={Date.now() + 3000} />);
+    expect(dialog()).toBeNull();
+    expect(container.querySelector('audio')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mic-test');
   });
 });

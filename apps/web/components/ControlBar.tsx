@@ -98,8 +98,7 @@ export function ControlBar({
       {/* Below 384 px the gaps, the side padding and the buttons give up a few
           pixels: with a take running a recorded guest has nine buttons and
           Leave, and at 360 px they fill two rows only at this spacing. At the
-          wider one Leave drops to a third row. From sm the keys wrap in a box
-          of their own, so Leave keeps the far right and is never drawn over. */}
+          wider one Leave drops to a third row. */}
       <div
         role="toolbar"
         aria-label="Call controls"
@@ -107,6 +106,7 @@ export function ControlBar({
         onKeyDown={strips.slides ? undefined : toolbarKeyDown}
         className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
       >
+        {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and is never drawn over. */}
         <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
           <DeviceKeys {...devices} />
           <PanelKeys {...panels} />

@@ -17,11 +17,10 @@ function triggerOf(container: Element | null | undefined) {
 }
 
 /**
- * A menu panel of the control bar. The caller keeps the trigger, the open state and the
- * `[data-picker-container]` around both. While open it closes on a click outside every
- * picker container, and on Escape or on Tab from an item, handing focus back to the trigger
- * first, because the item that had it is about to unmount. Choosing an item that closes it hands
- * focus back too, unless the item put focus somewhere itself.
+ * A menu panel of the control bar. The caller keeps the open state, the trigger (the
+ * `[aria-haspopup]` button) and the `[data-picker-container]` around both. While open it closes
+ * on a click outside every picker container, and on Escape or on Tab from an item. Those two keys
+ * hand focus back to the trigger, and so does an item that closes it without moving focus itself.
  */
 export function Menu({
   open,
@@ -53,7 +52,7 @@ export function Menu({
     chosen.current = false;
     const container = panel.current?.closest('[data-picker-container]');
     return () => {
-      // The chosen item is unmounted by now, which drops focus on the page.
+      // Unmounting the focused item drops focus on <body>.
       if (chosen.current && document.activeElement === document.body) triggerOf(container)?.focus();
     };
   }, [open]);
