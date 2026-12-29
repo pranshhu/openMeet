@@ -365,7 +365,7 @@ describe('CallStage device menus from the keyboard', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Home' });
     expect(document.activeElement).toBe(entry(/default microphone/i));
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(entry(/usb podcast mic/i));
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Test your mic' }));
     // A letter jumps, and is not the microphone's A.
     fireEvent.keyDown(document.activeElement!, { key: 'd' });
     expect(document.activeElement).toBe(entry(/default microphone/i));
