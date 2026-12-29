@@ -5,7 +5,12 @@ const { sentryInit, posthogInit } = vi.hoisted(() => ({ sentryInit: vi.fn(), pos
 vi.mock('@sentry/nextjs', () => ({ init: sentryInit, captureRouterTransitionStart: vi.fn() }));
 vi.mock('posthog-js', () => ({ default: { init: posthogInit } }));
 
-async function boot(env: Record<string, string>) {
+const KEYS = { NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1', NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' };
+
+const { origin, href } = window.location;
+
+async function boot(env: Record<string, string>, path = '/') {
+  window.history.replaceState(null, '', origin + path);
   vi.resetModules();
   vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
@@ -14,6 +19,7 @@ async function boot(env: Record<string, string>) {
 }
 
 afterEach(() => {
+  window.history.replaceState(null, '', href);
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -30,6 +36,22 @@ describe('telemetry is opt-in per build', () => {
     expect(sentryInit).toHaveBeenCalledOnce();
     expect(posthogInit).not.toHaveBeenCalled();
   });
+
+  it.each(['/', '/r/x/'])('starts both SDKs at %s', async (path) => {
+    await boot(KEYS, path);
+    expect(sentryInit).toHaveBeenCalledOnce();
+    expect(posthogInit).toHaveBeenCalledOnce();
+  });
+
+  // These addresses show "This page doesn’t exist", and can hold a room code typed in the wrong place.
+  it.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij', '/R/abc-defg-hij/', '/r/', '/r//abc-defg-hij/'])(
+    'starts neither SDK at %s',
+    async (path) => {
+      await boot(KEYS, path);
+      expect(sentryInit).not.toHaveBeenCalled();
+      expect(posthogInit).not.toHaveBeenCalled();
+    },
+  );
 
   it('starts PostHog without click capture or session replay', async () => {
     await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
@@ -144,6 +166,49 @@ describe('scrub', () => {
     expect(scrub({ category: 'navigation', data: { from: path, to: path } }).data).toEqual({ from: clean, to: clean });
     const pageview = { event: '$pageview', properties: { $current_url: `http://localhost:3000${path}`, $pathname: path } };
     expect(scrub(pageview).properties).toEqual({ $current_url: `http://localhost:3000${clean}`, $pathname: clean });
+  });
+
+  // The page after "This page doesn’t exist" sends that address once more, as the page the visitor came from.
+  describe.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij'])('the address %s on this site', (path) => {
+    const typed = origin + path;
+    const clean = `${origin}/[page]`;
+
+    it('becomes [page], also when it is scrubbed twice', () => {
+      expect(scrub(typed)).toBe(clean);
+      expect(scrub(scrub(typed))).toBe(clean);
+    });
+
+    it('becomes [page] inside a longer text', () => {
+      expect(scrub(`Failed at '${typed}', then "${typed}?name=Asha" (${typed}).`)).toBe(
+        `Failed at '${clean}', then "${clean}" (${clean}).`,
+      );
+      expect(scrub(`https://other.example/x,${typed}`)).toBe(`https://other.example/x,${clean}`);
+    });
+
+    it('becomes [page] inside an event', () => {
+      const event = { properties: { $referrer: typed }, request: { headers: { Referer: typed } } };
+      expect(scrub(event)).toEqual({ properties: { $referrer: clean }, request: { headers: { Referer: clean } } });
+    });
+  });
+
+  it.each(['/rabbit/x', "/'abc-defg-hij", '//abc-defg-hij'])('replaces all of the path in %s on this site', (path) => {
+    expect(scrub(origin + path)).toBe(`${origin}/[page]`);
+  });
+
+  it.each([
+    origin,
+    `${origin}/`,
+    `Blocked '${origin}/'.`,
+    `${origin}/r/[slug]/`,
+    `${origin}/rooms/[slug]`,
+    `${origin}/api/rooms/[slug]`,
+    `${origin}/ws/r/[slug]`,
+    `at x (${origin}/_next/static/chunks/app/r/%5Bslug%5D/page-1a2b.js:1:2)`,
+    'https://other.example/abc-defg-hij/',
+    `${origin}1/abc-defg-hij/`,
+    '/abc-defg-hij/',
+  ])('leaves %s as it is', (text) => {
+    expect(scrub(text)).toBe(text);
   });
 
   it('reaches strings nested anywhere in an event', () => {

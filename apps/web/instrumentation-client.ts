@@ -5,8 +5,12 @@ import * as Sentry from '@sentry/nextjs';
 import posthog from 'posthog-js';
 import { scrub } from '@/lib/telemetry';
 
+// Any other address shows "This page doesn’t exist" and can hold a room code typed in the wrong
+// place, so nothing starts there. Its links load the next page anew, which starts the tools itself.
+const isPage = /^\/(r\/[^/].*)?$/.test(window.location.pathname);
+
 const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
-if (sentryDsn) {
+if (isPage && sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
     tracesSampleRate: process.env.NODE_ENV === 'development' ? 1.0 : 0.1,
@@ -20,7 +24,7 @@ if (sentryDsn) {
 }
 
 const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
-if (posthogToken) {
+if (isPage && posthogToken) {
   posthog.init(posthogToken, {
     // Left unset, posthog-js uses its US host.
     ...(process.env.NEXT_PUBLIC_POSTHOG_HOST ? { api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST } : {}),

@@ -42,8 +42,12 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
 replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set;
-with neither, both stay idle. Every outgoing event passes through `scrub` in
-`lib/telemetry.ts`, which replaces room slugs, drops query strings, and blanks the
+with neither, both stay idle. Both start only on `/` and `/r/<slug>`: any other address shows
+"This page doesn’t exist", can hold a room code typed in the wrong place, and reports
+nothing. Every outgoing event passes through `scrub` in
+`lib/telemetry.ts`, which replaces room slugs, drops query strings, turns any other address
+on this site whose path does not start with `r`, `rooms`, `api`, `ws` or `_next` into
+`<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
 `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
 click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby
 and the home footer whenever either key is set. `withSentryConfig` in `next.config.ts`

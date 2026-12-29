@@ -445,7 +445,8 @@ Off by default: a build sends nothing to anyone unless you set a variable for it
 Both report on the web app only. Neither is given audio, video, chat or files, and
 recordings still go nowhere but the host's disk. Before anything leaves the browser the
 room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
-to join a room and carries no name from a view link. Sentry is told to keep no IP address
+to join a room and carries no name from a view link. A page address that does not exist
+reports nothing. Sentry is told to keep no IP address
 or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
 with click capture, heatmaps, session replay and feature flags off, keeps its anonymous

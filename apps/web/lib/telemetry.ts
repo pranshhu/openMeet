@@ -6,6 +6,9 @@ const QUERY = /(\/[^\s?#"']*)\?[^\s#"']*/g;
 // and repeated slashes still reach the 404 page with the slug in its address. Route segments
 // stacked in front (`/R/r/<slug>`) are swallowed, or the real route segment is taken for the slug.
 const ROOM = /\/+(r|rooms)(?:\/+(?:r|rooms)(?=\/))*\/+(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/gi;
+// The path after this site's origin when it is none of the site's own, such as a room code typed
+// without `/r/`. It ends at the last letter, digit or `/`, so punctuation around an address stays.
+const UNKNOWN_PAGE = /^(?!(?:r|rooms|api|ws|_next)(?:[/\s?#"]|$))[^\s?#"]*\w\]?\/?/;
 // Sentry describes a clicked or shifting element by these attributes, and here they can hold a
 // guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
 // `s`: a video tile's title is the name, a line break, then the name-tag title.
@@ -19,7 +22,14 @@ function isPlain(value: object): boolean {
 /** Scrubs every string value inside `value` in place and returns it. Object keys are left alone. */
 export function scrub<T>(value: T, seen = new WeakSet<object>()): T {
   if (typeof value === 'string') {
-    return value.replace(QUERY, '$1').replace(ROOM, (_, route: string) => `/${route.toLowerCase()}/[slug]`).replace(LABEL, '[$1]') as T;
+    const site = `${window.location.origin}/`;
+    return value
+      .replace(QUERY, '$1')
+      .replace(ROOM, (_, route: string) => `/${route.toLowerCase()}/[slug]`)
+      .split(site)
+      .map((rest, i) => (i ? rest.replace(UNKNOWN_PAGE, '[page]') : rest))
+      .join(site)
+      .replace(LABEL, '[$1]') as T;
   }
   // An SDK event can hold class instances that point back at themselves; only data is walked.
   if (value && typeof value === 'object' && isPlain(value) && !seen.has(value)) {
