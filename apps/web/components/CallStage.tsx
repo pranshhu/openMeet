@@ -19,6 +19,7 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
+import { useConfirm } from './ui/Dialog';
 import { RecordingCountdown, RecordingNotice } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { BackupNotice } from './BackupNotice';
@@ -73,6 +74,8 @@ export function CallStage({
   backupInMemory = false,
   onToggleMic,
   onToggleCam,
+  folderName,
+  onChooseFolder,
   onRecord,
   onEnd,
   onLeave,
@@ -195,6 +198,9 @@ export function CallStage({
   recordUnavailableReason: string | null;
   onToggleMic: (on: boolean) => void;
   onToggleCam: (on: boolean) => void;
+  /** Host: the folder the takes are saved in. Null makes Record ask for one first; undefined asks nothing. */
+  folderName?: string | null | undefined;
+  onChooseFolder?: (() => Promise<void>) | undefined;
   onRecord: () => void;
   onEnd: () => void;
   onLeave: () => void;
@@ -674,18 +680,41 @@ export function CallStage({
     role,
   });
 
-  // "Record another take" has to record. newTake only resets the refs, and
-  // startRecording reads refs and reuses the folder, so both run inside the one
-  // click: no second folder prompt, and the user activation still holds.
+  // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
-  const handleRecord = () => {
-    setRecordMenuOpen(false);
-    requestProblemNotifications();
-    onRecord();
+  const { confirm, dialog } = useConfirm();
+  // One press of Record at a time: the dialog hands the focus back to Record before the picker is up.
+  const askingRef = useRef(false);
+  const handleRecord = async () => {
+    if (askingRef.current) return;
+    askingRef.current = true;
+    try {
+      setRecordMenuOpen(false);
+      requestProblemNotifications();
+      if (folderName === null && onChooseFolder) {
+        const choose = await confirm({
+          title: 'Choose where to save this recording',
+          body: (
+            <>
+              <p>Pick a folder on this computer. openMeet uploads nothing.</p>
+              <p className="mt-6">
+                Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
+              </p>
+            </>
+          ),
+          confirmLabel: 'Choose folder',
+        });
+        if (!choose) return;
+        await onChooseFolder();
+      }
+      onRecord();
+    } finally {
+      askingRef.current = false;
+    }
   };
   const recordNextTake = () => {
     onNewTake();
-    handleRecord();
+    void handleRecord();
   };
 
   // Pause is End & save by another name: the take is closed and saved, every
@@ -1306,6 +1335,7 @@ export function CallStage({
           </aside>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

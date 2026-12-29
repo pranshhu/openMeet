@@ -1035,6 +1035,36 @@ describe('countdown', () => {
     }
   });
 
+  it('asks for the folder first when the hook holds none, then counts down', async () => {
+    Object.assign(state, inCall, {
+      role: 'host',
+      remoteStream: new EventTarget() as MediaStream,
+      remotePeers: [{ peerId: 'p-carol', name: 'Carol', stream: null, role: 'guest' }],
+      folderName: null,
+    });
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', () => {});
+    const recordWithCountdown = vi.fn();
+    const chooseFolder = vi.fn(async () => {});
+    Object.assign(hook, { recordWithCountdown, chooseFolder });
+    try {
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Choose where to save this recording' });
+      expect(await axe(container)).toHaveNoViolations();
+      expect(recordWithCountdown).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Choose folder' }));
+      });
+      expect(chooseFolder).toHaveBeenCalledTimes(1);
+      expect(recordWithCountdown).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(globalThis, 'MediaRecorder');
+      Reflect.deleteProperty(globalThis, 'showDirectoryPicker');
+    }
+  });
+
   it('shows the call the count the hook reports', () => {
     Object.assign(state, inCall, { role: 'guest', countdownEndsAt: Date.now() + 3000 });
     render(<RoomView slug="abc-defg-hij" />);
