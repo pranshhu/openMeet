@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
 import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
+import { notice } from './helpers/notices';
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -56,6 +57,84 @@ describe('CallStage: a message typed and not sent', () => {
     fireEvent.click(screen.getByLabelText('Chat'));
     fireEvent.click(screen.getByLabelText('Chat'));
     expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+});
+
+describe('CallStage: chat on a phone', () => {
+  /** A window that is narrow or wide, and says when that changes. */
+  function windowThatIs(narrow: boolean) {
+    const query = Object.assign(new EventTarget(), { matches: narrow });
+    vi.stubGlobal('matchMedia', (q: string) => (q === '(max-width: 639px)' ? query : { matches: false }));
+    return (next: boolean) =>
+      act(() => {
+        query.matches = next;
+        query.dispatchEvent(new Event('change'));
+      });
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  const sheet = () => screen.getByRole('dialog', { name: 'Chat' });
+
+  it('is one sheet beside the status bar, and closing it returns focus to the Chat button', async () => {
+    windowThatIs(true);
+    const { container } = render(<CallStage {...baseProps} role="guest" roomRecording />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(sheet()).toHaveFocus();
+    expect(screen.getAllByLabelText('Message')).toHaveLength(1);
+    expect(sheet()).toContainElement(screen.getByLabelText('Message'));
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+    // The box the sheet is placed in, so the badge stays in view above it.
+    expect(sheet().parentElement!.closest('.relative')).not.toContainElement(screen.getByTestId('status-bar'));
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Chat')).toHaveFocus());
+  });
+
+  it('draws the recording notice at the top and over the sheet', () => {
+    windowThatIs(true);
+    render(<CallStage {...baseProps} role="guest" roomRecording />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    const layer = (el: HTMLElement) => Number(/(?:^|\s)z-(\d+)/.exec(el.className)?.[1]);
+    expect(notice('toast')).toHaveTextContent(/^Recording started\./);
+    expect(layer(notice('toast'))).toBeGreaterThan(layer(sheet()));
+    // The gap that pushes the notices down to the bar is gone.
+    expect(screen.getByTestId('notice-tray').firstElementChild).toHaveClass('hidden');
+  });
+
+  it('says that chat is saved, but not to a person set as not recorded', () => {
+    windowThatIs(true);
+    const hint = 'Chat is saved with the recording while a take runs.';
+    const { rerender } = render(<CallStage {...baseProps} role="guest" />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(within(sheet()).getByText(hint)).toBeInTheDocument();
+    rerender(<CallStage {...baseProps} role="guest" notRecorded />);
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it('keeps a message typed and not sent when the sheet closes and when the phone is turned', () => {
+    const turn = windowThatIs(true);
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(within(sheet()).getByLabelText('Message')).toHaveValue('hello');
+
+    turn(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(screen.getByTestId('chat-column')).getByLabelText('Message')).toHaveValue('hello');
+    turn(true);
+    expect(within(sheet()).getByLabelText('Message')).toHaveValue('hello');
+  });
+
+  it('stays the column where the browser cannot say that the width changed', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByTestId('chat-column')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

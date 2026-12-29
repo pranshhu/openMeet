@@ -708,8 +708,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (role fallback). While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
-  mobile chat is a
-  full sheet with the control bar hidden while open. The bar's wrapper (`relative z-35`) is a
+  and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
+  `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
+  `matchMedia` change events) puts it in the column beside the stage or, as `variant="sheet"`, in
+  `components/ui/Sheet.tsx`. The sheet is a `dialog` that is not modal, takes the focus itself so
+  that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
+  over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
+  `visualViewport`; the sheet sits that far above the bottom, so the message box is above the
+  keyboard. Where there is little room, **To** and the message box stay and the rest scrolls. The
+  sheet says "Chat is saved with the recording while a take runs." only while **To** is on Everyone,
+  and not to a person the host set as not recorded: `chat_<id>.txt` leaves out private lines and
+  that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
   an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
   recording-start line (`z-50`). A key's accessible name starts with the word on it, and the word
@@ -753,7 +762,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
   control bar, or at the top on a phone while chat or the summary covers that bar.
-  There it starts them under that sheet's header, so its close button stays in reach. The tray has
+  There it starts them under the summary's header, so its close button stays in reach. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).

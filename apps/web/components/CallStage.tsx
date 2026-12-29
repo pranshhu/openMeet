@@ -25,6 +25,8 @@ import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { StatusBar } from './StatusBar';
+import { Sheet } from './ui/Sheet';
+import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
@@ -505,7 +507,7 @@ export function CallStage({
   // is switched here: that is a press on an item of the list.
   function chooseDevice(device: 'microphone' | 'camera') {
     onDismissHelpAsk?.();
-    // The control bar is hidden while chat covers the screen.
+    // On a phone the control bar is hidden while chat is open.
     if (chatOpen) openChat(false);
     setMicMenuOpen(device === 'microphone');
     setCamMenuOpen(device === 'camera');
@@ -774,6 +776,24 @@ export function CallStage({
       ? `Saving — getting the last few seconds from ${finalizingGuests.join(', ')}. Keep this tab open.`
       : 'Saving your files. Keep this tab open.';
 
+  const narrow = useNarrow();
+  const chatPanel = (
+    <ChatPanel
+      variant={narrow ? 'sheet' : 'panel'}
+      messages={messages}
+      recipients={chatRecipients}
+      to={chatTo}
+      onTo={setChatTo}
+      numbers={chatNumbers}
+      draft={chatDraft}
+      onDraft={setChatDraft}
+      onSend={onSendChat}
+      onClose={closeChat}
+      onSendFile={onSendFile}
+      notRecorded={!!notRecorded}
+    />
+  );
+
   const popupEl = popup ? (
     // z-30: above the phone summary sheet, which hides the bar and its badge.
     <div className="absolute bottom-11 left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-14 sm:left-5 sm:max-w-sm">
@@ -893,9 +913,9 @@ export function CallStage({
 
       {/* Body: stage column (stage/summary, then the control bar) + optional
           chat. The bar lives in the stage column so it is centred under the
-          stage, not under the chat column beside it. `relative` here is what
-          the mobile chat sheet fills, so it never covers the status bar and its
-          Recording pill. */}
+          stage, not under the chat column beside it. `relative` here is the box
+          a phone's chat sheet and its summary are placed in, so neither ever
+          covers the status bar and its Recording pill. */}
       <div className="relative flex min-h-0 flex-1">
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <main data-testid="stage-main" className="relative min-h-0 flex-1">
@@ -1164,30 +1184,23 @@ export function CallStage({
           />
         </div>
 
-        {/* Chat: full sheet on mobile (covers the stage, not the status bar),
-            a card beside the stage on desktop, top level with the stage tile
-            and bottom level with the control bar. On mobile the control bar
-            hides while chat is open (above), so the chat input and the bar
-            never collide. */}
-        {chatOpen && (
-          <div
-            data-testid="chat-column"
-            className="absolute inset-0 z-20 sm:static sm:z-0 sm:w-80 sm:shrink-0 sm:pb-5 sm:pr-2 sm:pt-2"
-          >
-            <ChatPanel
-              messages={messages}
-              recipients={chatRecipients}
-              to={chatTo}
-              onTo={setChatTo}
-              numbers={chatNumbers}
-              draft={chatDraft}
-              onDraft={setChatDraft}
-              onSend={onSendChat}
-              onClose={closeChat}
-              onSendFile={onSendFile}
-            />
-          </div>
-        )}
+        {/* Chat: a sheet over the lower half of a phone, a card beside the
+            stage on desktop, top level with the stage tile and bottom level
+            with the control bar. On a phone the control bar hides while chat
+            is open (above), so the chat input and the bar never collide. */}
+        {chatOpen &&
+          (narrow ? (
+            <Sheet title="Chat" onClose={closeChat}>
+              {chatPanel}
+            </Sheet>
+          ) : (
+            <div
+              data-testid="chat-column"
+              className="absolute inset-0 z-20 sm:static sm:z-0 sm:w-80 sm:shrink-0 sm:pb-5 sm:pr-2 sm:pt-2"
+            >
+              {chatPanel}
+            </div>
+          ))}
 
         {/* The summary sits where chat does, as the same card: a sheet over the
             stage on a phone, a column beside it on desktop. */}

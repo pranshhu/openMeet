@@ -5,7 +5,7 @@ export function NoticeTray({
   covered,
   children,
 }: {
-  /** On a phone chat or the summary is a sheet over the bar: the notices start under its close button. */
+  /** On a phone chat or the summary hides the bar. The summary's close button is at the top, so the notices start under it. */
   covered: boolean;
   children: ReactNode;
 }): ReactNode {
