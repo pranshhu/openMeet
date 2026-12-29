@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { RemotePeer } from '@/hooks/useRoom';
+import { useCopy } from '@/hooks/use-copy';
 import { useSingleKeys } from '@/hooks/use-single-keys';
 import type { Reaction } from '@/lib/reactions';
 import { ControlButton } from '../ControlButton';
@@ -10,6 +11,8 @@ import type { MenuState } from '../ControlBar';
 import { ReactionMenu } from '../ReactionMenu';
 import { Menu } from '../ui/Menu';
 import { MENU_GROUP, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
+
+const OBS_WORDS = { copied: 'Link copied', failed: 'Couldn’t copy. Add ?view=stage to this page’s address.' };
 
 export interface MoreMenuProps {
   menu: MenuState;
@@ -47,6 +50,8 @@ export function MoreMenu({
 }: MoreMenuProps): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   const singleKeys = useSingleKeys();
+  // Said as well as shown: a row's note is not a live region.
+  const obs = useCopy({ say: OBS_WORDS });
   // A present-only device plays nobody and has no tile, so it has no use for any row.
   if (companion) return null;
   const isHost = role === 'host';
@@ -204,6 +209,16 @@ export function MoreMenu({
               {teleprompter}
               {volume}
             </>
+          )}
+          {isHost && (
+            <MenuRow
+              icon="cast"
+              note={obs.state === 'idle' ? 'Copy a link with no controls' : OBS_WORDS[obs.state]}
+              // Not location.href: a host's own address can hold the token that makes them the host.
+              onClick={() => void obs.copy(`${location.origin}${location.pathname}?view=stage`)}
+            >
+              Use in OBS
+            </MenuRow>
           )}
           <MenuRow
             icon="keyboard"

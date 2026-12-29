@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { recordMicSample } from '@/lib/mic-test';
 import type { PresentedSlides } from '@/lib/slides';
 import { baseProps, doneProps, moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 vi.mock('@/lib/mic-test', async (original) => ({
@@ -787,7 +789,7 @@ describe('CallStage: the More menu', () => {
         ['Pop out Sam', 'Float their picture in a window'],
         ['Stop incoming video', 'You still hear everyone'],
       ],
-      [null, ['Keyboard shortcuts']],
+      [null, ['Use in OBS', 'Copy a link with no controls'], ['Keyboard shortcuts']],
     ]);
     expect(within(moreRow('Keyboard shortcuts')).getByText('?')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -904,6 +906,60 @@ describe('CallStage: the More menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
     expect(menu()).toBeNull();
     expect(screen.getByRole('menu', { name: 'Microphone and speaker' })).toBeInTheDocument();
+  });
+
+  describe('Use in OBS', () => {
+    const FAILED = 'Couldn’t copy. Add ?view=stage to this page’s address.';
+    // Letters no real token or passcode has: they stand for what must not leave with the link.
+    const at = '/r/abc-defg-hij/?host=HOST-TOKEN-STANDIN&passcode=PASSCODE-STANDIN#token=HOST-TOKEN-STANDIN';
+    const clipboard = (writeText: (text: string) => Promise<void>) =>
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+    beforeEach(() => {
+      const before = location.pathname + location.search + location.hash;
+      history.replaceState(null, '', at);
+      return () => {
+        history.replaceState(null, '', before);
+        delete (navigator as { clipboard?: unknown }).clipboard;
+      };
+    });
+
+    it('copies the room’s address with the stage view alone, and says so with the menu still open', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      clipboard(writeText);
+      const { container } = render(
+        <>
+          <Announcer />
+          <CallStage {...host} />
+        </>
+      );
+      const said = spoken();
+      const row = moreRow('Use in OBS');
+      row.focus();
+      await act(async () => fireEvent.click(row));
+      expect(writeText.mock.calls).toEqual([[`${location.origin}/r/abc-defg-hij/?view=stage`]]);
+      expect(writeText.mock.calls[0]![0]).not.toMatch(/STANDIN|#/);
+      expect(menu()).toBeInTheDocument();
+      expect(moreRow('Use in OBS')).toHaveFocus();
+      expect(moreRow('Use in OBS')).toHaveAccessibleDescription('Link copied');
+      expect(said()).toEqual(['Link copied']);
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('says how to make the link by hand when the browser refuses the copy', async () => {
+      clipboard(() => Promise.reject(new Error('denied')));
+      render(
+        <>
+          <Announcer />
+          <CallStage {...host} />
+        </>
+      );
+      const said = spoken('assertive');
+      const row = moreRow('Use in OBS');
+      await act(async () => fireEvent.click(row));
+      expect(moreRow('Use in OBS')).toHaveAccessibleDescription(FAILED);
+      expect(said()).toEqual([FAILED]);
+    });
   });
 
   it('took its rows out of the camera menu', () => {
