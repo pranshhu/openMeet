@@ -68,7 +68,7 @@ function PillKey({
       aria-label={label}
       aria-keyshortcuts={shortcut}
       title={`${label} (${shortcut})`}
-      // From sm no wider than an ordinary key, until the keys' box has room for the drawn size on the rows it has.
+      // Compact from sm, until the keys' box has room for the drawn size on the rows it has.
       className={`${PILL} gap-1 whitespace-nowrap text-sm font-semibold sm:text-xs @[53rem]:gap-2 @[53rem]:text-base ${className}`}
     >
       <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
@@ -137,7 +137,7 @@ export function RecordKeys({
             label="Start recording"
             shortcut="Alt+R"
             disabled={locked || justSaved}
-            // On a 390 px phone 2 px more here push Leave to a third row.
+            // After a take, a 390 px phone has room for 2 px more here; 2.5 px push Leave to a third row.
             className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:pr-1.5 @[53rem]:px-4' : 'rounded-full px-3 sm:px-1.5 @[53rem]:px-4'}
             onClick={phase === 'done' ? recordNextTake : handleRecord}
           />

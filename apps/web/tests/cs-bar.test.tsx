@@ -208,6 +208,21 @@ describe('CallStage recording-capability labels', () => {
     ).not.toMatch(/rounded-full/);
   });
 
+  it('leaves a menu 7rem of height in a very low window, such as a laptop at 400% zoom', () => {
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Share options' }));
+    expect(screen.getByRole('menu', { name: 'Present options' })).toHaveClass(
+      'max-h-[min(28rem,60dvh,max(7rem,100dvh-11rem))]'
+    );
+  });
+
+  it('draws an open menu over Leave, also where the box of the keys stacks on its own', () => {
+    render(<CallStage {...baseProps} />);
+    const box = screen.getByRole('button', { name: 'Share options' }).closest('.sm\\:\\@container');
+    expect(box).toHaveClass('sm:z-1');
+    expect(box).not.toContainElement(screen.getByRole('button', { name: 'Leave call' }));
+  });
+
   it('closes the photo or video menu on Escape and hands focus back to its arrow', () => {
     render(<CallStage {...baseProps} />);
     const arrow = screen.getByRole('button', { name: 'Share options' });

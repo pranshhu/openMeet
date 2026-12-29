@@ -3,8 +3,9 @@
 import { Children, useId, type ReactNode } from 'react';
 import { Icon, type IconName } from '../Icon';
 
+// The 7rem are for a very low window (400% zoom), where 100dvh-11rem leaves nothing: there every menu shows as many rows as with 60dvh alone.
 export const MENU_PANEL =
-  'absolute bottom-full z-30 mb-2 max-h-[min(28rem,60dvh,100dvh-11rem)] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-float p-2 text-fg shadow-elev [scrollbar-width:thin]';
+  'absolute bottom-full z-30 mb-2 max-h-[min(28rem,60dvh,max(7rem,100dvh-11rem))] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-float p-2 text-fg shadow-elev [scrollbar-width:thin]';
 
 export const MENU_GROUP = 'not-first:mt-2 not-first:border-t not-first:border-hairline not-first:pt-2';
 
