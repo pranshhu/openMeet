@@ -1971,6 +1971,49 @@ describe('a take resumed from its journal', () => {
     ]);
   });
 
+  it('marks a guest whose channel came back during the save, once the file was already closing', async () => {
+    const j = resumeJournal([r1Note], r1Position, r1Parts);
+    const written: Written[] = [];
+    // The folder takes its time to commit the file.
+    let commit!: () => void;
+    let closing = false;
+    const dir = {
+      getFileHandle: async (name: string) => ({
+        name,
+        createWritable: async () => ({
+          write: async (d: { position: number; data: ArrayBuffer | Blob }) => {
+            written.push({ file: name, position: d.position, bytes: d.data instanceof Blob ? d.data.size : d.data.byteLength });
+          },
+          close: () => {
+            closing = true;
+            return new Promise<void>((resolve) => (commit = resolve));
+          },
+        }),
+      }),
+    } as unknown as NonNullable<RecordingHandles['dir']>;
+    const h = await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: j.journal,
+      directoryPicker: async () => dir,
+      channels: [],
+    });
+
+    const saved = endHostRecording(h);
+    await vi.waitFor(() => expect(closing).toBe(true));
+    const back = fakeChannel('recording#R1');
+    await bindHostGuestChannel(back, h, 'peer-a');
+    const before = written.length;
+    await sendChunk(back, 2, 200, 100);
+    await back.deliver(
+      JSON.stringify({ type: 'recording-finalized', recordingId: 'rec', totalBytes: 300, sha256: 'a'.repeat(64) })
+    );
+    commit();
+    await saved;
+
+    expect(written).toHaveLength(before);
+    expect((await collectGuestReports(h)).map((g) => [g.file, g.endedEarly])).toEqual([['guest_rec.mp4', true]]);
+  });
+
   it('keeps a first place nobody ever sent into out of the report after a resume', async () => {
     const j = resumeJournal(
       [r1Note, r2Note],

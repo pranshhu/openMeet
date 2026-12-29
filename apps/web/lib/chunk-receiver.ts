@@ -326,6 +326,8 @@ export class ChunkReceiver {
         else if (t === 'clock_ping') this.answerClockPing(parsed as ClockPing);
         else if (t === 'recording_meta') this.captureMeta(parsed as RecordingMeta);
         else if (t === 'recording-finalized') {
+          // Bytes sent after the file closed were dropped, so this proves nothing about it.
+          if (this.writer.isClosed) return;
           this._receivedFinalized = true;
           const sha = (parsed as ChunkRecordingFinalized).sha256;
           if (typeof sha === 'string' && sha.length <= 64) {
