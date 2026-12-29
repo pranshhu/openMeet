@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { CameraSettings } from '@/components/CameraSettings';
+import { axe } from './helpers/axe';
 
 const caps = {
   exposureMode: ['continuous', 'manual'],
@@ -26,30 +27,60 @@ const calls = (track: { applyConstraints: ReturnType<typeof vi.fn> }) =>
   track.applyConstraints.mock.calls.map((c) => c[0].advanced);
 
 describe('CameraSettings', () => {
-  it('draws a labelled region with a row for each control the camera offers', () => {
+  it('draws a dark dialog named by its heading, with a row for each control the camera offers', async () => {
     const track = fakeTrack(caps, { exposureMode: 'manual', zoom: 2 });
-    render(<CameraSettings track={track} onClose={vi.fn()} />);
+    const { container } = render(<CameraSettings track={track} onClose={vi.fn()} />);
 
-    const region = screen.getByRole('region', { name: 'Camera settings' });
-    expect(within(region).getByRole('heading', { name: 'Camera settings' })).toBeInTheDocument();
-    expect(within(region).getByText('Changes your picture in the call and in your recording.')).toBeInTheDocument();
-    expect(within(region).getAllByRole('slider').map((s) => s.getAttribute('min') + '..' + s.getAttribute('max'))).toEqual([
+    const dialog = screen.getByRole('dialog', { name: 'Camera settings' });
+    expect(dialog.className).toMatch(/\btheme-dark\b/);
+    expect(within(dialog).getByRole('heading', { name: 'Camera settings' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Changes your picture in the call and in your recording.')).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('slider').map((s) => s.getAttribute('min') + '..' + s.getAttribute('max'))).toEqual([
       '10..1000',
       '2000..8000',
       '1..5',
     ]);
+    for (const s of within(dialog).getAllByRole('slider')) expect(s.className).toMatch(/\bds-range\b/);
     expect(slider('Zoom').value).toBe('2');
     expect(slider('Zoom').getAttribute('step')).toBe('1');
-    expect(
-      within(region)
-        .getAllByRole('checkbox')
-        .map((c) => (c as HTMLInputElement).labels?.[0]?.textContent)
-    ).toEqual(['Auto exposure', 'Auto white balance']);
-    expect((screen.getByRole('checkbox', { name: 'Auto exposure' }) as HTMLInputElement).checked).toBe(false);
-    expect(region.className).toMatch(/max-h-\[40dvh\].*overflow-y-auto.*overflow-x-hidden/);
-    expect(within(region).getByText('Zoom').className).toMatch(/\bw-36\b.*\btruncate\b/);
-    for (const input of region.querySelectorAll('input')) expect(input.className).toMatch(/\bh-11\b/);
-    for (const name of ['Reset', 'Close']) expect(screen.getByRole('button', { name }).className).toMatch(/\bmin-h-11\b/);
+    expect(within(dialog).getAllByRole('switch').map((c) => (c as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
+      'Auto exposure',
+      'Auto white balance',
+    ]);
+    expect(screen.getByRole('switch', { name: 'Auto exposure' })).not.toBeChecked();
+    expect(dialog.className).toMatch(/max-h-\[40dvh\].*overflow-y-auto.*overflow-x-hidden/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows each value beside its slider and says the same in aria-valuetext: Brightness signed, Zoom with ×', async () => {
+    const track = fakeTrack(
+      { exposureCompensation: { min: -2, max: 2, step: 0.5 }, zoom: { min: 1, max: 3, step: 0.1 }, exposureTime: caps.exposureTime },
+      { exposureCompensation: 0, zoom: 1.4, exposureTime: 250 }
+    );
+    const { container } = render(<CameraSettings track={track} onClose={vi.fn()} />);
+    const shown = (name: string) => [slider(name).getAttribute('aria-valuetext'), screen.getByText(slider(name).getAttribute('aria-valuetext')!)];
+
+    expect(shown('Brightness')[0]).toBe('0');
+    expect(shown('Zoom')[0]).toBe('1.4×');
+    expect(shown('Exposure time')[0]).toBe('250');
+
+    fireEvent.change(slider('Brightness'), { target: { value: '0.5' } });
+    expect(shown('Brightness')[0]).toBe('+0.5');
+    fireEvent.change(slider('Brightness'), { target: { value: '-1.5' } });
+    expect(shown('Brightness')[0]).toBe('-1.5');
+    fireEvent.change(slider('Zoom'), { target: { value: '1.5' } });
+    expect(shown('Zoom')[0]).toBe('1.5×');
+    expect(slider('Zoom').style.getPropertyValue('--p')).toBe('25%');
+    await waitFor(() => expect(calls(track).at(-1)).toEqual([{ zoom: 1.5 }]));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('draws Auto focus as a switch where the camera lists it, and sends it', async () => {
+    const track = fakeTrack({ focusMode: ['manual', 'continuous'] }, { focusMode: 'manual' });
+    render(<CameraSettings track={track} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto focus' }));
+    expect(screen.getByRole('switch', { name: 'Auto focus' })).toBeChecked();
+    await waitFor(() => expect(calls(track)).toEqual([[{ focusMode: 'continuous' }]]));
   });
 
   it('sends a moved slider to the camera, by its key', async () => {
@@ -63,7 +94,7 @@ describe('CameraSettings', () => {
   it('sends a switch as continuous or manual', async () => {
     const track = fakeTrack(caps, { exposureMode: 'continuous' });
     render(<CameraSettings track={track} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto exposure' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto exposure' }));
     await waitFor(() => expect(calls(track)).toEqual([[{ exposureMode: 'manual' }]]));
   });
 
@@ -92,7 +123,7 @@ describe('CameraSettings', () => {
     fireEvent.change(slider('Zoom'), { target: { value: '5' } });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Your camera did not take that setting.');
-    expect(screen.getByRole('region', { name: 'Camera settings' }).contains(alert)).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Camera settings' }).contains(alert)).toBe(true);
     expect(slider('Zoom').value).toBe('2');
 
     fireEvent.change(slider('Zoom'), { target: { value: '3' } });
@@ -131,7 +162,7 @@ describe('CameraSettings', () => {
     expect(slider('Colour temperature')).toBeDisabled();
     expect(slider('Zoom')).not.toBeDisabled();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto exposure' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto exposure' }));
     expect(slider('Exposure time')).not.toBeDisabled();
     expect(slider('Colour temperature')).toBeDisabled();
     await waitFor(() => expect(calls(track)).toHaveLength(1));
@@ -150,14 +181,14 @@ describe('CameraSettings', () => {
 
     fireEvent.change(slider('Zoom'), { target: { value: '4' } });
     fireEvent.change(slider('Exposure time'), { target: { value: '500' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto exposure' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto exposure' }));
     await waitFor(() => expect(calls(track)).toHaveLength(3));
     track.applyConstraints.mockClear();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(slider('Zoom').value).toBe('2');
     expect(slider('Exposure time').value).toBe('200');
-    expect((screen.getByRole('checkbox', { name: 'Auto exposure' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Auto exposure' }) as HTMLInputElement).checked).toBe(false);
     await waitFor(() => expect(calls(track)).toHaveLength(5));
     expect(calls(track)).toEqual([
       [{ exposureMode: 'manual' }],
@@ -178,9 +209,9 @@ describe('CameraSettings', () => {
 
 describe('CameraSettings: background blur', () => {
   const blurCaps = { backgroundBlur: [false, true], zoom: caps.zoom };
-  const box = () => screen.getByRole('checkbox', { name: 'Background blur' }) as HTMLInputElement;
+  const box = () => screen.getByRole('switch', { name: 'Background blur' }) as HTMLInputElement;
 
-  it('sends the boolean when the box is ticked', async () => {
+  it('sends the boolean when the switch is turned on', async () => {
     const track = fakeTrack(blurCaps, { backgroundBlur: false });
     render(<CameraSettings track={track} onClose={vi.fn()} />);
     expect(box().checked).toBe(false);
@@ -198,7 +229,7 @@ describe('CameraSettings: background blur', () => {
     expect(box().checked).toBe(false);
   });
 
-  it('sends the value the panel opened with when Reset is pressed after a tick', async () => {
+  it('sends the value the panel opened with when Reset is pressed after the switch was turned', async () => {
     const track = fakeTrack(blurCaps, { backgroundBlur: false, zoom: 1 });
     render(<CameraSettings track={track} onClose={vi.fn()} />);
     fireEvent.click(box());

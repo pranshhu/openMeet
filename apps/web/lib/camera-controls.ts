@@ -1,4 +1,4 @@
-type Mode = 'backgroundBlur' | 'exposureMode' | 'whiteBalanceMode';
+type Mode = 'backgroundBlur' | 'exposureMode' | 'whiteBalanceMode' | 'focusMode';
 type Range = 'exposureCompensation' | 'exposureTime' | 'colorTemperature' | 'zoom' | 'pan' | 'tilt';
 
 export type CameraControl =
@@ -16,13 +16,14 @@ const AUTO = { on: 'continuous', off: 'manual' } as const;
 const CONTROLS: readonly Control[] = [
   { key: 'backgroundBlur', label: 'Background blur', kind: 'switch', on: true, off: false },
   { key: 'exposureMode', label: 'Auto exposure', kind: 'switch', ...AUTO },
-  { key: 'exposureCompensation', label: 'Exposure', kind: 'range' },
+  { key: 'exposureCompensation', label: 'Brightness', kind: 'range' },
   { key: 'exposureTime', label: 'Exposure time', kind: 'range' },
   { key: 'whiteBalanceMode', label: 'Auto white balance', kind: 'switch', ...AUTO },
   { key: 'colorTemperature', label: 'Colour temperature', kind: 'range' },
   { key: 'zoom', label: 'Zoom', kind: 'range' },
   { key: 'pan', label: 'Pan', kind: 'range' },
   { key: 'tilt', label: 'Tilt', kind: 'range' },
+  { key: 'focusMode', label: 'Auto focus', kind: 'switch', ...AUTO },
 ];
 
 type Capability = { min: number; max: number; step?: unknown };
@@ -50,7 +51,7 @@ function capabilitiesOf(track: MediaStreamTrack): Record<string, unknown> {
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 /**
- * The blur, exposure and colour settings this camera offers the browser, each only
+ * The blur, exposure, colour, framing and focus settings this camera offers the browser, each only
  * where its capabilities list it. A track that cannot say gives none.
  */
 export function cameraControls(track: MediaStreamTrack): CameraControl[] {
