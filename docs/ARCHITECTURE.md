@@ -2082,7 +2082,7 @@ minute (`readingMinutes`).
   guest's WAV of a take killed at 5 s came back 0.5 to 3.4 s long, and its MP4 (one chunk every
   two seconds) not at all. Later in a take the same lag is a few seconds.
 - **A crash copy can only be reached from the lobby of its own room.** If the room has expired
-  the copy stays in browser storage until the site's data is cleared.
+  the copy stays in browser storage until the site's data is cleared or the browser deletes it.
 - **For a moment after Record, a lobby in another tab can remove an empty crash copy.** The take
   lock is held from the recording phase, and the copy's directory is created just before it; the
   take then says its crash protection stopped.
@@ -2392,13 +2392,13 @@ minute (`readingMinutes`).
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
 - **A backup a removed participant was sending back stays stalled on the host.** The
-  removed person still has it, listed in every lobby.
+  removed person still has it, listed in the lobby of any ordinary room link.
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
 - **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting stays in that browser, and its lobby
-  lists it.
+  backup. The backup of the screen it was presenting stays in that browser, and the
+  lobby of an ordinary room link lists it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2421,7 +2421,7 @@ minute (`readingMinutes`).
   never see the host's, and a host whose browser cannot record has none. It is in no file
   except as chapter markers. Another browser starts empty, a second tab of the same room
   reads it once, when its call screen opens, and a room's rundown stays in the browser
-  after the room has expired, until the site's data is cleared.
+  after the room has expired, until the site's data is cleared or the browser deletes it.
 - **The rundown times one segment at a time.** Nothing adds the segments up against the take's
   own clock, and a segment that runs over is said only in the strip, while it is shown: there
   is no sound and no notice. A length is written as minutes and seconds (`2:00`); written
@@ -2796,7 +2796,7 @@ minute (`readingMinutes`).
 - **The waiting room has no logo.**
 - **A room's colour and logo stay in the host's browser after the room has expired.** The look
   is kept under `om_look_<slug>` in `localStorage` and is not removed with the room, so it
-  stays until the site's data is cleared.
+  stays until the site's data is cleared or the browser deletes it.
 - **The program command shows cameras only.** It has no screen recording, no names on the tiles
   and one fixed grid; `leftOut` in the sync file names each file it does not read.
 - **A resumed take's host tile is black until the reload.** The program command places the host's

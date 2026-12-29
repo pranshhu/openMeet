@@ -93,9 +93,9 @@ metadata are kept, with no end date, and the
 - Record alone: a host with nobody else in the room presses **Continue alone** and
   records from the call screen; anyone who joins during the take is recorded from then on
 - Record alone as a guest: open the room link with `?solo=1`, press **Record** and record
-  your own camera and microphone, with the teleprompter, and nobody else present. The take stays
-  in your browser; later, from the room's ordinary link, press **Send to host** on it and join
-  while the host is there
+  your own camera and microphone, with the teleprompter, and nobody else present. The take is
+  then only in your browser, and the browser can delete it by itself. Send it soon: from the
+  room's ordinary link, press **Send to host** on it and join while the host is there
 
 **During the session**
 - Up to **4 recorded participants**, or **8** when everyone recorded, the host too,
@@ -711,8 +711,8 @@ after a crash the host's files are missing or empty. The lobby then lists the ta
 crash copy, copies in the host's own camera file and WAV master from its backups, and
 writes `sync_<id>.json` and the chapters beside them. If a file cannot be written in full
 (a full disk, a folder that lost permission), the lobby names it and keeps the recording
-listed, so it can be saved again; the browser's copy is removed only once everything it
-holds is in the folder. The last few seconds before
+listed, so it can be saved again. After a save, openMeet removes the browser's copy only
+once everything it holds is in the folder. The last few seconds before
 the crash may be missing (up to about eight when it comes in the first seconds of a
 take), and a guest's own backup still holds the rest — the participant
 copies are listed in the openMeet lobby with **Download**, or **Send to host** to return
@@ -741,9 +741,9 @@ copy after the host has ended the take, sometimes only when a lobby is next open
 browser.
 
 An unsaved recording holds the guests' camera, microphone and screen recordings, their
-names and the chapter markers, in this browser on the host's computer and nowhere else. It
-stays there until all of it is saved or it is deleted in the lobby of the room it was recorded
-in, until the site's data is cleared, or until the browser removes it by itself.
+names and the chapter markers, in this browser on the host's computer. It is not on
+the server. Save it soon: the browser can delete it by itself. It can also be deleted in the
+lobby of the room it was recorded in, or by clearing the site's data.
 
 A take recorded with nobody else in the room has no guest files to rebuild, so after a
 crash it is not listed as **Unsaved recording**. The host's own camera file and WAV master
