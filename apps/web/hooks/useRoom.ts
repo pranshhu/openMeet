@@ -233,7 +233,7 @@ export interface RoomState {
   /** The deck this page presents; null when it presents none. */
   slides: PresentedSlides | null;
   error: string | null;
-  // Recording-specific failure, surfaced as a banner INSIDE the call rather than
+  // Recording-specific failure, surfaced as a notice INSIDE the call rather than
   // as phase:'error'. Switching phase unmounts CallStage, which takes the
   // "End & save" button with it and strands the file unclosed — so a recording
   // problem must never be allowed to end the call.
@@ -399,7 +399,7 @@ function refusalOf(reason: string): 'locked' | 'refused' | 'busy' | 'passcode' |
  * unmounts CallStage, which takes "End & save" with it, and that button is the
  * only thing that closes the file handles. This path used to switch
  * unconditionally, so a 4001/4002/4003 arriving mid-recording left every file
- * at zero bytes. Returning null means "hold the phase, show a banner instead".
+ * at zero bytes. Returning null means "hold the phase, show a notice instead".
  */
 export function phaseOnFatalClose(phase: RoomPhase, code: number): { phase: RoomPhase } | null {
   if (phase === 'recording' || phase === 'finalizing') return null;
@@ -2390,11 +2390,11 @@ export function useRoom(slug: string) {
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files. A warning for a take that has ended must not
-          // put a banner over the saved take or mark the take after it. Before
+          // put a notice over the saved take or mark the take after it. Before
           // the handles exist the take is still being resumed, and what it
           // reports then belongs on screen.
           if (handles && recordingRef.current !== handles) return;
-          // The banner is shared and the next problem replaces it, so a lost
+          // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
           const lost = lostCrashCopy(msg, journal);
@@ -2686,7 +2686,7 @@ export function useRoom(slug: string) {
         peerId: p.peerId,
         name: p.name,
         // Only a guest sends the host a camera, and one whose browser said
-        // it cannot record is already named in its own warning line.
+        // it cannot record is already named in a notice of its own.
         expected:
           p.role === 'guest' && !p.companion && !p.notRecorded && capabilitiesRef.current[p.peerId]?.mp4 !== false,
       }))
@@ -3085,9 +3085,9 @@ export function useRoom(slug: string) {
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files; a warning for a take that has ended must
-          // not put a banner over the saved take or mark the one after it.
+          // not put a notice over the saved take or mark the one after it.
           if (handles && recordingRef.current !== handles) return;
-          // The banner is shared and the next problem replaces it, so a lost
+          // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
           const lost = lostCrashCopy(msg, handles?.journal);

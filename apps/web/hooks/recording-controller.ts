@@ -353,7 +353,7 @@ export function guestSlot(h: RecordingHandles, peerId: string): number {
  * binds: the point of the label key is that a reconnected guest resumes its own
  * file. A new key needs a free slot in the take and an unused key allowance for
  * the connection that introduced it. The first refusal is reported once; the
- * rest are silent so a flood of channels cannot flood the error banner too.
+ * rest are silent so a flood of channels cannot flood the error notice too.
  */
 function claimGuestSlot(
   h: RecordingHandles,
@@ -372,7 +372,7 @@ function claimGuestSlot(
       const refusal = new Error(
         'A guest opened more recordings than one take allows. The extra ones were not saved; their own backup has them.'
       );
-      // Named so the banner can show this as the plain statement it is:
+      // Named so the notice can show this as the plain statement it is:
       // nothing on this browser failed.
       refusal.name = 'GuestLimitError';
       onError?.(refusal);
@@ -459,7 +459,7 @@ async function freeNumber(
 
 /**
  * Say once per take that a screen share got no file. Named the way a refused
- * guest slot is, so the banner shows it as the plain statement it is. A guest's
+ * guest slot is, so the notice shows it as the plain statement it is. A guest's
  * share is still in the backup its own browser keeps; the host's own is not
  * recorded at all, and each is told so.
  */
@@ -1503,7 +1503,7 @@ export const GUEST_TAIL_HARD_CAP_MS = 120_000;
 export const SCREEN_CHANNEL_OPEN_TIMEOUT_MS = 15_000;
 
 // A call copy is the lesser file: its failures are logged and never reach the
-// recording error banner, which would sound the problem alert for a take that is fine.
+// recording error notice, which would sound the problem alert for a take that is fine.
 const warnCallCopy = (e: unknown) => console.warn('openMeet: call audio copy', e);
 
 function finishCallCopy(h: RecordingHandles, c: CallCopy): Promise<void> {

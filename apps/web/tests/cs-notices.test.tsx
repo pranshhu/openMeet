@@ -165,7 +165,6 @@ describe('CallStage recording-capability labels', () => {
   it('says nothing about not being recorded when nobody is set', () => {
     render(<CallStage {...baseProps} role="guest" remotePeers={[{ peerId: 'p-dan', name: 'Dan', stream: null }]} />);
     expect(screen.queryByText(/not being recorded|set you as not recorded/)).toBeNull();
-    // No empty notice either.
     expect(notices()).toEqual([]);
   });
 

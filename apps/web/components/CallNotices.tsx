@@ -196,13 +196,10 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           title="Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes."
         />
       )}
-      {/* Said here and not on an error screen, which would take End & save away: only that commits the file to disk. */}
-      {recordingError &&
-        !(
-          phase === 'done' &&
-          (recordingError === 'The other person disconnected. Press End & save to keep this recording.' ||
-            recordingError.includes('keep this recording'))
-        ) && <Notice kind="alert" title={recordingError} />}
+      {/* After End & save there is nothing left to keep. */}
+      {recordingError && !(phase === 'done' && recordingError.includes('keep this recording')) && (
+        <Notice kind="alert" title={recordingError} />
+      )}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
       {helpAsk && phase !== 'finalizing' && (
         <HelpAsk
