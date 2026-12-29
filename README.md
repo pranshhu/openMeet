@@ -61,8 +61,10 @@ openMeet has no such cost, because it has no storage. Bytes go from `MediaRecord
 over a WebRTC DataChannel, to the host's disk via the File System Access API. The
 server sees signalling messages and a few rows of metadata — never a frame of video.
 
-That also means the privacy story is structural rather than promised: there's no
-retention policy to trust, because there's nothing retained.
+That also means the privacy of your footage is structural rather than promised: no recording
+is kept on a server, so there is no retention policy for recordings to trust. The few rows of
+metadata are kept, with no end date, and the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server) lists them.
 
 ---
 

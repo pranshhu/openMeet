@@ -40,7 +40,8 @@ the times of each call, each join and each leave. The
 
 **TURN relay traffic is opaque to the operator.** When symmetric NAT forces a
 relay, the bytes crossing it are SRTP/SCTP-encrypted end to end. A TURN operator
-sees packet sizes and timing, not content.
+sees packet sizes and timing, and the internet address that a browser calls from, not
+content.
 
 **A room holds up to 4 recorded participants plus 2 unrecorded slots.** The caps
 are per role: a 5th recorded participant is rejected even when an unrecorded slot
@@ -60,11 +61,13 @@ join the room.
 
 **Chat lines and private messages go over the call's encrypted connection between the
 browsers, and the server never receives them.** What still passes through the server in
-plaintext, and is not stored: presence (with a raised hand and a title), reactions,
+plaintext, and is not stored unless this list says so: presence (with a raised hand and a title), reactions,
 chapter markers and their notes, the teleprompter script, the host's colour and logo,
 the countdown, start and stop of a recording (the host's start also writes the take's row), what
 each browser can record, whether a person is on speakers, the host's requests to one person (mute,
-or check a device or the connection), connection setup (it holds each person's internet
+or check a device or the connection), the room passcode (the server keeps only its digest), the
+host's choice of who is recorded (the room remembers it by tab id, see the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server)), connection setup (it holds each person's internet
 addresses, and the others in the call receive it), and display names and browser descriptions
 (versions before 0.2.0 store those two in D1). The
 server relays connection setup, so whoever runs a changed server could place it between
