@@ -423,6 +423,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   saved every backup of this visit. The page waited until nothing was offered or on its way,
   but took no notice of a backup that had failed, was only in memory, or was one more than the
   eight that can be sent at a time, nor of a shared screen that had not all reached the host.
+  A shared screen now counts as arrived only when the host's page has confirmed that it wrote the end of it.
+- A guest's shared screen is no longer lost when the host's folder is slow to open its file. A
+  short share, or one stopped just before End & save, could be missing from the folder while
+  the summary said that every file was complete. The host's page now keeps what arrives meanwhile, and
+  End & save waits up to 10 seconds for the file. If the folder still has not opened it, the page
+  says that the share was not saved here.
+- A guest who stops presenting and presents again at once, on a slow connection, gets both
+  shares recorded. The end of the first one could cut off the second.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until

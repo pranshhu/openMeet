@@ -273,7 +273,7 @@ export function CallStage({
   unprotectedRecording?: boolean;
   /** Returned backups: what the guests are sending back, and the host's answer. */
   backupTransfers?: BackupTransfer[];
-  /** A backup of this page could not be offered, so none of them is said to be safe to delete. */
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
   backupUnsent?: boolean;
   onAcceptBackups?: () => void;
   onDeclineBackups?: () => void;

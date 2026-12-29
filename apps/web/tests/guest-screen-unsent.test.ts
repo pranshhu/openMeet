@@ -14,8 +14,21 @@ const ROOM = 'abc-defg-hij';
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 /** The latest recording channels the guest opened, by their base label. */
 const channels = {} as Record<'camera' | 'screen', any>;
-const channel = (kind: 'camera' | 'screen') =>
-  (channels[kind] = Object.assign(fakeChannel(kind), { addEventListener: vi.fn() }));
+/** A channel to a host that confirms what reached it, as the finish message does: nothing does while `bufferedAmount` is up. */
+const channel = (kind: 'camera' | 'screen') => {
+  const ch = Object.assign(fakeChannel(kind), { addEventListener: vi.fn() });
+  const send = ch.send.bind(ch);
+  let uptoIdx = -1;
+  ch.send = (data: any) => {
+    send(data);
+    if (typeof data !== 'string') return;
+    const message = JSON.parse(data);
+    if (typeof message.idx === 'number') uptoIdx = message.idx;
+    if (message.type !== 'recording-finalized' || ch.bufferedAmount > 0) return;
+    queueMicrotask(() => ch.deliver(JSON.stringify({ type: 'ack', recordingId: 'take', uptoIdx, uptoOffset: 0 })));
+  };
+  return (channels[kind] = ch);
+};
 
 vi.mock('@openmeet/protocol', async () => ({
   ...(await vi.importActual<typeof import('@openmeet/protocol')>('@openmeet/protocol')),
@@ -195,10 +208,11 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
       },
     },
     {
-      how: 'the guest stopped presenting and it was still being sent when the take ended',
+      how: 'the guest stopped presenting, and its channel closed while the end of the take waited for the host to confirm it',
       lose: async (room: Room) => {
         channels.screen.bufferedAmount = 8;
         await stopPresenting(room);
+        setTimeout(() => (channels.screen.readyState = 'closed'), 300);
       },
     },
   ])('is known not to be safe with the host when $how', async ({ lose }) => {
@@ -228,6 +242,7 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
     channels.screen.bufferedAmount = 8;
     await stopPresenting(room);
     await act(async () => void (await new Promise((r) => setTimeout(r, 4200))));
+    channels.screen.readyState = 'closed';
     await endTake(room);
     expect(room.current.state.backupUnsent).toBe(true);
   }, 15_000);
@@ -272,14 +287,25 @@ describe('a guest whose camera did not all arrive either', () => {
     expect(room.current.state.backupUnsent).toBe(false);
   });
 
-  it('has a shared screen unsent that was still being sent, and so was not offered', async () => {
+  it('has nothing unsent when the shared screen was still being sent, because it is offered too', async () => {
     const room = await presentingGuest('who is also on camera');
     await settled();
     channels.screen.bufferedAmount = 8;
     await stopPresenting(room);
+    setTimeout(() => (channels.screen.readyState = 'closed'), 300);
+    await endTake(room);
+    expect(offered(room)).toEqual(['camera', 'screen']);
+    expect(room.current.state.backupUnsent).toBe(false);
+  });
+
+  it('has a shared screen unsent whose backup did not stop, and so was not offered', async () => {
+    const room = await presentingGuest('who is also on camera');
+    await settled();
+    channels.screen.readyState = 'closed';
+    backupStop = vi.spyOn(BackupRecorder.prototype, 'stop').mockRejectedValueOnce(new Error('storage'));
+    await stopPresenting(room);
     await endTake(room);
     expect(offered(room)).toEqual(['camera']);
     expect(room.current.state.backupUnsent).toBe(true);
-    channels.screen.bufferedAmount = 0;
   });
 });

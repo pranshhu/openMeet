@@ -271,6 +271,443 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'storage');
 });
 
+describe.each([{ crashCopy: false }, { crashCopy: true }])('a guest presents as the host ends the take (crash copy: $crashCopy)', ({ crashCopy }) => {
+  it.each([
+    { camera: false, opens: 2 },
+    { camera: false, opens: 60 },
+    { camera: false, opens: 100 },
+    { camera: false, opens: 400 },
+    { camera: false, opens: 2000 },
+    { camera: true, opens: 2 },
+    { camera: true, opens: 60 },
+    { camera: true, opens: 100 },
+    { camera: true, opens: 400 },
+    { camera: true, opens: 2000 },
+  ])('saves the share whole, and the guest knows it (camera: $camera, its file opens in $opens ms)', ({ camera, opens }) =>
+    played(async () => {
+      const x = await call({ camera, opens, crashCopy });
+      const share = x.share();
+      await sleep(DELAY + 20);
+      await x.end();
+      await x.expectWhole(await share);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it.each([{ opens: 2 }, { opens: 400 }, { opens: 2000 }])(
+    'the guest knows at once that the host has nothing when the file is refused after $opens ms',
+    ({ opens }) =>
+      played(async () => {
+        const x = await call({ camera: true, opens, refuses: true, crashCopy });
+        const share = x.share();
+        await sleep(DELAY + 20);
+        const took = await x.end();
+        await share;
+        expect(x.g.screenUnsent?.size).toBe(1);
+        expect(x.g.screenBackups).toHaveLength(1);
+        expect(took.guest).toBeLessThan(opens + 1000);
+        expect(x.files()).toEqual([]);
+      })
+  );
+
+  it.each([
+    { opens: 2, stopTakes: 300 },
+    { opens: 400, stopTakes: 10 },
+    { opens: 400, stopTakes: 300 },
+  ])('saves two shares whole when the second starts while the first still waits (opens in $opens ms, last piece after $stopTakes ms)', ({ opens, stopTakes }) =>
+    played(async () => {
+      const x = await call({ opens, crashCopy });
+      const first = await x.share(picture(3000));
+      await sleep(1000);
+      FakeMediaRecorder.stopTakes = stopTakes;
+      const stopped = stopScreenRecording(x.g);
+      await sleep(10);
+      const second = await x.share(picture(7000));
+      await sleep(3000);
+      await stopped;
+      expect(x.g.screenRecorder && x.g.screenSender && x.g.screenKey).toBeTruthy();
+      expect(x.g.screenChannel?.readyState).toBe('open');
+      await x.end();
+      await x.expectWhole(first);
+      await x.expectWhole(second);
+      expect(x.g.screenUnsent?.size).toBe(0);
+    })
+  );
+});
+
+describe('a guest’s shared screen whose file is slow to open', () => {
+  it(
+    'is saved whole when a slow connection still sends the camera 14 s after the share’s channel arrived',
+    plays(async () => {
+      const x = await call({ camera: true, opens: 14_000, bytesPerMs: 40, cameraBytesPerMs: 15, cameraPieceBytes: 640_000 });
+      const p = await x.share(picture(640_000));
+      await sleep(1000);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it(
+    'is saved whole when its channel arrives after End & save, while the camera is awaited',
+    plays(async () => {
+      const x = await call({ camera: true, opens: 400 });
+      const p = picture();
+      setTimeout(() => void x.share(p), 20);
+      await x.end(400);
+      await x.expectWhole(p);
+      expect(x.g.screenUnsent?.size).toBe(0);
+    })
+  );
+
+  it.each([{ opens: 2 }, { opens: 2000 }])(
+    'is saved whole when the guest stopped presenting just before the end (opens in $opens ms)',
+    ({ opens }) =>
+      played(async () => {
+        const x = await call({ camera: true, opens });
+        const p = await x.share();
+        await sleep(500);
+        void stopScreenRecording(x.g);
+        await sleep(60);
+        await x.end();
+        // The guest's take ended only once that stretch was known to have arrived.
+        expect(x.g.screenUnsent?.size).toBe(0);
+        expect(x.g.screenBackups).toHaveLength(1);
+        await x.expectWhole(p);
+      })
+  );
+
+  it(
+    'keeps what had arrived when the connection was lost before the file was open',
+    plays(async () => {
+      const x = await call({ opens: 5000 });
+      await x.share();
+      await sleep(2500);
+      x.guestEnds[0]!.drop();
+      await sleep(4000);
+      expect(x.files().map(([, f]) => f.bytes.length)).toEqual([5000]);
+      expect((await x.end()).host).toBeLessThan(1000);
+      expect(x.files().map(([, f]) => [f.bytes.length, f.closed])).toEqual([[5000, true]]);
+      expect(collectScreenSegments(x.h)).toMatchObject([{ endedEarly: true }]);
+      expect(x.g.screenUnsent?.size).toBe(1);
+    })
+  );
+
+  it(
+    'goes on in the same file when the connection was lost before the file was open and is back after it',
+    plays(async () => {
+      const x = await call({ opens: 5000 });
+      const p = await x.share();
+      await sleep(2500);
+      x.guestEnds[0]!.drop();
+      await sleep(4000);
+      void x.reconnect(p);
+      await sleep(2000);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.files()).toHaveLength(1);
+    })
+  );
+
+  it(
+    'leaves no file and no word when the guest stopped before anything was recorded',
+    plays(async () => {
+      const x = await call({ opens: 2000 });
+      const p = picture();
+      const started = x.share(p);
+      await sleep(DELAY + 10);
+      p.track.readyState = 'ended';
+      await started;
+      await sleep(4000);
+      expect(x.files()).toEqual([]);
+      await x.end();
+      expect(collectScreenSegments(x.h)).toEqual([]);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it(
+    'has its start in the report and in the crash copy when its channel arrived, not when its file was open',
+    plays(async () => {
+      const x = await call({ opens: 2000, crashCopy: true });
+      const pressed = Date.now();
+      await x.share();
+      await sleep(5000);
+      const note = x.h.journal!.notes.files.find((f) => f.kind === 'screen');
+      expect(note?.startedAtMs).toBe(pressed + DELAY);
+      await x.end();
+      expect(collectScreenSegments(x.h)[0]?.offsetMs).toBe(pressed + DELAY - x.h.hostStartMs!);
+    })
+  );
+
+  it(
+    'is given up 10 s after the last thing End & save waited for, however many come meanwhile, and the host is told',
+    plays(async () => {
+      const x = await call({ camera: true, opens: [60_000, 5000, 60_000] });
+      await x.share();
+      await sleep(1000);
+      const arrives = (label: string) => {
+        const channel = Object.assign(new End(label), { readyState: 'open', other: new End('') });
+        void bindHostScreenChannel(channel as never, x.h, (e) => x.told.push(e as Error));
+        return channel;
+      };
+      // One whose file opens in that time, and one that comes later.
+      arrives('recording-screen-8#gone').drop();
+      let late!: End;
+      setTimeout(() => (late = arrives('recording-screen-9#late')), 7000);
+      const took = await x.end();
+      expect(took.host).toBeGreaterThan(10_000);
+      expect(took.host).toBeLessThan(11_500);
+      expect(new Set(x.told.map((e) => `${e.name}: ${e.message}`))).toEqual(new Set([`GuestLimitError: ${NOT_IN_TIME}`]));
+      expect(took.guest).toBeLessThan(took.host + 1000);
+      expect(x.g.screenUnsent?.size).toBe(1);
+      expect(late.readyState).not.toBe('open');
+      expect(late.onmessage).toBeNull();
+
+      // Both files open in the end: closed, removed, and they take no byte.
+      await sleep(70_000);
+      expect(x.folder.removed.filter((n) => /screen/.test(n))).toHaveLength(3);
+      expect(x.files()).toEqual([]);
+      expect(collectScreenSegments(x.h)).toEqual([]);
+      expect(x.told).toHaveLength(2);
+    })
+  );
+
+  it(
+    'has its channel closed, with no word about it, when the start of the take failed',
+    plays(async () => {
+      const x = await call({ opens: 2000 });
+      await x.share();
+      await undoHostStart(x.h);
+      expect(x.hostEnds[0]!.readyState).not.toBe('open');
+      await sleep(3000);
+      expect(x.files()).toEqual([]);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it(
+    'has its channel closed when it was still being sent as the files were closed, so its sharer does not wait for more',
+    plays(async () => {
+      const x = await call({ opens: 2, bytesPerMs: 5 });
+      await x.share(picture(1_000_000));
+      await sleep(500);
+      const took = await x.end();
+      expect(took.host).toBeGreaterThanOrEqual(120_000);
+      // The sender gives up on a closed channel by itself; sending all of it would take 200 s.
+      expect(took.guest).toBeLessThan(170_000);
+      expect(x.g.screenUnsent?.size).toBe(1);
+      expect(collectScreenSegments(x.h)).toMatchObject([{ endedEarly: true }]);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it(
+    'has its channel closed when it comes after the files were closed',
+    plays(async () => {
+      const x = await call({ opens: 2 });
+      await x.end();
+      delete x.g.ending;
+      await x.share();
+      await sleep(100);
+      const at = Date.now();
+      await stopScreenRecording(x.g);
+      expect(Date.now() - at).toBeLessThan(1000);
+      expect(x.g.screenUnsent?.size).toBe(1);
+      expect(x.files()).toEqual([]);
+    })
+  );
+});
+
+describe('a guest whose connection is rebuilt while the file of the share is still opening', () => {
+  it.each([
+    { first: 'the first file', opens: [9000, 9000] },
+    { first: 'the second file', opens: [9000, 100] },
+  ])('has the whole share in the second file, which goes on when it happens again ($first opens first)', ({ opens }) =>
+    played(async () => {
+      const x = await call({ opens, crashCopy: true });
+      const p = await x.share();
+      await sleep(3000);
+      void x.reconnect(p);
+      await sleep(15_000);
+      void x.reconnect(p);
+      await sleep(9000);
+      await x.end();
+      await sleep(1000);
+      await x.expectWhole(p);
+      // Beside it the short one, which holds what came before the connection was lost.
+      expect(x.files().map(([, f]) => [f.bytes.length === made.get(p)!.length, f.closed])).toEqual(
+        expect.arrayContaining([[true, true], [false, true]])
+      );
+      expect(x.files()).toHaveLength(2);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it.each([{ ends: 'still runs' }, { ends: 'has ended' }])(
+    'does not tell the host that a share was lost when only the first file never opens (the share $ends at End & save)',
+    ({ ends }) =>
+      played(async () => {
+        const x = await call({ opens: [1e8, 100] });
+        const p = await x.share();
+        await sleep(3000);
+        void x.reconnect(p);
+        await sleep(12_000);
+        if (ends === 'has ended') await stopScreenRecording(x.g);
+        await x.end();
+        await x.expectWhole(p);
+        expect(x.g.screenUnsent?.size).toBe(0);
+        expect(x.told).toEqual([]);
+      })
+  );
+});
+
+describe('what the host keeps of shares whose files are opening', () => {
+  /** Someone who floods the host with empty messages: `n` of them wait for a file that never opens. */
+  const flood = (x: Awaited<ReturnType<typeof call>>, n: number) => {
+    const channel = Object.assign(new End('recording-screen-1'), { readyState: 'open', other: new End('') });
+    void bindHostScreenChannel(channel as never, x.h, (e) => x.told.push(e as Error));
+    for (let i = 0; i < n; i += 1) channel.onmessage?.({ data: new ArrayBuffer(0) });
+    return channel;
+  };
+  const FULL = 64 * 1024;
+
+  it(
+    'has a limit for all of them, and a share that still runs past it is saved whole all the same',
+    plays(async () => {
+      const x = await call({ opens: [1e8, 10_000] });
+      flood(x, FULL);
+      const p = await x.share();
+      await sleep(30_000);
+      await stopScreenRecording(x.g);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      expect(x.told).toEqual([]);
+      await x.end();
+      await x.expectWhole(p);
+    })
+  );
+
+  it(
+    'saves a share whole that went past it and stopped right after its file was open',
+    plays(async () => {
+      const x = await call({ opens: [1e8, 6000] });
+      flood(x, FULL);
+      const p = await x.share();
+      await sleep(6000 - DELAY);
+      await stopScreenRecording(x.g);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      await x.end();
+      await x.expectWhole(p);
+    })
+  );
+
+  it(
+    'saves a share whole that went past it and had only its finish message left when its file was open',
+    plays(async () => {
+      const x = await call({ opens: [1e8, 6000], bytesPerMs: 100 });
+      flood(x, FULL);
+      const p = await x.share();
+      // The last piece arrives some 25 ms before the file is open, and the finish message some 25 ms after.
+      await sleep(6000 - DELAY - 85);
+      await stopScreenRecording(x.g);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      await x.end();
+      await x.expectWhole(p);
+    })
+  );
+
+  it(
+    'counts a share as not arrived, and tells the host, when it went past it and ended before its file was open',
+    plays(async () => {
+      const x = await call({ opens: [1e8, 6000] });
+      flood(x, FULL);
+      await x.share();
+      await sleep(3000);
+      await stopScreenRecording(x.g);
+      expect(x.told.map((e) => `${e.name}: ${e.message}`)).toEqual([`GuestLimitError: ${NOT_IN_TIME}`]);
+      expect(x.g.screenUnsent?.size).toBe(1);
+      expect(x.files()).toEqual([]);
+    })
+  );
+
+  it(
+    'gives the room back when a file is open',
+    plays(async () => {
+      const x = await call({ opens: [500, 2000] });
+      const done = flood(x, FULL);
+      await sleep(600);
+      done.drop();
+      const p = await x.share();
+      await sleep(300);
+      await stopScreenRecording(x.g);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.told).toEqual([]);
+    })
+  );
+});
+
+describe('what a guest’s page takes as arrived', () => {
+  it.each([{ crashCopy: false }, { crashCopy: true }])(
+    'the host’s word on the last piece of every stretch, also in the middle of a take (crash copy: $crashCopy)',
+    ({ crashCopy }) =>
+      played(async () => {
+        const x = await call({ opens: 2, crashCopy });
+        // One piece, two and three: the host confirms a fifth one anyway.
+        for (const ms of [500, 2500, 4500]) {
+          const p = await x.share();
+          await sleep(ms);
+          const at = Date.now();
+          await stopScreenRecording(x.g);
+          expect(Date.now() - at).toBeLessThan(1000);
+          expect(x.g.screenUnsent?.size).toBe(0);
+          expect(x.guestEnds.at(-1)!.readyState).not.toBe('open');
+          await sleep(500);
+          await x.expectWhole(p);
+        }
+        await x.end();
+      })
+  );
+
+  it(
+    'nothing from a host that never answers: it waits 30 s, records nothing meanwhile, and the camera is told as finished at once',
+    plays(async () => {
+      const x = await call({ camera: true, opens: 2 });
+      x.page.listens = false;
+      await x.share();
+      await sleep(3000);
+      const ended = x.end();
+      await sleep(1500);
+      expect(recorders.filter((r) => r.state === 'recording')).toEqual([]);
+      expect(x.guestEnds[0]!.sent.at(-1)).toBe('recording-finalized');
+      expect(x.g.screenBackups).toHaveLength(1);
+      const took = await ended;
+      expect(took.host).toBeLessThan(1500);
+      expect(took.guest).toBeGreaterThan(30_000);
+      expect(took.guest).toBeLessThan(31_000);
+      expect(x.g.screenUnsent?.size).toBe(1);
+    })
+  );
+
+  it.each([{ opens: 2 }, { opens: 400 }])(
+    'nothing of a stretch that is sent later, and it does not wait for one (opens in $opens ms)',
+    ({ opens }) =>
+      played(async () => {
+        const x = await call({ camera: true, opens });
+        await x.share();
+        await sleep(200);
+        expect(deferGuestStreams(x.g)).toBe(true);
+        const took = await x.end();
+        expect(took.guest).toBeLessThan(1500);
+        expect(x.g.screenUnsent?.size).toBe(1);
+        expect(x.g.screenBackups).toHaveLength(1);
+      })
+  );
+});
+
 describe('a share that starts while an earlier one is given up', () => {
   it(
     'keeps its channel, its key and its number',

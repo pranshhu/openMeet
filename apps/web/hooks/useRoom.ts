@@ -552,6 +552,9 @@ function folderErrorMessage(e: unknown): string {
   return recordingErrorMessage(e);
 }
 
+/** The screens a tab does not come back from. */
+const FINAL_PHASES: RoomPhase[] = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'];
+
 /** A share that starts during a take and gets no recording: the take itself goes on. */
 const SCREEN_NOT_SAVED =
   'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
@@ -3246,6 +3249,9 @@ export function useRoom(slug: string) {
         hostStartRef.current = null;
       }
       if (!failed) fail(e);
+      // The room closed this tab during the start, and the effect that lets go then kept what the start still used.
+      // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
+      if (FINAL_PHASES.includes(phaseRef.current)) release();
       if (handles) await undoHostStart(handles);
     }
   }, [beginGuestRecording, setFolder, slug]);
@@ -3343,7 +3349,7 @@ export function useRoom(slug: string) {
           ) {
             try {
               let leftOut = false;
-              // A stretch that is still being sent joins this list later, and is not offered.
+              // Every stretch whose backup stopped, also one that the host never confirmed.
               const screens = h.screenBackups;
               const files = await takeBackupFiles(backup, wavBackup, screens, () => {
                 leftOut = true;
@@ -3640,12 +3646,11 @@ export function useRoom(slug: string) {
   // and resumes by itself when the peer comes back.
   // Never mid-take: phaseOnPeerLeft and phaseOnFatalClose hold 'recording' and
   // 'finalizing', and a take still starting up (handles set, phase not yet
-  // 'recording') keeps its tracks too. When that start fails it says why, and
-  // that runs this again: nothing is left to keep them for.
+  // 'recording') keeps its tracks too. When that start fails, startRecording
+  // lets go of them itself.
   useEffect(() => {
-    const terminal = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'].includes(state.phase);
-    if (terminal && !recordingRef.current) release();
-  }, [state.phase, state.recordingError, release]);
+    if (FINAL_PHASES.includes(state.phase) && !recordingRef.current) release();
+  }, [state.phase, release]);
 
   const leave = useCallback(async () => {
     fatalCloseRef.current = false;

@@ -42,7 +42,7 @@ export function BackupNotice(props: {
   transfers: BackupTransfer[];
   /** A take is recording or saving. */
   takeActive: boolean;
-  /** A backup made on this page could not be offered to the host. */
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
   unsent: boolean;
   onAccept?: (() => void) | undefined;
   onDecline?: (() => void) | undefined;
