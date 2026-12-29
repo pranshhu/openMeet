@@ -1818,6 +1818,12 @@ export function useRoom(slug: string) {
       signal.on('role-assigned', (m) => {
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
+        // The stop of the take that waits to start here was missed. Its id goes
+        // too, or a host that resumes that take would be ignored.
+        if (!m.recording && nextTakeRef.current) {
+          nextTakeRef.current = null;
+          hostTakeIdRef.current = null;
+        }
         myPeerIdRef.current = m.peerId;
         myOrdinalRef.current = m.ordinal;
         notRecordedRef.current = m.notRecorded === true;
@@ -2033,14 +2039,15 @@ export function useRoom(slug: string) {
         // starting another would split one guest into two files with a gap.
         if (id && recordingRef.current && hostTakeIdRef.current === id) return;
         if (id) hostTakeIdRef.current = id;
-        const next = (nextTakeRef.current = {});
+        // A guest who is left out has no next take; the earlier one still ends.
+        const next = (nextTakeRef.current = notRecordedRef.current ? null : {});
         void handleGuestRecordingStarted({
           recordingRef,
           // Internal: a guest may not end a take on its own, but a new host's
           // take must end the old one before the guest starts again.
           endRecording: () => endRecordingRef.current({ internal: true }),
           beginGuestRecording: async () => {
-            if (nextTakeRef.current !== next) return;
+            if (!next || nextTakeRef.current !== next) return;
             nextTakeRef.current = null;
             await beginGuestRecording();
           },
