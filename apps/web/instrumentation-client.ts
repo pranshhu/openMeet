@@ -1,8 +1,8 @@
 // Error reporting (Sentry) and page-view analytics (PostHog). Both are off unless the build
 // sets their variable, so an instance sends nothing to anyone until its operator opts in.
 // See "Error reporting and analytics" in the README.
-// Each tool is loaded only when it is used, after the page: an error before Sentry has loaded is not
-// reported, and a tool that fails to load stays off without a word.
+// An error or a call to the API before Sentry has loaded is not reported: accepted, so that a site
+// without a key downloads neither tool.
 import { scrub } from '@/lib/telemetry';
 
 // Any other address shows "This page doesn’t exist" and can hold a room code typed in the wrong

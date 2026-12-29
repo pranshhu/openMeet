@@ -44,7 +44,7 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
 Each is loaded with `import()` after the page, only when its key is set and only on `/` and
 `/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
-error before Sentry has loaded is not reported. Any other address shows
+error or a call to the API before Sentry has loaded is not reported. Any other address shows
 "This page doesn’t exist", can hold a room code typed in the wrong place, and reports
 nothing. Every outgoing event passes through `scrub` in
 `lib/telemetry.ts`, which replaces room slugs, drops query strings, turns any other address
