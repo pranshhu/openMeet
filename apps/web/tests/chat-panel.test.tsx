@@ -295,6 +295,19 @@ describe('ChatPanel: in the sheet of a phone', () => {
     expect(screen.getByLabelText('Message')).toHaveAttribute('placeholder', 'Send a message');
   });
 
+  it.each([
+    ['who gets a private line', 'p-bob', /^Only Guest 1 \(Bob\) gets it\. It is left out of the recorded chat\.$/],
+    ['why nothing can be sent', 'p-left', /^That person left the call or reconnected\. Choose who to send to\.$/],
+  ])('keeps To, the line that says %s and the message box together at the end of the sheet', async (_what, to, says) => {
+    const { container } = render(<ChatPanel {...props} to={to} variant="sheet" />);
+    expect(document.getElementById('chat-to-note')).toHaveTextContent(says);
+    const block = screen.getByTestId('chat-form');
+    expect(block).toHaveClass('sticky', 'bottom-0');
+    const parts = block.querySelectorAll('#chat-to, #chat-to-note, [aria-label="Message"]');
+    expect(Array.from(parts, (el) => el.id || el.getAttribute('aria-label'))).toEqual(['chat-to', 'chat-to-note', 'Message']);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('keeps the newest message in view when the keyboard makes the list shorter, unless the reader went back', () => {
     let resized = () => {};
     vi.stubGlobal(

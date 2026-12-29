@@ -175,12 +175,15 @@ export function ChatPanel({
   }, [sheet]);
 
   // Opening chat means "I want to type": focus the composer. Mouse/trackpad
-  // only, so a phone or tablet doesn't throw its keyboard over the call.
+  // only, so a phone or tablet doesn't throw its keyboard over the call. The
+  // sheet takes the focus itself.
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!sheet && window.matchMedia?.('(pointer: fine)')?.matches) inputRef.current?.focus();
   }, []);
 
+  // In the sheet its first line stays at the top of the block when To has scrolled away; the message box gives up its gap there for the second.
+  const noteBox = sheet ? 'sticky -top-2 bg-float px-4 pt-2' : 'mb-2 px-1';
   const content = (
     <>
       <div
@@ -246,81 +249,90 @@ export function ChatPanel({
             setText('');
           }
         }}
-        // No box in the sheet: To and the message box stick to the sheet's end, and the rest scrolls where there is no room.
-        className={sheet ? 'contents' : 'p-3'}
+        // One block at the sheet's end. Where even that has no room it scrolls by itself, from its end: a reversed column starts there.
+        className={
+          sheet
+            ? 'sticky bottom-0 flex max-h-[100cqh] shrink-0 flex-col-reverse overflow-y-auto bg-float [scrollbar-width:thin]'
+            : 'p-3'
+        }
       >
-        {(recipients.length > 1 || to !== '') && (
-          <div className={`flex items-center gap-2 ${sheet ? 'sticky bottom-15 bg-float px-4 pt-2' : 'mb-2 px-1'}`}>
-            <label htmlFor="chat-to" className="shrink-0 text-sm text-white/70">
-              To
-            </label>
-            <select
-              id="chat-to"
-              value={to}
-              onChange={(e) => onTo?.(e.target.value)}
-              aria-describedby={to ? 'chat-to-note' : undefined}
-              className="min-h-11 min-w-0 flex-1 truncate rounded-lg bg-[#3c4043] px-2 text-base text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-9 sm:text-sm"
-            >
-              <option value="">Everyone</option>
-              {gone && <option value={to}>Not available</option>}
-              {labelled.map((r) => (
-                <option key={r.peerId} value={r.peerId}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {gone ? (
-          <p key="gone" id="chat-to-note" role="alert" className={`text-xs text-[#fdd663] ${sheet ? 'px-4 pt-2' : 'mb-2 px-1'}`}>
-            That person left the call or reconnected. Choose who to send to.
-          </p>
-        ) : person ? (
-          <p key="note" id="chat-to-note" className={`text-xs text-white/70 ${sheet ? 'px-4 pt-2' : 'mb-2 px-1'}`}>
-            Only {person.tag} (<bdi>{optionName(person.name)}</bdi>) gets it. It is left out of the
-            recorded chat.
-          </p>
-        ) : null}
-        {/* The panel's input drops its own outline; the pill shows focus instead. */}
-        <div
-          className={
-            sheet
-              ? 'sticky bottom-0 flex gap-2 bg-float px-4 pt-2 pb-1'
-              : 'flex items-center gap-2 rounded-full bg-[#3c4043] pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-[#8ab4f8]'
-          }
-        >
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={MAX_CHAT_MESSAGE_LENGTH}
-            placeholder={sheet && to === '' ? 'Message everyone' : 'Send a message'}
-            aria-label="Message"
+        <div>
+          {(recipients.length > 1 || to !== '') && (
+            <div className={`flex items-center gap-2 ${sheet ? 'px-4 pt-2' : 'mb-2 px-1'}`}>
+              <label htmlFor="chat-to" className="shrink-0 text-sm text-white/70">
+                To
+              </label>
+              <select
+                id="chat-to"
+                value={to}
+                onChange={(e) => onTo?.(e.target.value)}
+                aria-describedby={to ? 'chat-to-note' : undefined}
+                className="min-h-11 min-w-0 flex-1 truncate rounded-lg bg-[#3c4043] px-2 text-base text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-9 sm:text-sm"
+              >
+                <option value="">Everyone</option>
+                {gone && <option value={to}>Not available</option>}
+                {labelled.map((r) => (
+                  <option key={r.peerId} value={r.peerId}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {gone ? (
+            <p key="gone" id="chat-to-note" role="alert" className={`text-xs text-[#fdd663] ${noteBox}`}>
+              That person left the call or reconnected. Choose who to send to.
+            </p>
+          ) : person ? (
+            <p key="note" id="chat-to-note" className={`text-xs text-white/70 ${noteBox}`}>
+              Only {person.tag} (<bdi>{optionName(person.name)}</bdi>) gets it. It is left out of the
+              recorded chat.
+            </p>
+          ) : null}
+          {/* The panel's input drops its own outline; the pill shows focus instead. */}
+          <div
             className={
               sheet
-                ? 'min-h-12 min-w-0 flex-1 rounded-lg border border-edge bg-control px-4 text-base text-fg placeholder:text-fg-2'
-                : 'flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm'
+                ? 'relative flex gap-2 bg-float px-4 pt-2 pb-1 [@container_(max-height:6.25rem)]:pt-0.5'
+                : 'flex items-center gap-2 rounded-full bg-[#3c4043] pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-[#8ab4f8]'
             }
-          />
-          <button
-            type="submit"
-            aria-label="Send message"
-            title="Send"
-            className={`flex shrink-0 items-center justify-center disabled:opacity-40 ${sheet ? 'h-12 w-12 rounded-lg border border-hairline hover:bg-hover' : 'h-11 w-11 rounded-full text-[#8ab4f8] hover:bg-white/10 sm:h-8 sm:w-8'}`}
-            disabled={!text.trim() || gone}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
-            </svg>
-          </button>
+            <input
+              ref={inputRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={MAX_CHAT_MESSAGE_LENGTH}
+              placeholder={sheet && to === '' ? 'Message everyone' : 'Send a message'}
+              aria-label="Message"
+              className={
+                sheet
+                  ? 'min-h-12 min-w-0 flex-1 rounded-lg border border-edge bg-control px-4 text-base text-fg placeholder:text-fg-2'
+                  : 'flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm'
+              }
+            />
+            <button
+              type="submit"
+              aria-label="Send message"
+              title="Send"
+              className={`flex shrink-0 items-center justify-center disabled:opacity-40 ${sheet ? 'h-12 w-12 rounded-lg border border-hairline hover:bg-hover' : 'h-11 w-11 rounded-full text-[#8ab4f8] hover:bg-white/10 sm:h-8 sm:w-8'}`}
+              disabled={!text.trim() || gone}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
+            </button>
+          </div>
         </div>
       </form>
     </>
   );
   if (sheet) {
     return (
-      // The basis keeps the sheet from growing with every message; the margin scrolls a focused file button out from under To.
-      <div className="relative flex min-h-0 basis-[100dvh] flex-col overflow-y-auto [&_[type=file]]:scroll-mb-34">{content}</div>
+      // The basis keeps the sheet from growing with every message. The margin is this box less half the file button's
+      // 44 px: a focused file button scrolls to the top, clear of the block at the end whatever that holds.
+      <div className="relative flex min-h-0 basis-[100dvh] flex-col overflow-y-auto [container-type:size] [&_[type=file]]:scroll-mb-[calc(100cqh-1.5rem)]">
+        {content}
+      </div>
     );
   }
   return (
