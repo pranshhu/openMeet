@@ -15,7 +15,7 @@ function Picker({
   initialOpen?: boolean;
   onClose?: () => void;
   haspopup?: boolean;
-  children?: React.ReactNode;
+  children?: React.ReactNode | ((close: () => void) => React.ReactNode);
 }) {
   const [open, setOpen] = useState(initialOpen);
   return (
@@ -39,7 +39,7 @@ function Picker({
           label="Devices"
           className="absolute bottom-full"
         >
-          {children ?? (
+          {(typeof children === 'function' ? children(() => setOpen(false)) : children) ?? (
             <>
               <button type="button" role="menuitemradio" aria-checked="true">
                 Default Microphone
@@ -173,6 +173,91 @@ describe('Menu', () => {
     expect(focusedAtClose).toBe(trigger());
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(trigger());
+  });
+
+  it('hands focus to the trigger when choosing an item closes it, by pointer or by keyboard', async () => {
+    const onChoose = vi.fn();
+    const { container } = render(
+      <Picker>
+        {(close) => (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onChoose();
+              close();
+            }}
+          >
+            Camera settings
+          </button>
+        )}
+      </Picker>
+    );
+    trigger().focus();
+    fireEvent.click(trigger());
+    // Enter on the focused item is a click on it.
+    fireEvent.click(item('Camera settings'));
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(await axe(container)).toHaveNoViolations();
+
+    trigger().blur();
+    fireEvent.click(trigger());
+    fireEvent.click(item('Camera settings'));
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('leaves focus where a chosen item put it', () => {
+    render(
+      <Picker>
+        {(close) => (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              screen.getByRole('button', { name: 'Mute' }).focus();
+            }}
+          >
+            Share your screen
+          </button>
+        )}
+      </Picker>
+    );
+    fireEvent.click(trigger());
+    fireEvent.click(item('Share your screen'));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mute' }));
+  });
+
+  it('takes no focus when a click outside closes it, also after an item that kept it open', () => {
+    render(<Picker />);
+    fireEvent.click(trigger());
+    fireEvent.click(item('USB Podcast Mic'));
+    fireEvent.click(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('is entered with ArrowDown from the trigger that a pointer opened it with', () => {
+    render(<Picker />);
+    pointerFocused(trigger());
+    // Closed, the key is the browser's.
+    expect(fireEvent.keyDown(trigger(), { key: 'ArrowDown' })).toBe(true);
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(trigger());
+    expect(fireEvent.keyDown(trigger(), { key: 'ArrowDown', altKey: true })).toBe(true);
+    expect(document.activeElement).toBe(trigger());
+    expect(fireEvent.keyDown(trigger(), { key: 'ArrowDown' })).toBe(false);
+    expect(document.activeElement).toBe(item('Default Microphone'));
+  });
+
+  it('leaves ArrowDown on any other button alone while it is open', () => {
+    render(<Picker initialOpen />);
+    const mute = screen.getByRole('button', { name: 'Mute' });
+    mute.focus();
+    expect(fireEvent.keyDown(mute, { key: 'ArrowDown' })).toBe(true);
+    expect(document.activeElement).toBe(mute);
   });
 
   it('leaves Tab from another control in the panel to the browser', () => {
@@ -373,6 +458,17 @@ describe('menuKeyDown', () => {
       expect(onWindowKey).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener('keydown', onWindowKey);
+    }
+  });
+
+  // Firefox opens Quick Find on / and ', which would take the keyboard out of the menu.
+  it('takes every printable key, one that matches no item too, and leaves focus where it was', () => {
+    render(<Picker initialOpen />);
+    item('USB Podcast Mic').focus();
+    for (const key of ['/', "'", 'z']) {
+      expect(fireEvent.keyDown(document.activeElement!, { key })).toBe(false);
+      expect(document.activeElement).toBe(item('USB Podcast Mic'));
+      vi.advanceTimersByTime(600);
     }
   });
 

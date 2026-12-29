@@ -11,6 +11,11 @@ const enabled = (item: Element) => {
   return !!el && !(el as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true';
 };
 
+function focusFirst(panel: Element | null) {
+  const first = Array.from(panel?.querySelectorAll(ITEM) ?? []).find(enabled);
+  if (first) focusable(first)?.focus();
+}
+
 // The menu's trigger is the [aria-haspopup] button of its container, else the container's first button.
 function triggerOf(container: Element | null | undefined) {
   return container?.querySelector<HTMLElement>('[aria-haspopup]') ?? container?.querySelector<HTMLElement>('button');
@@ -20,7 +25,8 @@ function triggerOf(container: Element | null | undefined) {
  * A menu panel of the control bar. The caller keeps the trigger, the open state and the
  * `[data-picker-container]` around both. While open it closes on a click outside every
  * picker container, and on Escape or on Tab from an item, handing focus back to the trigger
- * first, because the item that had it is about to unmount.
+ * first, because the item that had it is about to unmount. Choosing an item that closes it hands
+ * focus back too, unless the item put focus somewhere itself.
  */
 export function Menu({
   open,
@@ -36,6 +42,7 @@ export function Menu({
   children: ReactNode;
 }): ReactNode {
   const panel = useRef<HTMLDivElement>(null);
+  const chosen = useRef(false);
 
   // A keyboard open enters the menu: a clicked trigger has focus too, but not :focus-visible, and
   // a pointer open keeps focus on it. Opened with nothing in its container focused (HelpAsk's
@@ -43,8 +50,17 @@ export function Menu({
   useEffect(() => {
     if (!open || !panel.current) return;
     if (!triggerOf(panel.current.closest('[data-picker-container]'))?.matches(':focus-visible')) return;
-    const first = Array.from(panel.current.querySelectorAll(ITEM)).find(enabled);
-    if (first) focusable(first)?.focus();
+    focusFirst(panel.current);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    chosen.current = false;
+    const container = panel.current?.closest('[data-picker-container]');
+    return () => {
+      // The chosen item is unmounted by now, which drops focus on the page.
+      if (chosen.current && document.activeElement === document.body) triggerOf(container)?.focus();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -52,12 +68,19 @@ export function Menu({
     const onClick = (e: MouseEvent) => {
       // The press that opens a menu (HelpAsk's too) is inside a picker container.
       if ((e.target as Element | null)?.closest?.('[data-picker-container]')) return;
+      chosen.current = false;
       onClose();
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' && e.key !== 'Tab') return;
       const active = document.activeElement;
       const container = panel.current?.closest('[data-picker-container]');
+      if (e.key === 'ArrowDown' && active && active === triggerOf(container)) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        focusFirst(panel.current);
+        return;
+      }
+      if (e.key !== 'Escape' && e.key !== 'Tab') return;
       if (e.key === 'Tab' && !(active && panel.current?.contains(active) && active.closest(ITEM))) return;
       // Here, not after the close: by then the panel is gone and focus is on <body>. Tab is not
       // prevented, so it goes on from the trigger.
@@ -74,7 +97,16 @@ export function Menu({
 
   if (!open) return null;
   return (
-    <div ref={panel} role="menu" aria-label={label} className={className} onKeyDown={menuKeyDown}>
+    <div
+      ref={panel}
+      role="menu"
+      aria-label={label}
+      className={className}
+      onClick={(e) => {
+        if ((e.target as Element).closest(ITEM)) chosen.current = true;
+      }}
+      onKeyDown={menuKeyDown}
+    >
       {children}
     </div>
   );
@@ -109,6 +141,8 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
   else if (e.key.length === 1) {
     e.stopPropagation();
     if (e.key === ' ') return;
+    // Firefox opens Quick Find on / and ', which would take the keyboard out of the menu.
+    e.preventDefault();
     const now = Date.now();
     const last = typedIn.get(menu);
     const typed = last && now - last.at <= 500 ? last.typed + e.key : e.key;
