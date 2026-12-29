@@ -71,6 +71,7 @@ import {
   rolePicker,
   startScreenRecording,
   undoHostStart,
+  closeAllWriters,
   stopScreenRecording,
   rebindGuestRecordingWhenConnected,
   collectGuestReports,
@@ -929,7 +930,6 @@ export function useRoom(slug: string) {
     setState((s) => (s.folderName === folderName ? s : { ...s, folderName }));
   }, []);
 
-  /** A take is recording or being saved. */
   const takeRuns = useCallback(() => phaseRef.current === 'recording' || phaseRef.current === 'finalizing', []);
 
   /** This page records a take itself, or is about to. A Present-only device does so only while its screen is being recorded. */
@@ -3076,7 +3076,14 @@ export function useRoom(slug: string) {
             peer,
             (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
             localNameRef.current
-          ).catch(() => setState((s) => ({ ...s, recordingError: SCREEN_NOT_SAVED })));
+          ).then(
+            () => {
+              // It also resolves when it started nothing.
+              if (!rec.screenRecorder) return;
+              setState((s) => (s.recordingError === SCREEN_NOT_SAVED ? { ...s, recordingError: null } : s));
+            },
+            () => setState((s) => ({ ...s, recordingError: SCREEN_NOT_SAVED }))
+          );
         }
         // Stop via the browser's native "Stop sharing" affordance.
         track.addEventListener('ended', () => stopScreenShare());
@@ -3111,9 +3118,21 @@ export function useRoom(slug: string) {
     if (!localStream) return;
     const recordingId = crypto.randomUUID();
     const lastTake = takeRef.current;
-    // Out here, because the warning callback has to tell a take that is still
-    // starting (no handles yet) from one that has ended, and a start that fails is undone below.
+    // Null while the take is still starting: the warning callback tells that from a take that has ended.
     let handles: RecordingHandles | null = null;
+    let failed = false;
+    // What the recorders and files of a failed start still report is about no take, and must not replace the reason.
+    const onError = (e: unknown) => {
+      if (!failed) setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+    };
+    const fail = (e: unknown) => {
+      failed = true;
+      const name = (e as { name?: string })?.name;
+      // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
+      if (name === 'AbortError' && !dirRef.current) return;
+      if (name && LOST_FOLDER.includes(name)) setFolder(null);
+      setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
+    };
     takeTroubleRef.current = false;
     setState((s) => ({ ...s, recordingError: null, resumeOffer: null, takeNotice: null }));
     resumeJournalRef.current = null;
@@ -3168,12 +3187,13 @@ export function useRoom(slug: string) {
         // Deliberately NOT phase:'error'. That unmounts CallStage, removing the
         // only button that closes the file handle — so a transient disk error
         // used to destroy the whole recording.
-        onError: (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
+        onError,
+        onFail: fail,
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files; a warning for a take that has ended must
           // not put a notice over the saved take or mark the one after it.
-          if (handles && recordingRef.current !== handles) return;
+          if (failed || (handles && recordingRef.current !== handles)) return;
           // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
@@ -3194,10 +3214,12 @@ export function useRoom(slug: string) {
         activeScreen,
         rolePicker(roleRef.current),
         peerRef.current,
-        (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
+        onError,
         localNameRef.current
       );
     }
+    // Leave ended this take and saved it while the screen's file was opening.
+    if (handles?.ending) return;
     signalRef.current?.send({
       type: 'recording-started',
       recordingId,
@@ -3217,19 +3239,14 @@ export function useRoom(slug: string) {
     } catch (e) {
       // Leave ended this take and saved it: there is no start left to undo.
       if (handles?.ending) return;
+      takeRef.current = lastTake;
       if (handles) {
-        // Let go of first, so Leave does not save a take that never ran.
+        // Let go of before the undo: neither Leave nor a room that closed this tab waits for a take that never ran.
         recordingRef.current = null;
         hostStartRef.current = null;
-        await undoHostStart(handles);
       }
-      // No take ran, so the next one is not a second take.
-      takeRef.current = lastTake;
-      const name = (e as { name?: string })?.name;
-      // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
-      if (name === 'AbortError' && !dirRef.current) return;
-      if (name && LOST_FOLDER.includes(name)) setFolder(null);
-      setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
+      if (!failed) fail(e);
+      if (handles) await undoHostStart(handles);
     }
   }, [beginGuestRecording, setFolder, slug]);
 
@@ -3521,7 +3538,7 @@ export function useRoom(slug: string) {
         // toast keeps promising a save. A full disk does throw here: the writer
         // it errored rejects close(). Commit what still can be, hand over the
         // backups (stop() is idempotent), let go and say what happened.
-        for (const w of allWriters(h)) void w.close().catch(() => {});
+        void closeAllWriters(h);
         // A file did not close, so the crash copy stays for the lobby to offer
         // whatever did get committed.
         recordingRef.current = null;
@@ -3617,11 +3634,12 @@ export function useRoom(slug: string) {
   // and resumes by itself when the peer comes back.
   // Never mid-take: phaseOnPeerLeft and phaseOnFatalClose hold 'recording' and
   // 'finalizing', and a take still starting up (handles set, phase not yet
-  // 'recording') keeps its tracks too.
+  // 'recording') keeps its tracks too. When that start fails it says why, and
+  // that runs this again: nothing is left to keep them for.
   useEffect(() => {
     const terminal = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'].includes(state.phase);
     if (terminal && !recordingRef.current) release();
-  }, [state.phase, release]);
+  }, [state.phase, state.recordingError, release]);
 
   const leave = useCallback(async () => {
     fatalCloseRef.current = false;

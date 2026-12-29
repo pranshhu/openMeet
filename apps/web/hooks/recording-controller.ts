@@ -123,6 +123,8 @@ export interface RecordingHandles {
   recordingId: string;
   /** The take has begun to end: a step of its start that was still waiting must start nothing. */
   ending?: true;
+  /** Every file of the take has been closed: one that finishes opening after this belongs to nothing. */
+  filesClosed?: true;
   hostWriter?: FileWriter;
   guestWriter?: FileWriter;
   hostRecorder?: ChunkRecorder;
@@ -578,6 +580,8 @@ export interface StartHostArgs {
   // Reports a fatal disk write failure on either the host's own track or the
   // received guest track (e.g. DiskFullError). The caller surfaces it in the UI.
   onError?: (err: unknown) => void;
+  /** Called with the reason as a start fails; undoing it, which the rejection waits for, can take seconds. */
+  onFail?: (err: unknown) => void;
   // Test seam for the folder prompt.
   directoryPicker?: DirectoryPicker;
   /** Room slug, so the host's backup can say which room it came from. */
@@ -640,6 +644,7 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
   try {
     await startHostTracks(h, args, dir, mimeType);
   } catch (e) {
+    args.onFail?.(e);
     await undoHostStart(h);
     throw e;
   }
@@ -783,8 +788,9 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
     ...(h.guestOpenings?.values() ?? []),
   ]);
   await Promise.allSettled([
-    ...allWriters(h).map((w) => w.close()),
+    closeAllWriters(h),
     // A directory that was already there keeps its own take's notes, and is not this take's to remove.
+    // shortcut: one made in the same millisecond by a clock set back, whose notes cannot be read, gets this take's notes and goes with it; have openTakeJournal refuse a directory that is there when that is ever seen
     journal?.notes.recordingId === h.recordingId ? journal.finish() : null,
   ]);
   await copiesRemoved;
@@ -1697,6 +1703,12 @@ export function allWriters(h: RecordingHandles): FileWriter[] {
   ].filter((w): w is FileWriter => !!w);
 }
 
+/** Close every file of a take that is over. One that fails holds up no other. */
+export function closeAllWriters(h: RecordingHandles): Promise<PromiseSettledResult<void>[]> {
+  h.filesClosed = true;
+  return Promise.allSettled(allWriters(h).map((w) => w.close()));
+}
+
 /**
  * Every receiver that has a live channel behind it, so finalize waits for the
  * tail of each FILE rather than just the camera.
@@ -1876,7 +1888,7 @@ export async function endHostRecording(
   // Every writer gets its close even when one fails: a writer errored by a full
   // disk rejects close(), and closing in series skipped committing every guest
   // and screen file after it. The first failure still surfaces.
-  const closed = await Promise.allSettled(allWriters(h).map((w) => w.close()));
+  const closed = await closeAllWriters(h);
   const failed = closed.find((r): r is PromiseRejectedResult => r.status === 'rejected');
   if (failed) throw failed.reason;
 
@@ -2285,8 +2297,10 @@ export async function bindHostScreenChannel(
   const writer = new FileWriter();
   await writer.openIn(h.dir, screenFileName('guest', h.recordingId, segment, h.take ?? 1, who));
   // The share can stop while the file is opening. Its close event has fired by
-  // now, so nothing below would ever close this file or drop its row.
-  if (channel.readyState === 'closed') {
+  // now, so nothing below would ever close this file or drop its row. Nor would
+  // anything once the take's files are closed. Not `ending`: a take that is
+  // being saved still waits for its guests, and this share is part of it.
+  if (channel.readyState === 'closed' || h.filesClosed) {
     await writer.close();
     await h.dir.removeEntry?.(writer.fileName);
     return;
