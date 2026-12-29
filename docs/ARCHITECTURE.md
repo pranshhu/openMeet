@@ -234,9 +234,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
-  `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`, `waiting`,
-  `admitted`) lives in a `PeerAttachment` on each
-  `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `audioOnly`) lives in a `PeerAttachment` on each
+  `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`,
+  `audioOnly`, `waiting`, `admitted`) lives in a `PeerAttachment` on each
   WebSocket (`serializeAttachment`/`deserializeAttachment`, re-saved after every mutation), not an
   instance `Map`; `allPeers()` derives the live socket list from `state.getWebSockets()` (skipping
   sockets flagged `left: true`) instead, and `joinedPeers()` narrows it to the sockets whose `join`
@@ -270,14 +269,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
-- `join` (first one lazily creates `sessionId` + `insertSession` + `markRoomConsumed`, then
-  per-peer `insertParticipant`, with an empty `display_name` and no `user_agent`: neither is stored)
-  → replies `role-assigned`, sends `peer-joined`. A row that D1 refuses is logged and the join goes
-  on; without a `sessions` row `sessionId` stays null, and the next join tries again. Several joins
-  can be under way at once, so each pair is announced once: `announced` is false from `joined` until the socket's own `role-assigned`
-  has gone out, `role-assigned` lists and `peer-joined` reaches only peers for whom it is not false
-  (it is missing on a socket an older version seated), and nothing is awaited in between. A socket
-  that closed while its join was being written is announced to nobody.
+- `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
+  join lazily creates `sessionId`, with `insertSession` and `markRoomConsumed`. Then comes
+  `insertParticipant`, per peer, with an empty `display_name` and no `user_agent`: neither is stored.
+  A row that D1 refuses is logged and the join goes on. Without a `sessions` row `sessionId` stays
+  null, and the next join tries again.
+  Several joins can be under way at once, and each pair is announced once. `announced` is false from
+  `joined` until the socket's own `role-assigned` has gone out. `role-assigned` lists only peers for
+  whom it is not false, and `peer-joined` reaches only those. It is missing on a socket an older
+  version seated. Nothing is awaited between the two messages. A socket that closed while its join
+  was being written is announced to nobody.
 - Relays `webrtc-offer|answer` and `ice-candidate` to the peer named in `to` (everyone else when
   `to` is absent), and `chat`, `presence`, `marker`, `recording-capability` via `broadcastExcept`
   (every other peer), stamped `from`/`fromPeerId`. `ping`→`pong` (sender only).
@@ -1456,13 +1457,15 @@ minute (`readingMinutes`).
   says so. `stop()` returns the disk-backed `File` assembled from chunk Files by reference. A
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
-  that got no directory is a `Blob` with no name. After a
-  clean host take (no recording error or connection warning, and neither the host's camera file nor
-  its WAV master came out empty) `markFinalized()` drops a `finalized` marker and the next lobby's
-  `findBackups()` deletes that directory. Guest backups are **never** auto-deleted (a guest can't know
-  the host's file was saved); they stay listed in the lobby until deleted by hand. Each screen segment
+  that got no directory is a `Blob` with no name.
+  `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
+  directory. The host's backups are marked only when the host ended the take, every writer in
+  `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
+  `recordingError` nor `connectionWarning` was set during the take. No other notice counts. The
+  backup of the part before a resume is never marked. openMeet **never** deletes a guest's backup (a
+  guest can't know the host's file was saved); the browser itself can. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
-  no second screen encode; the host's are finalized with its camera/WAV backups after a clean take.
+  no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
   While a take runs, its guest files are also kept in a crash journal (`lib/take-journal.ts`): one
   directory per take (`openmeet-take-<startMs>-<slug>`) holding each file's acknowledged bytes in
   small closed parts. A journal whose part failed twice leaves a `dead` mark that the next open

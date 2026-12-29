@@ -2353,7 +2353,7 @@ describe('Room DO — only a joined socket is in the room', () => {
       [host.ws, guest.ws].forEach((w) => w.close());
     });
 
-    it.each(['sessions', 'participants', 'rooms'] as const)('and so is a person whose %s row the database refuses', async (table) => {
+    it.each(['sessions', 'participants', 'rooms'] as const)('a person who joins while the database refuses writes to %s is announced once too', async (table) => {
       const slug = `pai-fail-${table.slice(0, 3)}`;
       await seedRoom(slug, 'tok-pair-fail');
       const guest = await whileRefused(table, slug, () => enterDirectly(slug, 'G'));

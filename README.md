@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/pranshhu/openMeet/main/install.sh |
 
 Try it at **<https://openmeet.pages.dev>** before you self-host. It is deployed from
 `main`. Recordings go straight to the host's own disk, as on any instance; nothing is
-uploaded, and the server's database keeps only room metadata: the room name, including one
+uploaded, and the server's database keeps only room metadata, such as the room name, including one
 you chose, and the times of each call, join and take, with no end date. The server's own logs
 can hold internet addresses and browser descriptions (the user agent text) for up to 7 days.
 Versions before 0.2.0 also store display names and browser descriptions in the database. The
@@ -594,8 +594,8 @@ alone, gets the notice and the REC pill as they join and no countdown, and is re
 from that moment.
 Files (including in-call chat) land only on the
 host's disk, plus a backup in each participant's own browser storage and a crash copy of
-each take's guest recordings in the host's browser storage, removed when the take ends
-cleanly (see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
+each take's guest recordings in the host's browser storage, a copy which openMeet can remove
+after the host has ended the take (see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
 uploaded. During a take the host also records each recorded guest's live call audio
 into the host's folder, a copy that starts only after that guest's browser has begun
 its own recording. **The host is responsible for getting consent where the law requires
@@ -611,8 +611,8 @@ their own list; the host is not shown the participant's devices.
 
 The host can also remove a participant from **People**. That person is told the host
 removed them. What they recorded before the removal stays in the host's folder and
-ends there; the rest is in their own browser's backup, which is never deleted for
-them. If a take was running, their browser keeps recording into that backup until
+ends there; the rest is in their own browser's backup, which openMeet never deletes.
+If a take was running, their browser keeps recording into that backup until
 they press **Stop and save**; their page then offers the backup as a download, and
 the lobby in that browser lists it afterwards.
 
@@ -681,9 +681,10 @@ the screen that follows offers them too.
    `backup_<name>_<camera|audio|screen>_<UTC start>.<ext>` (`_2`, `_3` when that name is taken; a take a guest
    recorded alone is `solo_<name>_<camera|audio>_<UTC start>.<ext>`), with a `.json`
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
-   to align it. A returned backup with no `.json` beside it did not finish. A guest's backup is never deleted
-   automatically — their browser can't know the host's file was saved — so it stays until they delete it.
-   The host's own backup is cleared at their next lobby visit after a take that ended cleanly.
+   to align it. A returned backup with no `.json` beside it did not finish. openMeet never deletes
+   a guest's backup, because the guest's browser can't know that the host's file was saved. The browser
+   itself can delete it. The host's own backup can be deleted when a lobby is opened after the take: check
+   the files in the folder right after the take, before you do anything else.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
@@ -735,14 +736,14 @@ runs, the guests' bytes are also kept in this browser every few seconds, so the 
 few seconds behind, usually three to four and up to about eight at the very start of a
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the
 take ends and records as usual. A take whose copy stopped part-way is not offered in the call after
-a reload; the lobby still lists what the copy holds. The copy is removed when the take
-ends cleanly, or, when the browser does not allow that yet, when a lobby is opened next in
-it. It is kept for the lobby when a file could not be closed.
+a reload; the lobby still lists what the copy holds. openMeet can remove the
+copy after the host has ended the take, sometimes only when a lobby is next opened in that
+browser.
 
 An unsaved recording holds the guests' camera, microphone and screen recordings, their
 names and the chapter markers, in this browser on the host's computer and nowhere else. It
-stays there until it is saved or deleted in the lobby of the room it was recorded in, or
-until the site's data is cleared in the browser.
+stays there until all of it is saved or it is deleted in the lobby of the room it was recorded
+in, until the site's data is cleared, or until the browser removes it by itself.
 
 A take recorded with nobody else in the room has no guest files to rebuild, so after a
 crash it is not listed as **Unsaved recording**. The host's own camera file and WAV master

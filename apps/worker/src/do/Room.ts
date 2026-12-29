@@ -628,7 +628,7 @@ export class Room implements DurableObject {
             user_agent: null,
           }).catch((e) => console.error('room:insertParticipant', e));
         }
-        // Nobody may be told of a person who closed during their join.
+        // Read again, because `p` is from before the writes: nobody may be told of a person who closed during them.
         if (this.peer(ws).left) return;
         // No `await` from here to the last `peer-joined`: that is what makes
         // each pair meet exactly once, whichever join finishes first.

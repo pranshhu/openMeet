@@ -60,17 +60,41 @@ A check link (the invite link with `?check=1`) is the same secret: whoever holds
 join the room.
 
 **Chat lines and private messages go over the call's encrypted connection between the
-browsers, and the server never receives them.** What still passes through the server in
-plaintext, and is not stored unless this list says so: presence (with a raised hand and a title), reactions,
-chapter markers and their notes, the teleprompter script, the host's colour and logo,
-the countdown, start and stop of a recording (the host's start also writes the take's row), what
-each browser can record, whether a person is on speakers, the host's requests to one person (mute,
-or check a device or the connection), the room passcode (the server keeps only its digest), the
-host's choice of who is recorded (the room remembers it by tab id, see the
-[data map](docs/privacy/data-map.md#kept-by-this-sites-server)), connection setup (it holds each person's internet
-addresses, and the others in the call receive it), and display names and browser descriptions
-(versions before 0.2.0 store those two in D1). The
-server relays connection setup, so whoever runs a changed server could place it between
+browsers, and the server never receives them.** Other things still pass through the server in
+plaintext. These are the main items.
+
+Only passed on:
+
+- presence, with a raised hand and a title
+- reactions
+- chapter markers and their notes
+- the teleprompter script
+- the host's colour and logo
+- the countdown
+- what each browser can record
+- whether a person is on speakers
+- the host's requests to one person: mute, or check a device or the connection
+- connection setup. It holds each person's internet addresses, and the others in the call
+  receive it
+- display names. Versions before 0.2.0 store them in D1
+
+Also leaves something behind (the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server) says for how long):
+
+- start and stop of a recording: the host's start writes the take's row in D1, and the room's
+  own storage holds whether a take runs
+- the tab id: the room's own storage holds the ids of tabs that were let in, removed or set as
+  not recorded
+- the host token, from the host's browser only: with the join, when a take ends, and as a cookie
+  where the browser keeps one; the server stores it, in D1 and in the room's own storage
+- the room passcode: the room's own storage holds only its digest
+- the host's choice of who is recorded: the room's own storage holds it by tab id
+- the host's room controls (lock, waiting room, letting in, removing): the room's own storage
+  holds whether the lock and the waiting room are on, and the tab ids of people let in or removed
+- browser descriptions: the server's logs can hold them, the room name and the internet address
+  for up to 7 days. Versions before 0.2.0 also store browser descriptions in D1
+
+The server relays connection setup, so whoever runs a changed server could place it between
 two browsers. A page loaded before this release still sends its chat through the server.
 A teleprompter script the host sends to the others is relayed, not persisted, and not
 end-to-end encrypted.
