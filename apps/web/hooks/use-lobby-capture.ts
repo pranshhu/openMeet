@@ -453,7 +453,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
     changeStereo,
     changeListening,
     setError,
-    setLive: markLive,
+    markLive,
   };
   return { capture, latches: { mmRef, handedOffRef, reopeningRef, micStoppedRef } };
 }
