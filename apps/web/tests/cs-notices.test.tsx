@@ -4,8 +4,10 @@ import type { ComponentProps } from 'react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
-import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, LOGO, logoImgs } from './helpers/call-stage';
-import { liveRegion } from './helpers/announce';
+import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, LOGO, logoImgs } from './helpers/call-stage';
+import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
+import { notice, notices } from './helpers/notices';
+import { axe } from './helpers/axe';
 
 const withRegions = (props: Partial<ComponentProps<typeof CallStage>> = {}) => (
   <>
@@ -15,19 +17,16 @@ const withRegions = (props: Partial<ComponentProps<typeof CallStage>> = {}) => (
 );
 const popupOf = (text: string) => screen.getByText(text).closest('button')!;
 
+const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
+
 describe('CallStage layout', () => {
-  // In the flow, the toast pushed the stage down when a take started and back
-  // up seven seconds later. It floats over the stage column instead, which
-  // still keeps it off the Recording pill in the status bar.
-  it('shows the consent toast over the stage column, below the status bar and its Recording pill', () => {
+  // It floats over the stage: in the flow it pushed the stage down when a take started and back up when it faded.
+  it('shows the consent toast in the notice tray over the stage, off the Recording pill in the status bar', () => {
     render(<CallStage {...baseProps} role="guest" roomRecording />);
-    const toast = screen.getByText('This call and chat are now being recorded');
-    const pill = screen.getByText('Recording');
-    const column = screen.getByTestId('stage-column');
-    expect(pill.compareDocumentPosition(toast) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(column.contains(toast)).toBe(true);
-    expect(column.contains(pill)).toBe(false);
-    expect(column.className).toMatch(/\brelative\b/);
+    const toast = screen.getByText(/^Recording started\. /);
+    expect(screen.getByTestId('stage-main').contains(screen.getByTestId('notice-tray'))).toBe(true);
+    expect(screen.getByTestId('notice-tray').contains(toast)).toBe(true);
+    expect(screen.getByTestId('stage-main').contains(screen.getByText('Recording'))).toBe(false);
   });
 
   it('keeps a real recording problem as a yellow line of its own under the status bar', () => {
@@ -110,16 +109,18 @@ describe('CallStage recording-capability labels', () => {
   });
 
   it('tells the viewer the host set as not recorded exactly what is left out', () => {
-    const copy =
-      'The host has set you as not recorded — your camera, microphone, screen and chat messages are left out of the recording.';
-    const { unmount } = render(<CallStage {...baseProps} role="guest" notRecorded />);
+    const copy = 'Maya set you as not recorded. Your camera, microphone, screen and chat are left out.';
+    const { unmount } = render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} />);
+    expect(screen.getByText(/set you as not recorded\./)).toHaveClass('text-base');
     expect(screen.getByRole('status')).toHaveTextContent(copy);
     unmount();
 
     // After a take it was recorded in: its own capture is off, and the take
     // that is running now leaves it out.
     render(<CallStage {...baseProps} role="guest" phase="done" roomRecording notRecorded />);
-    expect(screen.getByRole('status')).toHaveTextContent(copy);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The host set you as not recorded. Your camera, microphone, screen and chat are left out.'
+    );
   });
 
   it('puts the viewer’s sentence and the others’ in one line, one space apart', () => {
@@ -131,35 +132,7 @@ describe('CallStage recording-capability labels', () => {
         remotePeers={[{ peerId: 'p-carol', name: 'Carol', stream: null, notRecorded: true }]}
       />
     );
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'left out of the recording. Carol is not being recorded.'
-    );
-  });
-
-  it('tells the viewer set as not recorded what the running recording leaves out', () => {
-    render(<CallStage {...baseProps} role="guest" roomRecording notRecorded />);
-    expect(
-      screen.getByText('This call is now being recorded. Your camera, microphone, screen and chat are left out.')
-    ).toBeInTheDocument();
-  });
-
-  it('keeps the consent toast as it was for a recorded guest and for the host', () => {
-    const { unmount } = render(<CallStage {...baseProps} role="guest" roomRecording />);
-    expect(screen.getByText('This call and chat are now being recorded')).toBeInTheDocument();
-    unmount();
-
-    render(<CallStage {...baseProps} role="host" roomRecording />);
-    expect(screen.getByText('Recording started')).toBeInTheDocument();
-  });
-
-  // The added sentence is longer than a phone's width, so the pill has to
-  // become the same soft card the finalizing toast uses.
-  it('lets the longer consent toast wrap as a card, not a pill', () => {
-    render(<CallStage {...baseProps} role="guest" roomRecording notRecorded />);
-    const alert = screen.getByRole('alert');
-    expect(alert.className).toMatch(/\bmax-w-md\b/);
-    expect(alert.className).toMatch(/\brounded-3xl\b/);
-    expect(alert.className).not.toMatch(/\brounded-full\b/);
+    expect(screen.getByRole('status')).toHaveTextContent('screen and chat are left out. Carol is not being recorded.');
   });
 
   it('does not warn the host about a guest they chose not to record', () => {
@@ -210,6 +183,112 @@ describe('CallStage recording-capability labels', () => {
     expect(
       screen.queryByText('The other person disconnected. Press End & save to keep this recording.')
     ).toBeNull();
+  });
+});
+
+describe('what each person is told when a take starts', () => {
+  const guest = { role: 'guest' as const, roomRecording: true, remotePeers: [maya] };
+  const LEFT_OUT = 'Recording started. Your camera, microphone, screen and chat are left out.';
+  const CANNOT =
+    'Recording started. Your browser can’t record, so your camera, microphone and screen are not saved. Your chat is saved on Maya’s computer, not on a server.';
+  const COMPANION = 'Recording started. Your shared screen and chat are saved on Maya’s computer, not on a server.';
+  const PRODUCER = 'Recording started. Your chat is saved on Maya’s computer, not on a server.';
+  const HOST = 'Recording started. Your camera, microphone, screen and chat are saved to Podcast on this computer.';
+  const LATER =
+    'Recording started. Your voice and chat are saved on Maya’s computer, not on a server. Your full-quality recording (camera, microphone and screen) stays in this browser and goes there after the take.';
+  const GUEST =
+    'Recording started. Your camera, microphone, screen and chat are saved on Maya’s computer, not on a server.';
+
+  it.each<[string, Partial<ComponentProps<typeof CallStage>>, string]>([
+    ['a guest', guest, GUEST],
+    ['a guest whose browser cannot record', { ...guest, recordBlocked: true }, CANNOT],
+    ['a guest who sends the recording later', { ...guest, sendLater: true }, LATER],
+    ['a guest who cannot record and would send later', { ...guest, recordBlocked: true, sendLater: true }, CANNOT],
+    ['a guest set as not recorded', { ...guest, notRecorded: true }, LEFT_OUT],
+    ['a Present-only device', { ...guest, companion: true }, COMPANION],
+    ['a Present-only device whose browser cannot record', { ...guest, companion: true, recordBlocked: true }, CANNOT],
+    ['a Present-only device set as not recorded', { ...guest, companion: true, notRecorded: true }, LEFT_OUT],
+    ['a producer', { ...guest, role: 'producer' }, PRODUCER],
+    ['a producer whose browser cannot record', { ...guest, role: 'producer', recordBlocked: true }, PRODUCER],
+    ['a producer set as not recorded', { ...guest, role: 'producer', notRecorded: true }, LEFT_OUT],
+    ['the host', { role: 'host', roomRecording: true, folderName: 'Podcast' }, HOST],
+    ['a host set as not recorded', { role: 'host', roomRecording: true, folderName: 'Podcast', notRecorded: true }, LEFT_OUT],
+  ])('%s', async (_who, props, line) => {
+    const { container } = render(withRegions(props));
+    const shown = screen.getAllByText(/^Recording started\./, onScreen);
+    expect(shown.map((el) => el.textContent)).toEqual([line]);
+    expect(shown[0]).toHaveClass('text-base');
+    expect(liveRegion('assertive').textContent).toBe(line);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([null, '', ' '])('says “the host’s” for a host whose name is %j', (name) => {
+    const { container } = render(withRegions({ ...guest, remotePeers: [{ ...maya, name }] }));
+    expect(
+      screen.getByText(
+        'Recording started. Your camera, microphone, screen and chat are saved on the host’s computer, not on a server.',
+        onScreen
+      )
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('undefined');
+  });
+
+  it.each([null, undefined])('says “your folder” to a host whose folder is %s', (folderName) => {
+    const { container } = render(withRegions({ roomRecording: true, folderName }));
+    expect(
+      screen.getByText(
+        'Recording started. Your camera, microphone, screen and chat are saved to your folder on this computer.',
+        onScreen
+      )
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('undefined');
+  });
+
+  it('sets a typed name apart, so it cannot turn the sentence around it', async () => {
+    const typed = 'M\u202Eaya';
+    const host = { ...maya, name: typed };
+    const apart = () => Array.from(document.querySelectorAll('bdi'), (el) => el.textContent);
+    const { container, rerender } = render(withRegions({ ...guest, remotePeers: [host] }));
+    expect(apart()).toEqual([typed]);
+    expect(notice('toast').textContent).toBe(GUEST.replace('Maya', typed));
+
+    rerender(withRegions({ role: 'guest', notRecorded: true, remotePeers: [host] }));
+    expect(apart()).toEqual([typed]);
+
+    const waiting = [{ peerId: 'w-1', displayName: typed, role: 'guest' as const }];
+    rerender(withRegions({ roomAccess: { locked: false, waitingRoom: true, passcode: false, waiting } }));
+    expect(apart()).toEqual([typed]);
+    expect(notice('knock')).toHaveTextContent(`${typed} wants to join`);
+    expect(screen.getByRole('button', { name: `Let ${typed} in` })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows it at once, says it once, keeps it 8 s, and shows it again for a second take', async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(withRegions({ ...guest, roomRecording: false }));
+      const said = spoken('assertive');
+      const shown = () => notices('toast').find((n) => n.textContent === GUEST) ?? null;
+      expect(shown()).toBeNull();
+
+      rerender(withRegions(guest));
+      expect(shown()).toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(7999));
+      expect(shown()).toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(1));
+      expect(shown()).toBeNull();
+      rerender(withRegions({ ...guest, messages: [] }));
+      expect(shown()).toBeNull();
+      expect(said()).toEqual([GUEST]);
+      await laterTick();
+
+      rerender(withRegions({ ...guest, roomRecording: false }));
+      rerender(withRegions(guest));
+      expect(shown()).toBeInTheDocument();
+      expect(said()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -366,10 +445,11 @@ describe('CallStage chat preview pop-up and title updates', () => {
     expect(liveRegion()).toBeEmptyDOMElement();
   });
 
-  it('says each message that arrives, one after the other, and the pop-up shows the newest', () => {
+  it('says each message that arrives, one after the other, and the pop-up shows the newest', async () => {
     const { rerender } = render(withRegions());
     rerender(withRegions({ messages: [remoteMsg('first', 'Bob')] }));
     expect(liveRegion().textContent).toBe('To everyone: Bob: first');
+    await laterTick();
     rerender(withRegions({ messages: [remoteMsg('first', 'Bob'), remoteMsg('second', 'Bob')] }));
     expect(liveRegion().textContent).toBe('To everyone: Bob: second');
     expect(screen.queryByRole('button', { name: /first/ })).toBeNull();
@@ -821,9 +901,7 @@ describe('returned backups', () => {
     },
   ];
 
-  // The notice must sit in the flow above the stage, where it cannot cover the
-  // Recording pill, a name tag or the PiP.
-  it('shows an offer above the stage and saves it from the button', () => {
+  it('shows an offer in the notice tray and saves it from the button', () => {
     const onAcceptBackups = vi.fn();
     render(
       <CallStage {...baseProps} backupTransfers={offered} onAcceptBackups={onAcceptBackups} />
@@ -832,10 +910,7 @@ describe('returned backups', () => {
     const notice = screen.getByText(
       'Asha wants to send you 1 backup file (1.5 GB) from a recording in this room.'
     );
-    const column = screen.getByTestId('stage-column');
-    expect(
-      column.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_PRECEDING
-    ).toBeTruthy();
+    expect(screen.getByTestId('notice-tray').contains(notice)).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Save to folder' }));
     expect(onAcceptBackups).toHaveBeenCalledTimes(1);
@@ -1051,14 +1126,12 @@ describe('countdown before a take', () => {
     expect(screen.queryByText(/Recording starts in/)).toBeNull();
   });
 
-  // Grey like the saving toast, and floating, so the count is never read as the
-  // red alert a running take shows and the stage does not move for it.
-  it('draws a grey floating pill, not the red alert that a take shows', () => {
+  it('draws a grey floating pill, and no recording notice yet', () => {
     render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
     const pill = screen.getByText('Recording starts in 3');
     expect(pill.className).toContain('bg-[#3c4043]');
     expect(pill.parentElement!.className).toContain('absolute');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices()).toEqual([]);
   });
 });
 
@@ -1102,7 +1175,7 @@ describe('CallStage: a private message arrives', () => {
 });
 
 describe('CallStage: a private mark no name can draw, and a recipient that stays', () => {
-  it('the pop-up marks a private message and not a name that claims it', () => {
+  it('the pop-up marks a private message and not a name that claims it', async () => {
     const props = { remotePeers: [bobPeer, patPeer] };
     const claim = { from: 'guest' as const, text: 'hi all', ts: 2, fromName: 'Hana, privately to you' };
     const { rerender } = render(withRegions(props));
@@ -1111,6 +1184,7 @@ describe('CallStage: a private mark no name can draw, and a recipient that stays
       'Private · from Producer 2'
     );
     expect(liveRegion().textContent).toBe('Private · from Producer 2: Pat: two minutes');
+    await laterTick();
 
     rerender(withRegions({ ...props, messages: [fromPat, claim] }));
     expect(popupOf('hi all').querySelector('[data-private-mark]')).toBeNull();
@@ -1164,13 +1238,58 @@ describe('CallStage: the pop-up of a line for everyone starts with the page’s 
   });
 });
 
-describe('CallStage: the host logo', () => {
-  it('is drawn under the recording notice, the countdown and the marker note', () => {
-    render(<CallStage {...baseProps} roomRecording look={{ logo: LOGO }} />);
-    const z = (el: Element) => Number(/(?:^| )z-(\d+)/.exec(el.className)?.[1]);
-    const notice = screen.getByTestId('stage-main').querySelector('.pointer-events-none.absolute.inset-x-0')!;
-    expect(z(notice)).toBe(30);
-    expect(z(logoImgs()[0]!)).toBeLessThan(z(notice));
+describe('CallStage: what the notices are drawn over', () => {
+  const z = (el: Element) => Number(/(?:^| )z-(\d+)/.exec(el.className)?.[1]);
+  const saved = {
+    id: 'file-1',
+    kind: 'file' as const,
+    size: 1_200_000,
+    status: 'saved' as const,
+    percent: 100,
+    from: 'Asha',
+    name: 'bio.txt',
+  };
+
+  it('puts an alert and the recording-start line over the menus of the bar, and an ordinary toast under them', async () => {
+    const { container } = render(
+      <CallStage
+        {...baseProps}
+        roomRecording
+        look={{ logo: LOGO }}
+        backupTransfers={[saved, { ...saved, id: 'file-2', status: 'failed' }]}
+      />
+    );
+    const bar = z(screen.getByRole('toolbar', { name: 'Call controls' }).parentElement!);
+    const [toast, started] = notices('toast');
+    expect(started).toHaveTextContent(/^Recording started\./);
+    expect(z(notice('alert'))).toBeGreaterThan(bar);
+    expect(z(started!)).toBeGreaterThan(bar);
+    expect(z(toast!)).toBeLessThan(bar);
+    expect(z(toast!)).toBeGreaterThan(z(logoImgs()[0]!));
     expect(z(logoImgs()[0]!)).toBeGreaterThan(0);
+    // A layer of its own would hold every notice at one height.
+    expect(screen.getByTestId('notice-tray').className).not.toMatch(/z-\d/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('starts the notices under the header of chat while chat covers a phone', () => {
+    render(<CallStage {...baseProps} />);
+    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
+  });
+
+  it('starts the notices under the header of the summary while the summary covers a phone', () => {
+    render(<CallStage {...doneProps} />);
+    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+  });
+
+  it('puts the chat pop-up before the notices in the page, so it never covers one', () => {
+    const { rerender } = render(<CallStage {...baseProps} />);
+    rerender(<CallStage {...baseProps} messages={[remoteMsg('Hello world', 'Bob')]} />);
+    const popup = popupOf('Hello world');
+    expect(popup.compareDocumentPosition(screen.getByTestId('notice-tray')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

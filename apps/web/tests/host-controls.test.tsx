@@ -7,7 +7,8 @@ import { Announcer } from '@/components/Announcer';
 import { parseViewLink } from '@/lib/view-link';
 import type { RemotePeer } from '@/hooks/useRoom';
 import type { HelpAsk } from '@openmeet/protocol';
-import { NBSP, liveRegion, onScreen } from './helpers/announce';
+import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
+import { axe } from './helpers/axe';
 
 /**
  * The host's controls over the other people in the call, and what the person
@@ -379,9 +380,10 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
 
-  it('says an ask to the same person again, with the no-break space that makes it differ', () => {
+  it('says an ask to the same person again, with the no-break space that makes it differ', async () => {
     render(panel(vi.fn().mockReturnValue(true)));
     for (let i = 0; i < 2; i++) {
+      await laterTick();
       fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
       fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
     }
@@ -451,14 +453,17 @@ describe('the person asked to restart their connection', () => {
     </>
   );
 
-  it('reads the question, restarts only on Restart, and drops it on Not now', () => {
+  it('reads the question, restarts only on Restart, and drops it on Not now', async () => {
     hook.restartConnection = vi.fn();
     hook.dismissHelpAsk = vi.fn();
-    render(page());
+    const { container } = render(page());
+    expect(await axe(container)).toHaveNoViolations();
 
     expect(screen.getByText(question, onScreen)).toBeInTheDocument();
     const box = screen.getByText(question, onScreen).closest('[data-picker-container]')!;
     expect(box).not.toHaveAttribute('role');
+    expect(screen.getByTestId('notice-tray').contains(box)).toBe(true);
+    expect(within(box as HTMLElement).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(liveRegion().textContent).toBe(question);
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
     expect(screen.queryByText(/Your recording goes on/)).toBeNull();
@@ -478,9 +483,6 @@ describe('the person asked to restart their connection', () => {
     const restart = screen.getByRole('button', { name: 'Restart' });
     const notNow = screen.getByRole('button', { name: 'Not now' });
     expect(restart.compareDocumentPosition(notNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // At least 44 px tall below the sm width.
-    expect(restart).toHaveClass('min-h-11');
-    expect(notNow).toHaveClass('min-h-11');
   });
 
   it('says during a take that the recording goes on', () => {
@@ -490,18 +492,20 @@ describe('the person asked to restart their connection', () => {
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
-  it('says the sentence again when a take starts while the question is on screen', () => {
+  it('says the sentence again when a take starts while the question is on screen', async () => {
     const { rerender } = render(page());
     expect(liveRegion().textContent).toBe(question);
+    await laterTick();
 
     Object.assign(state, { phase: 'recording' });
     rerender(page());
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
-  it('says the question again when the host asks again after Not now', () => {
+  it('says the question again when the host asks again after Not now', async () => {
     const { rerender } = render(page());
     expect(liveRegion().textContent).toBe(question);
+    await laterTick();
 
     Object.assign(state, { helpAsk: null });
     rerender(page());
@@ -683,7 +687,6 @@ describe('the person asked to switch microphone or camera', () => {
       const choice = screen.getByRole('button', { name: choose });
       const notNow = screen.getByRole('button', { name: 'Not now' });
       expect(choice.compareDocumentPosition(notNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(choice).toHaveClass('min-h-11');
       expect(screen.queryByRole('menu')).toBeNull();
 
       fireEvent.click(choice);

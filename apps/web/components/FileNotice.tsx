@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { formatBytes } from '@/lib/sync-report';
-import { Row, filledBtn, pctOf, quietBtn, whoOf } from './BackupNotice';
+import { pct, whoOf } from './BackupNotice';
+import { Notice } from './ui/Notice';
 
 const count = (row: BackupTransfer[]) => (row.length === 1 ? 'a file' : `${row.length} files`);
 const namesOf = (row: BackupTransfer[]) => row.map((t) => t.name ?? 'a file').join(', ');
@@ -44,38 +45,27 @@ export function FileNotice(props: {
 
   // The host giving up on a transfer has to reach the engine, which holds its
   // record and its file. Everything else is this screen's own.
-  const dismissBtn = (row: BackupTransfer[], tellEngine = false) => (
-    <button
-      type="button"
-      onClick={() => {
-        if (tellEngine) for (const t of row) props.onDismiss?.(t.id);
-        setDismissed((d) => [...d, ...row]);
-      }}
-      className={quietBtn}
-    >
-      Dismiss
-    </button>
-  );
-  const pct = (row: BackupTransfer[]) => (
-    <span className="tabular-nums" aria-hidden="true">
-      {pctOf(row)}%
-    </span>
-  );
+  const dismiss = (row: BackupTransfer[], tellEngine: boolean) => {
+    if (tellEngine) for (const t of row) props.onDismiss?.(t.id);
+    setDismissed((d) => [...d, ...row]);
+  };
 
   const rows: ReactNode[] = [];
 
   if (failed.length > 0) {
     rows.push(
-      <Row key="failed" tone="alert">
-        <span className="wrap-anywhere">
-          {!host
+      <Notice
+        key="failed"
+        kind="alert"
+        title={
+          !host
             ? `The host didn’t save ${namesOf(failed)}. You can send it again.`
             : failed.some((t) => t.diskFull)
               ? `Your disk is full: ${count(failed)} from ${whoOf(failed)} could not be saved. Free up space, then ask them to send it again.`
-              : `Not saved: ${count(failed)} from ${whoOf(failed)}. Nothing of it was kept, so ask them to send it again.`}
-        </span>
-        {dismissBtn(failed, host)}
-      </Row>
+              : `Not saved: ${count(failed)} from ${whoOf(failed)}. Nothing of it was kept, so ask them to send it again.`
+        }
+        actions={[{ label: 'Dismiss', onClick: () => dismiss(failed, host) }]}
+      />
     );
   }
 
@@ -83,82 +73,83 @@ export function FileNotice(props: {
   if (offered.length > 0 && !(host && props.takeActive)) {
     rows.push(
       host ? (
-        <Row key="offered" tone="status">
-          <span className="wrap-anywhere">
-            {`${whoOf(offered)} ${new Set(offered.map((t) => t.from)).size > 1 ? 'want' : 'wants'} to send you ${count(offered)} (${bytesOf(offered)}): ${namesOf(offered)}.`}
-          </span>
-          <button type="button" onClick={() => props.onAccept?.(offered)} className={filledBtn}>
-            Save to folder
-          </button>
-          <button type="button" onClick={() => props.onDecline?.(offered)} className={quietBtn}>
-            Not now
-          </button>
-        </Row>
+        <Notice
+          key="offered"
+          kind="offer"
+          title={`${whoOf(offered)} ${new Set(offered.map((t) => t.from)).size > 1 ? 'want' : 'wants'} to send you ${count(offered)} (${bytesOf(offered)}): ${namesOf(offered)}.`}
+          actions={[
+            { label: 'Save to folder', onClick: () => props.onAccept?.(offered) },
+            { label: 'Not now', onClick: () => props.onDecline?.(offered) },
+          ]}
+        />
       ) : (
-        <Row key="offered" tone="status">
-          <span className="wrap-anywhere">
-            {`Waiting for the host to accept ${namesOf(offered)} (${bytesOf(offered)}). The host is asked between takes. Keep this tab open.`}
-          </span>
-        </Row>
+        <Notice
+          key="offered"
+          kind="toast"
+          title={`Waiting for the host to accept ${namesOf(offered)} (${bytesOf(offered)}). The host is asked between takes. Keep this tab open.`}
+        />
       )
     );
   }
 
   if (active.length > 0) {
     rows.push(
-      <Row key="active" tone="status">
-        {!host && props.takeActive ? (
-          <span className="wrap-anywhere">
-            {`Sending ${namesOf(active)} is paused while this take records.`}
-          </span>
-        ) : (
-          <span className="wrap-anywhere">
-            {host
-              ? `Receiving ${count(active)} from ${whoOf(active)} — `
-              : `Sending ${namesOf(active)} to the host — `}
-            {pct(active)}. Keep this tab open.
-          </span>
-        )}
-        {host && (
-          <button
-            type="button"
-            onClick={() => active.forEach((t) => props.onStop?.(t.id))}
-            className={quietBtn}
-          >
-            Stop
-          </button>
-        )}
-      </Row>
+      <Notice
+        key="active"
+        kind="toast"
+        title={
+          !host && props.takeActive ? (
+            `Sending ${namesOf(active)} is paused while this take records.`
+          ) : (
+            <>
+              {host
+                ? `Receiving ${count(active)} from ${whoOf(active)} — `
+                : `Sending ${namesOf(active)} to the host — `}
+              {pct(active)}. Keep this tab open.
+            </>
+          )
+        }
+        actions={
+          host ? [{ label: 'Stop', onClick: () => active.forEach((t) => props.onStop?.(t.id)) }] : undefined
+        }
+      />
     );
   }
 
   if (stalled.length > 0) {
     rows.push(
-      <Row key="stalled" tone="status">
-        <span className="wrap-anywhere">
-          {host
-            ? `Receiving ${count(stalled)} from ${whoOf(stalled)} stopped at `
-            : `Sending ${namesOf(stalled)} stopped at `}
-          {pct(stalled)}
-          {host
-            ? '. It goes on if their connection comes back.'
-            : '. It goes on when the connection to the host is back.'}
-        </span>
-        {dismissBtn(stalled, host)}
-      </Row>
+      <Notice
+        key="stalled"
+        kind="warn"
+        title={
+          <>
+            {host
+              ? `Receiving ${count(stalled)} from ${whoOf(stalled)} stopped at `
+              : `Sending ${namesOf(stalled)} stopped at `}
+            {pct(stalled)}
+            {host
+              ? '. It goes on if their connection comes back.'
+              : '. It goes on when the connection to the host is back.'}
+          </>
+        }
+        onDismiss={() => dismiss(stalled, host)}
+      />
     );
   }
 
   if (saved.length > 0) {
     rows.push(
-      <Row key="saved" tone="saved">
-        <span className="wrap-anywhere">
-          {host
+      <Notice
+        key="saved"
+        kind="toast"
+        tone="ok"
+        title={
+          host
             ? `Saved to your recording folder and verified: ${namesOf(saved)}.`
-            : `The host saved ${namesOf(saved)}.`}
-        </span>
-        {dismissBtn(saved)}
-      </Row>
+            : `The host saved ${namesOf(saved)}.`
+        }
+        onDismiss={() => dismiss(saved, false)}
+      />
     );
   }
 

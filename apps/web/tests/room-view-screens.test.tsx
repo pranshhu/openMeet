@@ -624,7 +624,7 @@ describe('recording', () => {
 
   // The room moved this viewer out of the take. The status bar says so, and it
   // must not also promise that the viewer will be captured.
-  it('tells a guest the host set as not recorded what is left out', () => {
+  it('tells a guest the host set as not recorded what is left out', async () => {
     const guest = {
       phase: 'in-call',
       role: 'guest',
@@ -648,10 +648,11 @@ describe('recording', () => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
     try {
       Object.assign(state, guest);
-      const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+      const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
+      expect(await axe(container)).toHaveNoViolations();
       expect(
         screen.getByText(
-          'The host has set you as not recorded — your camera, microphone, screen and chat messages are left out of the recording.'
+          'The host set you as not recorded. Your camera, microphone, screen and chat are left out.'
         )
       ).toBeInTheDocument();
       expect(screen.queryByText(/captured automatically/)).toBeNull();

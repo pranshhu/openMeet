@@ -4,6 +4,8 @@ import type { WaitingPerson } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
 import { WaitingRoom } from '@/components/WaitingRoom';
 import { CallStage } from '@/components/CallStage';
+import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 /**
  * What a host sees while alone: the people at the door and the room controls,
@@ -76,11 +78,13 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     state.phase = phase;
   });
 
-  it('sees who is waiting and the room controls, and answers them through the hook', () => {
-    render(<RoomView slug="abc-defg-hij" />);
+  it('sees who is waiting and the room controls, and answers them through the hook', async () => {
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByText('Wanda')).toBeInTheDocument();
-    expect(screen.getByText('wants to join')).toBeInTheDocument();
+    expect(notice('knock')).toHaveTextContent('Wanda wants to join');
+    // Inline in the waiting screen's column: the tray belongs to the call.
+    expect(screen.queryByTestId('notice-tray')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('checkbox', { name: 'Waiting room' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Lock the room' })).not.toBeChecked();
 
@@ -98,14 +102,14 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
   it('shows the controls alone when nobody waits', () => {
     state.access = access([]);
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText('wants to join')).toBeNull();
+    expect(screen.queryByText(/wants to join/)).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Waiting room' })).toBeInTheDocument();
   });
 
   it('shows a guest neither the rows nor the controls', () => {
     Object.assign(state, { role: 'guest', access: access() });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText('wants to join')).toBeNull();
+    expect(screen.queryByText(/wants to join/)).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: /Let .* in/ })).toBeNull();
   });
@@ -114,7 +118,7 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     state.access = null;
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.queryByText('wants to join')).toBeNull();
+    expect(screen.queryByText(/wants to join/)).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

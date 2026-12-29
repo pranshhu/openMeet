@@ -424,16 +424,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   regions that are always mounted, `#om-announce-polite` (`role="status"`) and
   `#om-announce-assertive` (`role="alert"`), both `aria-atomic` and `sr-only`. A live region that
   is inserted together with its text is not reliably spoken, so the page speaks by writing into
-  these two. `announce(text, politeness = 'polite')` sets the text of one of them. A text identical
+  these two. `announce(text, politeness = 'polite')` sets the text of one of them; a second text in the
+  same tick is added after the first, a later one replaces it. A text identical
   to the last one that region held gets a trailing U+00A0, because VoiceOver skips an identical
   repeat, also after the region was emptied; a region is emptied 5 s after its last announcement
   (one restartable timer per region); with no region in the document it does nothing. **Contract:
   `announce()` is called by the code that learns the fact, never from render** (an effect that
   diffs a list, a click's `.then`). **A visible element drops its live role only where it was
-  inserted together with its text**: the knock rows, the help ask box, the chat pop-up, the People
+  inserted together with its text**: every `Notice`, the chat pop-up, the People
   panel's "Asked …" line and the copy lines of `CopyCheckResult` and of a summary's command row. One
-  that stays mounted while its text changes keeps its role (the status bar, `BackupNotice`'s rows).
-  **Failures are assertive**, everything else polite. `useCopy` says "Copied" or "Couldn’t copy" (or
+  that stays mounted while its text changes keeps its role (the status bar).
+  **Failures are assertive**, and so is the line that a take started; everything else is polite. `useCopy` says "Copied" or "Couldn’t copy" (or
   the `say` words it is given) after the state is set; `say: false` is for a button inside a live
   region, the in-call invite button. `ChatPanel`'s list of messages is `role="log"`. Tests render
   `<Announcer />` beside the component and read the two regions by id.
@@ -628,7 +629,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   nothing of the capture.
   `WaitingRoom` (post-join, alone, connecting, or after the peer left): self-cam (initial avatar when
   the camera is off) with mic/cam toggles + role-aware copy + host Copy invite link + Leave; a
-  host the Room has sent `room-access` also sees, under those buttons, a `KnockNotice` row for
+  host the Room has sent `room-access` also sees, under those buttons, a `KnockNotice` for
   each person at the door and the lock and waiting room checkboxes and the passcode field or the
   line saying one is set (`RoomView` passes them as
   the optional `extra`, in `waiting`, `connecting` and `peer-left`; a guest gets none);
@@ -673,11 +674,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the plain link plus `?view=guest&name=` and the name through `encodeURIComponent`, and the
   same line says "View link for <name> copied." or "Couldn’t copy the view link for
   <name>." A producer's, a present-only device's and a nameless guest's row has none.
-  `components/HelpAsk.tsx` is the question on the asked person's own screen, drawn by
-  `CallStage` after the `hostMuted` note unless the take is being finished, with **Restart** and
+  `components/HelpAsk.tsx` is the question on the asked person's own screen, a `Notice` (below) in
+  `CallStage`'s tray unless the take is being finished, with **Restart** and
   **Not now**, and "Your recording goes on." during their own capture. It takes no focus, and is
-  spoken politely, once, through `announce()` (an effect on the sentence it shows) instead of being
-  a live region itself. For
+  spoken politely, once. For
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
   chat if chat covers the control bar, opens the asked person's own menu for that device (the
@@ -722,32 +722,53 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   While it is on a row above the stage says so with **Show video**, and `Stage` (`onShowVideo`)
   lays a note with the same button over a screen someone else presents: over the tile, not in
   its place, because that tile plays the shared sound.
-  `components/BackupNotice.tsx` shows returned backups in the same flow above the stage: the
+  **Notices float over the stage and never move it.** `components/ui/Notice.tsx` is one message:
+  `alert` (red, stays), `knock` and `offer` (a question), `warn` (amber) or `toast` (neutral, a
+  green check when something worked), with at most two actions. It has no live role: an effect says
+  its title and text through `announce()` when it appears and when those words change, leaving out
+  what is `aria-hidden`, so a percentage ticks in silence. Its owner decides whether it exists and
+  what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
+  while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
+  lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
+  control bar, or at the top on a phone while chat or the summary covers that bar.
+  There it starts them under that sheet's header, so its close button stays in reach. The tray has
+  no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
+  bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
+  take started). The lines above the stage that are not in it (not recorded,
+  muted by the host, low power and so on) are still in the flow.
+  `components/RecordingNotice.tsx` is the first toast: the consent text. It is drawn in the render
+  that learns a take runs, assertively spoken, 16 px, for 8 s, and again for the next take. It says
+  what of this viewer's is saved and where, the first that is true: set as not recorded, a browser
+  that cannot record, a Present-only device, a producer, the host (the folder's name), a guest who
+  sends the recording later (the host saves their call audio during the take), any other guest. The host's first name comes from `CallStage`
+  (`hostName`), and "the host" stands in for a missing one. A viewer set as not recorded also reads
+  a line above the stage for as long as that is true.
+  `components/BackupNotice.tsx` shows returned backups as notices in that tray: the
   host's Save to folder / Not now on an offer, the percent and a Stop while bytes move, a stalled
   transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
   held back while a take records or saves. A saved verdict goes by itself when a take starts or
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen.
-  `components/KnockNotice.tsx` is the host's row for each person at the door of a room with a
-  waiting room, right after `FileNotice`: the name in a `<bdi>` that truncates ("Guest" when empty,
-  with " (Producer)" or " (Presenting)" as the People panel writes them), "wants to join", **Let
-  in** and **Refuse**, at most three rows and then "and N more waiting". It is drawn in a take
-  too, and for no one but a host. The two buttons answer with `admitPeer`. Every row is silent
-  (`Row`'s `silent`: no `role`): an effect on `waiting` calls `announce("<name> wants to join")`
-  once for each peer id not yet in the set of ids it has spoken, then adds them, for a host only.
+  `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
+  waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
+  the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
+  in** and **Refuse**, at most three and then a toast "and N more waiting". It is drawn in a take
+  too, and for no one but a host. The two buttons answer with `admitPeer`. Its notices are silent
+  (`speak={false}`): an effect on `waiting` makes one `announce()` of the people whose peer id is
+  not yet in the set of ids it has spoken ("Ana, Bo want to join"), then adds them, for a host only.
   While the tab is hidden the same effect plays one chime for such a run of new knocks, never
   again for a person already in the set (`useChime` in `hooks/use-problem-alert.ts`: one 660 Hz
   tone of a quarter second at the recording alarm's gain, through the alarm's `playTones`, on an
   `AudioContext` of the notice's own, made on first use and closed on unmount; without
   `AudioContext` it does nothing, and it never throws).
-  The waiting screen and the call each mount a `KnockNotice`, so `RoomView` holds that set
+  The waiting screen, which has no tray, and the call each mount a `KnockNotice`, so `RoomView` holds that set
   (`heardKnocks`, beside `chatNumbers`) and gives it to both (`heard`, and `CallStage`'s
   `heardKnocks`): a guest still at the door is not spoken again when the call replaces the screen.
   Without a set given, a notice keeps one of its own.
   `components/FileNotice.tsx` does the same for a file a participant picked to send the host
   (`kind: 'file'`), in words of its own: the host's question names the senders, each file as
   it will be called in the folder and the total size, and its Save to folder and Not now
-  answer only the files that row shows; the sender's rows say waiting, sending, paused while
+  answer only the files that notice shows; the sender's notices say waiting, sending, paused while
   its own take records, saved or not saved. `BackupNotice` skips those items.
   `components/SendFile.tsx` is **Send a file to the host**, above the message box in
   `ChatPanel` on every page but the host's: it picks one file and refuses, with the reason
@@ -886,7 +907,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
   whether the field is open for the take that is running and listens for **N** (ignored while
   typing, as **M** is); the pencil button beside the marker button opens it too. `MarkerNote` is
-  the field: it sits where the stage's notices go (`toastPlace`) and before them in the page, so
+  the field: it sits where the countdown goes (`toastPlace`) and before the notices in the page, so
   the recording notice is drawn over it, and on a phone it hides with the control bar while chat
   is open. Enter hands the trimmed note to `onMark`, the entry the marker button and the media
   board use, so a note has no path of its own: it is the marker's label in `chapters_<id>.txt`,

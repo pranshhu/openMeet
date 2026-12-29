@@ -1,0 +1,267 @@
+import type { ComponentProps, ReactNode } from 'react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
+import { Icon } from '@/components/Icon';
+import { Notice, type NoticeAction, type NoticeKind } from '@/components/ui/Notice';
+import { NoticeTray } from '@/components/ui/NoticeTray';
+import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
+import { axe } from './helpers/axe';
+
+const page = (children: ReactNode) => (
+  <>
+    <Announcer />
+    {children}
+  </>
+);
+const notice = (props: Partial<ComponentProps<typeof Notice>> = {}) => page(<Notice kind="toast" title="Saved" {...props} />);
+const action = (label: string, over: Partial<NoticeAction> = {}): NoticeAction => ({ label, onClick: vi.fn(), ...over });
+const boxOf = (text: string) => screen.getByText(text, onScreen).closest('[data-kind]')!;
+
+describe('Notice speaks', () => {
+  it('its title and text once when it appears, not on a re-render, and again when the words change', async () => {
+    const { rerender } = render(page(null));
+    const said = spoken();
+    rerender(notice({ text: 'One file.' }));
+    rerender(notice({ text: 'One file.' }));
+    expect(said()).toEqual(['Saved One file.']);
+
+    await laterTick();
+    rerender(notice({ text: 'Two files.' }));
+    expect(said()).toEqual(['Saved One file.', 'Saved Two files.']);
+    expect(boxOf('Saved')).not.toHaveAttribute('role');
+    expect(boxOf('Saved')).not.toHaveAttribute('aria-live');
+  });
+
+  it('nothing on a percentage tick', () => {
+    const at = (pct: number) =>
+      notice({
+        title: (
+          <>
+            Sending <span aria-hidden="true">{pct}%</span> to Maya
+          </>
+        ),
+      });
+    const { rerender } = render(page(null));
+    const said = spoken();
+    rerender(at(40));
+    rerender(at(41));
+    expect(said()).toEqual(['Sending to Maya']);
+    expect(screen.getByText('41%')).toBeInTheDocument();
+  });
+
+  it('nothing with speak={false} or hidden, and hides a hidden one from a screen reader', () => {
+    render(
+      page(
+        <>
+          <Notice kind="alert" title="Knock" speak={false} />
+          <Notice kind="toast" title="Saving" hidden />
+        </>
+      )
+    );
+    expect(liveRegion()).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(boxOf('Saving')).toHaveAttribute('aria-hidden', 'true');
+    expect(boxOf('Knock')).not.toHaveAttribute('aria-hidden');
+  });
+
+  it.each<[NoticeKind, 'polite' | 'assertive']>([
+    ['alert', 'assertive'],
+    ['warn', 'polite'],
+    ['toast', 'polite'],
+    ['knock', 'polite'],
+    ['offer', 'polite'],
+  ])('a %s: %s unless it is told otherwise', (kind, politeness) => {
+    const other = politeness === 'polite' ? 'assertive' : 'polite';
+    const { unmount } = render(notice({ kind }));
+    expect(liveRegion(politeness).textContent).toBe('Saved');
+    expect(liveRegion(other)).toBeEmptyDOMElement();
+    unmount();
+
+    render(notice({ kind, speak: other }));
+    expect(liveRegion(other).textContent).toBe('Saved');
+    expect(liveRegion(politeness)).toBeEmptyDOMElement();
+  });
+
+  it.each<[NoticeKind, 'polite' | 'assertive']>([
+    ['offer', 'polite'],
+    ['alert', 'assertive'],
+  ])('both of two that appear in one update: %s, %s', (kind, politeness) => {
+    render(
+      page(
+        <>
+          <Notice kind={kind} title="A backup." />
+          <Notice kind={kind} title="A file." />
+        </>
+      )
+    );
+    expect(liveRegion(politeness).textContent).toBe('A backup. A file.');
+  });
+});
+
+describe('Notice draws', () => {
+  it('a Dismiss button only where nothing else sends it away', () => {
+    const dismiss = () => screen.queryByRole('button', { name: 'Dismiss' });
+    const onDismiss = vi.fn();
+    const { rerender } = render(notice({ kind: 'warn', onDismiss }));
+    fireEvent.click(dismiss()!);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    rerender(notice({ onDismiss, actions: [action('Stop')] }));
+    expect(dismiss()).not.toBeNull();
+
+    rerender(notice({ kind: 'warn' }));
+    expect(dismiss()).toBeNull();
+    rerender(notice({ kind: 'alert', onDismiss }));
+    expect(dismiss()).toBeNull();
+    rerender(notice({ kind: 'warn', onDismiss, actions: [action('Choose'), action('Not now')] }));
+    expect(dismiss()).toBeNull();
+    rerender(notice({ onDismiss, fadeMs: 8000 }));
+    expect(dismiss()).toBeNull();
+  });
+
+  it('its actions by their label, or by a longer name, and a disabled one that answers no press', () => {
+    const letIn = action('Let in', { name: 'Let Wanda in' });
+    const refuse = action('Refuse', { disabled: true });
+    render(notice({ kind: 'knock', actions: [letIn, refuse] }));
+    const first = screen.getByRole('button', { name: 'Let Wanda in' });
+    expect(first).toHaveTextContent(/^Let in$/);
+    fireEvent.click(first);
+    expect(letIn.onClick).toHaveBeenCalledTimes(1);
+
+    const second = screen.getByRole('button', { name: 'Refuse' });
+    expect(second).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(second);
+    expect(refuse.onClick).not.toHaveBeenCalled();
+  });
+
+  it('an avatar in place of the icon', () => {
+    const { rerender } = render(notice({ kind: 'warn' }));
+    expect(boxOf('Saved').querySelector('svg')).not.toBeNull();
+    rerender(notice({ kind: 'knock', avatar: 'Ana Ortiz' }));
+    expect(boxOf('Saved')).toHaveTextContent(/^AOSaved$/);
+    expect(boxOf('Saved').querySelector('svg')).toBeNull();
+  });
+
+  it('a knock with the first action filled and the second plain', () => {
+    render(notice({ kind: 'knock', actions: [action('Let in'), action('Refuse')] }));
+    expect(screen.getByRole('button', { name: 'Let in' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: 'Refuse' })).toHaveClass('bg-transparent');
+  });
+
+  it('a check for something that worked, and no icon on another toast', () => {
+    const { container } = render(<Icon name="check_circle" />);
+    const check = container.querySelector('path')!.getAttribute('d');
+    const { rerender } = render(notice({ tone: 'ok' }));
+    expect(boxOf('Saved').querySelector('svg path')).toHaveAttribute('d', check);
+    rerender(notice());
+    expect(boxOf('Saved').querySelector('svg')).toBeNull();
+  });
+
+  it('busy, and part of the device menus, for the code that reads those', () => {
+    const { rerender } = render(notice({ busy: true, pickerContainer: true }));
+    expect(boxOf('Saved')).toHaveAttribute('aria-busy', 'true');
+    expect(boxOf('Saved')).toHaveAttribute('data-picker-container');
+    rerender(notice());
+    expect(boxOf('Saved')).not.toHaveAttribute('aria-busy');
+    expect(boxOf('Saved')).not.toHaveAttribute('data-picker-container');
+  });
+
+  it('takes at most two actions', () => {
+    const three = [action('One'), action('Two'), action('Three')] as const;
+    // @ts-expect-error a third action is refused by the type
+    const refused = <Notice kind="warn" title="Too many" actions={three} />;
+    expect(refused).toBeTruthy();
+  });
+
+  it('passes axe in every kind', async () => {
+    const { container } = render(
+      page(
+        <NoticeTray covered={false}>
+          <Notice kind="alert" title="Not saved" text="Send it again." actions={[action('Dismiss')]} />
+          <Notice kind="knock" title="Ana Ortiz wants to join" avatar="Ana Ortiz" actions={[action('Let in'), action('Refuse')]} />
+          <Notice kind="offer" title="A file" actions={[action('Save to folder'), action('Not now')]} />
+          <Notice kind="warn" title="Stopped" onDismiss={vi.fn()} />
+          <Notice kind="toast" tone="ok" title="Saved" onDismiss={vi.fn()} />
+        </NoticeTray>
+      )
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('Notice fades', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('after fadeMs, whatever is drawn again meanwhile', () => {
+    const onDismiss = vi.fn();
+    const { rerender } = render(notice({ fadeMs: 8000, onDismiss }));
+    wait(5000);
+    rerender(notice({ fadeMs: 8000, onDismiss: () => onDismiss() }));
+    wait(2999);
+    expect(onDismiss).not.toHaveBeenCalled();
+    wait(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('not while it is hovered', () => {
+    const onDismiss = vi.fn();
+    render(notice({ fadeMs: 8000, onDismiss }));
+    fireEvent.pointerEnter(boxOf('Saved'));
+    wait(60_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(boxOf('Saved'));
+    wait(8000);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('not while something in it holds the focus', () => {
+    const onDismiss = vi.fn();
+    render(notice({ fadeMs: 8000, onDismiss, actions: [action('Undo')] }));
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    act(() => undo.focus());
+    wait(60_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => undo.blur());
+    wait(8000);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('never without fadeMs', () => {
+    const onDismiss = vi.fn();
+    render(notice({ onDismiss }));
+    wait(60_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe('NoticeTray', () => {
+  it('lets a press through to the stage, except on a notice', () => {
+    render(
+      <NoticeTray covered={false}>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    expect(screen.getByTestId('notice-tray')).toHaveClass('pointer-events-none');
+    expect(boxOf('Saved')).toHaveClass('pointer-events-auto');
+  });
+
+  // jsdom lays nothing out: the room between the warnings and the toasts is what puts the toasts above the bar.
+  it('puts the toasts at the top on a phone while the bar is covered', () => {
+    const { rerender } = render(
+      <NoticeTray covered={false}>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    const room = () => screen.getByTestId('notice-tray').querySelector(':scope > :not([data-kind])')!;
+    expect(room()).not.toHaveClass('hidden');
+    rerender(
+      <NoticeTray covered>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    expect(room()).toHaveClass('hidden', 'sm:block');
+  });
+});

@@ -3,6 +3,8 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { FileNotice } from '@/components/FileNotice';
 import { BackupNotice } from '@/components/BackupNotice';
 import type { BackupTransfer } from '@/hooks/backup-return';
+import { notice, notices } from './helpers/notices';
+import { axe } from './helpers/axe';
 
 const file = (over: Partial<BackupTransfer> = {}): BackupTransfer => ({
   id: 'file-1',
@@ -112,16 +114,15 @@ describe('FileNotice, on the host', () => {
       onDismiss,
     });
 
-    const [arriving, stopped] = screen.getAllByRole('status');
-    expect(arriving!.textContent).toBe('Receiving a file from Asha — 40%. Keep this tab open.Stop');
-    expect(stopped!.textContent).toBe(
+    expect(notice('toast').textContent).toBe('Receiving a file from Asha — 40%. Keep this tab open.Stop');
+    expect(notice('warn').textContent).toBe(
       'Receiving a file from Asha stopped at 10%. It goes on if their connection comes back.Dismiss'
     );
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(onStop.mock.calls).toEqual([['file-1']]);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss.mock.calls).toEqual([['file-2']]);
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(notices()).toHaveLength(1);
   });
 
   it('keeps the percent out of the screen reader, so a live region is not read for every point', () => {
@@ -139,21 +140,29 @@ describe('FileNotice, on the host', () => {
       onDismiss,
     });
 
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Saved to your recording folder and verified: shared_asha_headshot_2.jpg.Dismiss'
     );
-    const alert = screen.getByRole('alert');
+    const alert = notice('alert');
     expect(alert.textContent).toBe(
       'Not saved: a file from Asha. Nothing of it was kept, so ask them to send it again.Dismiss'
     );
     fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss.mock.calls).toEqual([['file-2']]);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices('alert')).toEqual([]);
+  });
+
+  it('asks with an offer, and passes axe with a notice in every state', async () => {
+    const { container } = show({
+      transfers: (['failed', 'offered', 'active', 'stalled', 'saved'] as const).map((status) => file({ id: status, status })),
+    });
+    expect(notices().map((n) => n.dataset.kind)).toEqual(['alert', 'offer', 'toast', 'warn', 'toast']);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('names a full disk as the reason', () => {
     show({ transfers: [file({ status: 'failed', diskFull: true })] });
-    expect(screen.getByRole('alert').textContent).toBe(
+    expect(notice('alert').textContent).toBe(
       'Your disk is full: a file from Asha could not be saved. Free up space, then ask them to send it again.Dismiss'
     );
   });
@@ -164,23 +173,23 @@ describe('FileNotice, for the person who sent the file', () => {
     const { rerender } = show({ role: 'guest', transfers: [mine()] });
     const waiting =
       'Waiting for the host to accept Headshot.JPG (1 MB). The host is asked between takes. Keep this tab open.';
-    expect(screen.getByRole('status').textContent).toBe(waiting);
+    expect(notice('toast').textContent).toBe(waiting);
     expect(screen.queryByRole('button')).toBeNull();
 
     rerender(<FileNotice role="guest" transfers={[mine()]} takeActive />);
-    expect(screen.getByRole('status').textContent).toBe(waiting);
+    expect(notice('toast').textContent).toBe(waiting);
   });
 
   it('shows the percent while it sends, and that it is paused while a take records here', () => {
     const sending = [mine({ status: 'active', percent: 40 })];
     const { rerender } = show({ role: 'guest', transfers: sending });
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Sending Headshot.JPG to the host — 40%. Keep this tab open.'
     );
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
 
     rerender(<FileNotice role="guest" transfers={sending} takeActive />);
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(notice('toast').textContent).toBe(
       'Sending Headshot.JPG is paused while this take records.'
     );
   });
@@ -197,16 +206,16 @@ describe('FileNotice, for the person who sent the file', () => {
       onDismiss,
     });
 
-    const alert = screen.getByRole('alert');
+    const alert = notice('alert');
     expect(alert.textContent).toBe('The host didn’t save bio.txt. You can send it again.Dismiss');
-    const [lost, done] = screen.getAllByRole('status');
-    expect(lost!.textContent).toBe(
+    const lost = notice('warn');
+    expect(lost.textContent).toBe(
       'Sending slides.pdf stopped at 30%. It goes on when the connection to the host is back.Dismiss'
     );
-    expect(done!.textContent).toBe('The host saved Headshot.JPG.Dismiss');
+    expect(notice('toast').textContent).toBe('The host saved Headshot.JPG.Dismiss');
     fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
-    fireEvent.click(within(lost!).getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(within(lost).getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).not.toHaveBeenCalled();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(notices()).toHaveLength(1);
   });
 });
