@@ -718,7 +718,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
-  other place. While the sheet is shown the People panel and the media board are closed, also when a
+  other place, as long as it is still shown: the marker's note hides while chat is a sheet. While the sheet is shown the People panel and the media board are closed, also when a
   wide window with chat open turns narrow; the teleprompter stays. The sheet says "Chat is saved
   with the recording while a take runs." only while **To** is on Everyone, and not to a person the
   host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a

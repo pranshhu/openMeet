@@ -142,7 +142,7 @@ describe('CallStage: chat on a phone', () => {
   ])('keeps the focus in the message field when the phone is turned %s while typing', (_way, narrow) => {
     const turn = windowThatIs(narrow);
     const onToggleMic = vi.fn();
-    // Strict, as the app is in development: there the sheet takes the focus twice as it opens.
+    // Strict, as the app is in development: there the sheet's effect runs twice as it opens.
     render(<CallStage {...baseProps} onToggleMic={onToggleMic} />, { wrapper: StrictMode });
     fireEvent.click(screen.getByLabelText('Chat'));
     act(() => screen.getByLabelText('Message').focus());

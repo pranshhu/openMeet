@@ -779,7 +779,7 @@ export function CallStage({
   const narrow = useNarrow();
   const chatSheet = narrow && chatOpen;
   // Above the sheet only a strip of People would show, and nothing of the media board. The teleprompter stays: the host
-  // reads it. Closed while rendering, so a focus in them is gone before the sheet asks for it.
+  // reads it. Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
   if (chatSheet && (peopleOpen || boardOpen)) {
     setPeopleOpen(false);
     setBoardOpen(false);
