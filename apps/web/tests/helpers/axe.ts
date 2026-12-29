@@ -9,6 +9,7 @@ let running: Promise<unknown> | undefined;
 export const axe: typeof check = (...args) => {
   const result = check(...args);
   running = result.catch(() => {});
+  // A promise of its own: `result` counts as handled now, and a refused check that nobody awaits must be reported.
   return result.then((r) => r);
 };
 

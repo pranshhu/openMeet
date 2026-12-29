@@ -8,8 +8,8 @@ import * as matchers from 'vitest-axe/matchers';
 expect.extend(matchers);
 
 // One second, the default of both, is too short for a wait on a busy computer, and `vi.waitFor` has no setting for it.
-// Do not go above 5 s: the app itself gives up on storage and on a recorder after 5 s, and a longer wait would let
-// those fallbacks satisfy a test.
+// 5 s is the edge, so never go higher: the app itself gives up on storage and on a recorder after 5 s, and a wait that
+// outlasts that lets the fallback satisfy a test. A wait that starts after the app's clock can already do so.
 configure({ asyncUtilTimeout: 5_000 });
 const viWaitFor = vi.waitFor;
 vi.waitFor = (callback, options) =>
