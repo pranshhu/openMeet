@@ -105,7 +105,7 @@ export function isRecordingSupported(mimeType?: string): boolean {
 /**
  * How long to wait for MediaRecorder's `onstop` before giving up and flushing.
  * Generous: a real stop resolves in milliseconds, so anything near this is a
- * recorder that is never coming back. Counted in running time: see afterRunningTime.
+ * recorder that is never coming back.
  */
 export const RECORDER_STOP_TIMEOUT_MS = 5_000;
 
@@ -196,8 +196,7 @@ export class ChunkRecorder {
       // already errored or whose capture track was pulled (device unplugged,
       // screen share revoked). Finalize awaits this BEFORE any writer.close(),
       // so without a timer a broken recorder means no file is ever closed and
-      // the whole take is lost. PcmRecorder has had this since it shipped, with
-      // a comment saying exactly that; this one never got it.
+      // the whole take is lost.
       const cancel = afterRunningTime(RECORDER_STOP_TIMEOUT_MS, () => {
         this.opts.onError?.(new Error('MediaRecorder did not stop; flushing what we have'));
         resolve();

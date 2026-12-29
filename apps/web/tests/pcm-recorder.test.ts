@@ -135,8 +135,7 @@ describe('PcmRecorder', () => {
   });
 
   describe('waiting for the last frame', () => {
-    // One frame arrives at once; the next one only when `deliver` is called.
-    function slowSource() {
+    function mkRecorderWithHeldSecondFrame() {
       const chunks: RecordedChunk[] = [];
       let deliver!: (f: PcmFrame) => void;
       const late = new Promise<PcmFrame>((r) => { deliver = r; });
@@ -155,7 +154,7 @@ describe('PcmRecorder', () => {
     it('keeps a frame that arrives after the page was frozen', async () => {
       vi.useFakeTimers();
       try {
-        const { rec, deliver } = slowSource();
+        const { rec, deliver } = mkRecorderWithHeldSecondFrame();
         rec.start();
         await vi.advanceTimersByTimeAsync(0);
         const p = rec.stopAndFlush();
@@ -172,7 +171,7 @@ describe('PcmRecorder', () => {
     it('stops waiting for a silent source after about 500 ms', async () => {
       vi.useFakeTimers();
       try {
-        const { rec, chunks } = slowSource();
+        const { rec, chunks } = mkRecorderWithHeldSecondFrame();
         rec.start();
         await vi.advanceTimersByTimeAsync(0);
         let flushed = false;

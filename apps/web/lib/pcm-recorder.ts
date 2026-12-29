@@ -1,7 +1,6 @@
 import { CHUNK_TIMESLICE_MS, WAV_BIT_DEPTH } from '@openmeet/protocol';
 
 // Backstop for a source that has stopped producing frames; one frame is ~10ms.
-// Counted in running time: see afterRunningTime.
 const PCM_DRAIN_TIMEOUT_MS = 500;
 // The most surplus (silence added where nothing was missing) that is remembered: one second of
 // 10 ms frames. The bound keeps one absurd timestamp from switching padding off for a whole take.

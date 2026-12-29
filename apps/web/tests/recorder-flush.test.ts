@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ChunkRecorder } from '@/lib/recorder';
+import { ChunkRecorder, RECORDER_STOP_TIMEOUT_MS } from '@/lib/recorder';
 import type { ChunkHeader } from '@openmeet/protocol';
 
 /**
@@ -96,6 +96,22 @@ describe('ChunkRecorder.stopAndFlush', () => {
       expect(chunks).toEqual([777]);
       await vi.runAllTimersAsync();
       expect(errors).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a recorder that never stops only once', async () => {
+    vi.useFakeTimers();
+    try {
+      const errors: unknown[] = [];
+      const rec = mk(() => {}, (e) => errors.push(e));
+      rec.start();
+      RealisticMR.last!.stop = () => {};
+      const p = rec.stopAndFlush();
+      await vi.advanceTimersByTimeAsync(3 * RECORDER_STOP_TIMEOUT_MS);
+      await p;
+      expect(errors).toEqual([new Error('MediaRecorder did not stop; flushing what we have')]);
     } finally {
       vi.useRealTimers();
     }
