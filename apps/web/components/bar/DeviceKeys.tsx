@@ -1,14 +1,25 @@
 'use client';
 
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { CallPhase, PresentSource, RemotePeer } from '@/hooks/useRoom';
 import { canPopOut } from '@/hooks/use-pop-out';
-import { ControlButton } from '../ControlButton';
-import { Icon } from '../Icon';
+import { ControlButton, KeyChevron, SPLIT_KEY, type ControlVariant } from '../ControlButton';
 import { SpeakerRow } from '../SpeakerRow';
 import { Menu } from '../ui/Menu';
 import type { MenuState } from '../ControlBar';
+import { MENU_GROUP, MENU_NOTE, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
+
+export interface MicTestSlot {
+  /** Somebody's mic is, or is about to be, recorded. */
+  blocked: boolean;
+  onOpen(): void;
+}
+
+export interface MirrorSlot {
+  on: boolean;
+  onChange(on: boolean): void;
+}
 
 export interface DeviceKeysProps {
   role: Role | null;
@@ -26,6 +37,7 @@ export interface DeviceKeysProps {
     audioInputs: MediaDeviceInfo[];
     currentMicId: string | undefined;
     handleSwitchMic: (deviceId: string) => Promise<void>;
+    test: MicTestSlot;
   };
   camera: {
     camOn: boolean;
@@ -51,6 +63,8 @@ export interface DeviceKeysProps {
     handleSwitchCamera: (deviceIdOrFacing: string) => Promise<void>;
     videoInputs: MediaDeviceInfo[];
     currentCamId: string | undefined;
+    /** Whether your own tile is drawn mirrored. */
+    mirror: MirrorSlot;
   };
   present: {
     screenSharing: boolean;
@@ -84,82 +98,101 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
     handleSwitchCamera,
     videoInputs,
     currentCamId,
+    mirror,
   } = camera;
   const { screenSharing, screenShareSupported, onToggleScreen } = present;
+  const slidesInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const shareBox = useRef<HTMLDivElement>(null);
+  // To the key, not its chevron: sharing disables the chevron, and a focused button that is disabled drops the keyboard's place.
+  const leaveShareMenu = () => {
+    shareBox.current?.querySelector('button')?.focus();
+    present.menu.close();
+  };
+  const micWord = micOn ? 'Mic' : 'Muted';
+  const micFill: ControlVariant = !micOn ? 'off' : mic.menu.open ? 'open' : 'default';
+  const camWord = camOn && !noCamera ? 'Camera' : 'Camera off';
+  const camFill: ControlVariant = camWord === 'Camera off' ? 'off' : camera.menu.open ? 'open' : 'default';
+  const shareWord = screenSharing ? 'Stop' : 'Share';
+  const shareFill: ControlVariant = screenSharing ? 'active' : present.menu.open ? 'open' : 'default';
   return (
     <>
-      {/* A producer joins with no camera or mic, so these would only
-          show red and do nothing. */}
+      {/* A producer joins with no camera or mic, so these would do nothing. */}
       {!companion && role !== 'producer' && (
         <>
-          {/* Mic button + device picker, one split pill as in Meet */}
-          <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
+          <div data-picker-container className={SPLIT_KEY}>
             <ControlButton
               icon={micOn ? 'mic' : 'mic_off'}
-              label={micOn ? 'Turn off microphone' : 'Turn on microphone'}
+              text={micWord}
+              label={micOn ? 'Mic, turn off microphone' : 'Muted, turn on microphone'}
               shortcut="A"
-              variant={micOn ? 'default' : 'danger'}
+              variant={micFill}
               onClick={() => {
                 const next = !micOn;
                 setMicOn(next);
                 onToggleMic(next);
               }}
             />
-            <button
+            <KeyChevron
               ref={micArrowRef}
-              type="button"
+              label={`${micWord} options`}
+              open={mic.menu.open}
+              variant={micFill}
               onClick={mic.menu.toggle}
-              aria-label="Select microphone"
-              title="Select microphone"
-              aria-haspopup="menu"
-              aria-expanded={mic.menu.open}
-              className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-            >
-              <Icon name={mic.menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-            </button>
+            />
             <Menu
               open={mic.menu.open}
               onClose={mic.menu.close}
-              className="absolute bottom-full mb-2 left-0 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+              label="Microphone and speaker"
+              className={`${MENU_PANEL} left-0 w-80`}
             >
-              <SpeakerRow devices={devices} />
-              <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
-                Microphone
-              </div>
-              {mic.showFallbackNotice ? (
-                <div className="px-3 py-2 text-xs font-medium text-[#fdd663]">
-                  Switch after this take
-                </div>
-              ) : audioInputs.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-white/70">No microphones found</div>
-              ) : (
-                audioInputs.map((d, i) => {
-                  const isSelected = d.deviceId === currentMicId || (!currentMicId && i === 0);
-                  return (
-                    <button
+              <MenuSection title="Microphone">
+                {mic.showFallbackNotice ? (
+                  <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
+                ) : audioInputs.length === 0 ? (
+                  <div className={`${MENU_NOTE} text-fg-2`}>No microphones found</div>
+                ) : (
+                  audioInputs.map((d, i) => (
+                    <MenuRow
                       key={d.deviceId || i}
-                      type="button"
                       role="menuitemradio"
-                      aria-checked={isSelected}
+                      checked={d.deviceId === currentMicId || (!currentMicId && i === 0)}
                       onClick={() => void handleSwitchMic(d.deviceId)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10"
                     >
-                      <span className="truncate">{d.label || `Microphone ${i + 1}`}</span>
-                      {isSelected && <Icon name="check" size={16} className="text-[#8ab4f8] shrink-0" />}
-                    </button>
-                  );
-                })
-              )}
+                      {d.label || `Microphone ${i + 1}`}
+                    </MenuRow>
+                  ))
+                )}
+              </MenuSection>
+              <SpeakerRow devices={devices} />
+              <div className={MENU_GROUP}>
+                <MenuRow
+                  icon="mic"
+                  unavailable={mic.test.blocked ? 'Available between takes' : undefined}
+                  onClick={() => {
+                    mic.menu.close();
+                    mic.test.onOpen();
+                  }}
+                >
+                  Test your mic
+                </MenuRow>
+              </div>
             </Menu>
           </div>
 
-          {/* Camera button + device picker */}
-          <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
+          <div data-picker-container className={SPLIT_KEY}>
             <ControlButton
-              icon={camOn ? 'videocam' : 'videocam_off'}
-              label={noCamera ? 'No camera in this call' : camOn ? 'Turn off camera' : 'Turn on camera'}
+              icon={camWord === 'Camera' ? 'videocam' : 'videocam_off'}
+              text={camWord}
+              label={
+                noCamera
+                  ? 'Camera off, no camera in this call'
+                  : camOn
+                    ? 'Camera, turn off camera'
+                    : 'Camera off, turn on camera'
+              }
               shortcut="V"
-              variant={camOn || noCamera ? 'default' : 'danger'}
+              variant={camFill}
               disabled={noCamera}
               onClick={() => {
                 const next = !camOn;
@@ -167,43 +200,35 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                 onToggleCam(next);
               }}
             />
-            <button
+            <KeyChevron
               ref={camArrowRef}
-              type="button"
+              label={`${camWord} options`}
+              open={camera.menu.open}
+              variant={camFill}
               onClick={camera.menu.toggle}
-              aria-label="Select camera"
-              title="Select camera"
-              aria-haspopup="menu"
-              aria-expanded={camera.menu.open}
-              className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-            >
-              <Icon name={camera.menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-            </button>
+            />
             <Menu
               open={camera.menu.open}
               onClose={camera.menu.close}
-              className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-64 max-w-[calc(100vw-2rem)] max-h-60 overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+              label="Camera"
+              className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
             >
               {onSetIncomingVideoOff && (
-                <button
-                  type="button"
+                <MenuRow
                   role="menuitemcheckbox"
-                  aria-checked={incomingVideoOff}
+                  checked={incomingVideoOff}
                   onClick={() => {
                     camera.menu.close();
                     onSetIncomingVideoOff(!incomingVideoOff);
                   }}
-                  className="mb-1 flex w-full items-center justify-between gap-2 rounded-lg border-b border-white/10 px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
                 >
-                  <span>Stop incoming video</span>
-                  {incomingVideoOff && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                </button>
+                  Stop incoming video
+                </MenuRow>
               )}
               {onSetSendLater && sendLaterOffered && (
-                <button
-                  type="button"
+                <MenuRow
                   role="menuitemcheckbox"
-                  aria-checked={sendLater}
+                  checked={sendLater}
                   // A take that was deferred cannot be streamed again, and the
                   // choice is not changed while a take is being saved.
                   disabled={phase === 'finalizing' || (sendLater && phase === 'recording')}
@@ -211,103 +236,98 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
                     camera.menu.close();
                     onSetSendLater(!sendLater);
                   }}
-                  className="mb-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border-b border-white/10 px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <span>Send my recording later</span>
-                  {sendLater && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                </button>
+                  Send my recording later
+                </MenuRow>
               )}
               {!phone && !incomingVideoOff && canPopOut() &&
                 stagePeers.map((p) =>
                   p.stream ? (
-                    <button
+                    <MenuRow
                       key={p.peerId}
-                      type="button"
                       role="menuitemcheckbox"
-                      aria-checked={popped === p.stream}
+                      checked={popped === p.stream}
                       onClick={() => {
                         camera.menu.close();
                         setDeviceError(null);
                         setPopped(popped === p.stream ? null : p.stream);
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
                     >
-                      <span className="max-w-48 truncate">{`Pop out ${p.name || 'Guest'}`}</span>
-                      {popped === p.stream && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                    </button>
+                      {`Pop out ${p.name || 'Guest'}`}
+                    </MenuRow>
                   ) : null
                 )}
-              {offersCameraSettings && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    camera.menu.close();
-                    setCameraSettingsOpen(true);
-                  }}
-                  className="mb-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border-b border-white/10 px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                >
-                  <span>Camera settings</span>
-                </button>
-              )}
-              <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
-                Camera
-              </div>
-              {noCamera ? (
-                <div className="px-3 py-2 text-xs text-white/70">
-                  You joined without a camera. To use one, leave and join again.
-                </div>
-              ) : camera.showFallbackNotice ? (
-                <div className="px-3 py-2 text-xs font-medium text-[#fdd663]">
-                  Switch after this take
-                </div>
-              ) : (
-                <>
-                  {hasFacingMode && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        const nextFacing = currentFacingMode === 'user' ? 'environment' : 'user';
-                        void handleSwitchCamera(nextFacing);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-[#8ab4f8] hover:bg-white/10 border-b border-white/10 mb-1"
-                    >
-                      <span>Flip camera</span>
-                    </button>
-                  )}
-                  {videoInputs.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-white/70">No cameras found</div>
-                  ) : (
-                    videoInputs.map((d, i) => {
-                      const isSelected = d.deviceId === currentCamId || (!currentCamId && i === 0);
-                      return (
-                        <button
+              <MenuSection title="Camera">
+                {noCamera ? (
+                  <div className={`${MENU_NOTE} text-fg-2`}>You joined without a camera. To use one, leave and join again.</div>
+                ) : camera.showFallbackNotice ? (
+                  <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
+                ) : (
+                  <>
+                    {hasFacingMode && (
+                      <MenuRow
+                        icon="refresh"
+                        onClick={() => void handleSwitchCamera(currentFacingMode === 'user' ? 'environment' : 'user')}
+                      >
+                        Flip camera
+                      </MenuRow>
+                    )}
+                    {videoInputs.length === 0 ? (
+                      <div className={`${MENU_NOTE} text-fg-2`}>No cameras found</div>
+                    ) : (
+                      videoInputs.map((d, i) => (
+                        <MenuRow
                           key={d.deviceId || i}
-                          type="button"
                           role="menuitemradio"
-                          aria-checked={isSelected}
+                          checked={d.deviceId === currentCamId || (!currentCamId && i === 0)}
                           onClick={() => void handleSwitchCamera(d.deviceId)}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10"
                         >
-                          <span className="truncate">{d.label || `Camera ${i + 1}`}</span>
-                          {isSelected && <Icon name="check" size={16} className="text-[#8ab4f8] shrink-0" />}
-                        </button>
-                      );
-                    })
+                          {d.label || `Camera ${i + 1}`}
+                        </MenuRow>
+                      ))
+                    )}
+                  </>
+                )}
+              </MenuSection>
+              {!noCamera && (
+                <div className={MENU_GROUP}>
+                  {offersCameraSettings && (
+                    <MenuRow
+                      icon="tune"
+                      onClick={() => {
+                        camera.menu.close();
+                        setCameraSettingsOpen(true);
+                      }}
+                    >
+                      Camera settings…
+                    </MenuRow>
                   )}
-                </>
+                  <MenuRow
+                    role="menuitemcheckbox"
+                    checked={mirror.on}
+                    icon="flip"
+                    onClick={() => mirror.onChange(!mirror.on)}
+                    // Drawn, as a menu may not hold a switch. The knob is a border, so forced colours keep it.
+                    trailing={
+                      <span
+                        aria-hidden="true"
+                        className={`relative h-6 w-11 shrink-0 rounded-full border-2 ${mirror.on ? 'border-fg bg-fg' : 'border-edge bg-hover'}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`absolute top-0.5 rounded-full border-8 ${mirror.on ? 'left-5.5 border-bg' : 'left-0.5 border-fg-2'}`}
+                        />
+                      </span>
+                    }
+                  >
+                    Mirror my picture
+                  </MenuRow>
+                </div>
               )}
             </Menu>
           </div>
         </>
       )}
-      {/* Present control:
-          With getDisplayMedia the button presents the screen in one click and
-          the arrow beside it opens a menu with "A photo or video".
-          Without it (phones) the button itself opens the menu, which offers
-          "Rear camera" as well.
-          Where neither is possible, disabled with explanation. */}
       {(() => {
         const canPresentFile =
           typeof window !== 'undefined' &&
@@ -316,21 +336,25 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
         const fileArrow = screenShareSupported && canPresentFile;
         return (
           <div
+            ref={shareBox}
             data-picker-container
-            className={`relative inline-flex items-center${fileArrow ? ' rounded-full bg-[#3c4043]' : ''}`}
+            // On a phone the menu is centred on the bar: centred on this key it would leave a 360 px screen.
+            className={`${fileArrow ? SPLIT_KEY : 'relative inline-flex items-center'} max-sm:static`}
           >
             <ControlButton
-              icon="present"
+              icon={screenSharing ? 'stop_screen_share' : 'present'}
+              text={shareWord}
               label={
                 screenSharing
-                  ? 'Stop presenting'
+                  ? 'Stop, stop sharing'
                   : screenShareSupported
-                    ? 'Present screen'
+                    ? 'Share, present your screen'
                     : canPresentFile
-                      ? 'Present a photo, video or your rear camera'
+                      ? 'Share, present a photo, video or your rear camera'
                       : 'Screen sharing isn’t available in this browser — most mobile browsers can’t share a screen. Use a desktop browser.'
               }
-              variant={screenSharing ? 'active' : 'default'}
+              variant={shareFill}
+              popup={!screenSharing && !screenShareSupported && canPresentFile ? { open: present.menu.open } : undefined}
               disabled={!screenSharing && !screenShareSupported && !canPresentFile}
               onClick={() => {
                 if (screenSharing || screenShareSupported) {
@@ -342,76 +366,76 @@ export function DeviceKeys({ role, companion, phase, onDeviceError: setDeviceErr
               }}
             />
             {fileArrow && (
-              <button
-                type="button"
+              <KeyChevron
+                label={`${shareWord} options`}
+                open={present.menu.open}
+                variant={shareFill}
                 disabled={screenSharing}
                 onClick={present.menu.toggle}
-                aria-label="Choose what to present"
-                title="Choose what to present"
-                aria-haspopup="menu"
-                aria-expanded={present.menu.open}
-                className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Icon name={present.menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
-              </button>
+              />
             )}
             <Menu
               open={!screenSharing && canPresentFile && present.menu.open}
               onClose={present.menu.close}
               label="Present options"
-              className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 min-w-48 overflow-hidden rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+              className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
             >
-              <label
-                role="menuitem"
-                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
-              >
-                <span>A photo or video</span>
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    present.menu.close();
-                    onToggleScreen(file);
-                  }}
-                />
-              </label>
-              <label
-                role="menuitem"
-                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
-              >
-                <span>Slides (PDF or pictures)</span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf,.pdf"
-                  multiple
-                  className="sr-only"
-                  onChange={(e) => {
-                    const files = e.target.files;
-                    if (!files || files.length === 0) return;
-                    present.menu.close();
-                    setDeviceError(null);
-                    void Promise.resolve(onToggleScreen(Array.from(files))).then((reason) => {
-                      if (typeof reason === 'string') setDeviceError(reason);
-                    });
-                  }}
-                />
-              </label>
-              {!screenShareSupported && (
-                <button
-                  type="button"
-                  role="menuitem"
+              {screenShareSupported && (
+                <MenuRow
+                  icon="screen_share"
                   onClick={() => {
-                    present.menu.close();
+                    leaveShareMenu();
+                    onToggleScreen();
+                  }}
+                >
+                  Share your screen
+                </MenuRow>
+              )}
+              <MenuRow icon="slideshow" onClick={() => slidesInput.current?.click()}>
+                Present slides (PDF or pictures)
+              </MenuRow>
+              <MenuRow icon="add_photo_alternate" onClick={() => photoInput.current?.click()}>
+                A photo or video
+              </MenuRow>
+              {!screenShareSupported && (
+                <MenuRow
+                  icon="videocam"
+                  onClick={() => {
+                    leaveShareMenu();
                     onToggleScreen('rear-camera');
                   }}
-                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10"
                 >
-                  <span>Rear camera</span>
-                </button>
+                  Rear camera
+                </MenuRow>
               )}
+              <input
+                ref={slidesInput}
+                hidden
+                type="file"
+                accept="image/*,application/pdf,.pdf"
+                multiple
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length === 0) return;
+                  leaveShareMenu();
+                  setDeviceError(null);
+                  void Promise.resolve(onToggleScreen(files)).then((reason) => {
+                    if (typeof reason === 'string') setDeviceError(reason);
+                  });
+                }}
+              />
+              <input
+                ref={photoInput}
+                hidden
+                type="file"
+                accept="image/*,video/*"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  leaveShareMenu();
+                  onToggleScreen(file);
+                }}
+              />
             </Menu>
           </div>
         );

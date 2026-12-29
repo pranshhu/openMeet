@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { setMirror } from '@/lib/mirror';
 import { setSpeaker } from '@/lib/speaker';
 import { axe } from './helpers/axe';
 import { notice } from './helpers/notices';
@@ -102,7 +103,7 @@ describe('CallStage device pickers', () => {
     );
 
     // Mic arrow
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     expect(micArrow).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(micArrow);
@@ -118,7 +119,7 @@ describe('CallStage device pickers', () => {
     expect(onSwitchMic).toHaveBeenCalledWith('mic-usb');
 
     // Camera arrow
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     expect(camArrow).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(camArrow);
@@ -172,7 +173,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     await act(async () => {
       fireEvent.click(camArrow);
     });
@@ -197,7 +198,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     fireEvent.click(camArrow);
 
     await waitFor(() => {
@@ -225,7 +226,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const camArrow = screen.getByLabelText(/select camera/i);
+    const camArrow = screen.getByLabelText('Camera options');
     fireEvent.click(camArrow);
 
     await waitFor(() => {
@@ -263,7 +264,7 @@ describe('CallStage device pickers', () => {
       />
     );
 
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     await act(async () => {
       fireEvent.click(micArrow);
     });
@@ -327,7 +328,7 @@ describe('CallStage device menus from the keyboard', () => {
 
   it('exposes the open state on the trigger and closes on Escape, handing focus back to it', async () => {
     render(<CallStage {...baseProps} onSwitchMic={vi.fn()} />);
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
     expect(micArrow).toHaveAttribute('aria-haspopup', 'menu');
     expect(micArrow).toHaveAttribute('aria-expanded', 'false');
 
@@ -349,7 +350,7 @@ describe('CallStage device menus from the keyboard', () => {
     const { container } = render(<CallStage {...baseProps} onToggleMic={onToggleMic} onSwitchMic={vi.fn()} />);
     // The device list has arrived.
     await act(async () => {});
-    const micArrow = screen.getByRole('button', { name: 'Select microphone' });
+    const micArrow = screen.getByRole('button', { name: 'Mic options' });
     const entry = (name: RegExp) => screen.getByRole('menuitemradio', { name });
 
     // Enter on a focused button is a click on it.
@@ -364,7 +365,7 @@ describe('CallStage device menus from the keyboard', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Home' });
     expect(document.activeElement).toBe(entry(/default microphone/i));
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(entry(/usb podcast mic/i));
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Test your mic' }));
     // A letter jumps, and is not the microphone's A.
     fireEvent.keyDown(document.activeElement!, { key: 'd' });
     expect(document.activeElement).toBe(entry(/default microphone/i));
@@ -428,34 +429,39 @@ describe('CallStage speaker picker', () => {
     localStorage.removeItem('om_speaker');
   });
 
-  async function openSpeakerSelect(): Promise<HTMLSelectElement> {
+  async function openSpeakers(): Promise<HTMLElement> {
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/select microphone/i));
+      fireEvent.click(screen.getByLabelText('Mic options'));
     });
-    return (await screen.findByRole('combobox', { name: 'Speaker' })) as HTMLSelectElement;
+    return screen.findByRole('group', { name: 'Speaker' });
   }
+  const rows = (group: HTMLElement) =>
+    within(group)
+      .getAllByRole('menuitemradio')
+      .map((row) => [row.textContent, row.getAttribute('aria-checked')]);
 
-  it('puts the speaker choice first in the microphone menu, on the system default', async () => {
+  it('lists the speakers under the microphones, on the system default', async () => {
     render(<CallStage {...inCall} />);
-    const select = await openSpeakerSelect();
+    const group = await openSpeakers();
 
-    expect(Array.from(select.options).map((o) => [o.value, o.text])).toEqual([
-      ['', 'System default'],
-      ['out-speakers', 'Speakers'],
-      ['out-headphones', 'Headphones'],
+    expect(rows(group)).toEqual([
+      ['System default', 'true'],
+      ['Speakers', 'false'],
+      ['Headphones', 'false'],
     ]);
-    expect(select).toHaveValue('');
-    const menu = screen.getByRole('menu');
-    // First, so it is in sight however many microphones are listed under it.
-    expect(menu.firstElementChild).toContainElement(select);
+    const menu = screen.getByRole('menu', { name: 'Microphone and speaker' });
+    expect(within(menu).queryByRole('combobox')).toBeNull();
+    const mics = within(menu).getByRole('group', { name: 'Microphone' });
+    expect(within(mics).getAllByRole('menuitemradio')).toHaveLength(2);
+    expect(mics.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Nobody chose anything: no element was moved.
     expect(HTMLMediaElement.prototype.setSinkId).not.toHaveBeenCalled();
   });
 
   it('plays everyone else, and a screen they present, through the chosen output, and remembers it', async () => {
     const { container } = render(<CallStage {...inCall} remoteScreenStream={shared} />);
-    const select = await openSpeakerSelect();
-    fireEvent.change(select, { target: { value: 'out-headphones' } });
+    const group = await openSpeakers();
+    fireEvent.click(within(group).getByRole('menuitemradio', { name: 'Headphones' }));
 
     const videos = Array.from(container.querySelectorAll('video'));
     const sounding = videos.filter((v) => !v.muted);
@@ -467,62 +473,58 @@ describe('CallStage speaker picker', () => {
     const silent = videos.filter((v) => v.muted);
     expect(silent.length).toBeGreaterThan(0);
     expect(silent.map((v) => v.sinkId)).toEqual(silent.map(() => undefined));
-    expect(select).toHaveValue('out-headphones');
+    expect(rows(group)).toEqual([
+      ['System default', 'false'],
+      ['Speakers', 'false'],
+      ['Headphones', 'true'],
+    ]);
     expect(localStorage.getItem('om_speaker')).toBe('out-headphones');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows the speaker chosen earlier', async () => {
     setSpeaker('out-speakers');
     render(<CallStage {...inCall} />);
-    expect(await openSpeakerSelect()).toHaveValue('out-speakers');
+    expect(rows(await openSpeakers())).toContainEqual(['Speakers', 'true']);
   });
 
   it('has no speaker row when the browser names no output, or cannot switch outputs', async () => {
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue(MOCK_DEVICES);
     const first = render(<CallStage {...inCall} />);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/select microphone/i));
+      fireEvent.click(screen.getByLabelText('Mic options'));
     });
     // The list has arrived: the microphones are on screen.
     await screen.findByRole('menuitemradio', { name: /usb podcast mic/i });
-    expect(screen.queryByRole('combobox', { name: 'Speaker' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Speaker' })).toBeNull();
     first.unmount();
 
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue(WITH_OUTPUTS);
     delete (HTMLMediaElement.prototype as { setSinkId?: unknown }).setSinkId;
     render(<CallStage {...inCall} />);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/select microphone/i));
+      fireEvent.click(screen.getByLabelText('Mic options'));
     });
     await screen.findByRole('menuitemradio', { name: /usb podcast mic/i });
-    expect(screen.queryByRole('combobox', { name: 'Speaker' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Speaker' })).toBeNull();
   });
 
-  it('keeps a letter typed on the Speaker list: no jump and no shortcut', async () => {
+  it('is part of the menu for the keyboard: the arrows and a letter reach it, and no shortcut fires', async () => {
     const onToggleMic = vi.fn();
-    const { container } = render(<CallStage {...inCall} onToggleMic={onToggleMic} />);
-    const select = await openSpeakerSelect();
-    select.focus();
-    for (const key of ['a', 'u', 'h']) {
-      fireEvent.keyDown(select, { key });
-    }
-    expect(document.activeElement).toBe(select);
-    expect(onToggleMic).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
-    expect(screen.getByRole('menu')).toBeInTheDocument();
-    // shortcut: a <select> is not a menu's child (aria-required-children); 3.20 swaps it for menuitemradio rows, then drop this override.
-    expect(await axe(container, { rules: { 'aria-required-children': { enabled: false } } })).toHaveNoViolations();
-  });
-
-  it('is reached by ArrowUp from the first microphone', async () => {
-    render(<CallStage {...inCall} />);
+    render(<CallStage {...inCall} onToggleMic={onToggleMic} />);
     await act(async () => {});
-    const micArrow = screen.getByLabelText(/select microphone/i);
+    const micArrow = screen.getByLabelText('Mic options');
+    const row = (name: string | RegExp) => screen.getByRole('menuitemradio', { name });
     micArrow.focus();
     fireEvent.click(micArrow);
-    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: /default microphone/i }));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Speaker' }));
+    expect(document.activeElement).toBe(row(/default microphone/i));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(row('System default'));
+    fireEvent.keyDown(document.activeElement!, { key: 'h' });
+    expect(document.activeElement).toBe(row('Headphones'));
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).not.toHaveBeenCalled();
   });
 
   it('names an output the browser gives no name by its place in the list', async () => {
@@ -531,12 +533,92 @@ describe('CallStage speaker picker', () => {
       { deviceId: 'out-unnamed', kind: 'audiooutput', label: '', groupId: 'g7', toJSON: () => ({}) },
     ]);
     render(<CallStage {...inCall} />);
-    const select = await openSpeakerSelect();
-    expect(Array.from(select.options).map((o) => o.text)).toEqual([
+    expect(rows(await openSpeakers()).map(([name]) => name)).toEqual([
       'System default',
       'Speakers',
       'Headphones',
       'Speaker 3',
     ]);
+  });
+});
+
+describe('CallStage: mirror my picture', () => {
+  const stream = (id: string, facingMode?: string) => {
+    const mic = { kind: 'audio', enabled: true, getSettings: () => ({}) };
+    const cam = { kind: 'video', enabled: true, readyState: 'live', getSettings: () => ({ facingMode }) };
+    return Object.assign(new EventTarget(), {
+      id,
+      getTracks: () => [mic, cam],
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => [cam],
+    }) as unknown as MediaStream;
+  };
+  const bob = stream('bob');
+  const peers = {
+    remoteStream: bob,
+    remotePeers: [
+      { peerId: 'p-bob', name: 'Bob', stream: bob, presence: { micOn: true, camOn: true, screenSharing: false } },
+    ],
+  };
+  const mirrored = (container: HTMLElement, of: MediaStream) => {
+    const video = Array.from(container.querySelectorAll('video')).find((v) => v.srcObject === of)!;
+    return video.className.includes('-scale-x-100');
+  };
+  const row = () => screen.getByRole('menuitemcheckbox', { name: 'Mirror my picture' });
+
+  beforeEach(() => {
+    setMirror(true);
+    vi.stubGlobal('navigator', {
+      userAgent: 'test',
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue(MOCK_DEVICES),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+  });
+
+  afterEach(() => {
+    setMirror(true);
+    localStorage.removeItem('om_mirror');
+  });
+
+  it('flips your own tile alone, stays in the open menu and is remembered', async () => {
+    const me = stream('me', 'user');
+    const { container } = render(<CallStage {...baseProps} {...peers} localStream={me} />);
+    expect(mirrored(container, me)).toBe(true);
+    expect(mirrored(container, bob)).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
+    });
+    expect(screen.getByRole('menu', { name: 'Camera' })).toContainElement(row());
+    expect(row()).toHaveAttribute('aria-checked', 'true');
+    // A real switch is not allowed inside a menu.
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(row());
+    expect(row()).toHaveAttribute('aria-checked', 'false');
+    expect(mirrored(container, me)).toBe(false);
+    expect(mirrored(container, bob)).toBe(false);
+    expect(localStorage.getItem('om_mirror')).toBe('0');
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(row());
+    expect(mirrored(container, me)).toBe(true);
+  });
+
+  it('never flips a rear camera, whatever the choice', () => {
+    const rear = stream('rear', 'environment');
+    const { container } = render(<CallStage {...baseProps} {...peers} localStream={rear} />);
+    expect(mirrored(container, rear)).toBe(false);
+    act(() => setMirror(false));
+    expect(mirrored(container, rear)).toBe(false);
+  });
+
+  it('is absent for a person who joined without a camera', () => {
+    const micOnly = Object.assign(stream('mic'), { getVideoTracks: () => [] }) as unknown as MediaStream;
+    render(<CallStage {...baseProps} {...peers} localStream={micOnly} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera off options' }));
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Mirror my picture' })).toBeNull();
   });
 });

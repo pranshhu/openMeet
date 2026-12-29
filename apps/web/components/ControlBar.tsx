@@ -38,9 +38,9 @@ function LeaveKey({ phase, onLeave }: LeaveKeyProps) {
   return (
     <ControlButton
       icon="call_end"
+      text="Leave"
       label={phase === 'finalizing' ? 'Leave call (available when saving finishes)' : 'Leave call'}
-      variant="danger"
-      wide
+      variant="leave"
       disabled={phase === 'finalizing'}
       onClick={onLeave}
     />
@@ -104,12 +104,15 @@ export function ControlBar({
         aria-label="Call controls"
         // SlideControls owns the arrows while a deck is shown.
         onKeyDown={strips.slides ? undefined : toolbarKeyDown}
-        className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] bg-[#2a2b2e]/80 px-1 py-2 shadow-2xl ring-1 ring-white/5 backdrop-blur min-[384px]:gap-2 min-[384px]:px-3 sm:gap-3"
+        className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
       >
-        <DeviceKeys {...devices} />
-        <PanelKeys {...panels} />
-        <MoreMenu {...more} />
-        <RecordKeys {...record} />
+        {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and is never drawn over. */}
+        <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
+          <DeviceKeys {...devices} />
+          <PanelKeys {...panels} />
+          <MoreMenu {...more} />
+          <RecordKeys {...record} />
+        </div>
         <LeaveKey {...leave} />
       </div>
     </div>

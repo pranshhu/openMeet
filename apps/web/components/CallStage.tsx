@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
@@ -18,7 +18,8 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
-import { modalOpen, useConfirm } from './ui/Dialog';
+import { MicTest } from './MicTest';
+import { Dialog, modalOpen, useConfirm } from './ui/Dialog';
 import { CallNotices } from './CallNotices';
 import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
@@ -28,6 +29,7 @@ import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
+import { mirrorOn, onMirrorChange, setMirror } from '@/lib/mirror';
 import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
 import { useTakeGuard } from '@/hooks/use-take-guard';
 import { useCopy } from '@/hooks/use-copy';
@@ -373,6 +375,13 @@ export function CallStage({
   const micNote = micWarning && !micDismissed.includes(micWarning) ? micWarning : null;
   const inviteCopy = useCopy({ say: false });
   const isTakeActive = phase === 'recording' || phase === 'finalizing';
+  // The test plays out of the speakers, where anybody recorded in this room would record it again.
+  const micTestBlocked = isTakeActive || roomRecording || countdownEndsAt !== null;
+  const [micTestOpen, setMicTestOpen] = useState(false);
+  const micTestRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (micTestBlocked) micTestRef.current?.closest('dialog')?.close();
+  }, [micTestBlocked]);
   // A guest who is not recorded has nothing of its own to hold back.
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
   const { backgroundNote, dismissBackgroundNote, batteryNote } = useTakeGuard(isTakeActive);
@@ -506,7 +515,7 @@ export function CallStage({
   }
   function closeSummary() {
     setSummaryOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="Show session summary"]')?.focus());
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Summary"]')?.focus());
   }
   // Messages up to here were on screen; anything past it arrived while chat was closed.
   const [seenCount, setSeenCount] = useState(0);
@@ -568,7 +577,7 @@ export function CallStage({
   // Hand focus back to the People button, as closing chat does for its own.
   function closePeople() {
     setPeopleOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="People"]')?.focus());
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="People"]')?.focus());
   }
   // Made mid-take: that take's recorder keeps the track it has (a running
   // MediaRecorder can't swap tracks). Its pads reach the file only where the
@@ -643,6 +652,7 @@ export function CallStage({
   const faceTrackEnded = !localStream?.getVideoTracks()[0] || localStream.getVideoTracks()[0]?.readyState === 'ended';
   const rearCameraEndsFace = !!presentingRearCamera && (phone || !!isFallbackMedia || faceTrackEnded);
 
+  const mirror = useSyncExternalStore(onMirrorChange, mirrorOn, () => true);
   const { local, remote, others, otherScreens, screenLabel, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
     useStageFeeds({
       role,
@@ -654,6 +664,7 @@ export function CallStage({
       camOn,
       rearCameraEndsFace,
       currentFacingMode,
+      mirror,
       handRaised,
       reactions,
       remoteStream,
@@ -1024,6 +1035,7 @@ export function CallStage({
                 audioInputs,
                 currentMicId,
                 handleSwitchMic,
+                test: { blocked: micTestBlocked, onOpen: () => setMicTestOpen(true) },
               },
               camera: {
                 camOn,
@@ -1049,6 +1061,7 @@ export function CallStage({
                 handleSwitchCamera,
                 videoInputs,
                 currentCamId,
+                mirror: { on: mirror, onChange: setMirror },
               },
               present: { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu },
             }}
@@ -1171,6 +1184,21 @@ export function CallStage({
         )}
       </div>
       {dialog}
+      {micTestOpen && (
+        <Dialog
+          title="Test your mic"
+          dismissible
+          onClose={() => {
+            setMicTestOpen(false);
+            micArrowRef.current?.focus();
+          }}
+        >
+          {/* MicTest's colours are made for white. */}
+          <div ref={micTestRef} className="theme-light rounded-xl bg-surface px-4 pb-1 pt-3 text-fg">
+            <MicTest stream={localStream} />
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

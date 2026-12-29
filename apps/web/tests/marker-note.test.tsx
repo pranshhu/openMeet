@@ -176,12 +176,12 @@ describe('CallStage: a marker with a typed note', () => {
 
   it('lights the note button while the field is open, and a second press closes the field', () => {
     render(<CallStage {...props} />);
-    expect(noteButton()).toHaveClass('bg-[#3c4043]');
+    expect(noteButton()).toHaveClass('bg-control');
     fireEvent.click(noteButton());
-    expect(noteButton()).toHaveClass('bg-white');
+    expect(noteButton()).toHaveClass('bg-hover');
     fireEvent.click(noteButton());
     expect(field()).toBeNull();
-    expect(noteButton()).toHaveClass('bg-[#3c4043]');
+    expect(noteButton()).toHaveClass('bg-control');
   });
 
   it('gives the field and its close button the copy the design sets', () => {

@@ -4,23 +4,23 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 const ITEM = '[role^="menuitem"]';
 
-// A label cannot take focus, so a <label role="menuitem"> (a file picker) is focused through its input.
-const focusable = (item: Element) => (item.tagName === 'LABEL' ? item.querySelector('input') : item) as HTMLElement | null;
-const enabled = (item: Element) => {
-  const el = focusable(item);
-  return !!el && !(el as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true';
-};
+const enabled = (item: HTMLElement) =>
+  !(item as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true';
 
-// The menu's trigger is the [aria-haspopup] button of its container, else the container's first button.
+function focusFirst(panel: Element | null) {
+  Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []).find(enabled)?.focus();
+}
+
+// The trigger can unmount before its menu's focus comes back; no other button may stand in for it.
 function triggerOf(container: Element | null | undefined) {
-  return container?.querySelector<HTMLElement>('[aria-haspopup]') ?? container?.querySelector<HTMLElement>('button');
+  return container?.querySelector<HTMLElement>('[aria-haspopup]');
 }
 
 /**
- * A menu panel of the control bar. The caller keeps the trigger, the open state and the
- * `[data-picker-container]` around both. While open it closes on a click outside every
- * picker container, and on Escape or on Tab from an item, handing focus back to the trigger
- * first, because the item that had it is about to unmount.
+ * A menu panel of the control bar. The caller keeps the open state, the trigger (the
+ * `[aria-haspopup]` button) and the `[data-picker-container]` around both. While open it closes
+ * on a click outside every picker container, and on Escape or on Tab from an item. Those two keys
+ * hand focus back to the trigger, and so does an item that closes it without moving focus itself.
  */
 export function Menu({
   open,
@@ -36,6 +36,7 @@ export function Menu({
   children: ReactNode;
 }): ReactNode {
   const panel = useRef<HTMLDivElement>(null);
+  const chosen = useRef(false);
 
   // A keyboard open enters the menu: a clicked trigger has focus too, but not :focus-visible, and
   // a pointer open keeps focus on it. Opened with nothing in its container focused (HelpAsk's
@@ -43,8 +44,17 @@ export function Menu({
   useEffect(() => {
     if (!open || !panel.current) return;
     if (!triggerOf(panel.current.closest('[data-picker-container]'))?.matches(':focus-visible')) return;
-    const first = Array.from(panel.current.querySelectorAll(ITEM)).find(enabled);
-    if (first) focusable(first)?.focus();
+    focusFirst(panel.current);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    chosen.current = false;
+    const container = panel.current?.closest('[data-picker-container]');
+    return () => {
+      // Unmounting the focused item drops focus on <body>.
+      if (chosen.current && document.activeElement === document.body) triggerOf(container)?.focus();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -52,12 +62,19 @@ export function Menu({
     const onClick = (e: MouseEvent) => {
       // The press that opens a menu (HelpAsk's too) is inside a picker container.
       if ((e.target as Element | null)?.closest?.('[data-picker-container]')) return;
+      chosen.current = false;
       onClose();
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' && e.key !== 'Tab') return;
       const active = document.activeElement;
       const container = panel.current?.closest('[data-picker-container]');
+      if (e.key === 'ArrowDown' && active && active === triggerOf(container)) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        focusFirst(panel.current);
+        return;
+      }
+      if (e.key !== 'Escape' && e.key !== 'Tab') return;
       if (e.key === 'Tab' && !(active && panel.current?.contains(active) && active.closest(ITEM))) return;
       // Here, not after the close: by then the panel is gone and focus is on <body>. Tab is not
       // prevented, so it goes on from the trigger.
@@ -74,7 +91,16 @@ export function Menu({
 
   if (!open) return null;
   return (
-    <div ref={panel} role="menu" aria-label={label} className={className} onKeyDown={menuKeyDown}>
+    <div
+      ref={panel}
+      role="menu"
+      aria-label={label}
+      className={className}
+      onClick={(e) => {
+        if ((e.target as Element).closest(ITEM)) chosen.current = true;
+      }}
+      onKeyDown={menuKeyDown}
+    >
       {children}
     </div>
   );
@@ -91,24 +117,22 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
   // Alt+ArrowLeft is the browser's Back; Alt+R and Alt+S are shortcuts.
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const menu = e.currentTarget;
-  const current = (e.target as Element).closest(ITEM);
-  // Only its own items: the Speaker <select> keeps its keys.
+  const current = (e.target as Element).closest<HTMLElement>(ITEM);
   if (!current || current.closest('[role="menu"]') !== menu) return;
-  const items = Array.from(menu.querySelectorAll(ITEM)).filter(
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(ITEM)).filter(
     (item) => item.closest('[role="menu"]') === menu && enabled(item)
   );
   const at = items.indexOf(current);
-  let next: Element | undefined;
+  let next: HTMLElement | undefined;
   if (e.key === 'ArrowDown') next = items[(at + 1) % items.length];
-  else if (e.key === 'ArrowUp') {
-    // The Speaker <select> above the first microphone is not an item, but stays reachable.
-    const select = at === 0 ? menu.querySelector('select') : null;
-    next = select ?? items[(at - 1 + items.length) % items.length];
-  } else if (e.key === 'Home') next = items[0];
+  else if (e.key === 'ArrowUp') next = items[(at - 1 + items.length) % items.length];
+  else if (e.key === 'Home') next = items[0];
   else if (e.key === 'End') next = items[items.length - 1];
   else if (e.key.length === 1) {
     e.stopPropagation();
     if (e.key === ' ') return;
+    // Firefox opens Quick Find on / and ', which would take the keyboard out of the menu.
+    e.preventDefault();
     const now = Date.now();
     const last = typedIn.get(menu);
     const typed = last && now - last.at <= 500 ? last.typed + e.key : e.key;
@@ -122,7 +146,7 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
   } else return;
   if (!next) return;
   e.preventDefault();
-  focusable(next)?.focus();
+  next.focus();
 }
 
 /**
