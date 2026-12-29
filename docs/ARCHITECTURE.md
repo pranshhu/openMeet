@@ -2106,7 +2106,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   not being watched. The choice is not remembered: a reload or a rejoin starts with video
   on. A producer and a Present-only device have no camera menu and so no such control.
   When everyone else leaves, the waiting screen says nothing about the mode; it is kept,
-  and the line returns with the call.
+  and the notice returns with the call.
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
 - **The producer, Present-only, microphone-only and view links are offered only to the host, in
@@ -2330,7 +2330,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   a reload nobody is popped out, and the item is clicked again.
 - **A popped-out window closes when its person reconnects, and is not opened again.** It
   holds that connection's stream, a rebuilt connection has a new one, and the browser
-  opens such a window only on a click. The line about a window that did not open stays
+  opens such a window only on a click. The notice about a window that did not open stays
   until the next pop out or the next camera or microphone switch.
 - **The framing guide divides the preview, which is not always the whole picture.** The
   lobby preview is a 16:9 box that crops any other shape, so with a camera that gives 4:3
@@ -2520,7 +2520,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   joined with. They leave and join again with a camera. The host is not told before a take
   that such a person has no camera: their tile shows an initial, as it does for a camera
   that is turned off. On a computer the others' camera menu still lists **Pop out** for
-  that person; choosing it opens no window and shows the line about a window that did not
+  that person; choosing it opens no window and shows the notice about a window that did not
   open.
 - **A file recorded with no camera sits in the camera file's place.** The health panel
   lists it as "Camera", a returned backup of it is named `…_camera_…`, the page shown after
