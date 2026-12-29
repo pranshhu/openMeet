@@ -557,7 +557,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
   (`components/MicTest.tsx`, `lib/mic-test.ts`): an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
-  ends. Leaving the lobby aborts it, so that recorder never runs into the call.
+  ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
+  microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the
+  control bar. The clip plays out of the speakers, where a person being recorded would record it
+  again, so it is offered only while nobody is: `blocked` is this page's own take (being saved
+  too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
+  "Available between takes", and an open dialog closes as it turns true, which unmounts
+  `MicTest` and aborts the recorder.
   Leftover backups are listed in the join panel, beside Join, and a guest whose backup is of this
   room can choose it with **Send to host**; the choice is handed to the hook on join.
   A host's interrupted takes of this room are listed there as **Unsaved recording**, with Save
@@ -643,7 +649,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   too short for it on that side (`fitPanel`, `opensUp`) it opens on the roomier side and
   scrolls inside what room it has, so no entry is left above the top of the window. The lobby preview and the
   local camera tile (WaitingRoom and call) are mirrored via `VideoTile` `mirror` — display only, the
-  recordings are not; a rear camera, a screen or a remote tile never is. Producers get no mic/cam
+  recordings are not; a rear camera, a screen or a remote tile never is. **Mirror my picture** in
+  the call's camera menu turns it off for the own tile in the call, not for the lobby:
+  `lib/mirror.ts` keeps one choice per browser in `localStorage` as `om_mirror`, where `'0'` is
+  off and anything else, or a storage that refuses, is on. Only `useStageFeeds` reads it, so no
+  recorder, capture or message ever does. Producers get no mic/cam
   controls and no media board in the call.
   `components/PeoplePanel.tsx` is the host's list of everyone else in the call, opened by
   **People** in the control bar and laid out like the media board (on a phone the two share a
@@ -699,9 +709,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
   mobile chat is a
-  full sheet with the control bar hidden while open. The bar's wrapper is one level above the
-  stage's floating pictures, because the pill's backdrop filter makes it a stacking context and a
-  menu's own level counts only inside it. `VideoTile` takes `fit` (cover/contain) +
+  full sheet with the control bar hidden while open. The bar's wrapper (`relative z-35`) is a
+  stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
+  an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
+  recording-start line (`z-50`). A key's accessible name starts with the word on it, and the word
+  says its state (**Mic** or **Muted**, **Share** or **Stop**), so a person who speaks to their
+  computer can say what they see. A key that is off is `aria-disabled`, not `disabled`: it keeps
+  the keyboard's place and `ControlButton` drops the press. `VideoTile` takes `fit` (cover/contain) +
   `className` to fill the spotlight or size a PiP. A picture taller than wide (a phone held
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
@@ -784,9 +798,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   when the offer arrives.
 - **Speaker** (`lib/speaker.ts`, `hooks/use-speaker.ts`): one output device per browser plays
   the call, kept in `localStorage` as `om_speaker`; `''` is the system default. The call's
-  microphone menu starts with a **Speaker** `<select>` (`components/SpeakerRow.tsx`) of the
-  outputs the browser names (`speakersIn`: none where `setSinkId` is missing, which hides the
-  row), and `setSpeaker` stores the choice. The lobby has the same choice as a row under its
+  microphone menu has a **Speaker** section under the microphones (`components/SpeakerRow.tsx`):
+  one `menuitemradio` row for the system default and one per output the browser names
+  (`speakersIn`: none where `setSinkId` is missing, which hides the section). `setSpeaker` stores
+  the choice, and the menu stays open so the next one can be tried. The lobby has the same choice as a row under its
   microphone picker, filled once when the preview starts (`listSpeakers`). Every `VideoTile`
   that is not muted follows it (`followSpeaker` calls `setSinkId` on its `<video>`), so the
   other people's cameras and a presented screen move together, and a tile mounted later starts
@@ -905,11 +920,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   enabled `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
   typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
   next entry after the current one whose name starts with it; Space is left to the entry), and
-  stops every printable key there, so no
-  single-key shortcut fires from inside a menu. The Present menu's two file pickers are
-  `<label role="menuitem">` and are focused through their hidden inputs. The microphone menu's
-  Speaker `<select>` is not an entry and keeps its own keys; Up from the first microphone reaches
-  it, and Tab from it lands on the first microphone. `ReactionMenu` keeps its own dismissal and
+  stops and cancels every printable key there, so no
+  single-key shortcut fires from inside a menu and Firefox opens no Quick Find. An entry that is
+  `aria-disabled` is skipped. Down on the trigger of a menu that a pointer opened enters it.
+  Choosing an entry that closes its menu puts focus back on the trigger, unless the entry put it
+  somewhere itself: the Share menu's rows put it on the Share key, because sharing disables the
+  arrow and a button disabled while it has focus drops the keyboard's place. The Share menu's two
+  file rows are buttons that click a hidden file input in the same press, so the browser opens its
+  file window. `ReactionMenu` keeps its own dismissal and
   uses `menuKeyDown` on its row, with focus on the first reaction when the keyboard opened it.
 - **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
   whether the field is open for the take that is running and listens for **N** (ignored while
@@ -934,7 +952,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   up) and the **?** key open the list, a modal `Dialog` ("Keyboard shortcuts", with a **Close**
   button): 640 px and two columns ("In the call", "For the host") for the host, 480 px and one
   column, with the two marker keys, for everyone else. While it is open the page behind it is inert
-  and A, V, C, T, Alt+R and Alt+S press nothing (`modalOpen()`), and **?** closes it again. While
+  and A, V, C, T, M, N, Alt+R and Alt+S press nothing (`modalOpen()`), and **?** closes it again,
+  from its switch only while the single keys are on. While
   another modal is open (a confirm), **?** opens nothing, so the list never stacks on it. A Take
   starting (`StatusBar` passes `recording`) closes the list, so the line that says recording started
   is seen and spoken. **M** (marker) keeps its own handler in `CallStage` and **N** (marker with a
@@ -1186,7 +1205,7 @@ draws `RecordingCountdown` over the stage and `bar/RecordKeys` keeps Record disa
 A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
-`recording-started`. A lost cue costs the count, never the take.
+`recording-started`, or at the count's own end when no take follows it. A lost cue costs the count, never the take.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
@@ -1536,7 +1555,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   log at its re-announcement with that list (`resumed`, `fromCrashCopy`) and confirms the
   connections in `told` that the room still lists, and `saveRecoveredTake` writes the
   list alone (`crashCopyNotice`).
-- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Present, a phone from the Present menu, which also offers the rear camera (`presentRearCamera`). A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
+- `screen.ts`: `getDisplayMedia({video:true, audio:true})` — video and tab/system audio when available. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Share, a phone from the Share menu, which also offers the rear camera (`presentRearCamera`). A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
 - `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
   (asked for once a session by `useRoom.chooseFolder`, before the countdown; it asks itself
@@ -2610,7 +2629,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   to the host."** Nothing is sent then: the recorders and the backups stop, and the line
   about the backup follows. For as long as such a take records, the track panel's button
   reads "Check tracks", on the guest's page and on the host's.
-- **A deck is pictures or one PDF.** The Present menu's **Slides (PDF or pictures)** picker
+- **A deck is pictures or one PDF.** The Share menu's **Present slides (PDF or pictures)** picker
   offers images and PDFs. A PDF picked with anything else, or several PDFs, presents
   nothing and the menu closes; a slides file such as a .pptx picked anyway is left out of a
   set of pictures, and when nothing is left nothing is presented and the menu closes. Both
