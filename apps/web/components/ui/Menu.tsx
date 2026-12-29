@@ -4,16 +4,11 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 const ITEM = '[role^="menuitem"]';
 
-// A label cannot take focus, so a <label role="menuitem"> (a file picker) is focused through its input.
-const focusable = (item: Element) => (item.tagName === 'LABEL' ? item.querySelector('input') : item) as HTMLElement | null;
-const enabled = (item: Element) => {
-  const el = focusable(item);
-  return !!el && !(el as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true';
-};
+const enabled = (item: HTMLElement) =>
+  !(item as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true';
 
 function focusFirst(panel: Element | null) {
-  const first = Array.from(panel?.querySelectorAll(ITEM) ?? []).find(enabled);
-  if (first) focusable(first)?.focus();
+  Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []).find(enabled)?.focus();
 }
 
 // The menu's trigger is the [aria-haspopup] button of its container, else the container's first button.
@@ -123,20 +118,16 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
   // Alt+ArrowLeft is the browser's Back; Alt+R and Alt+S are shortcuts.
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const menu = e.currentTarget;
-  const current = (e.target as Element).closest(ITEM);
-  // Only its own items: the Speaker <select> keeps its keys.
+  const current = (e.target as Element).closest<HTMLElement>(ITEM);
   if (!current || current.closest('[role="menu"]') !== menu) return;
-  const items = Array.from(menu.querySelectorAll(ITEM)).filter(
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(ITEM)).filter(
     (item) => item.closest('[role="menu"]') === menu && enabled(item)
   );
   const at = items.indexOf(current);
-  let next: Element | undefined;
+  let next: HTMLElement | undefined;
   if (e.key === 'ArrowDown') next = items[(at + 1) % items.length];
-  else if (e.key === 'ArrowUp') {
-    // The Speaker <select> above the first microphone is not an item, but stays reachable.
-    const select = at === 0 ? menu.querySelector('select') : null;
-    next = select ?? items[(at - 1 + items.length) % items.length];
-  } else if (e.key === 'Home') next = items[0];
+  else if (e.key === 'ArrowUp') next = items[(at - 1 + items.length) % items.length];
+  else if (e.key === 'Home') next = items[0];
   else if (e.key === 'End') next = items[items.length - 1];
   else if (e.key.length === 1) {
     e.stopPropagation();
@@ -156,7 +147,7 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
   } else return;
   if (!next) return;
   e.preventDefault();
-  focusable(next)?.focus();
+  next.focus();
 }
 
 /**

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
@@ -28,6 +28,7 @@ import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
+import { mirrorOn, onMirrorChange, setMirror } from '@/lib/mirror';
 import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
 import { useTakeGuard } from '@/hooks/use-take-guard';
 import { useCopy } from '@/hooks/use-copy';
@@ -640,6 +641,7 @@ export function CallStage({
   const faceTrackEnded = !localStream?.getVideoTracks()[0] || localStream.getVideoTracks()[0]?.readyState === 'ended';
   const rearCameraEndsFace = !!presentingRearCamera && (phone || !!isFallbackMedia || faceTrackEnded);
 
+  const mirror = useSyncExternalStore(onMirrorChange, mirrorOn, () => true);
   const { local, remote, others, otherScreens, screenLabel, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
     useStageFeeds({
       role,
@@ -651,6 +653,7 @@ export function CallStage({
       camOn,
       rearCameraEndsFace,
       currentFacingMode,
+      mirror,
       handRaised,
       reactions,
       remoteStream,
@@ -1046,6 +1049,7 @@ export function CallStage({
                 handleSwitchCamera,
                 videoInputs,
                 currentCamId,
+                mirror: { on: mirror, onChange: setMirror },
               },
               present: { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu },
             }}

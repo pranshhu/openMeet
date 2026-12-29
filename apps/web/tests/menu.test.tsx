@@ -260,28 +260,6 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(mute);
   });
 
-  it('leaves Tab from another control in the panel to the browser', () => {
-    const onClose = vi.fn();
-    render(
-      <Picker initialOpen onClose={onClose}>
-        <label>
-          Speaker
-          <select aria-label="Speaker">
-            <option value="">System default</option>
-          </select>
-        </label>
-        <button type="button" role="menuitemradio" aria-checked="true">
-          Default Microphone
-        </button>
-      </Picker>
-    );
-    const select = screen.getByRole('combobox', { name: 'Speaker' });
-    select.focus();
-    expect(fireEvent.keyDown(select, { key: 'Tab' })).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(select);
-  });
-
   it('opened from its focused trigger, moves focus to the first enabled item', () => {
     render(
       <Picker>
@@ -489,105 +467,6 @@ describe('menuKeyDown', () => {
     }
   });
 
-  it('focuses a label item through its input, and reaches it by arrow and by letter', () => {
-    render(
-      <Picker initialOpen>
-        <label role="menuitem">
-          <span>A photo or video</span>
-          <input type="file" className="sr-only" />
-        </label>
-        <label role="menuitem">
-          <span>Slides (PDF or pictures)</span>
-          <input type="file" className="sr-only" multiple />
-        </label>
-        <button type="button" role="menuitem">
-          Rear camera
-        </button>
-      </Picker>
-    );
-    const [photo, slides] = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
-    photo!.focus();
-    fireEvent.keyDown(photo!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(slides);
-    fireEvent.keyDown(slides!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(item('Rear camera'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(photo);
-    fireEvent.keyDown(photo!, { key: 's' });
-    expect(document.activeElement).toBe(slides);
-  });
-
-  it('opened from its trigger, focuses a first label item through its input', () => {
-    render(
-      <Picker>
-        <label role="menuitem">
-          <span>A photo or video</span>
-          <input type="file" className="sr-only" />
-        </label>
-      </Picker>
-    );
-    trigger().focus();
-    fireEvent.click(trigger());
-    expect(document.activeElement).toBe(document.querySelector('input[type="file"]'));
-  });
-
-  it('goes up from the first item to a select in the panel, and leaves the select its keys', () => {
-    render(
-      <Picker initialOpen>
-        <label>
-          Speaker
-          <select aria-label="Speaker">
-            <option value="">System default</option>
-            <option value="h">Headphones</option>
-          </select>
-        </label>
-        <button type="button" role="menuitemradio" aria-checked="true">
-          Default Microphone
-        </button>
-        <button type="button" role="menuitemradio" aria-checked="false">
-          Headset Mic
-        </button>
-      </Picker>
-    );
-    const select = screen.getByRole('combobox', { name: 'Speaker' });
-    item('Default Microphone').focus();
-    expect(fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })).toBe(false);
-    expect(document.activeElement).toBe(select);
-
-    expect(fireEvent.keyDown(select, { key: 'ArrowDown' })).toBe(true);
-    expect(fireEvent.keyDown(select, { key: 'h' })).toBe(true);
-    expect(fireEvent.keyDown(select, { key: 'End' })).toBe(true);
-    expect(document.activeElement).toBe(select);
-  });
-
-  it('with a select in the panel, goes up from a later item to the item above', () => {
-    render(
-      <Picker initialOpen>
-        <label>
-          Speaker
-          <select aria-label="Speaker">
-            <option value="">System default</option>
-          </select>
-        </label>
-        <button type="button" role="menuitemradio" aria-checked="true">
-          Default Microphone
-        </button>
-        <button type="button" role="menuitemradio" aria-checked="false">
-          Headset Mic
-        </button>
-      </Picker>
-    );
-    item('Headset Mic').focus();
-    expect(fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })).toBe(false);
-    expect(document.activeElement).toBe(item('Default Microphone'));
-  });
-
-  it('with no select in the panel, wraps up from the first item to the last', () => {
-    render(<Picker initialOpen />);
-    item('Default Microphone').focus();
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(item('Studio Mic'));
-  });
 });
 
 describe('toolbarKeyDown', () => {

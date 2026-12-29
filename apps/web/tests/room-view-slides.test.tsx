@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { axe } from './helpers/axe';
 
@@ -48,8 +48,7 @@ describe('RoomView: slides that cannot be presented', () => {
     toggleScreenShare.mockResolvedValue('This PDF is over 100 MB.');
     const { container } = render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
-    const menu = screen.getByRole('menu', { name: 'Present options' });
-    const input = within(menu).getByText('Slides (PDF or pictures)').closest('label')!.querySelector('input')!;
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!;
     const files = [new File(['%PDF'], 'big.pdf', { type: 'application/pdf' })];
 
     fireEvent.change(input, { target: { files } });

@@ -51,6 +51,8 @@ export interface StageFeedsInput {
   camOn: boolean;
   rearCameraEndsFace: boolean;
   currentFacingMode: string | undefined;
+  /** This person wants their own picture mirrored. */
+  mirror: boolean;
   handRaised: boolean;
   reactions: ShownReactions | undefined;
   remoteStream: MediaStream | null;
@@ -88,6 +90,7 @@ export function useStageFeeds({
   camOn,
   rearCameraEndsFace,
   currentFacingMode,
+  mirror,
   handRaised,
   reactions,
   remoteStream,
@@ -114,8 +117,8 @@ export function useStageFeeds({
     ...(joinedTitle() ? { title: joinedTitle() } : {}),
     muted: true,
     camOff: !camOn || rearCameraEndsFace,
-    // A self-view reads mirrored, as in the lobby; a rear camera shows the world.
-    mirror: currentFacingMode !== 'environment',
+    // A self-view reads mirrored, as in the lobby, unless its owner chose not to; a rear camera shows the world.
+    mirror: currentFacingMode !== 'environment' && mirror,
     // The mark the others see on this tile, so a raised hand is not forgotten,
     // and this person's own reaction, so they see that it went out.
     presence: (

@@ -74,6 +74,8 @@ describe('CallStage recording-capability labels', () => {
     fireEvent.click(presentBtn);
     expect(screen.getByText('A photo or video')).toBeInTheDocument();
     expect(screen.getByText('Rear camera')).toBeInTheDocument();
+    // A phone's browser shares no screen.
+    expect(screen.queryByText('Share your screen')).toBeNull();
 
     const fileInput = document.querySelector('input[type="file"][accept*="image/"][accept*="video/"]') as HTMLInputElement;
     expect(fileInput).not.toBeNull();
@@ -118,8 +120,7 @@ describe('CallStage recording-capability labels', () => {
     expect(screen.getByRole('menu', { name: 'Present options' })).toBeInTheDocument();
     expect(screen.getByText('A photo or video')).toBeInTheDocument();
     expect(screen.queryByText('Rear camera')).toBeNull();
-    // The file input is visually hidden, so its label shows the keyboard focus.
-    expect(screen.getByText('A photo or video').closest('label')?.className).toMatch(/focus-within:ring-2/);
+    expect(screen.getByRole('menuitem', { name: 'Share your screen' })).toBeInTheDocument();
     // Opening the menu presents nothing by itself.
     expect(onToggleScreen).not.toHaveBeenCalled();
 
@@ -180,11 +181,52 @@ describe('CallStage recording-capability labels', () => {
     render(<CallStage {...baseProps} />);
     const arrow = screen.getByRole('button', { name: 'Share options' });
     fireEvent.click(arrow);
-    (document.querySelector('input[type="file"][accept*="image/"]') as HTMLInputElement).focus();
+    screen.getByRole('menuitem', { name: 'A photo or video' }).focus();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByText('A photo or video')).toBeNull();
     expect(document.activeElement).toBe(arrow);
+  });
+
+  // Sharing disables the chevron, and a disabled button that has focus drops the keyboard's place.
+  it('shares the screen from its row and leaves focus on the Share key, also once it shares', async () => {
+    const onToggleScreen = vi.fn();
+    const { container, rerender } = render(<CallStage {...baseProps} onToggleScreen={onToggleScreen} />);
+    const arrow = screen.getByRole('button', { name: 'Share options' });
+    arrow.focus();
+    fireEvent.click(arrow);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Share your screen' }));
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(document.activeElement!);
+    expect(onToggleScreen).toHaveBeenCalledTimes(1);
+    expect(onToggleScreen).toHaveBeenCalledWith();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Share, present your screen' }));
+
+    rerender(<CallStage {...baseProps} onToggleScreen={onToggleScreen} screenSharing />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop, stop sharing' }));
+  });
+
+  it('leaves focus on the Share key after files were chosen, and after the rear camera on a phone', () => {
+    const { unmount } = render(<CallStage {...baseProps} />);
+    for (const row of ['Present slides (PDF or pictures)', 'A photo or video']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Share options' }));
+      const input = document.querySelector<HTMLInputElement>(
+        `input[type="file"]${row.startsWith('Present') ? '[multiple]' : ':not([multiple])'}`
+      )!;
+      fireEvent.click(screen.getByRole('menuitem', { name: row }));
+      fireEvent.change(input, { target: { files: [new File(['x'], 'x.png', { type: 'image/png' })] } });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Share, present your screen' }));
+    }
+    unmount();
+
+    render(<CallStage {...baseProps} screenShareSupported={false} />);
+    const key = screen.getByRole('button', { name: /^Share/ });
+    fireEvent.click(key);
+    expect(key).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rear camera' }));
+    expect(document.activeElement).toBe(key);
   });
 
   // Two menus open at once sit on top of each other above the bar.
@@ -347,27 +389,27 @@ describe('CallStage control bar from the keyboard', () => {
     expect(document.activeElement).toBe(button('Mic, turn off microphone'));
   });
 
-  it('opens the present menu from the keyboard on its first file item, and the arrows move between the two', async () => {
+  it('opens the Share menu from the keyboard on its first entry, and the arrows move through it', async () => {
     const { container } = render(<CallStage {...baseProps} />);
     const arrow = button('Share options');
     arrow.focus();
     fireEvent.click(arrow);
-    const [photo, slides] = Array.from(
-      screen.getByRole('menu', { name: 'Present options' }).querySelectorAll<HTMLInputElement>('input[type="file"]')
-    );
-    expect(document.activeElement).toBe(photo);
-    expect(photo!.closest('label')).toHaveAttribute('role', 'menuitem');
-    // shortcut: a <label> may not carry role=menuitem (aria-allowed-role); 3.20 rebuilds this menu, then drop this override.
-    expect(await axe(container, { rules: { 'aria-allowed-role': { enabled: false } } })).toHaveNoViolations();
+    const rows = within(screen.getByRole('menu', { name: 'Present options' })).getAllByRole('menuitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Share your screen',
+      'Present slides (PDF or pictures)',
+      'A photo or video',
+    ]);
+    expect(document.activeElement).toBe(rows[0]);
+    expect(await axe(container)).toHaveNoViolations();
 
-    fireEvent.keyDown(photo!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(slides);
-    fireEvent.keyDown(slides!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(photo);
-    fireEvent.keyDown(photo!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(slides);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(rows[2]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement!, { key: 'p' });
+    expect(document.activeElement).toBe(rows[1]);
 
-    fireEvent.keyDown(slides!, { key: 'Tab' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
     expect(screen.queryByRole('menu', { name: 'Present options' })).toBeNull();
     expect(document.activeElement).toBe(arrow);
   });
@@ -677,13 +719,15 @@ describe('CallStage: camera settings', () => {
     }) as unknown as MediaStream;
   }
 
-  it('offers it above the cameras when the camera lists a setting, and opens the panel', async () => {
+  it('offers it under the cameras when the camera lists a setting, and opens the panel', async () => {
     render(<CallStage {...baseProps} localStream={streamWith({ exposureTime: { min: 1, max: 9 } })} />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
 
-    const item = screen.getByRole('menuitem', { name: 'Camera settings' });
-    expect(item.className).toMatch(/\bmin-h-11\b/);
-    expect(screen.getByText('Camera', { selector: 'div' }).compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    const item = screen.getByRole('menuitem', { name: 'Camera settings…' });
+    expect(item).toHaveClass('min-h-11');
+    expect(
+      screen.getByText('Camera', { selector: 'div' }).compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
 
     fireEvent.click(item);
@@ -702,7 +746,7 @@ describe('CallStage: camera settings', () => {
     (stream.getVideoTracks()[0] as unknown as { getSettings: () => object }).getSettings = () => settings;
     const { rerender } = render(<CallStage {...baseProps} localStream={stream} activeCamId="cam1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Camera settings' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Camera settings…' }));
     expect((screen.getByRole('slider', { name: 'Zoom' }) as HTMLInputElement).value).toBe('2');
 
     settings.zoom = 7;
@@ -714,14 +758,14 @@ describe('CallStage: camera settings', () => {
     render(<CallStage {...baseProps} localStream={streamWith({ width: { min: 1, max: 9 } })} />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Camera settings' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Camera settings…' })).toBeNull();
   });
 
   it('is absent for a person who joined without a camera', () => {
     render(<CallStage {...baseProps} localStream={streamWith(null)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera off options' }));
     expect(screen.getByText(/You joined without a camera/)).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Camera settings' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Camera settings…' })).toBeNull();
   });
 
   it('reads the camera only while the menu is open', () => {
@@ -757,7 +801,7 @@ describe('CallStage: background blur', () => {
   it('offers Camera settings for a camera whose only setting is the blur, with a switch for it', async () => {
     render(<CallStage {...baseProps} localStream={streamWith({ backgroundBlur: [false, true] })} />);
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Camera settings' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Camera settings…' }));
 
     const panel = screen.getByRole('dialog', { name: 'Camera settings' });
     expect((within(panel).getByRole('switch', { name: 'Background blur' }) as HTMLInputElement).checked).toBe(false);

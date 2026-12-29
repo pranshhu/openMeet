@@ -101,6 +101,8 @@ afterEach(() => {
 });
 
 const toggleMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
+// The rows above the cameras; the mirror row below them is not this file's.
+const listed = () => screen.queryAllByRole('menuitemcheckbox', { name: /^(Stop|Pop)/ }).map((i) => i.textContent);
 const item = (name: string) => screen.getByRole('menuitemcheckbox', { name: `Pop out ${name}` });
 /** Whether the menu shows that person as popped out. Opens the menu and closes it again. */
 function ticked(name: string): boolean {
@@ -126,7 +128,7 @@ describe('CallStage: pop out', () => {
     const { container } = render(<CallStage {...props} />);
     toggleMenu();
     // Everyone on camera, and nobody else.
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual([
+    expect(listed()).toEqual([
       'Pop out Bob',
       'Pop out Carol',
     ]);
@@ -197,7 +199,7 @@ describe('CallStage: pop out', () => {
       });
       render(<CallStage {...props} />);
       toggleMenu();
-      expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+      expect(listed()).toEqual([]);
     } finally {
       Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true });
     }
@@ -206,7 +208,7 @@ describe('CallStage: pop out', () => {
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: false });
     render(<CallStage {...props} />);
     toggleMenu();
-    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+    expect(listed()).toEqual([]);
     cleanup();
 
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true });
@@ -214,7 +216,7 @@ describe('CallStage: pop out', () => {
       <CallStage {...props} remotePeers={[...props.remotePeers, { peerId: 'p-eve', name: 'Eve', stream: null }]} />
     );
     toggleMenu();
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual([
+    expect(listed()).toEqual([
       'Pop out Bob',
       'Pop out Carol',
     ]);
@@ -225,7 +227,7 @@ describe('CallStage: pop out', () => {
     delete (document as { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
     render(<CallStage {...props} />);
     toggleMenu();
-    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+    expect(listed()).toEqual([]);
   });
 
   it('says so when the browser refuses the window, and forgets that on the next try', async () => {
@@ -267,18 +269,19 @@ describe('CallStage: pop out', () => {
   it('names a person who gave no display name Guest', () => {
     render(<CallStage {...props} remotePeers={[{ peerId: 'p-gus', name: null, stream: streamOf('stream-gus') }]} />);
     toggleMenu();
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual(['Pop out Guest']);
+    expect(listed()).toEqual(['Pop out Guest']);
   });
 
   it('lists the items after Stop incoming video and before the cameras', () => {
     render(<CallStage {...props} onSetIncomingVideoOff={vi.fn()} />);
     toggleMenu();
-    expect(Array.from(screen.getByRole('menu').children).slice(0, 4).map((c) => c.textContent)).toEqual([
+    const [stop, popBob, popCarol, cameras] = Array.from(screen.getByRole('menu').children);
+    expect([stop, popBob, popCarol].map((c) => c?.textContent)).toEqual([
       'Stop incoming video',
       'Pop out Bob',
       'Pop out Carol',
-      'Camera',
     ]);
+    expect(cameras).toHaveAccessibleName('Camera');
   });
 });
 
@@ -311,7 +314,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     expect(exit).toHaveBeenCalledTimes(1);
     expect(floating).toBeNull();
     toggleMenu();
-    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent)).toEqual(['Stop incoming video']);
+    expect(listed()).toEqual(['Stop incoming video']);
     toggleMenu();
 
     view.rerender(<CallStage {...props} onSetIncomingVideoOff={vi.fn()} />);
