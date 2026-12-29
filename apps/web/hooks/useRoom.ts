@@ -3378,7 +3378,7 @@ export function useRoom(slug: string) {
             try {
               chatLog = buildChatLog(messagesRef.current, {
                 startMs: h.hostStartMs ?? Date.now(),
-                endMs: Date.now(),
+                endMs: stoppedAtMs,
                 localName: localNameRef.current,
               });
             } catch (e) {
