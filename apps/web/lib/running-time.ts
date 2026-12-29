@@ -1,8 +1,6 @@
 const TICKS = 10;
 
 /**
- * Returns a cancel.
- *
  * "Leave site?" freezes the page for as long as it is open. One long timer is then due the
  * moment the page wakes up, before the work it guards had a turn. A frozen page makes no
  * ticks, so a freeze costs one of them at most.
