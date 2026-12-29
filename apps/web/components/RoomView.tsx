@@ -165,6 +165,7 @@ export function RoomView({ slug }: { slug: string }) {
   // person chosen before everyone left is still the choice when the call
   // screen is back, or a message written for them would go to everyone.
   const [chatTo, setChatTo] = useState('');
+  const [chatDraft, setChatDraft] = useState('');
   // A take ran in this room: held here, not in the call screen, which is away while everyone else is.
   const [afterTake, setAfterTake] = useState(false);
   if (!afterTake && (state.peerRecording || state.phase === 'recording')) setAfterTake(true);
@@ -545,6 +546,8 @@ export function RoomView({ slug }: { slug: string }) {
       chatNumbers={chatNumbers}
       chatTo={chatTo}
       onChatTo={setChatTo}
+      chatDraft={chatDraft}
+      onChatDraft={setChatDraft}
       board={board}
       onBoard={setBoard}
       peerPresence={state.remotePeers.find(isStagePeer)?.presence ?? null}

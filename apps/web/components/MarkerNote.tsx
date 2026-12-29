@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { singleKeysOn } from '@/hooks/use-single-keys';
+import { isComposing } from '@/lib/ime';
+import { modalOpen } from './ui/Dialog';
 
 /**
  * Whether the note field is open, for one take. N opens it, as M drops a bare
@@ -24,6 +26,7 @@ export function useMarkerNote(recording: boolean): [boolean, (open: boolean) => 
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (modalOpen()) return;
       // The field takes focus while this key is still being handled; cancelling
       // the key keeps its letter out of the note.
       e.preventDefault();
@@ -65,7 +68,7 @@ export function MarkerNote({
           onClose();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose();
+          if (e.key === 'Escape' && !isComposing(e)) onClose();
         }}
         className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-full bg-[#3c4043] pl-4 pr-1.5 shadow-2xl ring-1 ring-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
       >

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { axe } from './helpers/axe';
 import { baseProps, doneProps, bobPeer, patPeer, fromPat } from './helpers/call-stage';
 
 describe('CallStage layout', () => {
@@ -33,6 +34,46 @@ describe('CallStage layout', () => {
     expect(stageColumn.contains(leaveButton)).toBe(true);
     expect(chatColumn.contains(leaveButton)).toBe(false);
     expect(stageColumn.contains(chatColumn)).toBe(false);
+  });
+});
+
+describe('CallStage: a message typed and not sent', () => {
+  it('is still there when chat is closed and opened again, until it is sent', async () => {
+    const onSendChat = vi.fn();
+    const { container } = render(<CallStage {...baseProps} onSendChat={onSendChat} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(onSendChat).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSendChat.mock.calls).toEqual([['hello']]);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+});
+
+describe('CallStage: the M key and a dialog', () => {
+  it('marks nothing while a dialog is open, and marks once it is closed', async () => {
+    const onMark = vi.fn();
+    const { container } = render(<CallStage {...baseProps} phase="recording" onMark={onMark} />);
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    try {
+      fireEvent.keyDown(document.body, { key: 'm' });
+      expect(onMark).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+    fireEvent.keyDown(document.body, { key: 'm' });
+    expect(onMark).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -88,7 +129,7 @@ describe('CallStage after a take', () => {
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
 
-  // Closing chat when the take ended threw away whatever was being typed.
+  // Someone may be typing when the take ends, and the summary would take the place of chat.
   it('leaves chat and its draft open when the take ends, with the summary a click away', () => {
     const { rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
     fireEvent.click(screen.getByLabelText('Chat'));
@@ -259,6 +300,25 @@ describe('CallStage: a chat message for one person', () => {
     expect(to().value).toBe('p-pat');
     say('for Pat only');
     expect(onSendChat).not.toHaveBeenCalled();
+  });
+
+  it('holds back a message typed for a person who left while chat was closed', async () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, onSendChat };
+    const { container, rerender } = render(<CallStage {...props} remotePeers={[bob, pat, nameless]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Pat only' } });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    rerender(<CallStage {...props} remotePeers={[bob, nameless]} />);
+
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Message')).toHaveValue('for Pat only');
+    expect(to().selectedOptions[0]?.textContent).toBe('Not available');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSendChat).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('addresses the sender of an unread private message when a message for everyone arrived after it', () => {

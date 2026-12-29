@@ -18,7 +18,7 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
-import { useConfirm } from './ui/Dialog';
+import { modalOpen, useConfirm } from './ui/Dialog';
 import { CallNotices } from './CallNotices';
 import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
@@ -80,6 +80,8 @@ export function CallStage({
   chatNumbers: roomNumbers,
   chatTo: roomTo,
   onChatTo,
+  chatDraft: roomDraft,
+  onChatDraft,
   board: roomBoard,
   onBoard,
   slug,
@@ -206,6 +208,9 @@ export function CallStage({
   /** Who the next chat message is for, and how it is changed, kept by whoever outlives this screen. */
   chatTo?: string;
   onChatTo?: (to: string) => void;
+  /** What is typed in chat and not sent, and how it is changed, kept by whoever outlives this screen. */
+  chatDraft?: string | undefined;
+  onChatDraft?: ((text: string) => void) | undefined;
   /** The media board this page made, and how it is set, kept by whoever outlives this screen. */
   board?: MediaBoard | null;
   onBoard?: (board: MediaBoard | null) => void;
@@ -441,6 +446,9 @@ export function CallStage({
   const [ownTo, setOwnTo] = useState('');
   const chatTo = roomTo ?? ownTo;
   const setChatTo = onChatTo ?? setOwnTo;
+  const [ownDraft, setOwnDraft] = useState('');
+  const chatDraft = roomDraft ?? ownDraft;
+  const setChatDraft = onChatDraft ?? setOwnDraft;
   // The numbers this page gave people under To: a number is never handed to
   // another person when someone leaves or reconnects. The caller keeps
   // them, because this screen is unmounted while everyone else is away;
@@ -458,7 +466,7 @@ export function CallStage({
   // The summary is a column beside the stage, so the host still sees the
   // guests between takes. It shares that side with chat (never both, so the
   // stage isn't squeezed) and opens again at the end of every take, unless
-  // chat is open: closing chat there threw away whatever was being typed.
+  // chat is open: someone may be typing there.
   const [summaryOpen, setSummaryOpen] = useState(true);
   useEffect(() => {
     if (phase !== 'done' || !summary) return;
@@ -578,6 +586,7 @@ export function CallStage({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (modalOpen()) return;
       onMark('');
     };
     window.addEventListener('keydown', onKey);
@@ -1117,6 +1126,8 @@ export function CallStage({
               to={chatTo}
               onTo={setChatTo}
               numbers={chatNumbers}
+              draft={chatDraft}
+              onDraft={setChatDraft}
               onSend={onSendChat}
               onClose={closeChat}
               onSendFile={onSendFile}

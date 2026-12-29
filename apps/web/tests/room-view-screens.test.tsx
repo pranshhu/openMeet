@@ -1261,6 +1261,34 @@ describe('chat', () => {
     expect(hook.sendChat).toHaveBeenCalledWith('the number is 4411');
   });
 
+  it('keeps a message typed and not sent after everyone else left, with the person it is for', async () => {
+    const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' };
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' };
+    Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana, bob] });
+    hook.sendChat = vi.fn();
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-ana' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+
+    Object.assign(state, { phase: 'peer-left', remotePeers: [] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Everyone else left')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Message')).toBeNull();
+
+    Object.assign(state, { phase: 'in-call', remotePeers: [ana, bob] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(screen.getByLabelText('To')).toHaveValue('p-ana');
+    expect(hook.sendChat).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(vi.mocked(hook.sendChat as () => void).mock.calls).toEqual([['hello', 'p-ana']]);
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+
   it('keeps the media board it made after everyone else left, so showing it in the next take is not making it', () => {
     const board = fakeBoard();
     hook.openMediaBoard = vi.fn(() => board);
