@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Icon, type IconName } from './Icon';
 import { Logo } from './Logo';
 import { Button } from './ui/Button';
 
 /**
  * Every Room screen that ends a visit, on the dark theme: the logo top-left (linking home), what happened, and the
  * next step. The heading takes focus when it appears, so a screen reader starts at what happened. An action without
- * an href reloads, which lands back in the lobby with fresh devices.
+ * an href reloads, which lands back in the lobby with fresh devices. `actions` replaces `action` and `secondary`.
  */
 export function StatusScreen({
   children,
@@ -16,6 +17,8 @@ export function StatusScreen({
   href,
   spinner = false,
   secondary,
+  actions,
+  icon,
 }: {
   children: ReactNode;
   title?: string;
@@ -23,6 +26,8 @@ export function StatusScreen({
   href?: string;
   spinner?: boolean;
   secondary?: { label: string; href: string };
+  actions?: ReactNode;
+  icon?: IconName | undefined;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   // RoomView keeps this instance from one ended phase to the next, so a new title focuses again.
@@ -42,6 +47,14 @@ export function StatusScreen({
               className="size-8 animate-spin rounded-full border-[3px] border-hairline border-t-fg motion-reduce:animate-none"
             />
           )}
+          {icon && (
+            <span
+              aria-hidden="true"
+              className="flex size-12 shrink-0 items-center justify-center rounded-full border border-hairline bg-control text-fg-2"
+            >
+              <Icon name={icon} size={24} />
+            </span>
+          )}
           <div className="flex flex-col gap-3">
             {title && (
               <h1
@@ -57,7 +70,8 @@ export function StatusScreen({
               {children}
             </div>
           </div>
-          {(action || secondary) && (
+          {actions && <div className="flex w-full flex-col items-center gap-3">{actions}</div>}
+          {!actions && (action || secondary) && (
             <div className="flex w-full flex-col items-center gap-3">
               {action &&
                 (href ? (

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRoom, type CallPhase } from '@/hooks/useRoom';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
+import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
 import { detectBrowserDevice } from '@/lib/browser-guidance';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isRecordingSupported } from '@/lib/recorder';
@@ -10,15 +12,18 @@ import { holdTakeLock } from '@/lib/take-lock';
 import { downloadNamesFor } from '@/lib/file-names';
 import { isStagePeer } from '@/lib/stage-peers';
 import { parseViewLink, viewName } from '@/lib/view-link';
+import { hostMessage } from '@/lib/host-message';
+import { useCopy } from '@/hooks/use-copy';
 import type { MediaBoard } from '@/lib/media-board';
 import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
 import { WaitingRoom } from './WaitingRoom';
-import { KnockNotice } from './KnockNotice';
+import { KnockNotice, knockLabel } from './KnockNotice';
 import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
+import { Button } from './ui/Button';
 
 /**
  * Whether this peer may START a recording, and why not if it may not.
@@ -134,7 +139,7 @@ const REFUSALS = {
   locked: ['This room is locked', 'The host locked it, so nobody new can join. Ask the host to unlock it, then try again.'],
   refused: ['The host didn’t let you in', 'Ask the host, then try again.'],
   busy: ['Too many people are waiting', 'The room’s waiting list is full. Try again in a minute.'],
-  passcode: ['Too many wrong passcodes', 'Wait ten minutes, then try again, or ask the host.'],
+  passcode: ['Too many wrong tries', 'Ask the host to send the passcode again, then try once more.'],
   other: ['You can’t join this room right now', 'Ask the host, then try again.'],
 } as const;
 
@@ -166,6 +171,7 @@ export function RoomView({ slug }: { slug: string }) {
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
   const [board, setBoard] = useState<MediaBoard | null>(null);
+  const hostCopy = useCopy();
   const producer = isProducerLink();
   const present = isPresentLink();
   const check = isCheckLink();
@@ -187,20 +193,9 @@ export function RoomView({ slug }: { slug: string }) {
   // room: the call screen then stays up while they are alone, while someone
   // connects and after everyone has left.
   const [alone, setAlone] = useState(false);
-  // After a host leaves mid-take, sync.json, the chapters and the backups are
-  // in-memory links in this tab, and a finalized take's backups are deleted by
-  // the next lobby. Rejoin reloads, so ask before any way out of the page.
-  const unsavedSidecars = !state.sidecarsSaved && (state.syncReportUrl || state.chaptersUrl);
-  const unsaved =
-    state.phase === 'left' &&
-    state.role === 'host' &&
-    !!(unsavedSidecars || state.backupBlobUrl || state.wavBackupBlobUrl);
-  useEffect(() => {
-    if (!unsaved) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [unsaved]);
+  // A closed tab loses the take it is recording or saving, and any file that
+  // exists only in this tab (`heldInTab`), also after a leave: Rejoin reloads.
+  useLeaveGuard(state.phase === 'recording' || state.phase === 'finalizing' || state.heldInTab);
 
   // A second tab in this browser would take the host seat from under a live
   // take. This tab holds the room's take lock for as long as its take is, so
@@ -211,6 +206,18 @@ export function RoomView({ slug }: { slug: string }) {
     state.role === 'host' &&
     (state.phase === 'recording' || state.phase === 'finalizing' || state.recoveryBusy);
   useEffect(() => (hostTakeLive ? holdTakeLock(slug) : undefined), [hostTakeLive, slug]);
+
+  const [unread, setUnread] = useState(0);
+  const base = roomTitle(state.phase, slug);
+  useDocumentTitle(
+    base,
+    hiddenTitle({
+      base,
+      recording: state.phase === 'recording' || state.phase === 'finalizing',
+      unread,
+      knocks: ENDED_PHASES.includes(state.phase) ? [] : (state.access?.waiting.map(knockLabel) ?? []),
+    })
+  );
 
   if (view && !ENDED_PHASES.includes(state.phase)) {
     return (
@@ -277,6 +284,37 @@ export function RoomView({ slug }: { slug: string }) {
   }
   if (state.phase === 'refused') {
     const [title, text] = (state.refusal && REFUSALS[state.refusal]) || REFUSALS.other;
+    if (state.refusal === 'passcode') {
+      const copyHost = () =>
+        void hostCopy.copy(hostMessage('locked-out', state.localName, `${location.origin}${location.pathname}`));
+      return (
+        <StatusScreen
+          title={title}
+          icon="key"
+          actions={
+            <>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button size="lg" icon="content_copy" onClick={copyHost}>
+                  {hostCopy.state === 'copied'
+                    ? 'Copied'
+                    : hostCopy.state === 'failed'
+                      ? 'Couldn’t copy'
+                      : 'Copy a message for the host'}
+                </Button>
+                <Button kind="ghost" size="lg" onClick={() => window.location.reload()}>
+                  Try again
+                </Button>
+              </div>
+              <Button kind="link" quiet href="/">
+                Leave
+              </Button>
+            </>
+          }
+        >
+          {text}
+        </StatusScreen>
+      );
+    }
     return (
       <StatusScreen title={title} action="Try again" secondary={{ label: 'Back to home', href: '/' }}>
         {text}
@@ -335,6 +373,8 @@ export function RoomView({ slug }: { slug: string }) {
           ),
         }
       : {};
+  // The Room gives a role only once it seats this tab: at the door and while connecting the page goes by its link.
+  const waitingRole = state.role ?? (producer ? 'producer' : 'guest');
   // The room asks for a passcode before it seats anyone: one field, and no
   // spinner, as nothing is connecting yet.
   if (
@@ -343,14 +383,16 @@ export function RoomView({ slug }: { slug: string }) {
   ) {
     return (
       <WaitingRoom
-        role={state.role}
+        role={waitingRole}
+        afterTake={afterTake}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
-        title="This room needs a passcode"
-        note="Ask the host for it."
+        camAfterShare={state.camAfterShare}
+        title="Enter the room passcode"
+        note="The host gave you this with the link."
         extra={<PasscodeForm wrong={state.door === 'wrong-passcode'} onSubmit={sendPasscode} />}
       />
     );
@@ -363,14 +405,15 @@ export function RoomView({ slug }: { slug: string }) {
   ) {
     return (
       <WaitingRoom
-        role={state.role}
+        role={waitingRole}
+        afterTake={afterTake}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
-        title="Waiting for the host to let you in"
-        note="The host lets people in one at a time. Keep this tab open."
+        camAfterShare={state.camAfterShare}
+        waitingFor="let-in"
       />
     );
   }
@@ -378,15 +421,19 @@ export function RoomView({ slug }: { slug: string }) {
     const note = companionNote ?? offeredNote;
     return (
       <WaitingRoom
-        role={state.role}
+        role={waitingRole}
+        afterTake={afterTake}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
+        waitingRoom={state.access?.waitingRoom}
+        waitingFor={waitingRole === 'host' ? undefined : 'host'}
       />
     );
   }
@@ -395,12 +442,14 @@ export function RoomView({ slug }: { slug: string }) {
     // page; trouble connecting is said here, with Leave still in reach.
     return (
       <WaitingRoom
-        role={state.role}
+        role={waitingRole}
+        afterTake={afterTake}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         busy
         title={state.connectionWarning ? 'Having trouble connecting' : 'Connecting…'}
         note={state.connectionWarning ?? companionNote ?? 'Joining the call. This usually takes a few seconds.'}
@@ -414,12 +463,14 @@ export function RoomView({ slug }: { slug: string }) {
     // here, so it is everyone, in a group call too.
     return (
       <WaitingRoom
-        role={state.role}
+        role={waitingRole}
+        afterTake={afterTake}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
         onToggleMic={setMic}
         onToggleCam={setCam}
+        camAfterShare={state.camAfterShare}
         title="Everyone else left"
         note="You’re still in the room. The call picks up again when someone joins."
         {...goAlone}
@@ -532,6 +583,7 @@ export function RoomView({ slug }: { slug: string }) {
       onReact={sendReaction}
       onToggleMic={setMic}
       onToggleCam={setCam}
+      camAfterShare={state.camAfterShare}
       onMark={addMarker}
       markerCount={state.markers.length}
       chaptersUrl={state.chaptersUrl}
@@ -565,6 +617,7 @@ export function RoomView({ slug }: { slug: string }) {
       onRoomAccess={setRoomAccess}
       onAdmit={admitPeer}
       heardKnocks={heardKnocks}
+      onUnread={setUnread}
       onToggleScreen={(source) => toggleScreenShare(source)}
       presentingRearCamera={state.presentingRearCamera ?? false}
       slides={state.slides}

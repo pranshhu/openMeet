@@ -104,6 +104,7 @@ export function CallStage({
   activeCamId,
   isFallbackMedia = false,
   presentingRearCamera = false,
+  camAfterShare,
   slides = null,
   readLoad,
   readTrackHealth,
@@ -147,6 +148,7 @@ export function CallStage({
   countdownEndsAt = null,
   take,
   afterTake,
+  onUnread,
 }: {
   role: Role | null;
   phase: CallPhase;
@@ -232,6 +234,8 @@ export function CallStage({
   activeCamId?: string | undefined;
   isFallbackMedia?: boolean;
   presentingRearCamera?: boolean;
+  /** What Camera returns to when a phone's rear camera share ends; null or absent when there is none. */
+  camAfterShare?: boolean | null | undefined;
   /** The deck this page presents, turned with Previous and Next; null or absent when there is none. */
   slides?: PresentedSlides | null;
   /** One reading of how this device is coping; polled only while a take records. */
@@ -307,12 +311,14 @@ export function CallStage({
   take?: number | undefined;
   /** A take has run while this page was in the room. */
   afterTake?: boolean | undefined;
+  /** The number of chat messages not seen yet, as it changes; 0 on unmount. */
+  onUnread?: ((unread: number) => void) | undefined;
 }) {
   const [micOn, setMicOn] = useState(
     () => (localStream ? localStream.getAudioTracks().some((t) => t.enabled) : true)
   );
   const [camOn, setCamOn] = useState(
-    () => (localStream ? localStream.getVideoTracks().some((t) => t.enabled) : true)
+    () => camAfterShare ?? (localStream ? localStream.getVideoTracks().some((t) => t.enabled) : true)
   );
   // The host turned this microphone off. The button has to show it: it is how
   // the person sees what happened, and the switch they turn it back on with.
@@ -531,32 +537,11 @@ export function CallStage({
     return () => clearTimeout(t);
   }, [popup]);
 
-  // While the page is hidden, prefix document.title with REC during a take and unread count.
+  // RoomView composes the tab title; reports 0 when unmounted, as the waiting screen that replaces the call shows no chat.
   useEffect(() => {
-    const updateTitle = () => {
-      const raw = document.title;
-      const base = raw.replace(/^(?:● REC )?(?:\(\d+\)\s*)?/, '');
-      if (document.hidden) {
-        const takePrefix = isTakeActive ? '● REC ' : '';
-        const unreadPrefix = unread > 0 ? `(${unread}) ` : '';
-        const prefix = `${takePrefix}${unreadPrefix}`;
-        if (prefix) {
-          document.title = `${prefix}${base || 'openMeet'}`;
-        } else {
-          document.title = base;
-        }
-      } else {
-        document.title = base;
-      }
-    };
-
-    updateTitle();
-    document.addEventListener('visibilitychange', updateTitle);
-    return () => {
-      document.removeEventListener('visibilitychange', updateTitle);
-      document.title = document.title.replace(/^(?:● REC )?(?:\(\d+\)\s*)?/, '');
-    };
-  }, [unread, isTakeActive]);
+    onUnread?.(unread);
+    return () => onUnread?.(0);
+  }, [unread, onUnread]);
 
   const [prompterOpen, setPrompterOpen] = useState(false);
   // The host's script is offered inside the teleprompter. While that is
