@@ -997,6 +997,7 @@ describe('host backup after a take in useRoom', () => {
     async (name) => {
       const folder = fakeDirectory().dir;
       const { result } = await startHostTake({ dir: folder });
+      expect(result.current.state.folderName).toBe('your folder');
       await act(async () => {
         await result.current.endRecording();
       });
@@ -5187,6 +5188,9 @@ describe('resuming a crashed take from inside the call', () => {
     vi.mocked(startHostRecording).mockClear();
     vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
     vi.mocked(resumeHostRecording).mockResolvedValue(resumed);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
 
     vi.useFakeTimers();
     try {
@@ -5204,6 +5208,33 @@ describe('resuming a crashed take from inside the call', () => {
     } finally {
       vi.useRealTimers();
     }
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  it('opens no picker while a resume runs, and keeps the folder the resume was given', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    guestChannel('recording#R1');
+    await vi.waitFor(() => expect(result.current.state.resumeOffer?.canResume).toBe(true));
+    let finish: (h: RecordingHandles) => void = () => {};
+    vi.mocked(resumeHostRecording).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+
+    let resuming = Promise.resolve();
+    await act(async () => {
+      resuming = result.current.resumeRecording();
+      await result.current.chooseFolder();
+    });
+    expect(vi.mocked(pickRecordingDirectory)).not.toHaveBeenCalled();
+    expect(result.current.state.folderName).toBeNull();
+
+    await act(async () => {
+      finish({ ...resumed, dir: { ...fakeDirectory().dir, name: 'Podcast' } });
+      await resuming;
+    });
+    expect(result.current.state.folderName).toBe('Podcast');
     await act(async () => {
       await result.current.endRecording();
     });
@@ -6052,6 +6083,16 @@ describe('the countdown before a take', () => {
     return { result, unmount, folder };
   }
 
+  async function hostWithFolder() {
+    const host = await hostInCall();
+    await act(async () => {
+      await host.result.current.chooseFolder();
+    });
+    return host;
+  }
+
+  const named = (name: string) => Object.assign(new Error('failed'), { name });
+
   /**
    * Presses Record and lets `ms` of the countdown pass. The promise is handed
    * back inside an object: returned bare, an async function would wait for it.
@@ -6065,8 +6106,8 @@ describe('the countdown before a take', () => {
     return { done };
   }
 
-  it('starts the take when three seconds have been counted, in the folder chosen at the click', async () => {
-    const { result, folder } = await hostInCall();
+  it('starts the take when three seconds have been counted, in the folder chosen before it', async () => {
+    const { result, folder } = await hostWithFolder();
     vi.useFakeTimers();
     const { done } = await pressRecord(result, 2999);
     expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(1);
@@ -6091,27 +6132,29 @@ describe('the countdown before a take', () => {
 
   it('counts nothing down when the folder prompt is dismissed, and says so when it fails', async () => {
     const { result } = await hostInCall();
-    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(
-      Object.assign(new Error('dismissed'), { name: 'AbortError' })
-    );
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('AbortError'));
     await act(async () => {
+      await result.current.chooseFolder();
       await result.current.recordWithCountdown();
     });
+    expect(result.current.state.folderName).toBeNull();
     expect(result.current.state.countdownEndsAt).toBeNull();
     expect(result.current.state.recordingError).toBeNull();
 
     // The press before is over, so this one is a press of its own.
     vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(new Error('no picker'));
     await act(async () => {
+      await result.current.chooseFolder();
       await result.current.recordWithCountdown();
     });
     expect(result.current.state.countdownEndsAt).toBeNull();
     expect(result.current.state.recordingError).toBe('Recording failed: no picker');
+    expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(2);
     expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
   });
 
   it('starts one take however often Record is pressed while it counts, and asks for the folder once a session', async () => {
-    const { result, folder } = await hostInCall();
+    const { result, folder } = await hostWithFolder();
     vi.useFakeTimers();
     const first = await pressRecord(result, 1000);
     const second = await pressRecord(result, 0);
@@ -6145,8 +6188,43 @@ describe('the countdown before a take', () => {
     });
   });
 
+  it.each(['recording', 'finalizing'])('does nothing on a press of Record while a take is %s', async (phase) => {
+    const { result } = await hostWithFolder();
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 3000);
+    await act(async () => {
+      await done;
+    });
+    const takeOne = await vi.mocked(startHostRecording).mock.results[0]!.value;
+    let saved: (r: { backup: null }) => void = () => {};
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }) as never);
+    let ending = Promise.resolve();
+    const end = () =>
+      act(async () => {
+        ending = result.current.endRecording();
+      });
+    if (phase === 'finalizing') await end();
+    expect(result.current.state.phase).toBe(phase);
+
+    signalSent = [];
+    await pressRecord(result, 3000);
+    const sent = signalSent.map((m) => m.type);
+
+    vi.useRealTimers();
+    if (phase === 'recording') await end();
+    await act(async () => {
+      saved({ backup: null });
+      await ending;
+    });
+    expect(sent).toEqual([]);
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(endHostRecording).mock.calls.map(([h]) => h)).toEqual([takeOne]);
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.takes.map((t) => t.take)).toEqual([1]);
+  });
+
   it('takes its timer along when the page goes away', async () => {
-    const { result, unmount } = await hostInCall();
+    const { result, unmount } = await hostWithFolder();
     vi.useFakeTimers();
     await pressRecord(result, 1000);
     unmount();
@@ -6158,7 +6236,7 @@ describe('the countdown before a take', () => {
 
   // release() lets go of the stream, and a take needs one.
   it('starts no take when the host leaves while it counts', async () => {
-    const { result } = await hostInCall();
+    const { result } = await hostWithFolder();
     vi.useFakeTimers();
     const { done } = await pressRecord(result, 1000);
     await act(async () => {
@@ -6173,7 +6251,7 @@ describe('the countdown before a take', () => {
   const countdown = (seconds: unknown) => ({ type: 'recording-countdown', seconds });
 
   it('tells the room when its countdown starts, before the take is announced', async () => {
-    const { result } = await hostInCall();
+    const { result } = await hostWithFolder();
     signalSent = [];
     vi.useFakeTimers();
     const { done } = await pressRecord(result, 0);
@@ -6191,16 +6269,180 @@ describe('the countdown before a take', () => {
     });
   });
 
-  it('sends the room no countdown when the folder prompt is dismissed', async () => {
+  it('sends the room no countdown and asks for nothing while no folder is chosen', async () => {
     const { result } = await hostInCall();
     signalSent = [];
-    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(
-      Object.assign(new Error('dismissed'), { name: 'AbortError' })
-    );
     await act(async () => {
       await result.current.recordWithCountdown();
     });
     expect(signalSent).toEqual([]);
+    expect(vi.mocked(pickRecordingDirectory)).not.toHaveBeenCalled();
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Podcast', 'Podcast'],
+    ['', 'your folder'],
+    [undefined, 'your folder'],
+  ])('names the chosen folder: a handle named %j reads %s', async (name, folderName) => {
+    const { result } = await hostInCall();
+    expect(result.current.state.folderName).toBeNull();
+    vi.mocked(pickRecordingDirectory).mockResolvedValue({ ...fakeDirectory().dir, name } as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe(folderName);
+
+    const before = result.current.state;
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state).toBe(before);
+  });
+
+  it.each(['NotAllowedError', 'SecurityError'])('forgets the folder when the picker is refused (%s)', async (name) => {
+    const { result } = await hostWithFolder();
+    expect(result.current.state.folderName).toBe('your folder');
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named(name));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBeNull();
+    expect(result.current.state.recordingError).toBe(
+      'Permission to write to that folder was denied. Press Record again and choose a folder you own.'
+    );
+  });
+
+  const GONE = 'That folder is not there any more. Press Record and choose a folder.';
+  it.each([
+    ['NotAllowedError', /^Permission to write to that folder was denied/],
+    ['SecurityError', /^Permission to write to that folder was denied/],
+    ['NotFoundError', GONE],
+    ['InvalidStateError', GONE],
+    ['TypeMismatchError', /^Recording failed/],
+  ])('forgets a folder the take could not start in (%s), so the next Record counts nothing down', async (name, says) => {
+    const { result } = await hostWithFolder();
+    vi.mocked(startHostRecording).mockRejectedValueOnce(named(name));
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 3000);
+    await act(async () => {
+      await done;
+    });
+    expect(result.current.state.folderName).toBeNull();
+    expect(result.current.state.recordingError).toMatch(says);
+
+    signalSent = [];
+    vi.mocked(pickRecordingDirectory).mockClear();
+    await pressRecord(result, 3000);
+    expect(signalSent).toEqual([]);
+    expect(vi.mocked(pickRecordingDirectory)).not.toHaveBeenCalled();
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['DiskFullError', 'UnsupportedCodecError'])('keeps the folder when the take fails for another reason (%s)', async (name) => {
+    const { result } = await hostWithFolder();
+    vi.mocked(startHostRecording).mockRejectedValueOnce(named(name));
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 3000);
+    await act(async () => {
+      await done;
+    });
+    expect(result.current.state.recordingError).not.toBeNull();
+    expect(result.current.state.folderName).toBe('your folder');
+  });
+
+  it('opens no picker from the press of Record to the end of the take', async () => {
+    const { result } = await hostWithFolder();
+    vi.mocked(pickRecordingDirectory).mockClear();
+    vi.mocked(pickRecordingDirectory).mockResolvedValue({ ...fakeDirectory().dir, name: 'Other' } as never);
+    const asksNothing = async () => {
+      await act(async () => {
+        await result.current.chooseFolder();
+      });
+      expect(vi.mocked(pickRecordingDirectory)).not.toHaveBeenCalled();
+      expect(result.current.state.folderName).toBe('your folder');
+    };
+    let started: (h: RecordingHandles) => void = () => {};
+    vi.mocked(startHostRecording).mockReturnValueOnce(new Promise((resolve) => { started = resolve; }));
+
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 1000);
+    await asksNothing();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    await asksNothing();
+    await act(async () => {
+      started({ recordingId: 'rec-host-1', hostStartMs: 1_000_000 });
+      await done;
+    });
+    expect(result.current.state.phase).toBe('recording');
+    await asksNothing();
+
+    vi.useRealTimers();
+    let saved: (r: { backup: null }) => void = () => {};
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }) as never);
+    let ending = Promise.resolve();
+    await act(async () => {
+      ending = result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('finalizing');
+    await asksNothing();
+    await act(async () => {
+      saved({ backup: null });
+      await ending;
+    });
+    expect(result.current.state.phase).toBe('done');
+  });
+
+  it('gives a take that could not start its number back', async () => {
+    const { result } = await hostWithFolder();
+    vi.mocked(startHostRecording).mockRejectedValueOnce(named('DiskFullError'));
+    vi.useFakeTimers();
+    for (let press = 0; press < 2; press++) {
+      const { done } = await pressRecord(result, 3000);
+      await act(async () => {
+        await done;
+      });
+    }
+    expect(vi.mocked(startHostRecording).mock.calls.map(([o]) => o.take)).toEqual([1, 1]);
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.take).toBe(1);
+
+    vi.useRealTimers();
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  it('records into the folder chosen for a returned backup, and asks for no other', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    try {
+      const { result, folder } = await hostInCall();
+      const channel = Object.assign(new EventTarget(), { label: 'backup', readyState: 'open', send: vi.fn(), close: vi.fn() });
+      act(() => {
+        vi.mocked(PeerConnection).mock.calls.at(-1)![0].onDataChannel!(channel as unknown as RTCDataChannel);
+      });
+      await act(async () => {
+        await result.current.acceptBackups();
+      });
+      expect(result.current.state.folderName).toBe('your folder');
+
+      vi.useFakeTimers();
+      const { done } = await pressRecord(result, 3000);
+      await act(async () => {
+        await done;
+      });
+      expect(vi.mocked(startHostRecording).mock.calls[0]![0].dir).toBe(folder);
+      expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(1);
+      vi.useRealTimers();
+      await act(async () => {
+        await result.current.endRecording();
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows a guest the host’s countdown on its own clock, and takes it down when the take starts', async () => {

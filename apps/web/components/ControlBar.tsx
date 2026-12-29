@@ -70,7 +70,7 @@ export function ControlBar({
   // covers the stage.
   return (
     <div
-      className={`relative z-20 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
+      className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
           panel, and it hides with the bar while chat covers a phone. */}

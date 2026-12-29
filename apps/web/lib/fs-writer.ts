@@ -11,6 +11,8 @@ interface FsFileHandle {
 type SaveFilePicker = (opts: { suggestedName?: string }) => Promise<FsFileHandle>;
 
 export interface FsDirectoryHandle {
+  /** '' on the root of the browser's own storage; absent on a handle a test hands in. */
+  readonly name?: string | undefined;
   getFileHandle(name: string, opts?: { create?: boolean }): Promise<FsFileHandle>;
   removeEntry?(name: string): Promise<void>;
 }

@@ -5,6 +5,7 @@ import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { baseProps, remoteMsg } from './helpers/call-stage';
+import { notice } from './helpers/notices';
 
 /**
  * RoomView's screens for states that are slow to reach through the real hook
@@ -624,7 +625,7 @@ describe('recording', () => {
 
   // The room moved this viewer out of the take. The status bar says so, and it
   // must not also promise that the viewer will be captured.
-  it('tells a guest the host set as not recorded what is left out', () => {
+  it('tells a guest the host set as not recorded what is left out', async () => {
     const guest = {
       phase: 'in-call',
       role: 'guest',
@@ -648,10 +649,11 @@ describe('recording', () => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
     try {
       Object.assign(state, guest);
-      const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+      const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
+      expect(await axe(container)).toHaveNoViolations();
       expect(
         screen.getByText(
-          'The host has set you as not recorded — your camera, microphone, screen and chat messages are left out of the recording.'
+          'The host set you as not recorded. Your camera, microphone, screen and chat are left out.'
         )
       ).toBeInTheDocument();
       expect(screen.queryByText(/captured automatically/)).toBeNull();
@@ -866,14 +868,13 @@ describe('two people present', () => {
 });
 
 describe('mic warning', () => {
-  it('hands the warning to the call screen for guest and host', () => {
+  it('hands the warning to the call screen for guest and host', async () => {
     Object.assign(state, inCall, { micWarning: 'silent' });
-    const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText(copy)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dismiss microphone warning' })).toBeInTheDocument();
-    const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.tagName).toBe('SPAN');
+    expect(notice('warn')).toHaveTextContent(copy);
+    expect(within(notice('warn')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     unmount();
 
     Object.assign(state, { role: 'host' });
@@ -992,8 +993,8 @@ describe('interrupted take', () => {
     });
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByRole('button', { name: 'Resume recording' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save what was recorded' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resume recording' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Save what was recorded' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('hands the saved line to the call screen', () => {
@@ -1029,6 +1030,36 @@ describe('countdown', () => {
       state = { ...state, countdownEndsAt: Date.now() + 3000 };
       rerender(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('button', { name: 'Start recording' })).toBeDisabled();
+    } finally {
+      Reflect.deleteProperty(globalThis, 'MediaRecorder');
+      Reflect.deleteProperty(globalThis, 'showDirectoryPicker');
+    }
+  });
+
+  it('asks for the folder first when the hook holds none, then counts down', async () => {
+    Object.assign(state, inCall, {
+      role: 'host',
+      remoteStream: new EventTarget() as MediaStream,
+      remotePeers: [{ peerId: 'p-carol', name: 'Carol', stream: null, role: 'guest' }],
+      folderName: null,
+    });
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', () => {});
+    const recordWithCountdown = vi.fn();
+    const chooseFolder = vi.fn(async () => {});
+    Object.assign(hook, { recordWithCountdown, chooseFolder });
+    try {
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Choose where to save this recording' });
+      expect(await axe(container)).toHaveNoViolations();
+      expect(recordWithCountdown).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Choose folder' }));
+      });
+      expect(chooseFolder).toHaveBeenCalledTimes(1);
+      expect(recordWithCountdown).toHaveBeenCalledTimes(1);
     } finally {
       Reflect.deleteProperty(globalThis, 'MediaRecorder');
       Reflect.deleteProperty(globalThis, 'showDirectoryPicker');
