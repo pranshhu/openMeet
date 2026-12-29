@@ -292,6 +292,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
   **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
+  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
+  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
+  guests keep so that the host can resume. A host whose socket was replaced ends nothing.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -1191,6 +1194,12 @@ A take that took the room while it counted (a resume) keeps it, and `resumeRecor
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
 `recording-started`. A lost cue costs the count, never the take.
+A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
+whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
+on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
+countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
+`recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the

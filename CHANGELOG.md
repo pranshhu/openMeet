@@ -399,6 +399,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Nobody is recorded without being told after the host's page crashed in a take. A guest the
+  host had left out of that take, and a producer, kept the REC mark after the crash. When
+  the host came back, included the guest and pressed Record, that guest was recorded with
+  no countdown and no message. The mark now goes when the host drops out, and the next take
+  is counted down and says "Recording started." A guest who was being recorded goes on, so
+  the host can still resume.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

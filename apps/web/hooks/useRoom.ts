@@ -813,6 +813,10 @@ export function useRoom(slug: string) {
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
+  // The Room said the take ended with its host while this page was recording
+  // it. The page goes on, so that the host can resume, and believes it when
+  // its own recording ends.
+  const hostLeftTakeRef = useRef(false);
   const phaseRef = useRef<RoomPhase>('checking');
   // endRecording is memoised per room, so it reads peer names through this
   // rather than a stale `state` closure.
@@ -904,6 +908,12 @@ export function useRoom(slug: string) {
 
   /** By the phase: a start that failed after its files opened leaves recordingRef set with no take running. */
   const takeRuns = useCallback(() => phaseRef.current === 'recording' || phaseRef.current === 'finalizing', []);
+
+  /** This page records a take itself. A Present-only device does so only while its screen is being recorded. */
+  const capturing = useCallback(() => {
+    const h = recordingRef.current;
+    return h !== null && (!companionRef.current || Boolean(h.screenRecorder));
+  }, []);
 
   /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError`. */
   const chooseFolder = useCallback(async () => {
@@ -1790,6 +1800,7 @@ export function useRoom(slug: string) {
 
       signal.on('role-assigned', (m) => {
         roleRef.current = m.role;
+        hostLeftTakeRef.current = false;
         myPeerIdRef.current = m.peerId;
         myOrdinalRef.current = m.ordinal;
         notRecordedRef.current = m.notRecorded === true;
@@ -1996,6 +2007,7 @@ export function useRoom(slug: string) {
       // nothing here reacts to a message that is not from the host.
       signal.on('recording-started', (m) => {
         if (m.from !== 'host') return;
+        hostLeftTakeRef.current = false;
         setState((s) => ({ ...s, peerRecording: true, countdownEndsAt: null }));
         if (roleRef.current !== 'guest' || asProducer) return;
         const id =
@@ -2028,12 +2040,17 @@ export function useRoom(slug: string) {
       // recording-started, with or without it. Counted from its arrival on
       // this tab's own clock, never for longer than this build's own
       // countdown, never on the host (its Record button follows its own
-      // count) and never over a take that is already running.
+      // count) and never over a take this page is recording. On any other page
+      // it proves that no take runs: the host counts only before one, so a take
+      // this page still believed in ended with nobody to say so.
       signal.on('recording-countdown', (m) => {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;
         const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : null;
-        setState((s) => (s.peerRecording ? s : { ...s, countdownEndsAt: endsAt }));
+        const recording = capturing();
+        setState((s) =>
+          recording && s.peerRecording ? s : { ...s, peerRecording: false, countdownEndsAt: endsAt }
+        );
       });
 
       // The host's teleprompter script, offered to this person. Only the
@@ -2231,6 +2248,10 @@ export function useRoom(slug: string) {
           // The room got smaller, so everyone left can spend more again.
           syncSendQuality();
         }
+        if (m.recordingEnded === true) {
+          if (capturing()) hostLeftTakeRef.current = true;
+          else setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
+        }
         setState((s) => {
           // A peer this tab never knew changes nothing. When a new tab takes
           // over the host seat, the DO announces the replaced socket's close,
@@ -2279,7 +2300,7 @@ export function useRoom(slug: string) {
 
       signal.connect();
     },
-    [slug, beginGuestRecording, recordMarker, sendPresence, offerResume, stopLeftoverTake]
+    [slug, beginGuestRecording, capturing, recordMarker, sendPresence, offerResume, stopLeftoverTake]
   );
 
   const setMic = useCallback(
@@ -3215,6 +3236,10 @@ export function useRoom(slug: string) {
         }
         if (roleRef.current === 'guest') {
           fatalCloseRef.current = false;
+          if (hostLeftTakeRef.current) {
+            hostLeftTakeRef.current = false;
+            setState((s) => ({ ...s, peerRecording: false }));
+          }
           const { drained, backup, wavBackup } = await endGuestRecording(h);
           // Never marked finalized: a guest can't know the host's file was
           // committed (a host tab that dies before End & save loses its copy), so
