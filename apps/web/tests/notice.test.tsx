@@ -167,6 +167,21 @@ describe('Notice draws', () => {
     expect(boxOf('Saved')).not.toHaveAttribute('data-picker-container');
   });
 
+  it('its buttons 44 px high and wide on a phone, the × too', () => {
+    const { container } = render(<Notice kind="warn" title="A warning." actions={[{ label: 'Do it', onClick: () => {} }]} onDismiss={() => {}} />);
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(container.firstElementChild).toHaveClass('max-sm:[&_button]:min-h-11', 'max-sm:[&_button]:min-w-11');
+  });
+
+  it('long words in a block of their own that scrolls, so its buttons stay in view', () => {
+    render(notice({ kind: 'warn', actions: [action('Do it')], onDismiss: vi.fn() }));
+    const words = screen.getByText('Saved', onScreen).parentElement!;
+    expect(words).toHaveClass('max-h-48', 'overflow-y-auto');
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(words).not.toContainElement(button);
+  });
+
   it('takes at most two actions', () => {
     const three = [action('One'), action('Two'), action('Three')] as const;
     // @ts-expect-error a third action is refused by the type

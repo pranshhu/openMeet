@@ -98,7 +98,7 @@ export function Notice({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
-      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
+      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
       {avatar !== undefined ? (
         <Avatar name={avatar} />
@@ -112,15 +112,16 @@ export function Notice({
         )
       )}
       {/* The basis is what sends the actions to a line of their own where they do not fit beside the words. */}
-      <div ref={words} className="min-w-0 flex-[1_1_12rem] wrap-anywhere">
+      <div ref={words} className="max-h-48 min-w-0 flex-[1_1_12rem] overflow-y-auto wrap-anywhere">
         <div className="font-semibold">{title}</div>
         {text && <div className={kind === 'alert' ? '' : 'text-fg-2'}>{text}</div>}
       </div>
       {actions && (
         <div className="ml-auto flex flex-wrap gap-2">
+          {/* Counted from the end: the focus stays on an action whose label changes, and on the last when one comes before it. */}
           {actions.map((action, i) => (
             <Button
-              key={action.label}
+              key={actions.length - i}
               kind={i === 0 ? FIRST_ACTION[kind] : 'ghost'}
               size="sm"
               aria-label={action.name}

@@ -649,7 +649,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   **People** in the control bar and laid out like the media board (on a phone the two share a
   place, so opening one closes the other): a row per person with **Mute**, which a producer
   and a present-only device do not get. A person the host muted sees their own mic button off
-  and a `role="status"` line that says so, and during their own capture that their recording
+  and a notice that says so, and during their own capture that their recording
   has no sound until they turn it back on. The button is there while someone else is in the
   call and also, with nobody else, once the Room has sent the host `room-access`; then the
   panel holds the lock and waiting room checkboxes alone. While someone waits at the door the
@@ -719,12 +719,20 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `state.incomingVideoOff`) is the other mode a tab keeps for itself: every connection stops
   taking the other side's video, and `useStageFeeds` shows the other people as initials (`camOff`)
   while it is on. The call's sound, what this tab sends and every recorder are left alone.
-  While it is on a row above the stage says so with **Show video**, and `Stage` (`onShowVideo`)
+  While it is on, a notice says so with **Show video**, and `Stage` (`onShowVideo`)
   lays a note with the same button over a screen someone else presents: over the tile, not in
   its place, because that tile plays the shared sound.
-  **Notices float over the stage and never move it.** `components/ui/Notice.tsx` is one message:
+  **Notices float over the stage and never move it.** `components/CallNotices.tsx` is the place every
+  notice of the call is drawn: it holds the tray and decides from `CallStage`'s values which notices
+  exist and of what kind. What it reads stays with its owner (`CallStage`'s `micDismissed`,
+  `useTakeGuard`, `useOverloadWatch`, `useRoom`). A notice of something that is still true has no
+  `fadeMs`, so it stays while it is true; the line after an interrupted take was saved is always a
+  warning, because it also carries what was not saved. A host whose browser cannot record or save
+  reads where to start a room instead, with a button that copies openMeet's own address, not the
+  room's. `components/ui/Notice.tsx` is one message:
   `alert` (red, stays), `knock` and `offer` (a question), `warn` (amber) or `toast` (neutral, a
-  green check when something worked), with at most two actions. It has no live role: an effect says
+  green check when something worked), with at most two actions. Long words scroll inside
+  it, so its buttons stay in view. It has no live role: an effect says
   its title and text through `announce()` when it appears and when those words change, leaving out
   what is `aria-hidden`, so a percentage ticks in silence. Its owner decides whether it exists and
   what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
@@ -734,15 +742,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   There it starts them under that sheet's header, so its close button stays in reach. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
-  take started). The lines above the stage that are not in it (not recorded,
-  muted by the host, low power and so on) are still in the flow.
+  take started).
   `components/RecordingNotice.tsx` is the first toast: the consent text. It is drawn in the render
   that learns a take runs, assertively spoken, 16 px, for 8 s, and again for the next take. It says
   what of this viewer's is saved and where, the first that is true: set as not recorded, a browser
   that cannot record, a Present-only device, a producer, the host (the folder's name), a guest who
   sends the recording later (the host saves their call audio during the take), any other guest. The host's first name comes from `CallStage`
   (`hostName`), and "the host" stands in for a missing one. A viewer set as not recorded also reads
-  a line above the stage for as long as that is true.
+  a toast of its own, 16 px too, for as long as that is true.
   `components/BackupNotice.tsx` shows returned backups as notices in that tray: the
   host's Save to folder / Not now on an offer, the percent and a Stop while bytes move, a stalled
   transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
@@ -856,7 +863,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   incoming video** (`bar/DeviceKeys`; not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
   nothing of their own to hold back). It calls `useRoom().setSendLater`; while
-  `state.sendLater` is on a `role="status"` row above the stage says that the recording
+  `state.sendLater` is on, a toast says that the recording
   stays on this device during a take and goes to the host after it. The item is disabled
   while a take is being saved, and while a take records once it is ticked, because that take
   cannot be streamed again; unticked it can be ticked during a take. What a deferred take
@@ -1103,7 +1110,7 @@ to 64). `admitPeer(peerId, admit)` only sends `admit`. `state.door` is `'waiting
 `refused`, and `state.refusal` is `'locked'`, `'refused'`, `'busy'` or `'passcode'` for those close
 reasons and null for any other.
 On the removed side `phaseOnFatalClose` turns `4007` into the `removed` phase, or holds a take
-that is running, as it does for every terminal close, with a banner that names the host. A held
+that is running, as it does for every terminal close, with a notice that names the host. A held
 close also sets `peerRecording` to false: the host's `recording-stop` cannot reach a closed tab, so
 the "Recording" label follows this tab's own `phase` from there and a guest's saved take draws its
 backup links. A guest's capture that has started but not reached `recording` (its channel to the
@@ -1148,7 +1155,7 @@ deferred as soon as its streams exist (`deferGuestStreams`, after the camera and
 `whenOpen()`); turned on during a take it defers that take at once. It cannot be turned off
 while a take it deferred still records, and neither way while a take is being saved; a host
 or a present-only device is not given it. When the camera backup has no directory in browser
-storage the take is streamed, the choice is taken back and the recording banner says why.
+storage the take is streamed, the choice is taken back and an alert says why.
 The host's folder is chosen before the count, so guests never wait through one while the host
 looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecord` opens a dialog
 ("Choose where to save this recording"); its **Choose folder** calls `chooseFolder`, which runs
@@ -1342,8 +1349,8 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   ends, the copy is held in RAM with that warning, and an answer that comes later is ignored
   and the directory it created is removed, so `stop()` and `whenOpen()` never wait on it for
   longer and no empty backup directory stays in storage. A failed write is retried once and
-  then the rest of the take continues in RAM with a warning
-  banner. `stop()` returns the disk-backed `File` assembled from chunk Files by reference. A
+  then the rest of the take continues in RAM, and an alert
+  says so. `stop()` returns the disk-backed `File` assembled from chunk Files by reference. A
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
   that got no directory is a `Blob` with no name. After a
@@ -1538,7 +1545,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   records as before. `useRoom` mirrors that into `unprotectedRecording`, and sets the same flag
   when the take's warning callback hears the receiver's "Crash protection stopped" warning (one
   file's crash copy can stop on a commit that never answers while the journal lives) or finds the
-  journal dead, so the take's own status line outlives the shared banner; a warning for a take
+  journal dead, so the take's own status line outlives the shared notice; a warning for a take
   that has ended is ignored. In the call, Resume and Save of an interrupted take share one
   in-flight flag (`recoveryBusy`: neither runs twice or beside the other, Record waits, and the tab
   holds the take lock from the click). The channels waiting for a resume are one camera and one
@@ -1818,7 +1825,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   which that stream is abandoned and the guest's backup keeps the rest. A higher bitrate costs
   disk and upload, and fills that backlog sooner: about 85 s of a link that has stopped moving at
   the 4K preset's 25 Mbps, about 7 min at 1080p Standard (5 Mbps).
-- `DiskFullError` surfaces as a `recordingError` **banner**, deliberately NOT `phase:'error'` —
+- `DiskFullError` surfaces as a `recordingError` **notice**, deliberately NOT `phase:'error'` —
   switching phase unmounts `CallStage`, which takes "End & save" with it, and that button is the
   only thing that closes the file handle. CallStage plays two short beeps and, if the tab is
   hidden and notifications are permitted, shows a system notification so the problem is noticed
@@ -2092,7 +2099,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   not being watched. The choice is not remembered: a reload or a rejoin starts with video
   on. A producer and a Present-only device have no camera menu and so no such control.
   When everyone else leaves, the waiting screen says nothing about the mode; it is kept,
-  and the line returns with the call.
+  and the notice returns with the call.
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
 - **The producer, Present-only, microphone-only and view links are offered only to the host, in
@@ -2316,7 +2323,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   a reload nobody is popped out, and the item is clicked again.
 - **A popped-out window closes when its person reconnects, and is not opened again.** It
   holds that connection's stream, a rebuilt connection has a new one, and the browser
-  opens such a window only on a click. The line about a window that did not open stays
+  opens such a window only on a click. The notice about a window that did not open stays
   until the next pop out or the next camera or microphone switch.
 - **The framing guide divides the preview, which is not always the whole picture.** The
   lobby preview is a 16:9 box that crops any other shape, so with a camera that gives 4:3
@@ -2506,7 +2513,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   joined with. They leave and join again with a camera. The host is not told before a take
   that such a person has no camera: their tile shows an initial, as it does for a camera
   that is turned off. On a computer the others' camera menu still lists **Pop out** for
-  that person; choosing it opens no window and shows the line about a window that did not
+  that person; choosing it opens no window and shows the notice about a window that did not
   open.
 - **A file recorded with no camera sits in the camera file's place.** The health panel
   lists it as "Camera", a returned backup of it is named `…_camera_…`, the page shown after
@@ -2596,10 +2603,10 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   set of pictures, and when nothing is left nothing is presented and the menu closes. Both
   show `Pick one PDF, or one or more pictures.` The
   slides are turned with the two buttons or the four slide keys.
-- **A PDF with a password, or a broken one, presents nothing.** The call shows one line
+- **A PDF with a password, or a broken one, presents nothing.** The call shows a notice
   saying why, as for a file that is too big (over 100 MB): `This PDF is over 100 MB.`,
   `This PDF has a password. Save a copy without one and present that.`, or
-  `Could not open this PDF.` There is no password prompt, and no line while a PDF is opening.
+  `Could not open this PDF.` There is no password prompt, and no notice while a PDF is opening.
 - **A page that takes over 10 s to draw, or fails, is a black slide.** `show` still moves to it.
 - **Pages past 1000 are not in the deck.**
 - **A picture over 50 megapixels inside a PDF, and a JPEG 2000 picture, can be missing from

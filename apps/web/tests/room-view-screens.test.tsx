@@ -5,6 +5,7 @@ import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { baseProps, remoteMsg } from './helpers/call-stage';
+import { notice } from './helpers/notices';
 
 /**
  * RoomView's screens for states that are slow to reach through the real hook
@@ -867,14 +868,13 @@ describe('two people present', () => {
 });
 
 describe('mic warning', () => {
-  it('hands the warning to the call screen for guest and host', () => {
+  it('hands the warning to the call screen for guest and host', async () => {
     Object.assign(state, inCall, { micWarning: 'silent' });
-    const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText(copy)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dismiss microphone warning' })).toBeInTheDocument();
-    const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.tagName).toBe('SPAN');
+    expect(notice('warn')).toHaveTextContent(copy);
+    expect(within(notice('warn')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     unmount();
 
     Object.assign(state, { role: 'host' });
@@ -993,8 +993,8 @@ describe('interrupted take', () => {
     });
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByRole('button', { name: 'Resume recording' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save what was recorded' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resume recording' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Save what was recorded' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('hands the saved line to the call screen', () => {

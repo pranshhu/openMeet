@@ -9,6 +9,7 @@ import type { RemotePeer } from '@/hooks/useRoom';
 import type { HelpAsk } from '@openmeet/protocol';
 import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
 import { axe } from './helpers/axe';
+import { notice } from './helpers/notices';
 
 /**
  * The host's controls over the other people in the call, and what the person
@@ -114,7 +115,7 @@ describe('the People panel in the call', () => {
 });
 
 describe('a person the host muted', () => {
-  it('sees the microphone off and is told, and their own button turns it back on', () => {
+  it('sees the microphone off and is told, and their own button turns it back on', async () => {
     const audio = { kind: 'audio', enabled: true };
     // An EventTarget: the tile that draws it listens on the stream.
     const stream = Object.assign(new EventTarget(), {
@@ -123,14 +124,14 @@ describe('a person the host muted', () => {
     }) as unknown as MediaStream;
     hook.setMic = vi.fn();
     Object.assign(state, { role: 'guest', localStream: stream, hostMuted: false });
-    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
     expect(screen.queryByText(/The host muted your microphone/)).toBeNull();
 
     state = { ...state, hostMuted: true };
     rerender(<RoomView slug="abc-defg-hij" />);
-    const note = screen.getByText('The host muted your microphone. Turn it back on when you want to speak.');
-    expect(note).toHaveAttribute('role', 'status');
+    expect(notice('warn').textContent).toBe('The host muted your microphone. Turn it back on when you want to speak.');
+    expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
     expect(hook.setMic).toHaveBeenCalledWith(true);
   });
@@ -465,7 +466,7 @@ describe('the person asked to restart their connection', () => {
     expect(screen.getByTestId('notice-tray').contains(box)).toBe(true);
     expect(within(box as HTMLElement).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(liveRegion().textContent).toBe(question);
-    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(liveRegion('assertive')).not.toHaveTextContent(question);
     expect(screen.queryByText(/Your recording goes on/)).toBeNull();
     expect(hook.restartConnection).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);
