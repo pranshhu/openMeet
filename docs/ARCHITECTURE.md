@@ -480,7 +480,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
-  release camera/mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
+  release the shared screen, camera and mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
   after everyone left (never while connecting, never on a present-only device). `RoomView`
@@ -1989,6 +1989,7 @@ minute (`readingMinutes`).
     them (0.98 is the level the lobby's `micCheck` uses, `MIC_CLIP_PEAK`), and `null` again when sound returns,
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
+  - A camera or microphone that arrives after `stop()` is stopped and not used.
   - **iOS Safari fallback**: where `MediaStreamTrackGenerator` is missing, raw tracks are kept directly,
     switching uses `PeerConnection.replaceCameraTrack` / `replaceAudioTrack` on senders (finding camera sender
     by current track to avoid colliding with screen share senders), and mid-take switching is refused with
