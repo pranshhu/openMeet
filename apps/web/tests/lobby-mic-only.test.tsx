@@ -46,6 +46,11 @@ function stubMedia(getUserMedia: ReturnType<typeof vi.fn>, getDisplayMedia?: Ret
 }
 
 const micOnlyButton = () => screen.getByRole('button', { name: 'Microphone only' });
+/** The button can read pressed before a preview opens, and it is disabled until then. */
+const pressMicOnlyOnceEnabled = async () => {
+  await waitFor(() => expect(micOnlyButton()).toBeEnabled());
+  fireEvent.click(micOnlyButton());
+};
 const speakersBox = () => screen.getByRole('checkbox', { name: 'I’m on speakers (reduce echo)' });
 const joinNow = () => screen.getByRole('button', { name: /join now/i });
 const submitJoin = () => fireEvent.submit(screen.getByPlaceholderText(/your name/i).closest('form')!);
@@ -140,7 +145,7 @@ describe('Lobby: microphone only', () => {
       )
     ).toBeInTheDocument();
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
     expect((getUserMedia.mock.calls.at(-1)![0].video as MediaTrackConstraints).deviceId).toEqual({
       exact: 'cam1',
@@ -236,7 +241,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     expect(micOnlyButton()).toHaveClass('bg-hover');
     expect(screen.queryByText(/^Capturing /)).toBeNull();
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
     expect(getUserMedia.mock.calls.at(-1)![0]).toMatchObject({
       audio: { deviceId: { exact: 'mic1' } },
@@ -284,7 +289,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Turn off camera' }));
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
 
     expect(cam!.enabled).toBe(false);
@@ -392,7 +397,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
     const before = getUserMedia.mock.calls.length;
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(before + 1));
     const video = getUserMedia.mock.calls.at(-1)![0].video as MediaTrackConstraints;
     expect(video).not.toBe(false);
@@ -495,7 +500,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
     await waitFor(() => expect(joinNow()).toBeEnabled());
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
     expect(joinNow()).toBeDisabled();
     submitJoin();
@@ -618,7 +623,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     expect(screen.queryByLabelText('Camera')).toBeNull();
     expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
   });
@@ -649,7 +656,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     expect(screen.queryByLabelText('Camera')).toBeNull();
   });
 
@@ -677,7 +686,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false');
   });
 
@@ -707,7 +718,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       opens[0]!(cleanedUp);
     });
 
-    for (const t of cleanedUp.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of cleanedUp.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     for (const t of kept.getTracks()) expect(t.stop).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /turn off camera/i })).toBeInTheDocument();
   });
@@ -732,7 +745,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('shows no old alert, and keeps Microphone only off, while the echo answer reopens the microphone', async () => {
@@ -903,7 +918,9 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('Try again after Microphone only', () => {
@@ -1152,7 +1169,7 @@ describe('Lobby: a microphone-only link, and the choice kept per room', () => {
     const onJoin = vi.fn();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
     await screen.findByLabelText('Camera');
     expect(localStorage.getItem(KEY)).toBe('1');
@@ -1189,7 +1206,7 @@ describe('Lobby: a microphone-only link, and the choice kept per room', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
     expect(getUserMedia.mock.calls[0]![0].video).toBe(false);
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
 
     expect(removeItem).not.toHaveBeenCalled();
