@@ -331,6 +331,8 @@ export interface RoomState {
   finalizingGuests: string[];
   /** Backups on their way from a guest to the host: incoming on the host, outgoing on a guest. */
   backupTransfers: BackupTransfer[];
+  /** A backup made on this page was not all received and was not offered to the host. Never false again. */
+  backupUnsent: boolean;
   /** The running take has no crash copy in this browser (storage unavailable or too small). */
   unprotectedRecording: boolean;
   /** A take in this room ended without its files, and its crash copy is here. */
@@ -776,6 +778,7 @@ export function useRoom(slug: string) {
     capabilities: {},
     finalizingGuests: [],
     backupTransfers: [],
+    backupUnsent: false,
     unprotectedRecording: false,
     resumeOffer: null,
     takeNotice: null,
@@ -3311,6 +3314,7 @@ export function useRoom(slug: string) {
           // keep the take from ending; the backup stays on this device
           // and in its lobby either way.
           let backupQueued = false;
+          let backupUnsent = !drained && Boolean(backup || wavBackup);
           if (
             !drained &&
             !notRecordedRef.current &&
@@ -3318,8 +3322,12 @@ export function useRoom(slug: string) {
             opts.from === 'recording-stop'
           ) {
             try {
-              const files = await takeBackupFiles(backup, wavBackup, h.screenBackups);
+              let leftOut = false;
+              const files = await takeBackupFiles(backup, wavBackup, h.screenBackups, () => {
+                leftOut = true;
+              });
               sendBackups(files);
+              backupUnsent = leftOut;
               backupQueued = files.length > 0;
             } catch {
               // Send to host in the lobby does the same by hand.
@@ -3340,6 +3348,7 @@ export function useRoom(slug: string) {
               : {}),
             drained,
             backupQueued,
+            backupUnsent: s.backupUnsent || backupUnsent,
             backupInMemory,
             heldInTab,
             backupBlobUrl,
@@ -3536,7 +3545,13 @@ export function useRoom(slug: string) {
           wavBackupBlobUrl,
           // A host keeps what an earlier take left only in this tab: its sync.json is still there.
           ...(guest
-            ? { drained: false, backupQueued: false, backupInMemory, heldInTab: guestHeld }
+            ? {
+                drained: false,
+                backupQueued: false,
+                backupUnsent: s.backupUnsent || backupHeld,
+                backupInMemory,
+                heldInTab: guestHeld,
+              }
             : { heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`
