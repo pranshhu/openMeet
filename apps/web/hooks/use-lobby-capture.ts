@@ -99,7 +99,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   const [bitrateId, setBitrateId] = useState(DEFAULT_BITRATE_ID);
   const [frameRate, setFrameRate] = useState(RECORDING_FRAME_RATE);
   const [stereo, setStereo] = useState(false);
-  // The answer to "headphones or speakers", '' until one is given. 'speakers-ec'
+  // The speakers box: '' while it is unticked. 'speakers-ec'
   // is also how the microphone is opened, so it is set only once that worked.
   const [listening, setListening] = useState<Listening | ''>('');
   // What the camera ACTUALLY produced. Constraints are `ideal`, so this can
@@ -112,7 +112,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   const handedOffRef = useRef(false);
   // A capture that has been asked for and not yet answered. A second one asked
   // for beside it is never stopped by anyone, and whichever lands last decides
-  // the device and the headphones answer, so a change made meanwhile is not taken.
+  // the device and the speakers box, so a change made meanwhile is not taken.
   const reopeningRef = useRef(false);
   // The same fact for the page to draw from: Join is off while a capture change is under way.
   const [reopening, setReopening] = useState(false);
@@ -179,9 +179,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       setBitrateId(localStorage.getItem(BITRATE_KEY) ?? DEFAULT_BITRATE_ID);
       // Strictly '1': anything else, including a stored '0', is mono.
       setStereo(localStorage.getItem(STEREO_KEY) === '1');
-      const heard = localStorage.getItem(LISTENING_KEY);
-      // Anything but one of the three answers is "not said".
-      if (isListening(heard)) savedListening = heard;
+      // Only this answer: an old 'headphones' or 'speakers' must not process anybody's microphone.
+      if (localStorage.getItem(LISTENING_KEY) === 'speakers-ec') savedListening = 'speakers-ec';
       if (localStorage.getItem(micOnlyKey(slug)) === '1') micAlone = true;
       // Strictly '1', and not on a phone, which has no picker to change it.
       savedPortrait = localStorage.getItem(PORTRAIT_KEY) === '1' && !isPhone();
