@@ -71,7 +71,8 @@ describe('RecBadge', () => {
   it('stopped: Stopped, the clock and the take, and a stop square', async () => {
     const { container } = draw(<RecBadge state="stopped" time="00:12:31" take={2} />);
     expect(container).toHaveTextContent(/^Stopped00:12:31·Take 2$/);
-    expect(container.querySelector('svg rect')).not.toBeNull();
+    expect(container.querySelector('svg path')).not.toBeNull();
+    expect(container.querySelector('rect, circle')).toBeNull();
     expect(screen.queryByText('REC')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });

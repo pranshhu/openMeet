@@ -138,7 +138,7 @@ export function RecordKeys({
             label="Start recording"
             shortcut="Alt+R"
             disabled={locked || justSaved}
-            className={offersChoice ? 'rounded-l-full pl-2 pr-1.5 sm:px-4' : 'rounded-full px-3 sm:px-4'}
+            className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:px-4' : 'rounded-full px-3 sm:px-4'}
             onClick={phase === 'done' ? recordNextTake : handleRecord}
           />
           {offersChoice && (
