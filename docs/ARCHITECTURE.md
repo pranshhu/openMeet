@@ -663,7 +663,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   has no sound until they turn it back on. The button is there while someone else is in the
   call and also, with nobody else, once the Room has sent the host `room-access`; then the
   panel holds the lock and waiting room checkboxes alone. While someone waits at the door the
-  button carries a dot and reads "People, N waiting to join".
+  key carries the number and is named "People, N waiting to join".
   Each row also has **Remove**, which asks in the row itself before it calls
   `useRoom().removePeer` (a blocking dialog would stall the tab that writes the take), with
   **Cancel** focused and last, at the row's right end where Remove was; during a take, and
@@ -899,7 +899,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `REACTION_SHOWN_MS` (3 s) after that time with a timer of its own, so a tile drawn again
   shows what is left of a reaction or nothing. The pictures are elements of the page: no
   recorder, file or crash copy holds one.
-- **The control bar's keyboard** (`components/ui/Menu.tsx`) — the pill row is a
+- **The control bar's keyboard** (`components/ui/Menu.tsx`) — the row of keys is a
   `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels, camera
   settings, slides and rundown strips stay outside). Every bar button stays a Tab stop, with no
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
@@ -910,8 +910,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and the `data-picker-container` around both, and its close-the-others rule. While open, a
   `Menu` closes on a click outside every `data-picker-container` (HelpAsk's box is one, so the
   press that opens a menu is not read as a click outside it), and on Escape, or Tab from an item,
-  after it has put focus on the trigger (the container's `aria-haspopup` button, else its first
-  button) when focus was in the container; Tab is not prevented, so it goes on from the trigger.
+  after it has put focus on the trigger (the container's `aria-haspopup` button, never another
+  key, which the next Space would press) when focus was in the container; Tab is not prevented,
+  so it goes on from the trigger.
   Opened from the keyboard (Enter or Space on its focused trigger, which leaves the trigger
   `:focus-visible`) it focuses its first enabled item; a click or tap keeps focus on the trigger,
   so no ring shows and the single keys still work. Opened with nothing in its container focused,
@@ -1016,7 +1017,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   menu. `public/_headers` needs nothing for it: `Permissions-Policy` does not name
   `picture-in-picture`, which is therefore allowed, and no new document is opened.
 - **Camera settings** (`components/CameraSettings.tsx`, `lib/camera-controls.ts`) — the camera menu
-  lists **Camera settings** when the camera behind the call's video track lists any of background
+  lists **Camera settings…** when the camera behind the call's video track lists any of background
   blur, exposure mode, exposure compensation (shown as **Brightness**), exposure time, white-balance mode, colour
   temperature, zoom, pan, tilt or focus mode in `getCapabilities()`; the list is read only while the menu is open. `cameraControls(track)`
   turns the capabilities and `getSettings()` into the rows (a missing, non-finite or inverted range
@@ -2123,7 +2124,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   bytes as sent. The host's summary says that file ended early, and the guest's own backup holds
   all of it.
 - **A presented video keeps sounding while its presenter waits alone.** When everyone
-  else leaves and the tab shows "Everyone else left", there is no Stop presenting on
+  else leaves and the tab shows "Everyone else left", there is no **Stop** key on
   screen; on a computer the clip is heard until someone joins and the call is back, or
   until Leave.
 - **Nobody is told that a participant has stopped incoming video.** The others still see
@@ -2361,7 +2362,7 @@ answer clears the offer. The editor shows a script's reading time at 150 words a
   lobby preview is a 16:9 box that crops any other shape, so with a camera that gives 4:3
   the recording has a little more above and below than the lines show. The guide is not
   offered on a phone, is not remembered from one visit to the next, and the call has none.
-- **A camera that offers the browser none of the camera settings has no Camera settings item.**
+- **A camera that offers the browser none of the camera settings has no Camera settings… item.**
   The item is missing from the camera menu, as it is for a person who joined without a camera.
   Zoom, pan and tilt are listed only where the browser already lists them: a camera whose
   controls the browser opens only after its "use and move your camera" permission shows no such
