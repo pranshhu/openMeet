@@ -52,7 +52,7 @@ export function MoreMenu({
   const singleKeys = useSingleKeys();
   // Said as well as shown: a row's note is not a live region.
   const obs = useCopy({ say: OBS_WORDS });
-  // A present-only device plays nobody and has no tile, so it has no use for any row.
+  // A present-only device keeps its two controls outside this menu: the rundown key and the shortcuts button.
   if (companion) return null;
   const isHost = role === 'host';
 
