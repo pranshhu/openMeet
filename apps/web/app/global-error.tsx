@@ -1,14 +1,14 @@
 'use client';
 
-// A render error that nothing below caught. Reported when the build set a Sentry DSN
-// (instrumentation-client.ts); without one the call below does nothing.
-import * as Sentry from '@sentry/nextjs';
+// A render error that nothing below caught. Reported when the build set a Sentry DSN and
+// instrumentation-client.ts started Sentry; without a DSN Sentry is not even loaded.
 import NextError from 'next/error';
 import { useEffect } from 'react';
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
+    import('@sentry/nextjs').then(({ captureException }) => captureException(error)).catch(() => {});
   }, [error]);
 
   return (

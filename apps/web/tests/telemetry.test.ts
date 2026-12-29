@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scrub } from '@/lib/telemetry';
 
-const { sentryInit, posthogInit } = vi.hoisted(() => ({ sentryInit: vi.fn(), posthogInit: vi.fn() }));
-vi.mock('@sentry/nextjs', () => ({ init: sentryInit, captureRouterTransitionStart: vi.fn() }));
-vi.mock('posthog-js', () => ({ default: { init: posthogInit } }));
+const sentryInit = vi.fn();
+const transitionStart = vi.fn();
+const posthogInit = vi.fn();
+const gone = () => {
+  throw new Error('the file is gone after a new deploy');
+};
 
 const KEYS = { NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1', NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' };
 
@@ -15,8 +18,19 @@ async function boot(env: Record<string, string>, path = '/') {
   vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-  await import('../instrumentation-client');
+  return import('../instrumentation-client');
 }
+
+/** Boots and waits for the SDKs to load, or for the load to have been left out. */
+async function booted(env: Record<string, string>, path?: string) {
+  await boot(env, path);
+  await vi.dynamicImportSettled();
+}
+
+beforeEach(() => {
+  vi.doMock('@sentry/nextjs', () => ({ init: sentryInit, captureRouterTransitionStart: transitionStart }));
+  vi.doMock('posthog-js', () => ({ default: { init: posthogInit } }));
+});
 
 afterEach(() => {
   window.history.replaceState(null, '', href);
@@ -26,19 +40,19 @@ afterEach(() => {
 
 describe('telemetry is opt-in per build', () => {
   it('starts neither SDK when the build sets no variable', async () => {
-    await boot({});
+    await booted({});
     expect(sentryInit).not.toHaveBeenCalled();
     expect(posthogInit).not.toHaveBeenCalled();
   });
 
   it('starts only the SDK whose variable is set', async () => {
-    await boot({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
+    await booted({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
     expect(sentryInit).toHaveBeenCalledOnce();
     expect(posthogInit).not.toHaveBeenCalled();
   });
 
   it.each(['/', '/r/x/'])('starts both SDKs at %s', async (path) => {
-    await boot(KEYS, path);
+    await booted(KEYS, path);
     expect(sentryInit).toHaveBeenCalledOnce();
     expect(posthogInit).toHaveBeenCalledOnce();
   });
@@ -47,14 +61,48 @@ describe('telemetry is opt-in per build', () => {
   it.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij', '/R/abc-defg-hij/', '/r/', '/r//abc-defg-hij/'])(
     'starts neither SDK at %s',
     async (path) => {
-      await boot(KEYS, path);
+      await booted(KEYS, path);
       expect(sentryInit).not.toHaveBeenCalled();
       expect(posthogInit).not.toHaveBeenCalled();
     },
   );
 
+  it.each([
+    ['Sentry', '@sentry/nextjs', posthogInit],
+    ['PostHog', 'posthog-js', sentryInit],
+  ])('stays silent when %s fails to load, and still starts the other SDK', async (_, file, otherInit) => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    vi.doMock(file, gone);
+    try {
+      await booted(KEYS);
+      // Node reports an unhandled rejection only after the microtasks have run.
+      await new Promise((resolve) => setTimeout(resolve));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(otherInit).toHaveBeenCalledOnce();
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it('passes a navigation to Sentry only once Sentry has loaded', async () => {
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    vi.doMock('@sentry/nextjs', async () => {
+      await arrived;
+      return { init: sentryInit, captureRouterTransitionStart: transitionStart };
+    });
+    const { onRouterTransitionStart } = await boot(KEYS);
+    onRouterTransitionStart('/early', 'push');
+    expect(transitionStart).not.toHaveBeenCalled();
+    arrive();
+    await vi.dynamicImportSettled();
+    onRouterTransitionStart('/r/x/', 'push');
+    expect(transitionStart.mock.calls).toEqual([['/r/x/', 'push']]);
+  });
+
   it('starts PostHog without click capture or session replay', async () => {
-    await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
+    await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     expect(posthogInit).toHaveBeenCalledWith(
       'phc_test',
       expect.objectContaining({
@@ -73,7 +121,7 @@ describe('telemetry is opt-in per build', () => {
   });
 
   it('keeps Sentry from collecting user info or URL query strings', async () => {
-    await boot({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
+    await booted({ NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' });
     expect(sentryInit).toHaveBeenCalledWith(
       expect.objectContaining({ dataCollection: { userInfo: false, urlQueryParams: false } }),
     );
@@ -81,7 +129,7 @@ describe('telemetry is opt-in per build', () => {
 
   // The tab title names the room, and PostHog adds it to every page view.
   it('drops the page title from a PostHog event and still scrubs the rest', async () => {
-    await boot({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
+    await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     const { before_send } = posthogInit.mock.calls[0]![1] as { before_send: (event: unknown) => unknown };
     const pageview = {
       uuid: 'u-1',

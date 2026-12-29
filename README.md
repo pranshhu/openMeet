@@ -446,8 +446,9 @@ Both report on the web app only. Neither is given audio, video, chat or files, a
 recordings still go nowhere but the host's disk. Before anything leaves the browser the
 room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
 to join a room and carries no name from a view link. A page address that does not exist
-reports nothing. Sentry is told to keep no IP address
-or user identity, and the labels it uses to describe a clicked element (`aria-label`,
+reports nothing. The reporting code is downloaded only on a site built with a key, and an
+error in the first moments of a page, before that code has loaded, is not reported. Sentry
+is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
 with click capture, heatmaps, session replay and feature flags off, keeps its anonymous
 visitor id in the browser's local storage rather than a cookie, and records the visitor's IP
