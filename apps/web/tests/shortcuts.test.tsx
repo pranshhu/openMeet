@@ -3,10 +3,10 @@ import { render, screen, fireEvent, act, waitFor, within } from '@testing-librar
 import { CallStage } from '@/components/CallStage';
 import { ControlButton } from '@/components/ControlButton';
 import { Shortcuts } from '@/components/Shortcuts';
-import { StatusBar } from '@/components/StatusBar';
 import { Dialog } from '@/components/ui/Dialog';
 import { setSingleKeys, singleKeysOn } from '@/hooks/use-single-keys';
 import { axe } from './helpers/axe';
+import { moreKey, moreRow, pressMore } from './helpers/call-stage';
 
 const callProps = {
   role: 'host' as const,
@@ -59,7 +59,7 @@ describe('Shortcuts', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
       </>
     );
     // Taken, so the letter is not typed into whatever the button opens.
@@ -94,7 +94,7 @@ describe('Shortcuts', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
         <input aria-label="Message" />
         <textarea aria-label="Script" />
         <select aria-label="Device">
@@ -130,12 +130,12 @@ describe('Shortcuts', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
       </>
     );
     // jsdom has no layout, so the browser's answer is given here: a narrow
     // window hides the control bar while chat or the summary covers the stage.
-    screen.getByRole('button', { name: 'Turn off microphone' }).checkVisibility = () => false;
+    screen.getByRole('button', { name: 'Mic, turn off microphone' }).checkVisibility = () => false;
     // Not taken either: nothing was pressed, so the key is left to the browser.
     expect(press('a')).toBe(true);
     expect(onClick).not.toHaveBeenCalled();
@@ -287,27 +287,6 @@ describe('Shortcuts', () => {
     expect(document.querySelector('dialog[open]')).not.toBeNull();
   });
 
-  describe('in the status bar', () => {
-    const bar = { slug: 'abc-defg-hij', phase: 'in-call' as const, roomRecording: false, canRecord: false, hint: null, peopleCount: 2, markerCount: 0, spoken: [] };
-
-    it.each([
-      ['its own take starts', { phase: 'recording' as const }],
-      ['the room starts recording', { roomRecording: true }],
-    ])('closes the list when %s', (_, started) => {
-      const { rerender } = render(<StatusBar {...bar} role="guest" />);
-      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
-      expect(document.querySelector('dialog[open]')).not.toBeNull();
-      rerender(<StatusBar {...bar} role="guest" {...started} />);
-      expect(document.querySelector('dialog[open]')).toBeNull();
-    });
-
-    it('lists the host’s own keys for the host', () => {
-      render(<StatusBar {...bar} role="host" />);
-      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
-      expect(screen.getByRole('heading', { name: 'For the host' })).toBeInTheDocument();
-    });
-  });
-
   it('does not open the list for a held ?, or for ? with Ctrl or Cmd', () => {
     render(<Shortcuts role="host" recording={false} />);
     press('?', { shiftKey: true, repeat: true });
@@ -318,22 +297,13 @@ describe('Shortcuts', () => {
     expect(screen.getByText('Microphone on or off')).toBeInTheDocument();
   });
 
-  it('keeps the list out of what the status bar announces', () => {
-    render(<Shortcuts role="host" recording={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
-    const content = screen.getByText('Microphone on or off').closest('[aria-live]');
-    expect(content).toHaveAttribute('aria-live', 'off');
-    expect(screen.getByRole('dialog').contains(content)).toBe(true);
-    expect(content!.contains(screen.getByRole('switch', { name: 'Single-key shortcuts' }))).toBe(true);
-  });
-
   it('presses nothing while a dialog is open, a single key or a chord', async () => {
     const onMic = vi.fn();
     const onRecord = vi.fn();
     const { container } = render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onMic} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onMic} />
         <button type="button" aria-keyshortcuts="Alt+R" onClick={onRecord}>
           Start recording
         </button>
@@ -353,7 +323,133 @@ describe('Shortcuts', () => {
   });
 });
 
+describe('Shortcuts: opened by its caller, with actions of its own', () => {
+  const bar = (children?: React.ReactNode) => (
+    <div role="toolbar" aria-label="Call controls">
+      {children}
+    </div>
+  );
+
+  it('draws no button of its own once it is given open, and ? asks its caller for the other state', async () => {
+    const onOpenChange = vi.fn();
+    const { container, rerender } = render(
+      <Shortcuts role="host" recording={false} open={false} onOpenChange={onOpenChange} />
+    );
+    expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
+    press('?', { shiftKey: true });
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(<Shortcuts role="host" recording={false} open onOpenChange={onOpenChange} />);
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveAttribute('open');
+    expect(await axe(container)).toHaveNoViolations();
+    press('?', { shiftKey: true });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs the action of a letter no button carries, and takes the key', () => {
+    const t = vi.fn();
+    render(<Shortcuts role="host" recording={false} actions={{ T: t }} />);
+    // No toolbar in the page counts as one that shows.
+    expect(press('t')).toBe(false);
+    expect(t).toHaveBeenCalledTimes(1);
+    press('t', { repeat: true });
+    press('t', { ctrlKey: true });
+    press('t', { metaKey: true });
+    press('T', { shiftKey: true });
+    expect(press('t', { altKey: true, keyCode: 84 })).toBe(true);
+    expect(press('x')).toBe(true);
+    expect(t).toHaveBeenCalledTimes(1);
+  });
+
+  it('presses a visible button before an action for the same letter, and runs the action when the button is hidden', () => {
+    const t = vi.fn();
+    const onClick = vi.fn();
+    render(
+      <>
+        <Shortcuts role="host" recording={false} actions={{ T: t }} />
+        {bar(<ControlButton icon="subject" label="Teleprompter" shortcut="T" onClick={onClick} />)}
+      </>
+    );
+    press('t');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(t).not.toHaveBeenCalled();
+
+    screen.getByRole('button', { name: 'Teleprompter' }).checkVisibility = () => false;
+    press('t');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(t).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs no action while the toolbar is hidden, in a field, with the single keys off, or under a dialog', () => {
+    const t = vi.fn();
+    const page = (dialog: boolean) => (
+      <>
+        <Shortcuts role="host" recording={false} actions={{ T: t }} />
+        {bar()}
+        <input aria-label="Message" />
+        {dialog && (
+          <Dialog title="Delete this backup?" onClose={vi.fn()}>
+            <p>It can’t be recovered.</p>
+          </Dialog>
+        )}
+      </>
+    );
+    const { rerender } = render(page(false));
+    const toolbar = screen.getByRole('toolbar');
+    toolbar.checkVisibility = () => false;
+    expect(press('t')).toBe(true);
+    toolbar.checkVisibility = () => true;
+
+    press('t', {}, screen.getByLabelText('Message'));
+
+    act(() => setSingleKeys(false));
+    expect(press('t')).toBe(true);
+    act(() => setSingleKeys(true));
+    localStorage.removeItem('om_single_keys');
+
+    rerender(page(true));
+    expect(press('t')).toBe(true);
+    expect(t).not.toHaveBeenCalled();
+
+    rerender(page(false));
+    press('t');
+    expect(t).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the props of the moment without listening again', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const keydowns = () => add.mock.calls.filter(([type]) => type === 'keydown').length;
+    try {
+      const first = vi.fn();
+      const second = vi.fn();
+      const onOpenChange = vi.fn();
+      const { rerender } = render(
+        <Shortcuts role="host" recording={false} open={false} onOpenChange={vi.fn()} actions={{ T: first }} />
+      );
+      const before = keydowns();
+      rerender(
+        <Shortcuts role="host" recording={false} open={false} onOpenChange={onOpenChange} actions={{ T: second }} />
+      );
+      press('t');
+      press('?', { shiftKey: true });
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(onOpenChange).toHaveBeenCalledWith(true);
+      rerender(<Shortcuts role="host" recording={false} open={false} onOpenChange={onOpenChange} />);
+      press('t');
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(keydowns()).toBe(before);
+    } finally {
+      add.mockRestore();
+    }
+  });
+});
+
 describe('CallStage: shortcut keys', () => {
+  const prompter = () => screen.queryByRole('button', { name: 'Close teleprompter' });
+
   it('A and V press the microphone and camera buttons', () => {
     const onToggleMic = vi.fn();
     const onToggleCam = vi.fn();
@@ -361,13 +457,13 @@ describe('CallStage: shortcut keys', () => {
 
     press('a');
     expect(onToggleMic).toHaveBeenLastCalledWith(false);
-    expect(screen.getByRole('button', { name: 'Turn on microphone' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Muted, turn on microphone' })).toBeInTheDocument();
     press('a');
     expect(onToggleMic).toHaveBeenLastCalledWith(true);
 
     press('v');
     expect(onToggleCam).toHaveBeenLastCalledWith(false);
-    expect(screen.getByRole('button', { name: 'Turn on camera' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Camera off, turn on camera' })).toBeInTheDocument();
   });
 
   it('C opens and closes chat, and T shows and hides the teleprompter', () => {
@@ -377,10 +473,27 @@ describe('CallStage: shortcut keys', () => {
     press('c');
     expect(screen.queryByTestId('chat-column')).toBeNull();
 
+    expect(press('t')).toBe(false);
+    expect(prompter()).toBeInTheDocument();
     press('t');
-    expect(screen.getByRole('button', { name: 'Hide teleprompter' })).toBeInTheDocument();
-    press('t');
-    expect(screen.getByRole('button', { name: 'Show teleprompter' })).toBeInTheDocument();
+    expect(prompter()).toBeNull();
+  });
+
+  it('T does nothing while chat hides the control bar', () => {
+    render(<CallStage {...callProps} />);
+    // jsdom has no layout: this is a narrow window with chat open.
+    screen.getByRole('toolbar').checkVisibility = () => false;
+    expect(press('t')).toBe(true);
+    expect(prompter()).toBeNull();
+  });
+
+  it('a t typed in the open More menu goes to the row it starts, and toggles nothing', () => {
+    render(<CallStage {...callProps} />);
+    expect(moreRow('Teleprompter')).not.toHaveAttribute('aria-keyshortcuts');
+    moreRow('Sounds').focus();
+    press('t', {}, document.activeElement!);
+    expect(document.activeElement).toBe(moreRow('Teleprompter'));
+    expect(prompter()).toBeNull();
   });
 
   it('leaves the chat field and the teleprompter script alone', () => {
@@ -393,16 +506,15 @@ describe('CallStage: shortcut keys', () => {
     }
     expect(onToggleMic).not.toHaveBeenCalled();
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hide teleprompter' })).toBeInTheDocument();
+    expect(prompter()).toBeInTheDocument();
   });
 
   it('names each key in its button’s tooltip and leaves the accessible name as it was', () => {
     render(<CallStage {...callProps} />);
     for (const [name, key] of [
-      ['Turn off microphone', 'A'],
-      ['Turn off camera', 'V'],
+      ['Mic, turn off microphone', 'A'],
+      ['Camera, turn off camera', 'V'],
       ['Chat', 'C'],
-      ['Show teleprompter', 'T'],
     ] as const) {
       const button = screen.getByRole('button', { name });
       expect(button).toHaveAttribute('aria-keyshortcuts', key);
@@ -428,17 +540,111 @@ describe('CallStage: shortcut keys', () => {
     press('t');
     expect(onToggleMic).not.toHaveBeenCalled();
     expect(onToggleCam).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Hide teleprompter' })).toBeNull();
+    expect(prompter()).toBeNull();
   });
 
-  it('offers the list from the status bar', () => {
-    render(<CallStage {...callProps} />);
-    const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
-    expect(screen.getByTestId('status-bar').contains(button)).toBe(true);
-    // A phone's top bar has no room for it.
-    expect(button.parentElement).toHaveClass('hidden', 'sm:block');
+  it('opens the list from the More menu and with ?, and has no button for it in the status bar', async () => {
+    const { container } = render(<CallStage {...callProps} />);
+    expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
+    pressMore('Keyboard shortcuts');
+    const list = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(list).getByRole('heading', { name: 'For the host' })).toBeInTheDocument();
+    // Outside the status bar, which reads out whatever changes in it.
+    expect(list.closest('[aria-live]')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(within(list).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(moreKey()).toHaveFocus();
+
     press('?', { shiftKey: true });
-    expect(screen.getByText('Camera on or off')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    press('?', { shiftKey: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe('on a Present-only device', () => {
+    const present = { ...callProps, role: 'guest' as const, canRecord: false, companion: true };
+    const button = () => screen.queryByRole('button', { name: 'Keyboard shortcuts' });
+    afterEach(() => act(() => setSingleKeys(true)));
+
+    it('keeps the ? button last in the status bar, which opens the list and turns the single keys back on', async () => {
+      setSingleKeys(false);
+      const { container } = render(<CallStage {...present} />);
+      expect(screen.getByTestId('status-bar').lastElementChild!.lastElementChild!.contains(button())).toBe(true);
+      press('?', { shiftKey: true });
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      fireEvent.click(button()!);
+      const list = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      // The status bar reads out whatever changes in it, and the list is not news.
+      expect(within(list).getByText('Microphone on or off').closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
+      expect(await axe(container)).toHaveNoViolations();
+      fireEvent.click(within(list).getByRole('switch', { name: 'Single-key shortcuts' }));
+      fireEvent.click(within(list).getByRole('button', { name: 'Close' }));
+      press('?', { shiftKey: true });
+      expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    });
+
+    it('closes the list when a count begins', () => {
+      const { rerender } = render(<CallStage {...present} />);
+      fireEvent.click(button()!);
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+      rerender(<CallStage {...present} countdownEndsAt={Date.now() + 3000} />);
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['host', { role: 'host' as const }],
+    ['guest', { role: 'guest' as const, canRecord: false }],
+    ['producer', { role: 'producer' as const, canRecord: false }],
+    ['Present-only device', { role: 'guest' as const, canRecord: false, companion: true }],
+  ])('opens one list for one press of ? for a %s', (_, who) => {
+    render(<CallStage {...callProps} {...who} />);
+    press('?', { shiftKey: true });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it.each([
+    ['a count begins', { countdownEndsAt: Date.now() + 3000 }],
+    ['the room starts recording', { roomRecording: true }],
+    ['its own take starts', { phase: 'recording' as const }],
+  ])('closes the list when %s, and leaves it closed', (_, started) => {
+    const guest = { ...callProps, role: 'guest' as const, canRecord: false };
+    const { rerender } = render(<CallStage {...guest} />);
+    press('?', { shiftKey: true });
+    expect(document.querySelector('dialog[open]')).not.toBeNull();
+    rerender(<CallStage {...guest} {...started} />);
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    rerender(<CallStage {...guest} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe.each([
+    ['a guest', {}],
+    ['a Present-only device', { companion: true }],
+  ])('a list opened during the count, for %s', (_, who) => {
+    const guest = { ...callProps, role: 'guest' as const, canRecord: false, ...who };
+    const openInTheCount = () => {
+      const view = render(<CallStage {...guest} countdownEndsAt={Date.now() + 3000} />);
+      press('?', { shiftKey: true });
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+      return view;
+    };
+
+    it('closes when the take starts, and can be opened again during it', () => {
+      const { rerender } = openInTheCount();
+      rerender(<CallStage {...guest} roomRecording countdownEndsAt={null} />);
+      expect(document.querySelector('dialog[open]')).toBeNull();
+      press('?', { shiftKey: true });
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+    });
+
+    it('stays when the count ends without a take', () => {
+      const { rerender } = openInTheCount();
+      rerender(<CallStage {...guest} countdownEndsAt={null} />);
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+    });
   });
 
   it('still drops one marker for M, not two', () => {
@@ -681,7 +887,7 @@ describe('Shortcuts: the switch for the single keys', () => {
     expect(onToggleCam).not.toHaveBeenCalled();
     expect(onMark).not.toHaveBeenCalled();
     expect(screen.queryByTestId('chat-column')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show teleprompter' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close teleprompter' })).toBeNull();
     expect(note()).toBeNull();
 
     // Only the keys are off.
@@ -739,11 +945,12 @@ describe('Shortcuts: the switch for the single keys', () => {
   it('switched off, no button names a single key, and the two chords keep theirs', () => {
     off();
     const { rerender } = render(<CallStage {...callProps} />);
-    for (const name of ['Turn off microphone', 'Turn off camera', 'Chat', 'Show teleprompter']) {
+    for (const name of ['Mic, turn off microphone', 'Camera, turn off camera', 'Chat']) {
       const button = screen.getByRole('button', { name });
       expect(button).not.toHaveAttribute('aria-keyshortcuts');
       expect(button).toHaveAttribute('title', name);
     }
+    expect(within(moreRow('Keyboard shortcuts')).queryByText('?')).toBeNull();
     const record = screen.getByRole('button', { name: 'Start recording' });
     expect(record).toHaveAttribute('aria-keyshortcuts', 'Alt+R');
     expect(record).toHaveAttribute('title', 'Start recording (Alt+R)');
@@ -759,9 +966,9 @@ describe('Shortcuts: the switch for the single keys', () => {
 
     // Switched on, each button names its key again without being mounted again.
     on();
-    const mic = screen.getByRole('button', { name: 'Turn off microphone' });
+    const mic = screen.getByRole('button', { name: 'Mic, turn off microphone' });
     expect(mic).toHaveAttribute('aria-keyshortcuts', 'A');
-    expect(mic).toHaveAttribute('title', 'Turn off microphone (A)');
+    expect(mic).toHaveAttribute('title', 'Mic, turn off microphone (A)');
     expect(screen.getByRole('button', { name: 'Mark this moment (M) — 2 so far' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark with a note (N)' })).toBeInTheDocument();
   });
@@ -774,17 +981,17 @@ describe('Shortcuts: the switch for the single keys', () => {
     render(
       <>
         <Shortcuts role="host" recording={false} />
-        <ControlButton icon="mic" label="Turn off microphone" shortcut="A" onClick={onClick} />
+        <ControlButton icon="mic" label="Mic, turn off microphone" shortcut="A" onClick={onClick} />
       </>
     );
-    const button = screen.getByRole('button', { name: 'Turn off microphone' });
+    const button = screen.getByRole('button', { name: 'Mic, turn off microphone' });
     expect(button).not.toHaveAttribute('aria-keyshortcuts');
     press('a');
     expect(onClick).not.toHaveBeenCalled();
 
     on();
     expect(button).toHaveAttribute('aria-keyshortcuts', 'A');
-    expect(button).toHaveAttribute('title', 'Turn off microphone (A)');
+    expect(button).toHaveAttribute('title', 'Mic, turn off microphone (A)');
     press('a');
     expect(onClick).toHaveBeenCalledTimes(1);
   });

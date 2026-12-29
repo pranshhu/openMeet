@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { CallStage } from '@/components/CallStage';
 import { chooseTitle } from '@/lib/name-tag';
 import { baseProps, LOGO, logoImgs } from './helpers/call-stage';
+import { axe } from './helpers/axe';
 
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
@@ -166,13 +167,13 @@ describe('CallStage recording-capability labels', () => {
     expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeInTheDocument();
   });
 
-  it('stops presenting from the placeholder with a plain toggle, no source', () => {
+  it('stops presenting from the placeholder with a plain toggle, no source', async () => {
     const onToggleScreen = vi.fn();
-    render(<CallStage {...baseProps} screenSharing onToggleScreen={onToggleScreen} />);
-    const stops = screen.getAllByRole('button', { name: 'Stop presenting' });
-    expect(stops).toHaveLength(2); // the control bar's and the placeholder's
-    fireEvent.click(stops.find((b) => b.textContent === 'Stop presenting')!);
+    const { container } = render(<CallStage {...baseProps} screenSharing onToggleScreen={onToggleScreen} />);
+    expect(screen.getByRole('button', { name: 'Stop, stop sharing' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop presenting' }));
     expect(onToggleScreen).toHaveBeenCalledWith();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   // A phone showing its rear camera has to see what it is aiming at.

@@ -4,7 +4,7 @@ import { RoomView } from '@/components/RoomView';
 import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
-import { baseProps, remoteMsg } from './helpers/call-stage';
+import { baseProps, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
 import { notice } from './helpers/notices';
 
 /**
@@ -616,8 +616,7 @@ describe('recording', () => {
     });
     hook.setIncomingVideoOff = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Select camera' }));
-    const item = screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' });
+    const item = moreRow('Stop incoming video');
     expect(item).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(item);
     expect(hook.setIncomingVideoOff).toHaveBeenCalledWith(false);
@@ -1029,7 +1028,11 @@ describe('countdown', () => {
 
       state = { ...state, countdownEndsAt: Date.now() + 3000 };
       rerender(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('button', { name: 'Start recording' })).toBeDisabled();
+      const record = screen.getByRole('button', { name: 'Start recording' });
+      expect(record).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(record);
+      record.click();
+      expect(hook.recordWithCountdown).toHaveBeenCalledTimes(1);
     } finally {
       Reflect.deleteProperty(globalThis, 'MediaRecorder');
       Reflect.deleteProperty(globalThis, 'showDirectoryPicker');
@@ -1261,12 +1264,40 @@ describe('chat', () => {
     expect(hook.sendChat).toHaveBeenCalledWith('the number is 4411');
   });
 
+  it('keeps a message typed and not sent after everyone else left, with the person it is for', async () => {
+    const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' };
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' };
+    Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana, bob] });
+    hook.sendChat = vi.fn();
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-ana' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+
+    Object.assign(state, { phase: 'peer-left', remotePeers: [] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Everyone else left')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Message')).toBeNull();
+
+    Object.assign(state, { phase: 'in-call', remotePeers: [ana, bob] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(screen.getByLabelText('To')).toHaveValue('p-ana');
+    expect(hook.sendChat).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(vi.mocked(hook.sendChat as () => void).mock.calls).toEqual([['hello', 'p-ana']]);
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+
   it('keeps the media board it made after everyone else left, so showing it in the next take is not making it', () => {
     const board = fakeBoard();
     hook.openMediaBoard = vi.fn(() => board);
     Object.assign(state, inCall, { role: 'host', localStream: empty });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(hook.openMediaBoard).toHaveBeenCalledTimes(1);
 
     Object.assign(state, { phase: 'peer-left' });
@@ -1276,7 +1307,7 @@ describe('chat', () => {
     Object.assign(state, { phase: 'recording' });
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/Load intros, stingers or ad reads/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
 
     expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
     expect(hook.openMediaBoard).toHaveBeenCalledTimes(1);

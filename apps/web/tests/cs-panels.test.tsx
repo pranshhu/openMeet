@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, doneProps, bobPeer, patPeer, fromPat } from './helpers/call-stage';
+import { axe } from './helpers/axe';
+import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -33,6 +34,46 @@ describe('CallStage layout', () => {
     expect(stageColumn.contains(leaveButton)).toBe(true);
     expect(chatColumn.contains(leaveButton)).toBe(false);
     expect(stageColumn.contains(chatColumn)).toBe(false);
+  });
+});
+
+describe('CallStage: a message typed and not sent', () => {
+  it('is still there when chat is closed and opened again, until it is sent', async () => {
+    const onSendChat = vi.fn();
+    const { container } = render(<CallStage {...baseProps} onSendChat={onSendChat} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(onSendChat).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSendChat.mock.calls).toEqual([['hello']]);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+});
+
+describe('CallStage: the M key and a dialog', () => {
+  it('marks nothing while a dialog is open, and marks once it is closed', async () => {
+    const onMark = vi.fn();
+    const { container } = render(<CallStage {...baseProps} phase="recording" onMark={onMark} />);
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    try {
+      fireEvent.keyDown(document.body, { key: 'm' });
+      expect(onMark).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+    fireEvent.keyDown(document.body, { key: 'm' });
+    expect(onMark).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -71,10 +112,32 @@ describe('CallStage after a take', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
     expect(screen.queryByTestId('summary-column')).toBeNull();
     expect(screen.getByTestId('stage-main')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Show session summary' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Summary, show session summary' })).toHaveFocus());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+  });
+
+  it('hands focus back to the People key when its panel closes, also while someone waits to join', async () => {
+    const { container } = render(
+      <CallStage
+        {...baseProps}
+        remotePeers={[bobPeer]}
+        onMutePeer={vi.fn()}
+        roomAccess={{
+          locked: false,
+          waitingRoom: true,
+          passcode: false,
+          waiting: [{ peerId: 'w-1', displayName: 'Wren', role: 'guest' }],
+        }}
+      />
+    );
+    const people = screen.getByRole('button', { name: 'People, 1 waiting to join' });
+    expect(within(people).getByTestId('badge')).toHaveTextContent('1');
+    fireEvent.click(people);
+    fireEvent.click(screen.getByRole('button', { name: 'Close people' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'People, 1 waiting to join' })).toHaveFocus());
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('never shows chat and the summary side by side', () => {
@@ -83,12 +146,12 @@ describe('CallStage after a take', () => {
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-column')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
 
-  // Closing chat when the take ended threw away whatever was being typed.
+  // Someone may be typing when the take ends, and the summary would take the place of chat.
   it('leaves chat and its draft open when the take ends, with the summary a click away', () => {
     const { rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
     fireEvent.click(screen.getByLabelText('Chat'));
@@ -96,7 +159,7 @@ describe('CallStage after a take', () => {
     rerender(<CallStage {...doneProps} />);
     expect(screen.getByLabelText('Message')).toHaveValue('one more thing');
     expect(screen.queryByTestId('summary-column')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show session summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
@@ -112,7 +175,7 @@ describe('CallStage media board', () => {
   // Only the take running when the board is first opened misses the pads.
   it('says the pads miss this take only when the board is first opened mid-take', () => {
     const { rerender } = render(<CallStage {...baseProps} phase="recording" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.getByText(/This take keeps your mic only/)).toBeInTheDocument();
 
     rerender(<CallStage {...baseProps} phase="finalizing" />);
@@ -121,7 +184,7 @@ describe('CallStage media board', () => {
 
   it('says nothing about it when opened between takes', () => {
     render(<CallStage {...baseProps} phase="in-call" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+    pressMore('Sounds');
     expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });
@@ -259,6 +322,25 @@ describe('CallStage: a chat message for one person', () => {
     expect(to().value).toBe('p-pat');
     say('for Pat only');
     expect(onSendChat).not.toHaveBeenCalled();
+  });
+
+  it('holds back a message typed for a person who left while chat was closed', async () => {
+    const onSendChat = vi.fn();
+    const props = { ...baseProps, onSendChat };
+    const { container, rerender } = render(<CallStage {...props} remotePeers={[bob, pat, nameless]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(to(), { target: { value: 'p-pat' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Pat only' } });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    rerender(<CallStage {...props} remotePeers={[bob, nameless]} />);
+
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByLabelText('Message')).toHaveValue('for Pat only');
+    expect(to().selectedOptions[0]?.textContent).toBe('Not available');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSendChat).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('addresses the sender of an unread private message when a message for everyone arrived after it', () => {

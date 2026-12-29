@@ -65,19 +65,21 @@ afterEach(() => {
 });
 
 const openPresentMenu = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Choose what to present' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Share options' }));
   return screen.getByRole('menu', { name: 'Present options' });
 };
 
 describe('CallStage: slides', () => {
-  it('offers Slides (PDF or pictures) in the Present menu and hands the chosen files over as a list', () => {
+  it('offers Present slides (PDF or pictures) in the Share menu and hands the chosen files over as a list', () => {
     const onToggleScreen = vi.fn();
     render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
     const menu = openPresentMenu();
-    const item = within(menu).getByText('Slides (PDF or pictures)').closest('label') as HTMLLabelElement;
-    expect(item).toHaveAttribute('role', 'menuitem');
-    expect(item.className).toContain('min-h-11');
-    const input = item.querySelector('input') as HTMLInputElement;
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!;
+    // Inside the press, or the browser opens no file window.
+    const opened = vi.spyOn(input, 'click');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Present slides (PDF or pictures)' }));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(onToggleScreen).not.toHaveBeenCalled();
     expect(input.accept).toBe('image/*,application/pdf,.pdf');
     expect(input.multiple).toBe(true);
 
@@ -90,20 +92,19 @@ describe('CallStage: slides', () => {
     expect(screen.queryByRole('menu', { name: 'Present options' })).toBeNull();
   });
 
-  it('gives every item of the Present menu a 44 px minimum height', () => {
+  it('gives every item of the Share menu a 44 px minimum height on a phone', () => {
     render(<CallStage {...props} screenShareSupported={false} onToggleScreen={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Present a photo, video or your rear camera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
     const items = within(screen.getByRole('menu', { name: 'Present options' })).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent)).toEqual(['A photo or video', 'Slides (PDF or pictures)', 'Rear camera']);
+    expect(items.map((item) => item.textContent)).toEqual(['Present slides (PDF or pictures)', 'A photo or video', 'Rear camera']);
     expect(items.filter((item) => !item.className.split(' ').includes('min-h-11'))).toEqual([]);
   });
 
   it('does nothing when no file was chosen', () => {
     const onToggleScreen = vi.fn();
     render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
-    const menu = openPresentMenu();
-    const input = within(menu).getByText('Slides (PDF or pictures)').closest('label')!.querySelector('input')!;
-    fireEvent.change(input, { target: { files: [] } });
+    openPresentMenu();
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!, { target: { files: [] } });
     expect(onToggleScreen).not.toHaveBeenCalled();
     expect(screen.getByRole('menu', { name: 'Present options' })).toBeInTheDocument();
   });
@@ -112,8 +113,11 @@ describe('CallStage: slides', () => {
     const onToggleScreen = vi.fn();
     render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
     const menu = openPresentMenu();
-    const input = within(menu).getByText('A photo or video').closest('label')!.querySelector('input')!;
-    expect(input.multiple).toBe(false);
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]:not([multiple])')!;
+    const opened = vi.spyOn(input, 'click');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'A photo or video' }));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(input.accept).toBe('image/*,video/*');
     const photo = new File(['p'], 'p.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [photo] } });
     expect(onToggleScreen).toHaveBeenCalledWith(photo);
@@ -149,9 +153,8 @@ describe('CallStage: slides', () => {
       .mockResolvedValueOnce(null);
     const { container } = render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
     const choose = () => {
-      const menu = openPresentMenu();
-      const input = within(menu).getByText('Slides (PDF or pictures)').closest('label')!.querySelector('input')!;
-      fireEvent.change(input, { target: { files: [new File(['x'], 'deck.pdf', { type: 'application/pdf' })] } });
+      openPresentMenu();
+      fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!, { target: { files: [new File(['x'], 'deck.pdf', { type: 'application/pdf' })] } });
     };
 
     choose();

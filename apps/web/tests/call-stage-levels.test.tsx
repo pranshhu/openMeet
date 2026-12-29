@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { FakeAudioContext } from './fake-audio-context';
+import { axe } from './helpers/axe';
+import { moreKey, moreRow, pressMore } from './helpers/call-stage';
 
 // EventTargets, because a tile listens on the stream it is given.
 const bob = Object.assign(new EventTarget(), { id: 'stream-bob' }) as unknown as MediaStream;
@@ -65,7 +67,7 @@ describe('CallStage: levels', () => {
     const { container } = render(<CallStage {...props} />);
     for (const v of container.querySelectorAll('video')) expect(v.volume).toBe(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     const panel = screen.getByRole('region', { name: 'Levels' });
     expect(within(panel).getAllByRole('slider').map((s) => s.getAttribute('aria-label'))).toEqual([
       'Volume for Bob',
@@ -85,42 +87,45 @@ describe('CallStage: levels', () => {
   // floating tile and the camera column) and both elements play.
   it('reaches both tiles of a person while a screen is presented, and leaves the screen’s own sound alone', () => {
     const { container } = render(<CallStage {...props} remoteScreenStream={shared} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
     expect(volumesOf(container, bob)).toEqual([0.3, 0.3]);
     expect(volumesOf(container, shared)).toEqual([1]);
   });
 
-  it('keeps a level while the panel is hidden, and says so on the button', () => {
+  it('keeps a level while the panel is hidden, and says so on the More key and on the row', () => {
     const { container } = render(<CallStage {...props} />);
-    const closed = screen.getByRole('button', { name: 'Levels' });
-    expect(within(closed).queryByTestId('badge')).toBeNull();
-    fireEvent.click(closed);
+    expect(moreKey()).toHaveAccessibleName('More');
+    expect(within(moreKey()).queryByTestId('badge')).toBeNull();
+    pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide levels' }));
+    pressMore('Volume');
     expect(screen.queryByRole('region', { name: 'Levels' })).toBeNull();
     expect(volumesOf(container, bob)).toEqual([0.3]);
 
-    const marked = screen.getByRole('button', { name: 'Levels (someone is turned down)' });
-    expect(within(marked).getByTestId('badge')).toBeInTheDocument();
-    fireEvent.click(marked);
+    const marked = screen.getByRole('button', { name: 'More, someone is turned down' });
+    // A dot: a count would read as something that waits.
+    expect(within(marked).getByTestId('badge')).toBeEmptyDOMElement();
+    expect(moreRow('Volume')).toHaveAccessibleDescription('Someone is turned down');
+    pressMore('Volume');
     expect((screen.getByRole('slider', { name: 'Volume for Bob' }) as HTMLInputElement).value).toBe('30');
   });
 
-  it('draws an icon on the button, and lights it while the panel is open', () => {
-    render(<CallStage {...props} />);
-    const button = screen.getByRole('button', { name: 'Levels' });
-    expect(button.querySelector('svg path')).not.toBeNull();
-    fireEvent.click(button);
-    expect(screen.getByRole('button', { name: 'Hide levels' }).className).toMatch(/bg-white text-\[#202124\]/);
+  it('draws an icon on the row, and ticks it while the panel is open', async () => {
+    const { container } = render(<CallStage {...props} />);
+    expect(moreRow('Volume').querySelector('svg path')).not.toBeNull();
+    expect(moreRow('Volume')).toHaveAttribute('aria-checked', 'false');
+    pressMore('Volume');
+    expect(moreRow('Volume')).toHaveAttribute('aria-checked', 'true');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   // The strip sits in the flow between the stage and the control bar, so it
   // covers no face and no other panel.
   it('opens a strip in the flow between the stage and the control bar', () => {
     render(<CallStage {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     const panel = screen.getByRole('region', { name: 'Levels' });
     const main = screen.getByTestId('stage-main');
     expect(main.contains(panel)).toBe(false);
@@ -131,11 +136,11 @@ describe('CallStage: levels', () => {
 
   it('is offered to a producer, and not to a present-only device, which plays nobody', () => {
     render(<CallStage {...props} role="producer" />);
-    expect(screen.getByRole('button', { name: 'Levels' })).toBeInTheDocument();
+    expect(moreRow('Volume')).toBeInTheDocument();
     cleanup();
 
     render(<CallStage {...props} companion />);
-    expect(screen.queryByRole('button', { name: 'Levels' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
   });
 
   it('meters the people it lists from their own streams', () => {
@@ -143,7 +148,7 @@ describe('CallStage: levels', () => {
     vi.stubGlobal('AudioContext', FakeAudioContext);
     try {
       render(<CallStage {...props} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+      pressMore('Volume');
       expect(FakeAudioContext.made[0]!.sources.map((s) => s.stream)).toEqual([bob, carol]);
       expect(screen.getByRole('meter', { name: 'Level for Bob' })).toBeInTheDocument();
     } finally {
@@ -155,7 +160,7 @@ describe('CallStage: levels', () => {
   // A new layout draws new tiles: a level set before it has to reach them.
   it('gives a level set earlier to the tiles a new layout draws', () => {
     const { container, rerender } = render(<CallStage {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
     rerender(<CallStage {...props} remoteScreenStream={shared} />);
     expect(volumesOf(container, bob)).toEqual([0.3, 0.3]);
@@ -164,7 +169,7 @@ describe('CallStage: levels', () => {
 
   it('silences a person at 0 and leaves the fader there', () => {
     const { container } = render(<CallStage {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '0' } });
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Carol' }), { target: { value: '0' } });
     expect(volumesOf(container, bob)).toEqual([0]);
@@ -174,17 +179,17 @@ describe('CallStage: levels', () => {
 
   it('drops the dot once the fader is back at full, and for a person who has left', () => {
     const { rerender } = render(<CallStage {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '100' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Hide levels' }));
-    expect(within(screen.getByRole('button', { name: 'Levels' })).queryByTestId('badge')).toBeNull();
+    pressMore('Volume');
+    expect(within(screen.getByRole('button', { name: 'More' })).queryByTestId('badge')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Levels' }));
+    pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Carol' }), { target: { value: '30' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Hide levels' }));
-    expect(screen.getByRole('button', { name: 'Levels (someone is turned down)' })).toBeInTheDocument();
+    pressMore('Volume');
+    expect(screen.getByRole('button', { name: 'More, someone is turned down' })).toBeInTheDocument();
     rerender(<CallStage {...props} remotePeers={props.remotePeers.filter((p) => p.peerId !== 'p-carol')} />);
-    expect(within(screen.getByRole('button', { name: 'Levels' })).queryByTestId('badge')).toBeNull();
+    expect(within(screen.getByRole('button', { name: 'More' })).queryByTestId('badge')).toBeNull();
   });
 });

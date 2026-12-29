@@ -184,11 +184,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - A presented video is sent to the call as video, at its own frame rate, instead
   of at the few frames a second a shared screen gets. A presented photo and a
   shared screen are unchanged.
-- The lobby asks whether you are on headphones or speakers. On speakers you can
-  turn echo cancellation on for your own microphone; your recording is then
-  processed audio, not raw. The answer is remembered in that browser.
-- The host sees on each person's name tag whether they said headphones or
-  speakers in the lobby, and whether their echo cancellation is on.
+- The lobby has a box, **I’m on speakers (reduce echo)**. Ticking it turns echo
+  cancellation on for your own microphone; your recording is then processed
+  audio, not raw. The answer is remembered in that browser.
+- The host sees on a person's name tag that they ticked the speakers box in the
+  lobby, and whether their echo cancellation is on.
 - The session summary and `sync.json` say which files were recorded with echo
   cancellation on, and a microphone switched during the call keeps that choice.
 - **Test your mic** in the lobby's readiness panel: five seconds of your own
@@ -426,7 +426,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   a guest whose backup is in memory only is told to download it, not to rejoin.
 - The lobby lets go of a camera or microphone that arrives after Join, Present
   only or leaving the page, and of one opened twice in development. After
-  Microphone only, answering "Headphones or speakers?" does not bring back the
+  Microphone only, ticking **I’m on speakers (reduce echo)** does not bring back the
   camera error from the first try, and Try again asks for the microphone alone.
   Join is off while any capture change is being opened, and a press of Join
   that came before the change waits: press it again once the preview is back.

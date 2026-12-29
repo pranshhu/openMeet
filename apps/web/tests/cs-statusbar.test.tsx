@@ -230,7 +230,7 @@ describe('CallStage after a take', () => {
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
     expect(notice('alert')).toHaveTextContent(/disk full/);
     const leave = screen.getByRole('button', { name: 'Leave call' });
-    expect(leave).toBeEnabled();
+    expect(leave).not.toHaveAttribute('aria-disabled');
     fireEvent.click(leave);
     expect(onLeave).toHaveBeenCalledTimes(1);
   });

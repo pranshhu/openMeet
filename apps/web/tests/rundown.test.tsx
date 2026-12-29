@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_RUNDOWN_LENGTH, loadRundown, parseRundown, saveRundown } from '@/lib/rundown';
+import { axe } from './helpers/axe';
+import { moreRow, openMore, pressMore } from './helpers/call-stage';
 
 const onMark = vi.fn();
 
@@ -48,8 +50,11 @@ const props = {
 };
 
 const KEY = 'om_rundown_abc-defg-hij';
-const showButton = () => screen.getByRole('button', { name: 'Show rundown' });
-const hideButton = () => screen.getByRole('button', { name: 'Hide rundown' });
+const toggleStrip = () => pressMore('Rundown');
+const noRow = () => {
+  openMore();
+  expect(screen.queryByRole('menuitemcheckbox', { name: 'Rundown' })).toBeNull();
+};
 const strip = () => screen.getByRole('region', { name: 'Rundown' });
 const editor = () => screen.queryByLabelText('Rundown segments');
 const running = () => within(strip()).getByRole('status');
@@ -71,36 +76,36 @@ describe('parseRundown', () => {
 });
 
 describe('CallStage: the rundown', () => {
-  it('is offered to a host who can record, and to nobody else', () => {
-    const { rerender } = render(<CallStage {...props} />);
-    fireEvent.click(showButton());
-    // Lit while the strip is shown, like the buttons beside it.
-    expect(hideButton()).toHaveClass('bg-white');
+  it('is offered to a host who can record, and to nobody else', async () => {
+    const { container, rerender } = render(<CallStage {...props} />);
+    toggleStrip();
+    expect(moreRow('Rundown')).toHaveAttribute('aria-checked', 'true');
     expect(strip()).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
 
     rerender(<CallStage {...props} role="guest" />);
-    expect(screen.queryByRole('button', { name: /rundown/i })).toBeNull();
+    noRow();
     expect(screen.queryByRole('region', { name: 'Rundown' })).toBeNull();
     rerender(<CallStage {...props} canRecord={false} />);
-    expect(screen.queryByRole('button', { name: /rundown/i })).toBeNull();
+    noRow();
     expect(screen.queryByRole('region', { name: 'Rundown' })).toBeNull();
   });
 
   it('keeps the rundown for the room in this browser', () => {
     const first = render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(editor()).toHaveAttribute('maxlength', String(MAX_RUNDOWN_LENGTH));
     fireEvent.change(editor()!, { target: { value: 'Intro\nInterview' } });
     expect(localStorage.getItem(KEY)).toBe('Intro\nInterview');
     first.unmount();
 
     const again = render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(editor()).toHaveValue('Intro\nInterview');
     again.unmount();
 
     render(<CallStage {...props} slug="other-room-xyz" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(editor()).toHaveValue('');
     fireEvent.change(editor()!, { target: { value: 'Cold open' } });
     expect(localStorage.getItem('om_rundown_other-room-xyz')).toBe('Cold open');
@@ -132,7 +137,7 @@ describe('CallStage: the rundown', () => {
   it('marks nothing until a segment is started, then steps through them, marking each', () => {
     localStorage.setItem(KEY, 'Intro\nInterview\nQuestions');
     const { rerender } = render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     rerender(<CallStage {...props} phase="recording" />);
 
     // The take is running and the rundown is shown: still nothing of its own.
@@ -164,13 +169,13 @@ describe('CallStage: the rundown', () => {
   it('keeps its place while hidden, and forgets it when the take ends', () => {
     localStorage.setItem(KEY, 'Intro\nInterview\nQuestions');
     const { rerender } = render(<CallStage {...props} phase="recording" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.click(within(strip()).getByRole('button'));
     fireEvent.click(within(strip()).getByRole('button'));
 
-    fireEvent.click(hideButton());
+    toggleStrip();
     expect(screen.queryByRole('region', { name: 'Rundown' })).toBeNull();
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(running()).toHaveTextContent('2 of 3 Interview');
 
     // The take ends and the editor is back; the next take starts from the top.
@@ -183,7 +188,7 @@ describe('CallStage: the rundown', () => {
 
   it('says so during a take when the room has no rundown', () => {
     render(<CallStage {...props} phase="recording" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(
       within(strip()).getByText('No rundown for this room. Write one before the next take.')
     ).toBeInTheDocument();
@@ -215,7 +220,7 @@ describe('CallStage: the rundown’s timers', () => {
 
   it('says how many segments it read and how long they are planned to run', () => {
     render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     const count = () => within(strip()).queryByText(/^\d+ segments?\b/);
     expect(within(strip()).getByText(/end a line with its planned length, like 2:00/)).toBeInTheDocument();
     expect(count()).toBeNull();
@@ -231,7 +236,7 @@ describe('CallStage: the rundown’s timers', () => {
     try {
       localStorage.setItem(KEY, 'Intro 0:30\nInterview');
       render(<CallStage {...props} phase="recording" />);
-      fireEvent.click(showButton());
+      toggleStrip();
       // Nothing is timed before a segment starts.
       expect(within(strip()).queryByRole('timer')).toBeNull();
       fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
@@ -266,13 +271,13 @@ describe('CallStage: the rundown’s timers', () => {
     try {
       localStorage.setItem(KEY, 'Intro 0:30\nInterview');
       render(<CallStage {...props} phase="recording" />);
-      fireEvent.click(showButton());
+      toggleStrip();
       fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
-      fireEvent.click(hideButton());
+      toggleStrip();
       act(() => {
         vi.advanceTimersByTime(20_000);
       });
-      fireEvent.click(showButton());
+      toggleStrip();
       expect(clock()).toHaveTextContent(/^0:20 \/ 0:30$/);
     } finally {
       vi.useRealTimers();
@@ -284,14 +289,14 @@ describe('CallStage: the rundown’s timers', () => {
     try {
       localStorage.setItem(KEY, 'Intro 0:30\nInterview');
       render(<CallStage {...props} phase="recording" />);
-      fireEvent.click(showButton());
+      toggleStrip();
       fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
       // Shown again part of the way through a second: the clock reads that moment.
-      fireEvent.click(hideButton());
+      toggleStrip();
       act(() => {
         vi.advanceTimersByTime(30_400);
       });
-      fireEvent.click(showButton());
+      toggleStrip();
       expect(clock()).toHaveTextContent(/^0:30 \/ 0:30$/);
       act(() => {
         vi.advanceTimersByTime(1_000);
@@ -305,7 +310,7 @@ describe('CallStage: the rundown’s timers', () => {
   it('shows a length of an hour or more with hours, in the count and in the clock', () => {
     localStorage.setItem(KEY, 'Long one 90:00');
     const { rerender } = render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(within(strip()).getByText(/^1 segment, 1:30:00 planned$/)).toBeInTheDocument();
 
     rerender(<CallStage {...props} phase="recording" />);
@@ -315,7 +320,7 @@ describe('CallStage: the rundown’s timers', () => {
 
   it('shows the placeholder example the way the editor reads it', () => {
     render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     const example = parseRundown(editor()!.getAttribute('placeholder') ?? '');
     expect(example.map((s) => s.plannedMs)).toEqual([120_000, 1_200_000, null]);
   });
@@ -325,7 +330,7 @@ describe('CallStage: the rundown’s timers', () => {
     try {
       localStorage.setItem(KEY, 'Intro 0:30\nInterview');
       render(<CallStage {...props} phase="recording" />);
-      fireEvent.click(showButton());
+      toggleStrip();
       fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
       act(() => {
         vi.advanceTimersByTime(35_000);
@@ -339,7 +344,7 @@ describe('CallStage: the rundown’s timers', () => {
   it('is a timer that screen readers are not interrupted by every second', () => {
     localStorage.setItem(KEY, 'Intro 0:30');
     render(<CallStage {...props} phase="recording" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
     expect(clock()).toHaveAttribute('aria-live', 'off');
   });
@@ -349,10 +354,13 @@ describe('CallStage: the rundown’s timers', () => {
     try {
       localStorage.setItem(KEY, 'Intro 0:30');
       render(<CallStage {...props} phase="recording" />);
-      fireEvent.click(showButton());
+      toggleStrip();
       fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
+      // jsdom's own timers for each focus move are spent first.
+      act(() => void vi.advanceTimersByTime(0));
       const shown = vi.getTimerCount();
-      fireEvent.click(hideButton());
+      toggleStrip();
+      act(() => void vi.advanceTimersByTime(0));
       expect(vi.getTimerCount()).toBe(shown - 1);
     } finally {
       vi.useRealTimers();
@@ -362,7 +370,7 @@ describe('CallStage: the rundown’s timers', () => {
   it('does not shrink, so the clock stays whole when the name beside it is cut', () => {
     localStorage.setItem(KEY, 'Intro 0:30');
     render(<CallStage {...props} phase="recording" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.click(within(strip()).getByRole('button', { name: 'Start: Intro' }));
     expect(clock()).toHaveClass('shrink-0');
   });
@@ -377,7 +385,7 @@ describe('CallStage: the rundown, starting any segment next', () => {
   it('starts the segment chosen in the list, and choosing one marks nothing', () => {
     localStorage.setItem(KEY, 'Intro\nInterview\nQuestions');
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(Array.from(picker().options).map((o) => o.textContent)).toEqual([
       '1. Intro',
       '2. Interview',
@@ -415,7 +423,7 @@ describe('CallStage: the rundown, starting any segment next', () => {
   it('forgets a choice when the take ends', () => {
     localStorage.setItem(KEY, 'Intro\nInterview\nQuestions');
     const { rerender } = render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.change(picker(), { target: { value: '2' } });
     rerender(<CallStage {...props} phase="finalizing" />);
     rerender(taking);
@@ -427,7 +435,7 @@ describe('CallStage: the rundown, starting any segment next', () => {
     const long = 'A very long segment name that goes on and on past thirty characters';
     localStorage.setItem(KEY, `Intro\n${long}`);
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(picker().options[1]!.textContent).toBe(`2. ${long.slice(0, 29)}…`);
     fireEvent.change(picker(), { target: { value: '1' } });
     fireEvent.click(within(strip()).getByRole('button'));
@@ -437,7 +445,7 @@ describe('CallStage: the rundown, starting any segment next', () => {
   it('cuts a name only when it is longer than thirty characters', () => {
     localStorage.setItem(KEY, `${'a'.repeat(30)}\n${'b'.repeat(31)}`);
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(picker().options[0]!.textContent).toBe(`1. ${'a'.repeat(30)}`);
     expect(picker().options[1]!.textContent).toBe(`2. ${'b'.repeat(29)}…`);
   });
@@ -445,14 +453,14 @@ describe('CallStage: the rundown, starting any segment next', () => {
   it('gives the list a tooltip with the same words as its name', () => {
     localStorage.setItem(KEY, 'Intro');
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(picker()).toHaveAttribute('title', 'Segment to start next');
   });
 
   it('lists the end of the rundown as a row that cannot be chosen', () => {
     localStorage.setItem(KEY, 'Intro');
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.click(within(strip()).getByRole('button'));
     expect(within(picker()).getByRole('option', { name: 'End of the rundown' })).toBeDisabled();
   });
@@ -460,21 +468,21 @@ describe('CallStage: the rundown, starting any segment next', () => {
   it('is as tall as a phone button and takes the row the button leaves', () => {
     localStorage.setItem(KEY, 'Intro');
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(picker()).toHaveClass('h-11', 'min-w-0', 'flex-1');
   });
 
   it('sits in the row the button is in, so the running view keeps its height', () => {
     localStorage.setItem(KEY, 'Intro');
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(picker().parentElement).toBe(within(strip()).getByRole('button').parentElement);
   });
 
   it('comes before the button in the tab order', () => {
     localStorage.setItem(KEY, 'Intro');
     render(taking);
-    fireEvent.click(showButton());
+    toggleStrip();
     const button = within(strip()).getByRole('button');
     expect(picker().compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -496,13 +504,27 @@ describe('parseRundown: where a length is read', () => {
 describe('CallStage: the rundown, who has it and when it is an editor', () => {
   it('is offered to a host who joined to present only', () => {
     render(<CallStage {...props} companion />);
-    fireEvent.click(showButton());
+    const key = screen.getByRole('button', { name: 'Show rundown' });
+    fireEvent.click(key);
     expect(strip()).toBeInTheDocument();
+    expect(key).toHaveAccessibleName('Hide rundown');
+    expect(key).toHaveClass('bg-hover');
+    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
+    fireEvent.click(key);
+    expect(screen.getByRole('button', { name: 'Show rundown' })).toBeInTheDocument();
+  });
+
+  it('has no key of its own beside More, and neither key for a guest who joined to present only', () => {
+    const { rerender } = render(<CallStage {...props} />);
+    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /rundown/i })).toBeNull();
+    rerender(<CallStage {...props} role="guest" canRecord={false} companion />);
+    expect(screen.queryByRole('button', { name: /^More|rundown/i })).toBeNull();
   });
 
   it('describes the editor by its hint, which says that starting a segment adds a chapter marker', () => {
     render(<CallStage {...props} />);
-    fireEvent.click(showButton());
+    toggleStrip();
     expect(editor()).toHaveAccessibleDescription(
       'One segment per line; end a line with its planned length, like 2:00. During a take, each segment you start adds a chapter marker.'
     );
@@ -511,7 +533,7 @@ describe('CallStage: the rundown, who has it and when it is an editor', () => {
   it('is an editor again once the take is saved, and starts nothing there', () => {
     localStorage.setItem(KEY, 'Intro\nInterview');
     const { rerender } = render(<CallStage {...props} phase="recording" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.click(within(strip()).getByRole('button'));
     rerender(<CallStage {...props} phase="done" />);
     expect(editor()).toHaveValue('Intro\nInterview');
@@ -523,7 +545,7 @@ describe('CallStage: the rundown, who has it and when it is an editor', () => {
     const long = 'A very long segment name that goes on and on past thirty characters';
     localStorage.setItem(KEY, long);
     render(<CallStage {...props} phase="recording" />);
-    fireEvent.click(showButton());
+    toggleStrip();
     fireEvent.click(within(strip()).getByRole('button'));
     expect(running()).toHaveTextContent(`1 of 1 ${long}`);
   });

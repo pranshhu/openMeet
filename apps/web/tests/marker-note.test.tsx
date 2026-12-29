@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { axe } from './helpers/axe';
+import { pressMore } from './helpers/call-stage';
 
 const onMark = vi.fn();
 
@@ -91,6 +92,34 @@ describe('CallStage: a marker with a typed note', () => {
     expect(onMark).not.toHaveBeenCalled();
   });
 
+  it('stays open on Escape while a composition is open, and closes on a plain Escape', async () => {
+    const { container } = render(<CallStage {...props} />);
+    fireEvent.click(noteButton());
+    fireEvent.keyDown(field()!, { key: 'Escape', isComposing: true });
+    expect(field()).not.toBeNull();
+    // Safari's key that ends a composition.
+    fireEvent.keyDown(field()!, { key: 'Escape', isComposing: false, keyCode: 229 });
+    expect(field()).not.toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.keyDown(field()!, { key: 'Escape' });
+    expect(field()).toBeNull();
+  });
+
+  it('opens on N only once no dialog is open', async () => {
+    const { container } = render(<CallStage {...props} />);
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    try {
+      fireEvent.keyDown(document.body, { key: 'n' });
+      expect(field()).toBeNull();
+    } finally {
+      dialog.remove();
+    }
+    fireEvent.keyDown(document.body, { key: 'n' });
+    expect(field()).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('opens on N without typing the letter, and not with a modifier or while typing in chat', () => {
     render(<CallStage {...props} />);
     // false: the key was cancelled, so it is not typed into the field it opens.
@@ -148,12 +177,12 @@ describe('CallStage: a marker with a typed note', () => {
 
   it('lights the note button while the field is open, and a second press closes the field', () => {
     render(<CallStage {...props} />);
-    expect(noteButton()).toHaveClass('bg-[#3c4043]');
+    expect(noteButton()).toHaveClass('bg-control');
     fireEvent.click(noteButton());
-    expect(noteButton()).toHaveClass('bg-white');
+    expect(noteButton()).toHaveClass('bg-hover');
     fireEvent.click(noteButton());
     expect(field()).toBeNull();
-    expect(noteButton()).toHaveClass('bg-[#3c4043]');
+    expect(noteButton()).toHaveClass('bg-control');
   });
 
   it('gives the field and its close button the copy the design sets', () => {
@@ -202,7 +231,7 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
   it('ignores N and M typed into the teleprompter script or into editable text', () => {
     render(<CallStage {...props} />);
     // With no script saved for this room the teleprompter opens in its editor.
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     const script = screen.getByLabelText('Teleprompter script');
     expect(script.tagName).toBe('TEXTAREA');
     const editable = document.body.appendChild(document.createElement('div'));
@@ -245,7 +274,7 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
 
   it('sits at the bottom of the stage on a computer while the teleprompter is open', () => {
     render(<CallStage {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     fireEvent.click(noteButton());
     const band = field()!.closest('form')!.parentElement!;
     expect(band).toHaveClass('top-3', 'sm:top-auto', 'sm:bottom-3');

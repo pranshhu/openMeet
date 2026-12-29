@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
+import { axe } from './helpers/axe';
+import { pressMore } from './helpers/call-stage';
 
 const props = {
   role: 'host' as const,
@@ -51,7 +53,7 @@ const MIC_ONLY = 'This take keeps your mic only — pads are recorded from the n
 const MIC_OFF =
   'Your microphone is off, so this take is not recording the pads you play. Turn it on to record them.';
 
-const openBoard = () => fireEvent.click(screen.getByRole('button', { name: 'Media board' }));
+const openBoard = () => pressMore('Sounds');
 
 describe('CallStage: a media board first opened during a take', () => {
   it('says nothing about the take while that take records the pads', () => {
@@ -63,15 +65,16 @@ describe('CallStage: a media board first opened during a take', () => {
     expect(screen.queryByText(MIC_OFF)).toBeNull();
   });
 
-  it('says the pads are not being recorded while the microphone is off', () => {
-    render(<CallStage {...props} onOpenMediaBoard={recordedBoard} />);
+  it('says the pads are not being recorded while the microphone is off', async () => {
+    const { container } = render(<CallStage {...props} onOpenMediaBoard={recordedBoard} />);
     openBoard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic, turn off microphone' }));
     expect(screen.getByText(MIC_OFF)).toHaveAttribute('role', 'status');
     expect(screen.queryByText(MIC_ONLY)).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Muted, turn on microphone' }));
     expect(screen.queryByText(MIC_OFF)).toBeNull();
   });
 
@@ -80,7 +83,7 @@ describe('CallStage: a media board first opened during a take', () => {
     openBoard();
 
     expect(screen.getByText(MIC_ONLY)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic, turn off microphone' }));
     expect(screen.getByText(MIC_ONLY)).toBeInTheDocument();
     expect(screen.queryByText(MIC_OFF)).toBeNull();
   });
@@ -89,7 +92,7 @@ describe('CallStage: a media board first opened during a take', () => {
     render(<CallStage {...props} phase="in-call" onOpenMediaBoard={recordedBoard} />);
     openBoard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic, turn off microphone' }));
     expect(screen.queryByText(MIC_OFF)).toBeNull();
     expect(screen.queryByText(MIC_ONLY)).toBeNull();
   });
@@ -108,7 +111,7 @@ describe('CallStage: a media board first opened during a take', () => {
     render(<CallStage {...props} board={recordedBoard()} onBoard={vi.fn()} />);
     openBoard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic, turn off microphone' }));
     expect(screen.queryByText(MIC_OFF)).toBeNull();
     expect(screen.queryByText(MIC_ONLY)).toBeNull();
   });
