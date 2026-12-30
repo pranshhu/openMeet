@@ -14,8 +14,8 @@ const ROOM = 'abc-defg-hij';
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 /** The latest recording channels the guest opened, by their base label. */
 const channels = {} as Record<'camera' | 'screen', any>;
-/** While it is a list, the host's word on a screen is kept back here: calling one gives it. */
-let words: (() => void)[] | null = null;
+/** While it is a list, screens are confirmed only by calling its entries. */
+let heldConfirmations: (() => void)[] | null = null;
 /** A channel to a host that confirms what reached it, as the finish message does: nothing does while `bufferedAmount` is up. */
 const channel = (kind: 'camera' | 'screen') => {
   const ch = Object.assign(fakeChannel(kind), { addEventListener: vi.fn() });
@@ -32,7 +32,7 @@ const channel = (kind: 'camera' | 'screen') => {
     }
     if (message.type !== 'recording-finalized' || ch.bufferedAmount > 0) return;
     const word = () => ch.deliver(JSON.stringify({ type: 'ack', recordingId: 'take', uptoIdx, uptoOffset: 0 }));
-    if (kind === 'screen' && words) words.push(word);
+    if (kind === 'screen' && heldConfirmations) heldConfirmations.push(word);
     else queueMicrotask(word);
   };
   return (channels[kind] = ch);
@@ -109,8 +109,7 @@ class FakeMediaRecorder {
   }
 }
 
-/** Every track of the guest's own. */
-let tracks: any[] = [];
+let guestTracks: any[] = [];
 const track = (id: string, kind: string) => {
   const made = Object.assign(new EventTarget(), {
     id,
@@ -120,7 +119,7 @@ const track = (id: string, kind: string) => {
     stop: vi.fn(),
     getSettings: () => ({ width: 1280, height: 720, frameRate: 30 }),
   }) as any;
-  tracks.push(made);
+  guestTracks.push(made);
   return made;
 };
 const stream = (...tracks: any[]) =>
@@ -189,8 +188,8 @@ const stopPresenting = async (room: Room) => {
 
 beforeEach(() => {
   signalHandlers = {};
-  words = null;
-  tracks = [];
+  heldConfirmations = null;
+  guestTracks = [];
   pieceBytes = { camera: 8, screen: 8 };
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
   const storage = new FakeDirectoryHandle();
@@ -293,11 +292,11 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
   it('does not keep the guest live after Leave when the host never confirms it', async () => {
     const room = await presentingGuest(kind);
     await settled();
-    words = [];
+    heldConfirmations = [];
     const at = Date.now();
     await act(() => room.current.leave());
     expect(Date.now() - at).toBeLessThan(1000);
-    expect(tracks.map((t) => t.stop.mock.calls.length > 0)).toEqual(kind === 'who only presents' ? [true] : [true, true]);
+    expect(guestTracks.map((t) => t.stop.mock.calls.length > 0)).toEqual(kind === 'who only presents' ? [true] : [true, true]);
     expect(room.current.state.phase).toBe('left');
     expect(room.current.state.backupUnsent).toBe(true);
   }, 60_000);
@@ -305,7 +304,7 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
   it('still counts after a take that ended with an error when the host’s word on an earlier take comes', async () => {
     const room = await presentingGuest(kind);
     await settled();
-    words = [];
+    heldConfirmations = [];
     await endTake(room);
     await startTake(room, 'take-2');
     await settled();
@@ -322,7 +321,7 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
 /** The host's word on the `n`th stretch comes, and the page has had the time to hear it. */
 async function wordComes(n: number) {
   await act(async () => {
-    words![n]!();
+    heldConfirmations![n]!();
     await new Promise((r) => setTimeout(r, 250));
   });
 }
@@ -331,7 +330,7 @@ describe('the host’s word on a shared screen that comes after the take', () =>
   it('settles it, and the next take can begin before that', async () => {
     const room = await presentingGuest('who only presents');
     await settled();
-    words = [];
+    heldConfirmations = [];
     await endTake(room);
     expect(room.current.state.backupUnsent).toBe(true);
     await startTake(room, 'take-2');
@@ -346,7 +345,7 @@ describe('the host’s word on a shared screen that comes after the take', () =>
   ])('leaves the other take open when it is about $first', async ({ order }) => {
     const room = await presentingGuest('who only presents');
     await settled();
-    words = [];
+    heldConfirmations = [];
     await endTake(room);
     await startTake(room, 'take-2');
     await settled();
@@ -360,7 +359,7 @@ describe('the host’s word on a shared screen that comes after the take', () =>
   it('settles a take that ended with an error when nothing else of it is left', async () => {
     const room = await presentingGuest('who only presents');
     await settled();
-    words = [];
+    heldConfirmations = [];
     backupStop = vi.spyOn(BackupRecorder.prototype, 'stop').mockRejectedValue(new Error('storage'));
     await endTake(room);
     expect(room.current.state.backupUnsent).toBe(true);
@@ -372,7 +371,7 @@ describe('the host’s word on a shared screen that comes after the take', () =>
     pieceBytes.camera = TOO_MUCH;
     const room = await presentingGuest('who is also on camera');
     await settled();
-    words = [];
+    heldConfirmations = [];
     await emitSignal('peer-recorded', { peerId: 'p-guest', recorded: false });
     await until(room, 'done');
     expect(room.current.state.backupTransfers).toEqual([]);
@@ -412,7 +411,7 @@ describe('a guest whose camera did not all arrive either', () => {
   it('has nothing unsent while the host’s word on a shared screen that is offered too is awaited', async () => {
     const room = await presentingGuest('who is also on camera');
     await settled();
-    words = [];
+    heldConfirmations = [];
     await endTake(room);
     expect(offered(room)).toEqual(['camera', 'screen']);
     expect(room.current.state.backupUnsent).toBe(false);

@@ -1817,8 +1817,9 @@ function giveUpScreenOpenings(h: RecordingHandles): void {
 const isGone = (channel: RTCDataChannel) => channel.readyState === 'closing' || channel.readyState === 'closed';
 
 /**
- * Tell the host that a share is lost. Not when a later channel brought it again, nor when its channel is gone
- * and nothing had come. One whose channel is still open counts although nothing came yet.
+ * Tell the host that a share is lost. Not when a later channel for the same share has arrived, whatever came
+ * on it, nor when its channel is gone and nothing had come. One whose channel is still open counts although
+ * nothing came yet.
  */
 function tellNotInTime(o: ScreenOpening): void {
   const openOrBegun = !isGone(o.channel) || !o.kept || o.kept.some((data) => typeof data !== 'string');
@@ -1835,7 +1836,8 @@ function tellNotInTime(o: ScreenOpening): void {
  * still opening when the wait for the others began, or they came later. The
  * openings get `SCREEN_OPENING_TIMEOUT_MS` in all, counted from the moment
  * nothing else is awaited, and the ones still not open then are given up.
- * With the wait before it that is up to 240 s, for a guest who opens new shares again and again.
+ * For a guest who opens new shares again and again, End & save can take about 250 s: 120 s for the wait
+ * before this one, 120 s for the late shares here, and the 10 s for the openings on top.
  */
 async function lateScreensArrived(h: RecordingHandles, known: ChunkReceiver[]): Promise<void> {
   const until = Date.now() + GUEST_TAIL_HARD_CAP_MS;
@@ -2421,7 +2423,7 @@ export async function bindHostScreenChannel(
   channel.onmessage = (ev: MessageEvent) => keepUntilOpen(h, openings, opening, ev.data as string | ArrayBuffer);
   const opened = openScreenSegment(h, h.dir, opening, sharerPeerIdOrName, sharerName)
     .catch((e: unknown) => {
-      // Given up before its file was refused: the host was told then, if there was anything to tell.
+      // Given up before its file was refused: that is reported there, or not at all.
       if (!openings.has(opening)) return false;
       throw e;
     })
@@ -2556,7 +2558,7 @@ async function openScreenSegment(
   followScreenChannel(h, seg, channel, sharerPeerIdOrName, onError, opening.kept ?? []);
   // Asked for at once: the sharer can have stopped, and then no later piece shows the gap.
   if (!opening.kept) receiver.answerResume();
-  // The receiver's callbacks hold on to `opening` until the take is over.
+  // The closures above share one scope, which keeps `opening` in memory until the take is over.
   opening.kept = [];
   return true;
 }

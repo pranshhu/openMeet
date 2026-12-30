@@ -896,9 +896,10 @@ export async function attachBackupSends(
  * screen stretch's. Only a backup that has a backup's name can travel: one
  * whose directory opened in browser storage. One that got no directory has
  * no name. Bounded by what
- * one sender may have waiting. Never rejects: a screen backup that fails to
- * stop is left out, and it stays listed in the lobby. `onUnsent` is called
- * when anything that was recorded is left out.
+ * one sender may have waiting. `onUnsent` is called when one of these files is
+ * left out. Never rejects: a screen backup that fails to stop is left out too,
+ * without that call, and stays listed in the lobby. The caller passes only
+ * backups that have already stopped.
  */
 export async function takeBackupFiles(
   camera: Blob | null | undefined,

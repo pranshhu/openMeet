@@ -1230,9 +1230,9 @@ stretch's, only those whose directory opened in browser storage, eight at most),
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of the advice to rejoin. `state.backupUnsent` turns true, until the page is
-left, when a take that did not all arrive has a backup that was not offered: one kept in memory
-only, a ninth one, or all of them when the take ended another way. A shared screen counts by itself,
+the host." in place of the advice to rejoin. `state.backupUnsent` turns true when a take
+that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
+or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
 it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take

@@ -19,6 +19,7 @@ import {
   undoHostStart,
   type RecordingHandles,
 } from '@/hooks/recording-controller';
+import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
 import { fakeFolder } from './backup-fakes';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
 
@@ -212,6 +213,8 @@ async function call({
   const settled = async () => {
     const waits = (e: End) => e.label.startsWith('recording-screen') && (e as unknown) !== g.screenChannel;
     while (guestEnds.some((e) => waits(e) && e.readyState !== 'closed')) await sleep(20);
+    // The guest's page looks every 100 ms, so it can decide that much after the last channel closed.
+    await sleep(150);
   };
   /** End & save on the host's page; the guest hears of it one way later. */
   const end = async (heardAfter = DELAY) => {
@@ -890,10 +893,14 @@ describe('a share on the host’s page', () => {
         if (i % 10 === 0) await sleep(10);
       }
       await sleep(5000);
-      writes.mockRestore();
       expect(notesWritten).toBeGreaterThan(0);
       expect(notesWritten).toBeLessThan(6);
-      expect(s.got.filter((m) => m.type === 'ack').length).toBeLessThan(6);
+      const confirmations = () => s.got.filter((m) => m.type === 'ack').length;
+      expect(confirmations()).toBeLessThan(6);
+      const before = [confirmations(), notesWritten];
+      await sleep(2 * CHUNK_TIMESLICE_MS + 100);
+      writes.mockRestore();
+      expect([confirmations(), notesWritten]).toEqual(before);
     })
   );
 
