@@ -234,9 +234,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
-  `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`, `waiting`,
-  `admitted`) lives in a `PeerAttachment` on each
-  `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `audioOnly`) lives in a `PeerAttachment` on each
+  `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`,
+  `audioOnly`, `waiting`, `admitted`) lives in a `PeerAttachment` on each
   WebSocket (`serializeAttachment`/`deserializeAttachment`, re-saved after every mutation), not an
   instance `Map`; `allPeers()` derives the live socket list from `state.getWebSockets()` (skipping
   sockets flagged `left: true`) instead, and `joinedPeers()` narrows it to the sockets whose `join`
@@ -270,8 +269,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
-- `join` (first one lazily creates `sessionId` + `insertSession` + `markRoomConsumed`, then
-  per-peer `insertParticipant`) → replies `role-assigned`, broadcasts `peer-joined`.
+- `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
+  join lazily creates `sessionId`, with `insertSession` and `markRoomConsumed`. Then comes
+  `insertParticipant`, per peer, with an empty `display_name` and no `user_agent`: neither is stored.
+  A row that D1 refuses is logged and the join goes on. Without a `sessions` row `sessionId` stays
+  null, and the next join tries again.
+  Several joins can be under way at once, and each pair is announced once. `announced` is false from
+  `joined` until the socket's own `role-assigned` has gone out. `role-assigned` lists only peers for
+  whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
+  socket an older version seated, and such a socket counts as announced. Nothing is awaited between
+  the two messages. A socket that closed while its join was being written is announced to nobody.
 - Relays `webrtc-offer|answer` and `ice-candidate` to the peer named in `to` (everyone else when
   `to` is absent), and `chat`, `presence`, `marker`, `recording-capability` via `broadcastExcept`
   (every other peer), stamped `from`/`fromPeerId`. `ping`→`pong` (sender only).
@@ -383,7 +390,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting socket like any other.
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
   attachment's `left` flag: `markParticipantLeft`; if `joinedPeers().length===0 &&
-  !anyHostPresent() && sessionId` → `endSession` (`host-left`/`guest-left`). The host check keeps
+  !anyHostPresent()` → `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
+  any case the lock, the tab ids and the count of takes are cleared: a call has no `sessionId` when
+  D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not
   one-shot; each gathering starts a new session).
@@ -1450,13 +1459,16 @@ minute (`readingMinutes`).
   says so. `stop()` returns the disk-backed `File` assembled from chunk Files by reference. A
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
-  that got no directory is a `Blob` with no name. After a
-  clean host take (no recording error or connection warning, and neither the host's camera file nor
-  its WAV master came out empty) `markFinalized()` drops a `finalized` marker and the next lobby's
-  `findBackups()` deletes that directory. Guest backups are **never** auto-deleted (a guest can't know
-  the host's file was saved); they stay listed in the lobby until deleted by hand. Each screen segment
+  that got no directory is a `Blob` with no name.
+  `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
+  directory. The host's backups are marked only when the host ended the take, every writer in
+  `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
+  `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
+  before a reload does not count. No other notice counts. The backup of the part before a resume is
+  never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
+  itself can delete any of them. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
-  no second screen encode; the host's are finalized with its camera/WAV backups after a clean take.
+  no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
   While a take runs, its guest files are also kept in a crash journal (`lib/take-journal.ts`): one
   directory per take (`openmeet-take-<startMs>-<slug>`) holding each file's acknowledged bytes in
   small closed parts. A journal whose part failed twice leaves a `dead` mark that the next open
@@ -2074,7 +2086,7 @@ minute (`readingMinutes`).
   guest's WAV of a take killed at 5 s came back 0.5 to 3.4 s long, and its MP4 (one chunk every
   two seconds) not at all. Later in a take the same lag is a few seconds.
 - **A crash copy can only be reached from the lobby of its own room.** If the room has expired
-  the copy stays in browser storage until the site's data is cleared.
+  the copy stays in browser storage until the site's data is cleared or the browser deletes it.
 - **For a moment after Record, a lobby in another tab can remove an empty crash copy.** The take
   lock is held from the recording phase, and the copy's directory is created just before it; the
   take then says its crash protection stopped.
@@ -2384,13 +2396,13 @@ minute (`readingMinutes`).
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
 - **A backup a removed participant was sending back stays stalled on the host.** The
-  removed person still has it, listed in every lobby.
+  removed person still has it, listed in the lobby of any ordinary room link.
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
 - **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting stays in that browser, and its lobby
-  lists it.
+  backup. The backup of the screen it was presenting stays in that browser, and the
+  lobby of an ordinary room link lists it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2413,7 +2425,7 @@ minute (`readingMinutes`).
   never see the host's, and a host whose browser cannot record has none. It is in no file
   except as chapter markers. Another browser starts empty, a second tab of the same room
   reads it once, when its call screen opens, and a room's rundown stays in the browser
-  after the room has expired, until the site's data is cleared.
+  after the room has expired, until the site's data is cleared or the browser deletes it.
 - **The rundown times one segment at a time.** Nothing adds the segments up against the take's
   own clock, and a segment that runs over is said only in the strip, while it is shown: there
   is no sound and no notice. A length is written as minutes and seconds (`2:00`); written
@@ -2788,7 +2800,7 @@ minute (`readingMinutes`).
 - **The waiting room has no logo.**
 - **A room's colour and logo stay in the host's browser after the room has expired.** The look
   is kept under `om_look_<slug>` in `localStorage` and is not removed with the room, so it
-  stays until the site's data is cleared.
+  stays until the site's data is cleared or the browser deletes it.
 - **The program command shows cameras only.** It has no screen recording, no names on the tiles
   and one fixed grid; `leftOut` in the sync file names each file it does not read.
 - **A resumed take's host tile is black until the reload.** The program command places the host's

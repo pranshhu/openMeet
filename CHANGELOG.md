@@ -21,7 +21,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
-  recording stays in their browser until they send it to the host from the lobby.
+  recording is only in their browser until they send it to the host from the lobby.
 - Present a PDF as slides: pick one PDF in the Present menu and turn its pages like a deck
   of pictures. It is read in your own browser and never sent.
 - A PDF or a set of files that cannot be presented as slides says why: too big, a password,
@@ -642,9 +642,21 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - After the room's server restarted during a call of three or more, "Connection lost —
   retrying…" could stay on screen over a call that had come back. A connection closed
   before it connected no longer raises it.
+- When several people joined or came back in the same moment, as after a server restart,
+  two of them could start their connection twice and drop the first, which made the call
+  slow to come back. Each pair now starts it once.
+- A person who left in the moment of joining could stay on the others' screens as an empty
+  tile.
+- A person could stay on "Connecting…" while they took up a seat in the room. This happened
+  when the server's database could not save their join. They now join like everyone else.
 
 ### Security
 
+- The server no longer stores people's display names, and its database no longer stores
+  browser descriptions (the user agent text). Both pass through it during a call; its own logs
+  can hold a browser description for up to 7 days. Rows written by an older version keep
+  both until the operator deletes them; `docs/privacy/data-map.md` gives the statement, and
+  now lists everything the server keeps, such as the room name, including one you chose.
 - A recording channel is accepted only when its label key is letters, digits and
   hyphens (at most 64), and one person's screen shares can use at most 12 of a
   take's 48 crash-copy entries, so one participant cannot use up the others'.
