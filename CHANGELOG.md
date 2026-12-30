@@ -246,7 +246,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   **Single-key shortcuts** in the list the **?** button opens. The browser remembers the
   choice, and **Alt+R** and **Alt+S** stay on. The list names **N** as well.
 - While the single-key shortcuts are turned off, no button names one in its tooltip or
-  its name, and the list says they are off. The lobby has a tick box for the same
+  its name, and the list says they are off. The lobby has a switch for the same
   choice, so it can be reached on a window too narrow to show the **?** button.
 - Record alone: a host with nobody else in the room presses **Continue alone** in the
   waiting room and records from the call screen. Anyone who joins during the take is
@@ -285,12 +285,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Quick reactions, from the arrow beside **Raise hand**: a thumbs up, applause, a laugh
   or a heart shows on your tile on everyone's screen for about three seconds, without
   a sound. Nothing of it is recorded.
-- **Add to calendar**, in the host's lobby: pick a start time and download a
-  calendar file (.ics) or open Google Calendar with the entry filled in. The entry
-  is one hour long and carries the room link and a short checklist for the guest
-  (browser, headphones, a quiet room). It is made in the browser: nothing about it
-  is stored or sent to the server.
-- **Add to calendar** says until when the room stays open (30 days after its last
+- A calendar entry for the session, in the host's lobby under **Room options**: pick a
+  start time and download a calendar file (.ics) or open Google Calendar with the entry
+  filled in. The entry is one hour long and carries the room link and a short checklist
+  for the guest (browser, headphones, a quiet room). It is made in the browser: nothing
+  about it is stored or sent to the server.
+- The calendar entry's form says until when the room stays open (30 days after its last
   call) and makes no entry for a session that would end after that.
 - **Pop out**, in the call's camera menu on a computer: one other person's
   picture floats in a small window that stays on top of your other windows. Put
@@ -357,6 +357,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The host's lobby folds what is not needed every time into three closed rows:
+  **Recording settings** (quality, frame rate, shape, audio and bitrate, with the size of
+  an hour on the closed row), **Room options** (title or company, name tag colour, logo,
+  calendar entry and the single-key switch) and **More ways to join** (**Present only** and
+  **Copy check link**).
 - **Choose your own link** on the home page opens in place without moving the headline, with
   the site's address before the input and the 30-day rule above the other hints. When a room
   cannot be created, the page says why: a taken or invalid name under the field, anything

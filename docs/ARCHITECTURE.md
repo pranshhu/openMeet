@@ -618,10 +618,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   opened and none has failed (`!stream && !previewError`), and Try again does nothing while
   `reopeningRef` is set, so neither asks for a capture beside one on its way. A change of camera,
   microphone, quality, frame rate or echo cancellation made while another is being opened is not
-  taken (`reopeningRef`), so a second capture is never asked for meanwhile. Under the quality picker a
+  taken (`reopeningRef`), so a second capture is never asked for meanwhile. In the host's **Recording
+  settings** a press while the camera opens again is not taken either, and the focus goes back to the
+  choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
   **Picture shape** picker (`om_portrait` in `localStorage`, `'1'` for portrait and anything else
   landscape) opens the camera again like a change of quality and is passed to every capture the lobby
-  opens. It is not on a phone, which ignores a stored `'1'`, and it is hidden with the quality picker
+  opens. The host's page has it as **Shape**, under **Frame rate** in **Recording settings**.
+  It is not on a phone, which ignores a stored `'1'`, and it is hidden with the quality picker
   for Microphone only. While portrait is chosen the Framing guide is not drawn, and a line says so
   when the camera's track is not taller than wide. When the microphone does not report the echo
   cancellation it was asked for (`getSettings().echoCancellation` `false` or missing), the box stays
@@ -1108,12 +1111,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `singleKeysOn()` as a key arrives, so a change is in force for the next key. Escape, the focus
   trap and handing focus back are the native dialog's: focus returns to what held it before the list
   opened, which is the More key when its row opened it. The list holds the switch (`useSingleKeys`,
-  `setSingleKeys`) with a hint that says what it does on and off, and `Lobby` mounts
-  `SingleKeysSwitch` (`components/ui/Switch.tsx`, with the hint "A, V, C, T, M, N and ? work on
-  their own. Turn this off if you use voice control or dictation.") in each of its screens (inside
-  **Room options** for the host), so the keys can be off before the call starts (the check page,
-  `checkOnly`, joins no call and leaves the switch out). While the keys are off,
-  `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the tooltip,
+  `setSingleKeys`) with a hint that says what it does on and off. The lobbies of the host (inside
+  **Room options**), a guest, a producer and Present only have `SingleKeysSwitch`
+  (`components/ui/Switch.tsx`, with the hint "A, V, C, T, M, N and ? work on their own. Turn this
+  off if you use voice control or dictation."), so the keys can be off before the call starts. The
+  check page (`checkOnly`), which joins no call, and Record alone do not have it. While the keys are
+  off, `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the tooltip,
   the two marker buttons drop the key from their names, and the list's hint says they are off. Alt+R
   and Alt+S are chords and stay on. The four slide keys (**Right** and **Page Down**, **Left** and
   **Page Up**) are `SlideControls`' own listener and are only listed, as one row whose key caps
@@ -1212,9 +1215,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `ui/Disclosure` and `ui/Segmented`) folds Quality, Frame rate, Shape, Audio and a flat **Advanced**
   row (Recording bitrate) behind one closed row whose summary reflects the delivered rate and size
   per hour; `DevicePickers` receives `recordingSelects={false}` there. `HostLobby`'s **Title or
-  company** field also sits inside **Room options** and stays tied to `form="join"` (`form="join"`),
-  with no constraint validation. **Present only** and **Copy check link** sit inside the closed
-  **More ways to join** row (`components/MoreWaysToJoin.tsx`).
+  company** field also sits inside **Room options** and stays tied to the join form (`form="join"`).
+  It has no `required`: a browser hides the message for a field in a closed row. **Present only**
+  and **Copy check link** sit inside the closed **More ways to join** row (`components/MoreWaysToJoin.tsx`).
 - **The recording keys** (`components/bar/RecordKeys.tsx`) — between takes the host has the **Record**
   pill, and its arrow while there is a guest to choose. The arrow's menu, "Who is recorded", ticks the
   guests, names the folder with **Change** or **Choose folder** (`chooseFolder`), and says that the
