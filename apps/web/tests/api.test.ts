@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createRoom, getRoom, getTurnCred, patchRecording, getSponsors } from '@/lib/api';
+import { createRoom, createProblem, NOT_A_SLUG, getRoom, getTurnCred, patchRecording, getSponsors } from '@/lib/api';
 
 describe('api client', () => {
   beforeEach(() => {
@@ -134,5 +134,38 @@ describe('createRoom with a chosen name', () => {
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe('createRoom failed: 409');
     expect((err as Error & { status?: number }).status).toBe(409);
+  });
+});
+
+describe('createProblem', () => {
+  it('exports NOT_A_SLUG', () => {
+    expect(NOT_A_SLUG).toBe(
+      'Use 3 to 32 lowercase letters, digits or hyphens, starting and ending with a letter or digit.'
+    );
+  });
+
+  it.each([
+    [
+      { status: 409, message: 'raw-409' },
+      { at: 'link', title: 'That name is taken. Try another one.' },
+    ],
+    [{ status: 400, message: 'raw-400' }, { at: 'link', title: NOT_A_SLUG }],
+    [
+      { status: 429, message: 'raw-429' },
+      { at: 'page', title: 'Too many new rooms from this network', text: 'Try again in a minute.' },
+    ],
+    [
+      new TypeError('Failed to fetch'),
+      { at: 'page', title: 'Can’t reach openMeet right now', text: 'Check your connection and try again.' },
+    ],
+    [null, { at: 'page', title: 'Could not create the room', text: 'Try again.' }],
+    [new Error('secret-detail'), { at: 'page', title: 'Could not create the room', text: 'Try again.' }],
+    [{ status: 500, message: 'secret-detail' }, { at: 'page', title: 'Could not create the room', text: 'Try again.' }],
+    [
+      Object.assign(new TypeError('Failed'), { status: 500 }),
+      { at: 'page', title: 'Could not create the room', text: 'Try again.' },
+    ],
+  ])('maps %o without leaking raw error messages', (error, expected) => {
+    expect(createProblem(error)).toEqual(expected);
   });
 });
