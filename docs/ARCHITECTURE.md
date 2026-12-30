@@ -676,7 +676,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   when it is pressed, so the focus moves to the one that takes its place; after Try again it moves to the
   preview's microphone button. Where the host's browser cannot record MP4 or has no folder access
   (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
-  where recording works, with **Copy openMeet address** (its title is said once through `announce`, and
+  where recording works, with **Copy openMeet address** (its title and first sentence are said once through `announce`, and
   it is in no live region, which would read it again when the button's words change); **Join without recording** takes the place of
   **Join now**; **Recording settings**, the "Ready to record" badge and the line about where recordings
   go are left out. A browser in which only the folder access is missing also reads which Brave flag to

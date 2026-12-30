@@ -184,7 +184,7 @@ export function PreviewTile({
 
   return (
     <div className={`w-full lg:col-start-1 lg:row-start-1 ${hostLobby ? 'max-w-180' : 'max-w-2xl'}`}>
-      {/* The two share one grid cell, so a failed preview's box is as high as its callout needs. */}
+      {/* The tile and a failed preview's callout share one grid cell, so the box is as high as the callout needs. */}
       <div className="relative grid">
         <VideoTile
           className="col-start-1 row-start-1 aspect-video w-full self-stretch"
@@ -317,8 +317,6 @@ export function PreviewTile({
           </>
         )}
       </div>
-      {/* Under the preview and outside the form, where a person whose camera
-          did not start is looking. */}
       <div className="mt-3 flex flex-col items-center gap-1">
         {!hostLobby && previewTrack && hasCameraControls && (
           <>

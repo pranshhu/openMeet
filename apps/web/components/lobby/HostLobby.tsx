@@ -35,6 +35,7 @@ import { UnsavedRecordings } from './UnsavedRecordings';
 
 const NAME_MISSING = 'Add your name to join.';
 const CANT_SAVE = 'This browser can’t save recordings';
+const CANT_SAVE_HELP = 'To record, start a new room in Chrome, Edge or Arc on a computer.';
 
 // The plain room link: never the query this page has.
 const roomLink = () => `${location.origin}${location.pathname}`;
@@ -96,7 +97,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
   const canSave = isRecordingSupported() && isFsAccessSupported();
   // Said once: a live region around the notice would read it again when its copy button changes its words.
   useEffect(() => {
-    if (!canSave) announce(CANT_SAVE);
+    if (!canSave) announce(`${CANT_SAVE}. ${CANT_SAVE_HELP}`);
   }, [canSave]);
 
   function join(e: FormEvent) {
@@ -152,8 +153,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                 </CopyButton>
               }
             >
-              To record, start a new room in Chrome, Edge or Arc on a computer. Opening this link in another browser
-              makes you a guest, not the host.
+              {CANT_SAVE_HELP} Opening this link in another browser makes you a guest, not the host.
               {/* Brave does not say its name, so any browser that lacks only the folder access reads this. */}
               {isRecordingSupported() && ' In Brave, turn on brave://flags/#file-system-access-api.'}
             </Callout>

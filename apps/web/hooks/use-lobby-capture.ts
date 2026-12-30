@@ -259,8 +259,9 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       // A switch that works makes any earlier failed one moot.
       setError(null);
       setPreviewError(null);
-      setMicId(nextMic);
-      setCamId(nextCam);
+      // Empty when the device list had not come yet: the browser chose, so its track says which.
+      setMicId(nextMic || (s.getAudioTracks()[0]?.getSettings?.().deviceId ?? ''));
+      setCamId(nextCam || (s.getVideoTracks()[0]?.getSettings?.().deviceId ?? ''));
       setQualityId(nextQuality);
       setFrameRate(nextFrameRate);
       setListening(nextListening);
@@ -288,7 +289,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         return;
       }
       const message = e instanceof Error ? e.message : 'Could not switch device.';
-      // The same words again are no change on the screen either.
+      // The same words again change nothing on the screen, so a screen reader would stay silent.
       if (message === error) announce(message, 'assertive');
       setError(message);
     } finally {

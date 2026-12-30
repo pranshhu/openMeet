@@ -81,6 +81,30 @@ function stubSavingBrowser() {
   vi.stubGlobal('showDirectoryPicker', vi.fn());
 }
 
+/** A running AudioContext whose frames advance Date.now by 250 ms each, so seconds of mic watching pass quickly. */
+function stubFastAudio(level: () => number): () => void {
+  class FakeAudioContext {
+    state = 'running';
+    createMediaStreamSource() { return { connect() {} }; }
+    createAnalyser() {
+      return { fftSize: 1024, getFloatTimeDomainData: (b: Float32Array) => b.fill(level()) };
+    }
+    close() { return Promise.resolve(); }
+  }
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  const realNow = Date.now;
+  let skew = 0;
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
+    setTimeout(() => {
+      skew += 250;
+      cb(0);
+    }, 1) as unknown as number
+  );
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+  return () => now.mockRestore();
+}
+
 describe('Lobby', () => {
   beforeEach(() => {
     class FakeMediaStream {
@@ -2277,33 +2301,16 @@ describe('Lobby', () => {
   });
 
   it('says a silent mic in the preview, not as a failed check', async () => {
-    class FakeAudioContext {
-      state = 'running';
-      createMediaStreamSource() { return { connect() {} }; }
-      createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(b: Float32Array) { b.fill(0); } }; }
-      close() { return Promise.resolve(); }
-    }
-    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const restore = stubFastAudio(() => 0);
     // An MP4 encoder, so the silent mic is the only trouble.
     vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
-    const realNow = Date.now;
-    let skew = 0;
-    // Each frame is a quarter of a second, so the 8 seconds of silence pass quickly.
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
-      setTimeout(() => {
-        skew += 250;
-        cb(0);
-      }, 1) as unknown as number
-    );
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
-    const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       expect(await screen.findByText('No sound from your mic yet')).toBeInTheDocument();
       expect(document.getElementById('preflight')).not.toHaveTextContent(/No sound|Fix before recording/);
       expect(screen.queryByRole('link', { name: /fix before recording/i })).toBeNull();
     } finally {
-      now.mockRestore();
+      restore();
       vi.unstubAllGlobals();
     }
   });
@@ -3344,19 +3351,28 @@ describe('Lobby: the host’s page', () => {
       await waitFor(() => expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false));
     });
 
-    it('says the title once, and holds the notice in no live region, where its button would be read again', async () => {
+    it('says the title and what to do once, and holds the notice in no live region, where its button would be read again', async () => {
       noFolders();
       render(<Announcer />);
       const said = spoken();
       render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
       await ready();
-      expect(said()).toEqual([TITLE]);
+      const expected = `${TITLE}. To record, start a new room in Chrome, Edge or Arc on a computer.`;
+      expect(said()).toEqual([expected]);
       expect(notice().closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
       const copy = screen.getByRole('button', { name: 'Copy openMeet address' });
       expect(notice()).toContainElement(copy);
       fireEvent.click(copy);
       await screen.findByRole('button', { name: 'Address copied' });
-      expect(said()).toEqual([TITLE, 'Address copied']);
+      expect(said()).toEqual([expected, 'Address copied']);
+    });
+
+    it('says nothing about saving where recording and folder access are there', async () => {
+      render(<Announcer />);
+      const said = spoken();
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      expect(said().some((line) => line.includes(TITLE))).toBe(false);
     });
 
     it('keeps the join button off, and says why, until the camera and mic are on', () => {
@@ -3422,26 +3438,7 @@ describe('Lobby: the host’s page', () => {
 
   it('copies that a microphone it had heard gives nothing any more', async () => {
     let level = 0.3;
-    vi.stubGlobal(
-      'AudioContext',
-      class {
-        state = 'running';
-        createMediaStreamSource() { return { connect() {} }; }
-        createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData: (b: Float32Array) => b.fill(level) }; }
-        close() { return Promise.resolve(); }
-      }
-    );
-    const realNow = Date.now;
-    let skew = 0;
-    // Each frame is a quarter of a second, so the 10 seconds without a sound pass quickly.
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
-      setTimeout(() => {
-        skew += 250;
-        cb(0);
-      }, 1)
-    );
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
-    const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+    const restore = stubFastAudio(() => level);
     try {
       render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
       await screen.findByText('Mic OK');
@@ -3453,7 +3450,7 @@ describe('Lobby: the host’s page', () => {
       const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
       expect(text.split('\n')[1]).toBe('Problem: No sound detected.');
     } finally {
-      now.mockRestore();
+      restore();
     }
   });
 
@@ -3820,6 +3817,44 @@ describe('Lobby: the host’s page', () => {
         localStorage.removeItem(`om_mic_only_${SLUG}`);
       }
     });
+
+    it('shows the microphone opened by Use microphone only when the list arrives meanwhile', async () => {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      let open!: (s: MediaStream) => void;
+      gum().mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
+      fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
+      await arrive();
+      await act(async () => open(opened({ video: false })));
+      expect(screen.getByLabelText('Microphone')).toHaveValue('mic2');
+    });
+
+    it('names the open capture’s size on the guest’s page', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      const sized = (width: number, height: number, deviceId: string) => {
+        const mic = inUse('audio', 'mic2');
+        const cam = {
+          kind: 'video',
+          enabled: true,
+          stop: vi.fn(),
+          getSettings: () => ({ deviceId, width, height, frameRate: 30 }),
+        };
+        return Object.assign(new EventTarget(), {
+          getTracks: () => [mic, cam],
+          getAudioTracks: () => [mic],
+          getVideoTracks: () => [cam],
+        }) as unknown as MediaStream;
+      };
+      gum()
+        .mockResolvedValueOnce(sized(640, 480, 'cam1'))
+        .mockResolvedValueOnce(sized(1280, 720, 'cam2'));
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      fireEvent.click(screen.getByRole('checkbox', { name: SPEAKERS }));
+      await screen.findByText(/Capturing 1280x720/);
+      await arrive();
+      expect(screen.getByText(/Capturing 1280x720/)).toBeInTheDocument();
+    });
   });
 
   it('copies the invite message, and the link without what follows it, and says each', async () => {
@@ -4175,12 +4210,36 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(line()).toHaveTextContent(SILENT);
   });
 
+  it('resets the dead-microphone count at each sound', () => {
+    const said: MicStatus[] = [];
+    render(tile({ stream: streamOf(micTrack()) }, (status) => said.push(status)));
+    for (let i = 0; i < 4; i++) {
+      level = 0.3;
+      run(300);
+      level = 0;
+      run(9000);
+    }
+    expect(said).toEqual(['waiting', 'ok']);
+  });
+
   it('does not count the time a hidden tab drew no frame', () => {
     render(tile({ stream: streamOf(micTrack()) }));
     run(100);
     vi.setSystemTime(Date.now() + 60_000);
     run(100);
     expect(line()).toHaveTextContent(SPEAK);
+  });
+
+  it('does not count the time a hidden tab drew no frame after a sound', () => {
+    render(tile({ stream: streamOf(micTrack()) }));
+    level = 0.3;
+    run(100);
+    expect(line()).toHaveTextContent(OK);
+    level = 0;
+    run(5000);
+    vi.setSystemTime(Date.now() + 60_000);
+    run(4000);
+    expect(line()).toHaveTextContent(OK);
   });
 
   it('puts a microphone that is off before one that was heard, and reports each change once', () => {

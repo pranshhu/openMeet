@@ -24,7 +24,7 @@ export function VideoTile({
   laneChip,
   camOff = false,
   fit = 'cover',
-  // Outer-box sizing. Default 16:9 (lobby preview); pass 'h-full w-full' to fill
+  // Outer-box sizing. Default 16:9 (waiting room); pass 'h-full w-full' to fill
   // a positioned parent (Stage spotlight / PiP).
   className = 'aspect-video w-full',
   // Width cap for the name tag, which truncates to it. Stage's focused spotlight
