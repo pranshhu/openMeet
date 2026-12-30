@@ -400,6 +400,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - The host's lobby is a dark page headed "Get ready to record". A line on the preview says
   whether your microphone is heard, **Copy invite message** and **Copy link only** stand under
   **Join now**, and **Join now** no longer waits for a name: pressed without one, it asks for it.
+- An uncaught render crash inside a room or anywhere else in the app shows a dark screen with
+  **Reload**, **Back to home**, and a closed **Details** section instead of Next's generic error
+  page. During a recording it says only what the page can know: camera and microphone have stopped,
+  a shared screen stops on reload, hosts should wait a few seconds before reloading so files can
+  finish closing, and the room's normal link lists any recording or safety copy still held.
 
 ### Fixed
 
