@@ -1358,6 +1358,221 @@ describe('saving a take from its crash copy', () => {
   });
 });
 
+describe('which host camera file reaches further, the one in the folder or the backup', () => {
+  type Bytes = Uint8Array<ArrayBuffer>;
+  const joined = (...parts: Bytes[]): Bytes => {
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      all.set(p, at);
+      at += p.length;
+    }
+    return all;
+  };
+  const u32 = (...values: number[]): Bytes => {
+    const bytes = new Uint8Array(values.length * 4);
+    values.forEach((v, i) => new DataView(bytes.buffer).setUint32(i * 4, v));
+    return bytes;
+  };
+  const box = (type: string, ...content: Bytes[]): Bytes => {
+    const body = joined(...content);
+    return joined(u32(body.length + 8), new TextEncoder().encode(type) as Bytes, body);
+  };
+
+  /** `ftyp` and `moov`: each track's number and its units a second. Wide has 64-bit times, as Chrome writes them. */
+  const header = (rates: [track: number, rate: number][], wide = true): Bytes => {
+    const times = wide ? [0x01000000, 0, 0, 0, 0] : [0, 0, 0];
+    return joined(
+      box('ftyp', new Uint8Array(16)),
+      box(
+        'moov',
+        ...rates.map(([track, rate]) =>
+          box('trak', box('tkhd', u32(...times, track, 0, 0)), box('mdia', box('mdhd', u32(...times, rate, 0, 0))))
+        )
+      )
+    );
+  };
+  const HEADER = header([[1, 1000]]);
+  interface TrackRun {
+    track?: number;
+    start: number;
+    samples?: number;
+    sampleLength?: number;
+    sampleSize?: number;
+  }
+  const moof = (runs: TrackRun[], { wide = true, lengths = true } = {}): Bytes =>
+    box(
+      'moof',
+      box('mfhd', u32(0, 1)),
+      ...runs.map(({ track = 1, start, samples = 2, sampleLength = 1000, sampleSize = 7 }) =>
+        box(
+          'traf',
+          box('tfhd', u32(0, track)),
+          box('tfdt', wide ? u32(0x01000000, 0, start) : u32(0, start)),
+          // Data offset, first sample's flags, then each sample's length (when it has one) and size.
+          box(
+            'trun',
+            u32(lengths ? 0x305 : 0x205, samples, 0, 0),
+            ...Array.from({ length: samples }, () => (lengths ? u32(sampleLength, sampleSize) : u32(sampleSize)))
+          )
+        )
+      )
+    );
+  const mdat = (size: number): Bytes => box('mdat', new Uint8Array(size));
+  /** `n` fragments of 2000 units, each with `media` bytes of picture and sound. */
+  const mp4 = (n: number, media: number, opts: { wide?: boolean; lengths?: boolean } = {}): Bytes =>
+    joined(
+      header([[1, 1000]], opts.wide),
+      ...Array.from({ length: n }, (_, i) => joined(moof([{ start: i * 2000 }], opts), mdat(media)))
+    );
+
+  async function sourceAfterCopy(inFolder: Bytes, backup: Bytes, kind: 'camera' | 'wav' = 'camera') {
+    const file = kind === 'wav' ? 'host_r.wav' : 'host_r.mp4';
+    const root = new FakeDir('root');
+    // In two pieces, the way a backup is stored.
+    root.entries.set(BACKUP_DIR, backupDir(BACKUP_DIR, [backup.slice(0, 10), backup.slice(10)]));
+    const { journal } = fakeJournal(notesWith(), {}, root);
+    const folder = new DiskFolder();
+    folder.files.set(file, inFolder);
+
+    const result = await copyBackupInto(journal, folder as unknown as FsDirectoryHandle, { dir: BACKUP_DIR, file, kind });
+
+    const stays = result.source === 'kept';
+    expect(result).toEqual({ name: file, bytes: (stays ? inFolder : backup).length, source: stays ? 'kept' : 'backup' });
+    expect(folder.opened).toEqual(stays ? [] : [file]);
+    expect(folder.files.get(file)).toEqual(stays ? inFolder : backup);
+    return result.source;
+  }
+
+  it('keeps the file in the folder when it holds more of the take, also when it is the smaller one', async () => {
+    expect(await sourceAfterCopy(mp4(3, 100), mp4(2, 900))).toBe('kept');
+  });
+
+  it('copies the backup when it holds more of the take, also when it is the smaller one', async () => {
+    expect(await sourceAfterCopy(mp4(2, 900), mp4(3, 100))).toBe('backup');
+  });
+
+  it('keeps the file in the folder when both reach equally far and the backup is larger', async () => {
+    expect(await sourceAfterCopy(mp4(3, 100), mp4(3, 900))).toBe('kept');
+  });
+
+  it.each([
+    ['its media', 1],
+    ['its description', 900 + 8 + 1],
+  ])('does not count a last fragment that is cut short in %s', async (_where, missing) => {
+    const whole = mp4(3, 900);
+    const cut = whole.slice(0, whole.length - missing);
+
+    expect(await sourceAfterCopy(cut, mp4(3, 100))).toBe('backup');
+    // What is left still counts: a backup of two fragments reaches no further.
+    expect(await sourceAfterCopy(cut, mp4(2, 5000))).toBe('kept');
+  });
+
+  it('reads a file that is only a header as holding nothing', async () => {
+    const onlyHeader = joined(HEADER, box('free', new Uint8Array(5000)));
+
+    expect(await sourceAfterCopy(onlyHeader, mp4(1, 100))).toBe('backup');
+    expect(await sourceAfterCopy(mp4(1, 100), onlyHeader)).toBe('kept');
+  });
+
+  it('counts how long the last fragment is, not only where it starts', async () => {
+    const ending = (samples: number, media: number) => joined(mp4(1, 100), moof([{ start: 2000, samples }]), mdat(media));
+
+    expect(await sourceAfterCopy(ending(3, 100), ending(2, 900))).toBe('kept');
+    expect(await sourceAfterCopy(ending(2, 900), ending(3, 100))).toBe('backup');
+  });
+
+  describe('when one recorder wrote sound first and the other picture first', () => {
+    // 499,200 units of sound at 48,000 a second are 10.4 s; 480,000 of picture at 30,000 are 16 s, after sound that stopped at 9 s.
+    const soundFirst = joined(
+      header([[1, 48000], [2, 30000]]),
+      moof([{ track: 1, start: 384000, sampleLength: 57600 }, { track: 2, start: 240000, sampleLength: 36000 }]),
+      mdat(900)
+    );
+    const pictureFirst = joined(
+      header([[1, 30000], [2, 48000]]),
+      moof([{ track: 1, start: 420000, sampleLength: 30000 }, { track: 2, start: 336000, sampleLength: 48000 }]),
+      mdat(100)
+    );
+
+    it('copies the backup that reaches further in seconds', async () => {
+      expect(await sourceAfterCopy(soundFirst, pictureFirst)).toBe('backup');
+    });
+
+    it('keeps the file in the folder that reaches further in seconds', async () => {
+      expect(await sourceAfterCopy(pictureFirst, soundFirst)).toBe('kept');
+    });
+  });
+
+  it('counts the picture of a last fragment whose sound has no samples', async () => {
+    const tracks = header([[1, 48000], [2, 30000]]);
+    const second = (n: number) =>
+      moof([{ track: 1, start: n * 48000, sampleLength: 24000 }, { track: 2, start: n * 30000, sampleLength: 15000 }]);
+    const noSound = { track: 1, start: 0, samples: 0 };
+    const picture = { track: 2, start: 60000, sampleLength: 15000 };
+    const endingWith = (...last: TrackRun[]) =>
+      joined(tracks, second(0), mdat(100), second(1), mdat(100), moof(last), mdat(100));
+    const two = joined(tracks, second(0), mdat(900), second(1), mdat(900));
+
+    expect(await sourceAfterCopy(endingWith(noSound, picture), two)).toBe('kept');
+    expect(await sourceAfterCopy(endingWith(picture, noSound), two)).toBe('kept');
+  });
+
+  it.each([
+    ['is whole', joined(HEADER, mdat(5000))],
+    ['is cut short in its media', joined(HEADER, mdat(5000)).slice(0, -1000)],
+    ['has media of size 0, which means up to the end', joined(HEADER, u32(0), mdat(5000).slice(4))],
+  ])('keeps an ordinary MP4 without fragments that is larger than the backup and %s', async (_what, ordinary) => {
+    expect(await sourceAfterCopy(ordinary, mp4(2, 100))).toBe('kept');
+  });
+
+  it("does not read a sample's size as its length", async () => {
+    const bigSamples = joined(HEADER, moof([{ start: 0, sampleSize: 900_000 }]), mdat(900));
+
+    expect(await sourceAfterCopy(bigSamples, mp4(2, 100))).toBe('backup');
+  });
+
+  it('reads a 32-bit start time and a 64-bit one alike', async () => {
+    const [narrow, wide] = [{ wide: false }, { wide: true }];
+
+    expect(await sourceAfterCopy(mp4(3, 100, narrow), mp4(3, 900, wide))).toBe('kept');
+    expect(await sourceAfterCopy(mp4(3, 100, wide), mp4(3, 900, narrow))).toBe('kept');
+    expect(await sourceAfterCopy(mp4(2, 900, narrow), mp4(3, 100, wide))).toBe('backup');
+    expect(await sourceAfterCopy(mp4(2, 900, wide), mp4(3, 100, narrow))).toBe('backup');
+  });
+
+  it.each([
+    ['is no MP4', new Uint8Array(2000)],
+    ['does not say how long its samples are', mp4(9, 100, { lengths: false })],
+    ['has a fragment of a track its header does not name', joined(HEADER, moof([{ track: 2, start: 0 }]), mdat(1000))],
+    ['has a last fragment without a track', joined(HEADER, moof([]), mdat(1000))],
+    ['has a track with 0 units a second', joined(header([[1, 0]]), moof([{ start: 0 }]), mdat(1000))],
+  ])('goes by size when one of the files %s', async (_what, unreadable) => {
+    expect(await sourceAfterCopy(unreadable, mp4(1, 5000))).toBe('backup');
+    expect(await sourceAfterCopy(unreadable, mp4(3, 10))).toBe('kept');
+    expect(await sourceAfterCopy(mp4(1, 5000), unreadable)).toBe('kept');
+    expect(await sourceAfterCopy(mp4(3, 10), unreadable)).toBe('backup');
+  });
+
+  it('goes by size when the folder gives a length and no bytes', async () => {
+    const backup = mp4(3, 100);
+    const root = new FakeDir('root');
+    root.entries.set(BACKUP_DIR, backupDir(BACKUP_DIR, [backup]));
+    const { journal } = fakeJournal(notesWith(), {}, root);
+    const entry = { dir: BACKUP_DIR, file: 'host_r.mp4', kind: 'camera' as const };
+    const sourceFor = async (size: number) =>
+      (await copyBackupInto(journal, folderOf(fakeFolder({ 'host_r.mp4': { size } })), entry)).source;
+
+    expect(await sourceFor(backup.length)).toBe('kept');
+    expect(await sourceFor(backup.length - 1)).toBe('backup');
+  });
+
+  it('goes by size for the audio master, whatever its bytes look like', async () => {
+    expect(await sourceAfterCopy(mp4(3, 100), mp4(2, 900), 'wav')).toBe('backup');
+    expect(await sourceAfterCopy(mp4(2, 900), mp4(3, 100), 'wav')).toBe('kept');
+  });
+});
+
 describe('the record of who was told, in a take saved from its crash copy', () => {
   it('lists each guest whose camera channel had been bound, and no times', async () => {
     const notes = notesWith({
