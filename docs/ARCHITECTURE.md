@@ -44,15 +44,14 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 replay, heatmaps, feature flags, page-leave events, device model, cookies or local storage) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
 Each is loaded with `import()` after the page, only when its key is set and only on `/` and
 `/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
-error or a call to the API before Sentry has loaded is not reported. Any other address shows
-"This page doesn’t exist", can hold a room code typed in the wrong place, and reports
-nothing. Every outgoing event passes through `scrub` in
-`lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
+error or a call to the API before Sentry has loaded is not reported. Any other address can hold
+a room code typed in the wrong place, and reports nothing. Every outgoing event passes through
+`scrub` in `lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
 `/_next/static/`), drops query strings, turns any other path on this site other than `r/[slug]`,
 `rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/sponsors`, `api/health`,
 `ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
-`<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
-`aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
+`<origin>/[page]` (the next page sends it to Sentry only, as the page the visitor came from), and
+blanks the `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
 click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby,
 home footer, and 404 footer what is reported whenever either key is set, and otherwise renders
 a `Privacy` link to the data map (`DeskPage` passes `privacyLink={false}` because its footer

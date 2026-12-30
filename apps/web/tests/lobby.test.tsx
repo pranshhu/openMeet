@@ -3291,7 +3291,7 @@ describe('Lobby: the host’s page', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('ends with what the build reports, and with nothing on a build that reports nothing', async () => {
+  it('ends with what the build reports, and with only a Privacy link on a build that reports nothing', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
     const { unmount } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);

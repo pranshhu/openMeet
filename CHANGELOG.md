@@ -352,6 +352,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- PostHog is no longer told which page a visitor came from.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.

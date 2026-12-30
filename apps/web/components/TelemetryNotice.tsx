@@ -1,8 +1,8 @@
 export const DATA_MAP_URL = 'https://github.com/pranshhu/openMeet/blob/main/docs/privacy/data-map.md';
 
 /**
- * Tells visitors what this build reports, and links to the data map. Without
- * keys it renders only a Privacy link unless `privacyLink` is false.
+ * Tells visitors what this build reports, and links to the data map. A page
+ * that already has its own Privacy link passes `privacyLink={false}`.
  */
 export function TelemetryNotice({
   short = false,

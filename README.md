@@ -458,10 +458,10 @@ loaded, is not reported. Sentry
 is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
 with click capture, heatmaps, session replay, feature flags, page-leave events and device model
-off, stores nothing in the browser (it counts each day's visitors on its own server with a daily
-hash — switch on "cookieless tracking" in PostHog's project settings first, or PostHog throws
-every page view away), and receives the visitor's IP address on each request (also turn on
-"Discard client IP data" in its project settings if you want that policy explicit).
+off, and stores nothing in the browser. It counts each day's visitors on its own server with a
+daily hash. Switch on "cookieless tracking" in PostHog's project settings first, or PostHog
+throws every page view away. PostHog receives the visitor's IP address with each request, uses
+it for the daily hash and does not store it. It is not told which page a visitor came from.
 
 For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
 `SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.

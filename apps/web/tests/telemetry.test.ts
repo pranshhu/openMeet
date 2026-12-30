@@ -126,7 +126,6 @@ describe('telemetry is opt-in per build', () => {
         advanced_disable_flags: true,
         capture_pageleave: false,
         disableDeviceModel: true,
-        // Nothing stored in cookies, local storage or session storage; daily server hash only.
         cookieless_mode: 'always',
         save_referrer: false,
         save_campaign_params: false,

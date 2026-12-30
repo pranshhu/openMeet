@@ -5,8 +5,8 @@
 // without a key downloads neither tool.
 import { scrub } from '@/lib/telemetry';
 
-// Any other address shows "This page doesn’t exist" and can hold a room code typed in the wrong
-// place, so nothing starts there. Its links load the next page anew, which starts the tools itself.
+// Any other address can hold a room code typed in the wrong place, so nothing starts there. Its
+// links load the next page anew, which starts the tools itself.
 const isPage = /^\/(?:r\/[A-Za-z0-9-]+\/?)?$/.test(window.location.pathname);
 
 let captureTransition: typeof onRouterTransitionStart | undefined;
@@ -39,17 +39,18 @@ if (isPage && posthogToken) {
         ...(process.env.NEXT_PUBLIC_POSTHOG_HOST ? { api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST } : {}),
         defaults: '2026-08-30',
         // Page views only. A call shows names, chat and faces, so nothing drawn on the page is
-        // captured: no click capture, no session replay, no page-leave events (time on page and
-        // scroll depth), and no device model.
+        // captured: no click capture and no session replay.
         autocapture: false,
         disable_session_recording: true,
         // Heatmap data is keyed by the raw page address, and scrub rewrites values, not keys. The
         // feature-flags request skips before_send altogether, and the app uses no flags.
         capture_heatmaps: false,
         advanced_disable_flags: true,
+        // Page views are all the operator needs.
         capture_pageleave: false,
         disableDeviceModel: true,
-        // Store nothing in cookies, local storage or session storage; PostHog must have "cookieless tracking" on or it drops these events.
+        // No visitor id is kept in the browser. PostHog drops the events unless "cookieless
+        // tracking" is on in the project.
         cookieless_mode: 'always',
         save_referrer: false,
         save_campaign_params: false,
