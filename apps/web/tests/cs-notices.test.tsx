@@ -227,6 +227,13 @@ describe('CallStage recording-capability labels', () => {
     expect(notice('toast').textContent).toBe('Carol is not being recorded.');
   });
 
+  it('goes on showing, on the saved summary, whose file is missing, whatever that guest is called', () => {
+    const missing =
+      'The folder did not open every file for keep this recording in time, so a file is missing or incomplete here. They may still have it in their own backup.';
+    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} />);
+    expect(screen.getByText(missing)).toBeInTheDocument();
+  });
+
   it('never shows the disconnect banner on the saved summary', () => {
     render(
       <CallStage

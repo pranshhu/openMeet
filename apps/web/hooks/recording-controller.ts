@@ -29,7 +29,7 @@ import { resizeWavHeader, WAV_HEAD_MAX_BYTES } from '@/lib/wav';
 import { openTakeJournal, type JournalFileNote, type TakeJournal } from '@/lib/take-journal';
 import { copyBackupInto } from '@/lib/take-recovery';
 import type { PeerConnection } from '@/lib/peer';
-import { sanitizeText } from '@/lib/sync-report';
+import { lateFilesText, sanitizeText } from '@/lib/sync-report';
 import type { CallCopyInput, FileCheck, GuestSyncInput, ScreenSegmentInput } from '@/lib/sync-report';
 import { roleWithName } from '@/lib/file-names';
 
@@ -245,6 +245,8 @@ export interface RecordingHandles {
    * writer per channel over the same file.
    */
   guestOpenings?: Map<string, Promise<GuestIngest | null>>;
+  /** Guests' files that were asked for and are not in the folder, as `<key>:<mp4|wav>`. */
+  guestFilesUnopened?: Set<string>;
   /** Files opened for guests 2+, so endHostRecording can close them. */
   extraWriters?: FileWriter[];
   hostPcm?: PcmRecorder;
@@ -286,6 +288,8 @@ export interface RecordingHandles {
   screenLive?: Map<number, string>;
   /** Guest screen channels whose file is still opening. One that was given up is not in here any more. */
   screenOpenings?: Set<ScreenOpening>;
+  /** The host was told that the file of a guest's share did not open in time. */
+  shareLost?: true;
   /** Screen notes written for each sharer in this take, by peerId. */
   screenNotesBySharer?: Map<string, number>;
   /** Set at the first screen share refused for want of a free file name, so later refusals stay silent. */
@@ -873,6 +877,7 @@ async function ingestFor(
   const openings = (h.guestOpenings ??= new Map());
   const inFlight = openings.get(key);
   if (inFlight) return inFlight;
+  (h.guestFilesUnopened ??= new Set()).add(key);
   const open = (async (): Promise<GuestIngest | null> => {
     const writer = new FileWriter();
     await writer.openIn(dir, guestName(slot, h.recordingId, h.take ?? 1, ext, h.slotNames?.get(slot)));
@@ -910,6 +915,7 @@ async function ingestFor(
       ...(onError ? { onError } : {}),
     });
     const entry = { receiver, ref, writer };
+    h.guestFilesUnopened?.delete(key);
     if (isSlot0Camera) {
       h.guestWriter = writer;
       h.receiver = receiver;
@@ -1841,19 +1847,21 @@ function giveUpScreenOpenings(h: RecordingHandles): void {
 
 const isGone = (channel: RTCDataChannel) => channel.readyState === 'closing' || channel.readyState === 'closed';
 
+const SHARE_LOST_TEXT =
+  'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
+
 /**
  * Tell the host that a share is lost. Not when a later channel for the same share has arrived, whatever came
  * on it, nor when its channel is gone and nothing had come. One whose channel is still open counts although
  * nothing came yet.
  */
-function tellNotInTime(o: ScreenOpening): void {
+function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   const openOrBegun = !isGone(o.channel) || !o.kept || o.kept.some((data) => typeof data !== 'string');
   if (o.replaced || !openOrBegun) return;
-  const lost = new Error(
-    'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.'
-  );
+  const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
   o.onError?.(lost);
+  h.shareLost = true;
 }
 
 /**
@@ -1888,11 +1896,11 @@ async function lateScreensArrived(h: RecordingHandles, known: ChunkReceiver[]): 
     }
   }
   cancel();
-  h.screenOpenings?.forEach(tellNotInTime);
+  h.screenOpenings?.forEach((o) => tellNotInTime(h, o));
   giveUpScreenOpenings(h);
 }
 
-/** The name to show for the guest behind a `<key>:<ext>` entry of `guestReceivers` or `guestOpenings`. */
+/** The name to show for the guest behind a `<key>:<ext>` entry, as `guestReceivers` and `guestOpenings` have them. */
 function guestNameForKey(
   h: RecordingHandles,
   key: string,
@@ -1947,9 +1955,7 @@ export async function endHostRecording(
   });
   await Promise.race([limit, Promise.allSettled([callCopies, ...(h.guestOpenings?.values() ?? [])])]);
   cancel();
-  const lateNames = timeUp
-    ? [...new Set([...(h.guestOpenings?.keys() ?? [])].map((k) => guestNameForKey(h, k, opts?.getPeerName)))]
-    : [];
+  const lateKeys = timeUp ? [...(h.guestOpenings?.keys() ?? [])] : [];
 
   const pReceivers = releaseGoneAndListPending(h);
   const liveScreens = liveScreenReceivers(h);
@@ -2037,11 +2043,17 @@ export async function endHostRecording(
       await patchReceiverWav(entry.receiver, entry.writer);
     }
   }
-  // After that wait as well: it can put its own sentence in the same place.
-  if (lateNames.length) {
-    h.onWarn?.(
-      `The folder did not open every file for ${lateNames.join(', ')} in time, so a file is missing or incomplete here. They may still have it in their own backup.`
-    );
+  // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
+  const cameWhole = (key: string) => {
+    // The camera of slot 0 is not in `guestReceivers`.
+    const slot0Camera = key.endsWith(':mp4') && h.guestSlots?.get(key.slice(0, -4)) === 0 ? h.receiver : undefined;
+    return (h.guestReceivers?.get(key)?.receiver ?? slot0Camera)?.receivedFinalized;
+  };
+  const late = [...lateKeys, ...(h.guestOpenings?.keys() ?? [])].filter((key) => !cameWhole(key));
+  if (late.length) {
+    const text = lateFilesText([...new Set(late.map((key) => guestNameForKey(h, key, opts?.getPeerName)))]);
+    // The page shows one message at a time, and this one takes the place of the one about the share.
+    h.onWarn?.(h.shareLost ? `${SHARE_LOST_TEXT} ${text}` : text);
   }
 
   // A screen file that never finished within the limits is ended early, as the
@@ -2584,7 +2596,7 @@ async function openScreenSegment(
   // Not `ending`: a take that is being saved still waits for its guests, and this share is part of it.
   const nothingToSave = (opening.missed || isGone(channel)) && !opening.kept?.length;
   if (nothingToSave) {
-    if (!opening.kept && h.screenOpenings?.has(opening)) tellNotInTime(opening);
+    if (!opening.kept && h.screenOpenings?.has(opening)) tellNotInTime(h, opening);
     await writer.discard(dir);
     return false;
   }
@@ -2811,6 +2823,14 @@ export async function collectGuestReports(
 
   out.sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
   return out;
+}
+
+/** The guests of whom a camera or WAV file was asked for and is not in the folder, each once. */
+export function guestsMissingFiles(
+  h: RecordingHandles,
+  getPeerName?: (peerId: string) => string | undefined
+): string[] {
+  return [...new Set([...(h.guestFilesUnopened ?? [])].map((key) => guestNameForKey(h, key, getPeerName)))];
 }
 
 /**

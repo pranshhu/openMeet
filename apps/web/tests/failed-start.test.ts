@@ -223,27 +223,32 @@ type Room = { current: ReturnType<typeof useRoom> };
 /** Takes the page away, as going to another page of the site does. */
 let unmount: () => void = () => {};
 
-async function hostWithFolder(opts: { presenting?: boolean; guest?: boolean } = {}): Promise<Room> {
+/** `guest` can be the name of the guest. */
+async function hostWithFolder(opts: { presenting?: boolean; guest?: boolean | string } = {}): Promise<Room> {
   const { result, unmount: gone } = renderHook(() => useRoom(ROOM));
   unmount = gone;
   await joinAsHost(result, opts);
   return result;
 }
-async function joinAsHost(result: Room, opts: { presenting?: boolean; guest?: boolean } = {}) {
+async function joinAsHost(result: Room, opts: { presenting?: boolean; guest?: boolean | string } = {}) {
   signalHandlers = {};
   await act(async () => {
     await result.current.join(new FakeStream([track('audio'), track('video')]) as unknown as MediaStream, 'Hana');
   });
-  await act(async () => {
-    for (const h of signalHandlers['role-assigned'] ?? []) {
-      h({ type: 'role-assigned', role: 'host', peerId: 'me', ordinal: 1, peers: opts.guest ? [GUEST] : [], recording: false });
-    }
-  });
+  await roomTells(opts.guest);
   await act(async () => {
     await result.current.chooseFolder();
   });
   if (opts.presenting) await present(result);
 }
+/** The room says who is in it. */
+const roomTells = (guest: boolean | string | undefined) =>
+  act(async () => {
+    const peers = guest ? [{ ...GUEST, ...(typeof guest === 'string' ? { displayName: guest } : {}) }] : [];
+    for (const h of signalHandlers['role-assigned'] ?? []) {
+      h({ type: 'role-assigned', role: 'host', peerId: 'me', ordinal: 1, peers, recording: false });
+    }
+  });
 const present = (room: Room) => act(async () => void (await room.current.toggleScreenShare()));
 const record = (room: Room) => act(async () => void (await room.current.startRecording()));
 const end = (room: Room) => act(async () => void (await room.current.endRecording()));
@@ -1005,9 +1010,19 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   describe('when the take is saved', () => {
     const NOT_IN_TIME =
       'The folder did not open every file for Gita in time, so a file is missing or incomplete here. They may still have it in their own backup.';
+    const LOST_SHARE =
+      'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
+    /** The guest sends a whole file and says so. */
+    const sends = async (channel: ReturnType<typeof channelOf>) => {
+      const { frames, sha256 } = await framesFor(new Uint8Array([1, 2, 3]));
+      for (const frame of frames) channel.deliver(frame);
+      await wait(0);
+      channel.deliver(JSON.stringify({ type: 'recording-finalized', recordingId: 'g', totalBytes: 3, sha256 }));
+      await wait(0);
+    };
     /** A take with a guest that runs on fake timers. */
-    const running = async () => {
-      const room = await hostWithFolder({ guest: true });
+    const running = async (guest: boolean | string = true) => {
+      const room = await hostWithFolder({ guest });
       withoutRawAudio();
       vi.useFakeTimers();
       act(() => void room.current.startRecording());
@@ -1028,10 +1043,124 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       await wait(200);
       expect(room.current.state.phase).toBe('done');
       expect(room.current.state.recordingError).toBe(NOT_IN_TIME);
+      expect(room.current.state.summary?.integrity.ok).toBe(false);
+      expect(room.current.state.summary?.integrity.text.endsWith(NOT_IN_TIME)).toBe(true);
 
       await act(async () => guestOpens());
       await wait(0);
       expect([...folder.files.keys()].filter((n) => GUEST_FILE.test(n))).toEqual([]);
+    });
+
+    it('names the guest in the summary when the folder refused the file during the take', async () => {
+      const room = await running();
+      Object.assign(folder.mode, { refuse: GUEST_FILE, error: named('NoModificationAllowedError') });
+      channelOf('recording#g-0');
+      await wait(0);
+      folder.mode.refuse = undefined;
+      act(() => void room.current.endRecording());
+      await wait(100);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.summary?.integrity.ok).toBe(false);
+      expect(room.current.state.summary?.integrity.text.endsWith(NOT_IN_TIME)).toBe(true);
+    });
+
+    it('names nobody in the summary when a file that was refused once opens on the guest’s next channel', async () => {
+      // Removal that must fail this test: forgetting the refusal once the file is open.
+      const room = await running();
+      Object.assign(folder.mode, { refuse: GUEST_FILE, error: named('NoModificationAllowedError') });
+      channelOf('recording#g-0');
+      await wait(0);
+      folder.mode.refuse = undefined;
+      const channel = channelOf('recording#g-0');
+      await wait(0);
+      await sends(channel);
+      act(() => void room.current.endRecording());
+      await wait(100);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.summary?.integrity.text).not.toContain('Gita');
+    });
+
+    it('names nobody when the camera file opened late and all of it still came', async () => {
+      const room = await running();
+      const cameraOpens = holdBack(/^guest-gita_[^_]+\.mp4$/);
+      const screenOpens = holdBack(/^guest-gita_screen_/);
+      const camera = channelOf('recording#g-0');
+      const share = channelOf('recording-screen#g-1');
+      act(() => void room.current.endRecording());
+      await wait(12_000);
+      await act(async () => cameraOpens());
+      await wait(0);
+      await sends(camera);
+      await wait(3_000);
+      expect(room.current.state.phase).toBe('finalizing');
+      await act(async () => screenOpens());
+      await wait(0);
+      await sends(share);
+      await wait(1_000);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.summary?.fileList.filter((f) => /^guest/.test(f.name)).map((f) => f.verdict?.status)).toEqual([
+        'complete',
+        'complete',
+      ]);
+      expect(room.current.state.recordingError).toBeNull();
+      expect(room.current.state.summary?.integrity.text).not.toContain('Gita');
+    });
+
+    it('names a guest whose audio file began to open only during the wait, although the camera’s came whole', async () => {
+      // Removals that must fail this test: asking again at the end which files are opening, and telling the two files of a guest apart.
+      const room = await running();
+      const camera = channelOf('recording#g-0');
+      await wait(0);
+      holdBack(WAV);
+      act(() => void room.current.endRecording());
+      await wait(1_000);
+      channelOf('recording-audio#g-0');
+      await wait(0);
+      await sends(camera);
+      await wait(100);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.recordingError).toBe(NOT_IN_TIME);
+    });
+
+    it('says that a share was lost as well, in front of whose camera file is missing', async () => {
+      const room = await running();
+      holdBack(GUEST_FILE);
+      channelOf('recording#g-0');
+      channelOf('recording-screen#g-1');
+      act(() => void room.current.endRecording());
+      await wait(20_200);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.recordingError).toBe(`${LOST_SHARE} ${NOT_IN_TIME}`);
+    });
+
+    it('uses the name the guest has now', async () => {
+      // Change that must fail this test: asking for the name the slot was bound with before the one the room lists.
+      const room = await running();
+      holdBack(GUEST_FILE);
+      channelOf('recording#g-0');
+      await roomTells('Gita Rao');
+      act(() => void room.current.endRecording());
+      await wait(10_100);
+      expect(room.current.state.recordingError).toBe(NOT_IN_TIME.replace('Gita', 'Gita Rao'));
+    });
+
+    it('leaves out what would turn the writing around in a guest’s name', async () => {
+      const room = await running('Gi\u202Eta');
+      holdBack(/^guest-/);
+      channelOf('recording#g-0');
+      act(() => void room.current.endRecording());
+      await wait(10_100);
+      expect(room.current.state.recordingError).toBe(NOT_IN_TIME.replace('Gita', 'Gi ta'));
+    });
+
+    it('goes on naming a guest whose name reads like the page’s own words', async () => {
+      const room = await running('keep this recording');
+      holdBack(/^guest-/);
+      channelOf('recording#g-0');
+      act(() => void room.current.endRecording());
+      await wait(10_100);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.recordingError).toBe(NOT_IN_TIME.replace('Gita', 'keep this recording'));
     });
 
     it('keeps the sound that still came, with a header that declares it, and the last word is about that guest', async () => {
@@ -1059,7 +1188,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       expect(wav.closed).toBe(true);
       expect(wav.bytes).toHaveLength(head.byteLength + 300);
       expect(new DataView(wav.bytes.buffer).getUint32(head.byteLength - 4, true)).toBe(300);
-      expect(room.current.state.recordingError).toBe(NOT_IN_TIME);
+      expect(room.current.state.recordingError).toBe(`${LOST_SHARE} ${NOT_IN_TIME}`);
     });
 
     it('waits 10 s in all for the side files, then keeps them in this tab', async () => {

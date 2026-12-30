@@ -37,6 +37,7 @@ import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
+import { asksToKeepTake } from '@/lib/keep-take';
 import { journalSpaceCheck } from '@/lib/preflight';
 import { afterRunningTime } from '@/lib/running-time';
 import { presetForTrack } from '@/lib/quality';
@@ -52,6 +53,7 @@ import {
   buildChatLog,
   MAX_CHAT_MESSAGE_LENGTH,
   MAX_MARKER_LABEL_LENGTH,
+  sanitizeText,
   type ChapterMarker,
   type SyncReport,
   type SyncReportData,
@@ -76,6 +78,7 @@ import {
   stopScreenRecording,
   rebindGuestRecordingWhenConnected,
   collectGuestReports,
+  guestsMissingFiles,
   collectScreenSegments,
   collectCallCopies,
   collectFileChecks,
@@ -3468,10 +3471,7 @@ export function useRoom(slug: string) {
             // A removed tab has no call to go back to. Its take is saved, so
             // the removed screen follows, with this backup on it.
             phase: removedRef.current ? 'removed' : 'done',
-            ...(s.recordingError === 'The other person disconnected. Press End & save to keep this recording.' ||
-              s.recordingError?.includes('keep this recording')
-              ? { recordingError: null }
-              : {}),
+            ...(asksToKeepTake(s.recordingError) ? { recordingError: null } : {}),
             drained,
             backupQueued,
             backupUnsent,
@@ -3483,7 +3483,8 @@ export function useRoom(slug: string) {
         } else {
           const peerNameMap = new Map<string, string>();
           for (const p of remotePeersRef.current) {
-            if (p.name) peerNameMap.set(p.peerId, p.name);
+            const name = typeof p.name === 'string' ? sanitizeText(p.name).trim() : '';
+            if (name) peerNameMap.set(p.peerId, name);
           }
           const { backup, wavBackup } = await endHostRecording(h, {
             onProgress: (pending) => setState((s) => ({ ...s, finalizingGuests: pending })),
@@ -3524,6 +3525,7 @@ export function useRoom(slug: string) {
             recordingId: h.recordingId,
             ...(h.hostWriter?.fileName ? { hostFile: h.hostWriter.fileName } : {}),
             guests: guestReports,
+            missingFor: guestsMissingFiles(h, (peerId) => peerNameMap.get(peerId)),
             checks,
             hostStartMs: h.hostStartMs ?? Date.now(),
             hostTrackFps: h.videoFps,
@@ -3629,10 +3631,7 @@ export function useRoom(slug: string) {
             ...s,
             phase: 'done',
             finalizingGuests: [],
-            ...(s.recordingError === 'The other person disconnected. Press End & save to keep this recording.' ||
-              s.recordingError?.includes('keep this recording')
-              ? { recordingError: null }
-              : {}),
+            ...(asksToKeepTake(s.recordingError) ? { recordingError: null } : {}),
             backupBlobUrl,
             wavBackupBlobUrl,
             syncReportUrl,
