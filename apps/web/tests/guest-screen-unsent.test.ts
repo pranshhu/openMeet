@@ -228,7 +228,7 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
       },
     },
     {
-      how: 'the guest stopped presenting, and its channel closed while the end of the take waited for the host to confirm it',
+      how: 'the guest stopped presenting, and its channel closed while that stretch was still being sent',
       lose: async (room: Room) => {
         channels.screen.bufferedAmount = 8;
         await stopPresenting(room);
