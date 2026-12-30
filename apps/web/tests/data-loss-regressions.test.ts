@@ -754,36 +754,24 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
     expect(onCaptured).toHaveBeenCalledTimes(1);
   });
 
-  it('does not call onCaptured while screenRecorder.stopAndFlush is still pending', async () => {
+  type Handles = ReturnType<typeof sharingGuest>['handles'];
+  it.each<[string, (h: Handles, flush: Promise<void>) => void]>([
+    ['the camera recorder', (h, flush) => { h.guestRecorder.stopAndFlush = () => flush; }],
+    ['the WAV recorder', (h, flush) => { h.guestPcm.stopAndFlush = () => flush; }],
+    ['the shared screen', (h, flush) => { h.screenRecorder.stopAndFlush = () => flush; }],
+    ['backup', (h, flush) => { h.backup.whenFlushed.mockReturnValue(flush); }],
+    ['wavBackup', (h, flush) => { h.wavBackup.whenFlushed.mockReturnValue(flush); }],
+  ])('does not call onCaptured while %s is still pending', async (_source, hold) => {
     const { h, handles, release } = sharingGuest();
-    let finishScreenFlush!: () => void;
-    handles.screenRecorder.stopAndFlush = () => new Promise<void>((r) => (finishScreenFlush = r));
+    let finishFlush!: () => void;
+    hold(handles, new Promise<void>((r) => (finishFlush = r)));
     const onCaptured = vi.fn();
 
     const ended = endGuestRecording(h, onCaptured);
     await nextTask();
     expect(onCaptured).not.toHaveBeenCalled();
 
-    finishScreenFlush();
-    await nextTask();
-    expect(onCaptured).toHaveBeenCalledTimes(1);
-
-    release();
-    await ended;
-  });
-
-  it('does not call onCaptured while backup.whenFlushed is still pending', async () => {
-    const { h, handles, release } = sharingGuest();
-    let finishBackupFlush!: () => void;
-    (handles.backup as { whenFlushed?: () => Promise<void> }).whenFlushed = () =>
-      new Promise<void>((r) => (finishBackupFlush = r));
-    const onCaptured = vi.fn();
-
-    const ended = endGuestRecording(h, onCaptured);
-    await nextTask();
-    expect(onCaptured).not.toHaveBeenCalled();
-
-    finishBackupFlush();
+    finishFlush();
     await nextTask();
     expect(onCaptured).toHaveBeenCalledTimes(1);
 
@@ -793,7 +781,6 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
 
   it('calls onCaptured when backup.whenFlushed resolves even while backup.stop is stuck in assembly', async () => {
     const { h, handles } = sharingGuest();
-    (handles.backup as { whenFlushed?: () => Promise<void> }).whenFlushed = () => Promise.resolve();
     handles.backup.stop = () => new Promise<Blob | null>(() => {});
     const onCaptured = vi.fn();
 

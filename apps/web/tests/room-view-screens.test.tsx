@@ -5,7 +5,7 @@ import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { baseProps, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
-import { notice } from './helpers/notices';
+import { notice, notices } from './helpers/notices';
 
 /**
  * RoomView's screens for states that are slow to reach through the real hook
@@ -782,6 +782,25 @@ describe('the recording badge across screens', () => {
     Object.assign(state, { peerRecording: false });
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(bar().getByText('The host records this call')).toBeInTheDocument();
+  });
+
+  it('says "Recording started." again for a new take while the mark stays on', () => {
+    Object.assign(state, inCall, { phase: 'recording', peerRecording: true, peerRecordingSeq: 0 });
+    vi.useFakeTimers();
+    try {
+      const started = () => notices('toast').filter((n) => n.textContent?.startsWith('Recording started.'));
+      const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+      expect(started()).toHaveLength(1);
+      act(() => void vi.advanceTimersByTime(8000));
+      expect(started()).toHaveLength(0);
+
+      state = { ...state, peerRecordingSeq: 1 };
+      rerender(<RoomView slug="abc-defg-hij" />);
+      expect(started()).toHaveLength(1);
+      expect(bar().getByText('REC')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('hands the host’s take number to the badge', () => {

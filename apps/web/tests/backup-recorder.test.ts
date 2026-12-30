@@ -2620,6 +2620,24 @@ describe('BackupRecorder.whenFlushed', () => {
     }
   });
 
+  it('resolves whenFlushed when the recorder’s stop throws', async () => {
+    const br = new BackupRecorder({
+      stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+      mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+      opfsRoot: async () => {
+        throw new Error('no opfs');
+      },
+    });
+    br.start();
+    FakeMR.last!.stop = () => {
+      throw new Error('encoder died');
+    };
+    let flushed = false;
+    void br.whenFlushed().then(() => (flushed = true));
+    await expect(br.stop()).rejects.toThrow('encoder died');
+    expect(flushed).toBe(true);
+  });
+
   it('resolves whenFlushed while storage open or OPFS assembly is still stuck', async () => {
     const stuckOpen = new BackupRecorder({
       stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,

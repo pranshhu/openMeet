@@ -169,6 +169,16 @@ describe('screen recording', () => {
     expect(order).toEqual(['flush', 'onFlushed', 'sb.stop', 'drain']);
   });
 
+  it('fires onFlushed when the recorder’s stop throws', async () => {
+    const h: RecordingHandles = {
+      recordingId: 'rec-flush-throws',
+      screenRecorder: { stopAndFlush: async () => { throw new Error('encoder died'); } } as never,
+    };
+    const onFlushed = vi.fn();
+    await expect(stopScreenRecording(h, onFlushed)).rejects.toThrow('encoder died');
+    expect(onFlushed).toHaveBeenCalledTimes(1);
+  });
+
   it('creates and starts a screen backup on the sharer, and stops it on stopScreenRecording', async () => {
     installMediaRecorder();
     const h: RecordingHandles = { recordingId: 'rec-backup', dir: fakeDir() };

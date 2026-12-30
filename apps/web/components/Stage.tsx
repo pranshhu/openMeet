@@ -83,7 +83,7 @@ export function Stage({
   otherScreens?: { stream: MediaStream; label: string; muted?: boolean }[];
   localScreen?: MediaStream | null; // our own shared screen (self-preview)
   localPresenting: boolean;
-  /** Whether anyone else is in the call to see the shared screen. */
+  /** A producer, a Present-only device and somebody whose video has not arrived have no tile here, and all can see the screen. */
   hasViewers?: boolean | undefined;
   spotlight: 'local' | 'remote';
   onSwapSpotlight: () => void;

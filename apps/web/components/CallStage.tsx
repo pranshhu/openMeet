@@ -180,7 +180,6 @@ export function CallStage({
    * MP4 still has to be told the room is being recorded.
    */
   roomRecording: boolean;
-  /** Incremented when a new take starts while roomRecording stays true. */
   roomRecordingSeq?: number | undefined;
   /** The reason below is a real problem, not just "you aren't the host". */
   recordBlocked: boolean;

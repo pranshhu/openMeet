@@ -284,7 +284,7 @@ export interface RoomState {
    * capture started.
    */
   peerRecording: boolean;
-  /** Incremented when a new host take starts while peerRecording is already true. */
+  /** Counts new takes while the mark stays on: a new number is what shows and says "Recording started." again. */
   peerRecordingSeq: number;
   /** Host: the number of the take that runs or ran last, 0 until one starts. A guest is not told it and keeps 0. */
   take: number;
@@ -870,8 +870,9 @@ export function useRoom(slug: string) {
   const screenSharingRef = useRef(false);
   // A present that is still waiting for its source: a picker, a file, a deck.
   const presentPendingRef = useRef(false);
-  // Set when the room is let go of, by Leave or by unmount: a source that is
-  // ready after that belongs to nobody and is stopped, not added to the call.
+  // This page has stopped its camera, microphone and shared screen: a source
+  // that is ready later is stopped, not added to the call. The room may still
+  // be open, while a Leave is still sending the recording.
   const releasedRef = useRef(false);
   const lowPowerRef = useRef(false);
   const incomingVideoOffRef = useRef(false);
@@ -1846,7 +1847,7 @@ export function useRoom(slug: string) {
       signal.on('role-assigned', (m) => {
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
-        // The end of the take that waits to start here was missed.
+        // Missed while away: the take that waits to start here ended, or this guest was left out of it.
         if (!m.recording || m.notRecorded === true) nextTakeRef.current = null;
         myPeerIdRef.current = m.peerId;
         myOrdinalRef.current = m.ordinal;

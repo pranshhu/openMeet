@@ -11,6 +11,7 @@ import { saveRecoveredTake } from '@/lib/take-recovery';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
 import { pickRecordingMime } from '@/lib/recorder';
 import { SignalClient } from '@/lib/signal';
+import * as screenLib from '@/lib/screen';
 import { patchRecording } from '@/lib/api';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
@@ -5972,6 +5973,16 @@ describe('a take whose host dropped out of the room', () => {
     expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(2);
   });
 
+  it('goes on for a recording guest whom the host sets as recorded after it dropped out', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await setRecorded(true);
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.peerRecording).toBe(true);
+  });
+
   it('is believed over by a recording guest who leaves', async () => {
     const { result } = await pageOf('recorded guest');
     await started('take-1');
@@ -7358,14 +7369,57 @@ describe('what a page says about a folder, a codec and a door it does not have',
     expect(result.current.state.access).toBeNull();
   });
 
-  it('stops camera, mic, screen share, and sounds board once recorders flush on Leave while drain is still pending', async () => {
-    const screenTrack = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
-    const screenStream = Object.assign(new EventTarget(), {
+  /** A picked photo that is ready to present: jsdom draws none. */
+  function pickedPhoto() {
+    const track = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
+    const stream = Object.assign(new EventTarget(), {
       id: 'screen-stream',
-      getTracks: () => [screenTrack],
-      getVideoTracks: () => [screenTrack],
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
       getAudioTracks: () => [],
     }) as unknown as MediaStream;
+    const present = vi.spyOn(screenLib, 'presentFile').mockResolvedValue({ stream, stop: () => track.stop() });
+    return { file: new File(['x'], 'photo.png', { type: 'image/png' }), track, stream, present };
+  }
+
+  // Only a removed page lets go here: anyone else is still in the call.
+  it.each(['guest', 'host'])('keeps the devices, the connections and the share of a %s whose save fails', async (role) => {
+    const { file, stream, present } = pickedPhoto();
+    try {
+      const isHost = role === 'host';
+      if (isHost) {
+        const hostWriter = { fileName: 'host_rec-host-1.mp4', size: 1, close: vi.fn() };
+        vi.mocked(startHostRecording).mockResolvedValueOnce({ recordingId: 'rec-host-1', hostWriter } as never);
+      }
+      const result = await joinGuest(
+        isHost ? { ...HOST, peers: [{ peerId: 'p-bob', ordinal: 2, role: 'guest', displayName: 'Bob' }] } : {}
+      );
+      await act(async () => {
+        await result.current.toggleScreenShare(file);
+      });
+      if (isHost) await act(() => result.current.startRecording());
+      else await hostStartsTake();
+      expect(result.current.state.phase).toBe('recording');
+
+      vi.mocked(isHost ? endHostRecording : endGuestRecording).mockRejectedValueOnce(new Error('disk full'));
+      if (isHost) await act(() => result.current.endRecording());
+      else await stopTake();
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.recordingError).toContain('(disk full)');
+
+      expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).not.toHaveBeenCalled();
+      const connections = vi.mocked(PeerConnection).mock.results;
+      expect(connections).toHaveLength(1);
+      expect(connections[0]!.value.close).not.toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(true);
+      expect(result.current.state.localScreenStream).toBe(stream);
+    } finally {
+      present.mockRestore();
+    }
+  });
+
+  it('stops camera, mic, screen share, and sounds board once recorders flush on Leave while drain is still pending', async () => {
+    const { file, track: screenTrack, stream: screenStream, present } = pickedPhoto();
     const getDisplayMedia = vi.fn().mockResolvedValue(screenStream);
     const origMediaDevices = navigator.mediaDevices;
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -7412,10 +7466,10 @@ describe('what a page says about a folder, a codec and a door it does not have',
       });
       await act(async () => {
         expect(result.current.openMediaBoard()).not.toBeNull();
-        await result.current.toggleScreenShare();
+        await result.current.toggleScreenShare(file);
       });
       expect(result.current.state.screenSharing).toBe(true);
-      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(result.current.state.localScreenStream).toBe(screenStream);
 
       let capturedCb: (() => void) | undefined;
       let finishEnd!: (v: { drained: boolean; backup: Blob | null; wavBackup?: Blob | null }) => void;
@@ -7456,8 +7510,9 @@ describe('what a page says about a folder, a codec and a door it does not have',
       await act(async () => {
         await result.current.toggleScreenShare();
         result.current.setMic(true);
+        result.current.setCam(true);
       });
-      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(getDisplayMedia).not.toHaveBeenCalled();
       expect(signalSent.filter((m) => m.type === 'presence').length).toBe(presenceBefore);
 
       await act(async () => {
@@ -7473,6 +7528,7 @@ describe('what a page says about a folder, a codec and a door it does not have',
       });
       (globalThis as any).AudioContext = origAudioContext;
       HTMLMediaElement.prototype.play = origPlay;
+      present.mockRestore();
     }
   });
 });

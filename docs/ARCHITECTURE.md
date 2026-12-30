@@ -1268,8 +1268,9 @@ to 64). `admitPeer(peerId, admit)` only sends `admit`. `state.door` is `'waiting
 reasons and null for any other.
 On the removed side `phaseOnFatalClose` turns `4007` into the `removed` phase, or holds a take
 that is running, as it does for every terminal close, with a notice that names the host. A held
-`4007` also clears `remotePeers`, `remoteStream`, and `remoteScreens` via `withRemoteScreens` so the
-call no longer counts or claims viewers who are gone. A held
+`4007` also clears `remotePeers`, `remoteStream`, and `remoteScreens` via `withRemoteScreens`, because the
+guest is no longer in the call with them, and the handler closes this page's connections, so nobody
+goes on receiving its camera, microphone or screen. A held
 close also sets `peerRecording` to false: the host's `recording-stop` cannot reach a closed tab, so
 the "Recording" label follows this tab's own `phase` from there and a guest's saved take draws its
 backup links. If saving fails after `4007`, `endTake` keeps `phase: 'done'` (so the error and backup
@@ -1277,9 +1278,9 @@ links stay visible) while calling `release()` and clearing the presenting state.
 host has not opened) cannot be held, having no call screen: on any terminal close it is ended
 first through `endRecording({ internal: true })`, its backup kept, and the terminal screen follows.
 On a removal (`4007`) the close handler also tells the take's camera, WAV and screen senders to
-`giveUp()`: every other page closes its side of the connection on `peer-left` and this tab has no
-socket to make a new one, so nothing queued can reach the host. **Stop and save** therefore waits
-for no drain, and the track readout shows those tracks as stopped. The handler also writes
+`giveUp()`: every other page closes its side of the connection on `peer-left`, this page closes its
+own, and it has no socket to make a new one, so nothing queued can reach the host. **Stop and save**
+therefore waits for no drain, and the track readout shows those tracks as stopped. The handler also writes
 `removedRef` itself, and the guest branch of `endRecording` reads it to end on `removed`
 instead of `done`: the removed screen shows with the backup links, and the effect that lets
 go on a terminal screen closes the connections and releases camera and microphone.
@@ -1366,8 +1367,8 @@ countdown's end and "Recording started." While `capturing()` is true, `recording
 `countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
 bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
 closes its open dialog. A guest that is recording goes on and keeps the badge;
-`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
-`recording-started` or `role-assigned` says anew what runs.
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`), the host sets
+it as not recorded (`peer-recorded`), or a `recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
