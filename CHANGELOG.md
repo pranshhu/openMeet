@@ -440,8 +440,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - When "Leave site?" stayed open for 50 seconds while a take was being saved, a guest's WAV
   could stop some seconds early in a player, although the page called it complete. It now
   plays to the end: the save counts only the time in which the page runs.
-- Reading "Leave site?" just after a take ended could add silence to the end of a WAV, as
-  long as the question was open. The WAV now ends where the take ended.
+- When "Leave site?" came up just after a take ended, a WAV could get silence at its end,
+  one second for each second the question stayed open. The WAV now ends where the take
+  ended.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

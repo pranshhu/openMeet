@@ -144,6 +144,7 @@ export class PcmRecorder {
       this.lagUs = Math.max(-MAX_SURPLUS_FRAMES * durationUs, Math.min(durationUs, this.lagUs)) + gapUs;
       const missing = Math.round(Math.min(gapUs, this.lagUs) / durationUs);
       if (missing >= 1) {
+        // shortcut: a gap after the stop is taken for a page that stood still, so a frame after a real loss there is dropped too; upgrade when the two can be told apart.
         if (this.stopped) return;
         this.lagUs -= missing * durationUs;
         this._droppedMs += (missing * durationUs) / 1000;
@@ -216,10 +217,9 @@ export class PcmRecorder {
     // Let the pump exit on its own: it consumes the frame it is currently
     // awaiting, then sees `stopped`. Cancelling first would discard whatever the
     // stream still had queued, which is real audio loss at the tail of every
-    // recording. Until the flush a frame that follows on, or has no timestamp,
-    // is kept; one after a gap is dropped, because the gap is time after the
-    // take ended ("Leave site?" held the page). Once `flushed` is set every
-    // late frame is dropped: the final header no longer counts it.
+    // recording. Until the flush a late frame is still kept, unless it comes
+    // after a gap (see consume). After it every late frame is dropped: the
+    // final header no longer counts it.
     // The race is a backstop only — a track that has stopped
     // producing frames entirely would otherwise hang finalize, and a hung
     // finalize means the file never gets closed.

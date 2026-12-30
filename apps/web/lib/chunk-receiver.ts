@@ -124,8 +124,7 @@ export class ChunkReceiver {
   private _resumed = false;
   /** Where the file stood when this receiver took over: the far-offset rule moves with it. */
   private resumeBase = 0;
-  /** Each running `whenFinalized` starts its no-progress limit again from here. */
-  private progressListeners = new Set<() => void>();
+  private idleResets = new Set<() => void>();
   /** Final headers handed to the writer and not written yet: a header patched in now would land on top of them. */
   private finalHeaderInFlight = 0;
   private readonly hash = new StreamingSha256();
@@ -285,24 +284,20 @@ export class ChunkReceiver {
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
-      let settled = false;
       let cancelIdle: (() => void) | undefined;
       let cancelCap: (() => void) | undefined;
       const settle = (timedOut: boolean) => {
-        if (settled) return;
-        settled = true;
         cancelIdle?.();
         cancelCap?.();
-        this.progressListeners.delete(resetIdle);
+        this.idleResets.delete(resetIdle);
         if (timedOut) this._timedOut = true;
         resolve();
       };
       const resetIdle = () => {
-        if (settled) return;
         cancelIdle?.();
         cancelIdle = afterRunningTime(timeoutMs, () => settle(true));
       };
-      this.progressListeners.add(resetIdle);
+      this.idleResets.add(resetIdle);
       resetIdle();
       // An interval of Infinity would fire at once.
       if (Number.isFinite(hardCapMs)) cancelCap = afterRunningTime(hardCapMs, () => settle(true));
@@ -438,14 +433,12 @@ export class ChunkReceiver {
       }
       this.nextOffset = end;
     }
-    // The placeholder header is piece 0. `lastIdx` alone would miss a second
-    // header that comes while the placeholder is still being written.
-    const isFinalHeader = header.offset === 0 && (this.lastIdx >= 0 || header.idx > 0);
+    // Piece 0 is the placeholder header.
+    const isFinalHeader = header.offset === 0 && header.idx > 0;
     if (isFinalHeader) this.finalHeaderInFlight += 1;
-    let wrote = false;
     try {
       await this.writer.write(header.offset, data);
-      wrote = true;
+      if (isFinalHeader) this._receivedFinalHeader = true;
     } catch (err) {
       // Disk full or other write failure — report once and stop processing
       // this chunk. Caller transitions the room to an error state. A bounded
@@ -455,16 +448,12 @@ export class ChunkReceiver {
       this.onError?.(err);
       return;
     } finally {
-      if (isFinalHeader) {
-        // Set before the count goes down, so `receivedFinalHeader` never reads false in between.
-        if (wrote && !(this.maxBytes !== undefined && this.refused)) this._receivedFinalHeader = true;
-        this.finalHeaderInFlight -= 1;
-      }
+      if (isFinalHeader) this.finalHeaderInFlight -= 1;
     }
     // A write that was already queued when the receiver stopped must not be
     // hashed, counted or acked once it resolves.
     if (this.maxBytes !== undefined && this.refused) return;
-    for (const reset of this.progressListeners) reset();
+    for (const reset of this.idleResets) reset();
     // A WAV stream opens with its header, which says where its size fields are and how long a sample frame is.
     if (header.offset === 0) this._wavHead = data.slice(0, WAV_HEAD_MAX_BYTES);
     this.hash.update(data);

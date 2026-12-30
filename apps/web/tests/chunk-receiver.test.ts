@@ -2018,6 +2018,23 @@ describe('ChunkReceiver — host-driven stop', () => {
     });
     await expect(r.whenFinalized(10)).resolves.toBeUndefined();
   });
+
+  // Real timers catch an unguarded Infinity interval, which Node coerces to 1 ms.
+  it('whenFinalized without a cap does not time out early on real timers', async () => {
+    const r = new ChunkReceiver({
+      recordingId: 'r1',
+      writer: fakeWriter() as never,
+      sendControl: () => {},
+    });
+    const waiting = r.whenFinalized(5000);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(r.isTimedOut).toBe(false);
+    } finally {
+      r.resolveEarly();
+      await waiting;
+    }
+  });
 });
 
 describe('ChunkReceiver — host-driven stop hard cap', () => {
@@ -2576,7 +2593,7 @@ describe('ChunkReceiver — journal-backed acks', () => {
     ]);
   });
 
-  it('journals and acks only what the receiver took and the folder wrote', async () => {
+  it('journals only what the receiver took and the folder wrote, and confirms nothing when only the piece before a refused one is left', async () => {
     const journal = fakeJournalFile();
     const write = vi
       .fn()
