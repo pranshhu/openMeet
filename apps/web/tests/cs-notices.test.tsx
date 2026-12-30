@@ -1329,6 +1329,26 @@ describe('CallStage: what the notices are drawn over', () => {
     expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
   });
 
+  it('starts the notices at the top over the chat sheet of a phone, and under the header of the summary that takes its place', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
+    try {
+      const { container, rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
+      fireEvent.click(screen.getByLabelText('Chat'));
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      // The take ends with chat open: the summary waits behind its button.
+      rerender(<CallStage {...doneProps} />);
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
+      fireEvent.click(screen.getByLabelText('Chat'));
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('puts the chat pop-up before the notices in the page, so it never covers one', () => {
     const { rerender } = render(<CallStage {...baseProps} />);
     rerender(<CallStage {...baseProps} messages={[remoteMsg('Hello world', 'Bob')]} />);

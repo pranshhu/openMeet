@@ -66,14 +66,14 @@ export function ControlBar({
 }): ReactNode {
   // Control bar: in the flow below the stage, never over it, so the
   // stage ends where the bar begins at every width and however many
-  // rows the bar wraps to. Hidden on mobile while chat or the summary
-  // covers the stage.
+  // rows the bar wraps to. Hidden on a phone while chat or the summary
+  // is open.
   return (
     <div
       className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
-          panel, and it hides with the bar while chat covers a phone. */}
+          panel, and it hides with the bar while chat is open on a phone. */}
       {strips.levels && (
         <LevelsPanel peers={strips.levels.peers} volumes={strips.levels.volumes} onVolume={strips.levels.onVolume} />
       )}

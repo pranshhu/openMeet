@@ -134,7 +134,7 @@ describe('Shortcuts', () => {
       </>
     );
     // jsdom has no layout, so the browser's answer is given here: a narrow
-    // window hides the control bar while chat or the summary covers the stage.
+    // window hides the control bar while chat or the summary is open.
     screen.getByRole('button', { name: 'Mic, turn off microphone' }).checkVisibility = () => false;
     // Not taken either: nothing was pressed, so the key is left to the browser.
     expect(press('a')).toBe(true);
