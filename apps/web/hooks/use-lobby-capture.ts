@@ -224,7 +224,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       micStoppedRef.current = true;
       old?.getAudioTracks().forEach((t) => t.stop());
       // A preview whose microphone is stopped must not be joined. Taking it
-      // down turns Join and the question off until the new one is open.
+      // down turns Join and the speakers box off until the new one is open.
       setStream(null);
     }
     try {
@@ -338,18 +338,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
 
   function changeListening(value: string) {
     const next: Listening | '' = isListening(value) ? value : '';
-    // Echo cancellation is a capture setting, so only that change opens the
-    // microphone again; the other answers change nothing that is captured.
-    if ((next === 'speakers-ec') !== (listening === 'speakers-ec')) {
-      void reacquire(micId, camId, qualityId, frameRate, next);
-      return;
-    }
-    setListening(next);
-    try {
-      localStorage.setItem(LISTENING_KEY, next);
-    } catch {
-      /* private mode — the choice just doesn't persist */
-    }
+    void reacquire(micId, camId, qualityId, frameRate, next);
   }
 
   function toggleMic() {
@@ -464,7 +453,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
     changeStereo,
     changeListening,
     setError,
-    setLive: markLive,
+    markLive,
   };
   return { capture, latches: { mmRef, handedOffRef, reopeningRef, micStoppedRef } };
 }

@@ -397,9 +397,25 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   only from the next take. The WAV master still holds the microphone alone.
   What a pad plays while your microphone is off is not recorded in that one
   take, and the board says so while it is off.
+- The host's lobby is a dark page headed "Get ready to record". A line on the preview says
+  whether your microphone is heard, **Copy invite message** and **Copy link only** stand under
+  **Join now**, and **Join now** no longer waits for a name: pressed without one, it asks for it.
 
 ### Fixed
 
+- A guest reads before joining that a screen they share is recorded too: in the lobby, in the
+  invite message and in the calendar entry. The texts named only the camera, the microphone
+  and the chat.
+- Ticking **I’m on speakers (reduce echo)** in the lobby with the keyboard keeps the focus on
+  the box. It went to the top of the page while the microphone was opened again.
+- When the browser refuses a copy in the host's lobby, a narrow page no longer scrolls
+  sideways: the button reads "Couldn’t copy" and what to do instead is on a line under it.
+- A **Test your mic** clip in the host's lobby does not play again after the microphone
+  changes.
+- Leaving a call ends your screen share and turns off your camera and microphone, also on a
+  phone that presents its rear camera. The same happens when the call page fails and when the
+  host removes you. If you are being recorded when the host removes you, they stay on until
+  you press **Stop and save my recording** or leave.
 - When a take ends, a guest's camera and microphone stop being recorded at once, also while
   their shared screen is still being sent to the host. On a slow connection they were
   recorded until the screen had been sent, which could take minutes.

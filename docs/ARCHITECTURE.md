@@ -489,7 +489,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
-  release camera/mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
+  release the shared screen, camera and mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
   after everyone left (never while connecting, never on a present-only device). `RoomView`
@@ -542,7 +542,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   does not join, until a name is typed. Every other lobby page keeps Join off while the name is
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
-  already the host's; the effect after it promotes a token of an older tab. `HostLobby`'s `<main>` is
+  already the host's; the effect after it copies a token that an old version left in session storage
+  into local storage (`lib/host-token.ts`). `HostLobby`'s `<main>` is
   `theme-dark` and the other bodies' are `theme-light`, and the parts they share (`PreviewTile`,
   `DevicePickers`, `NameField`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
@@ -557,7 +558,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   suppression and gain control stay off either way. For that one
   change the microphone is stopped before it is asked for, because a browser can give a second capture of
   an open microphone the processing of the first; the preview is taken down with it, so Join is off until
-  the new one is open, and stays down with Try again when it cannot be opened. The camera, microphone,
+  the new one is open (the box is `aria-disabled` meanwhile, so it keeps the focus), and stays down
+  with Try again when it cannot be opened. The camera, microphone,
   quality and frame-rate pickers are off for as long as the preview is down, so only Try again and
   **Microphone only** open a capture then. **Microphone only** is off while a preview is being
   opened and none has failed (`!stream && !previewError`), and Try again does nothing while
@@ -590,9 +592,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
   switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
   strip is not drawn under a preview error.
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic** on every page
-  but `HostLobby`, which has it under the device pickers and turns the panel's off (`micTest`)
-  (`components/MicTest.tsx`, `lib/mic-test.ts`). It is an audio-only `MediaRecorder` on the previewed
+  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
+  (`components/MicTest.tsx`, `lib/mic-test.ts`) on every page but `HostLobby`, which has it under the
+  device pickers and turns the panel's off (`micTest`). The test is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
   microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the
@@ -2001,6 +2003,7 @@ minute (`readingMinutes`).
     them (0.98 is the level the lobby's `micCheck` uses, `MIC_CLIP_PEAK`), and `null` again when sound returns,
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
+  - A camera or microphone that arrives after `stop()` is stopped and not used.
   - **iOS Safari fallback**: where `MediaStreamTrackGenerator` is missing, raw tracks are kept directly,
     switching uses `PeerConnection.replaceCameraTrack` / `replaceAudioTrack` on senders (finding camera sender
     by current track to avoid colliding with screen share senders), and mid-take switching is refused with

@@ -3,7 +3,7 @@ import type { DeviceList } from '@/lib/media';
 import type { BitrateLevel, QualityPreset } from '@/lib/quality';
 import type { TakeJournal } from '@/lib/take-journal';
 
-/** What the line under the preview says about the microphone. */
+/** What the line on the preview's bottom edge says about the microphone. */
 export type MicStatus = 'waiting' | 'ok' | 'silent' | 'off';
 
 export interface PreviewError {
@@ -82,8 +82,8 @@ export interface LobbyCapture {
   changeStereo(on: boolean): void;
   changeListening(value: string): void;
   setError(message: string | null): void;
-  /** Marks the capture live and writes the ref reacquire checks, so a record-alone take is never replaced; never pass React's raw setter. */
-  setLive(on: boolean): void;
+  /** Marks the capture live and writes the ref reacquire checks, so a record-alone take is never replaced. */
+  markLive(on: boolean): void;
 }
 
 export interface LobbyBodyProps {

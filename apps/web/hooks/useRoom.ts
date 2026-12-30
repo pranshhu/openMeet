@@ -3032,7 +3032,7 @@ export function useRoom(slug: string) {
               keepCamAfterShare(null);
               setCam(camOn);
             }
-            void switchCamera(target).catch(() => {});
+            if (!releasedRef.current) void switchCamera(target).catch(() => {});
           };
         }
         customStopRef.current = customStop;
@@ -3545,7 +3545,26 @@ export function useRoom(slug: string) {
     endRecordingRef.current = endRecording;
   }, [endRecording]);
 
-  /** Let go of the room, every connection, the camera and the mic. */
+  /** Not stopScreenShare, which also ends the take's screen file and sends presence. */
+  const stopCaptures = useCallback(() => {
+    // Before customStop: the end of a rear camera share reads it.
+    releasedRef.current = true;
+    if (customStopRef.current) {
+      try {
+        customStopRef.current();
+      } catch {}
+      customStopRef.current = null;
+    }
+    screenStreamRef.current?.getTracks().forEach((tk) => tk.stop());
+    screenStreamRef.current = null;
+    // A page that joins again is not sharing.
+    screenTrackRef.current = null;
+    screenSharingRef.current = false;
+    switchableMediaRef.current?.stop();
+    mediaRef.current?.stop();
+  }, []);
+
+  /** Let go of the room, every connection, the shared screen, the camera and the mic. */
   const release = useCallback(() => {
     for (const b of backupSendsRef.current) b.cancel();
     void backupIntakeRef.current?.close();
@@ -3559,16 +3578,8 @@ export function useRoom(slug: string) {
     // The tracks are stopped below. startRecording reads this ref, so a
     // countdown that is still running when the host leaves starts nothing.
     localStreamRef.current = null;
-    releasedRef.current = true;
-    if (customStopRef.current) {
-      try {
-        customStopRef.current();
-      } catch {}
-      customStopRef.current = null;
-    }
-    switchableMediaRef.current?.stop();
-    mediaRef.current?.stop();
-  }, []);
+    stopCaptures();
+  }, [stopCaptures]);
 
   // A terminal screen has nothing left to send, so the camera light goes off.
   // Not 'peer-left': that tab is still in the room, showing its own camera,
@@ -3649,20 +3660,12 @@ export function useRoom(slug: string) {
       for (const p of peersRef.current.values()) p.close();
       peersRef.current.clear();
       peerRef.current?.close();
-      releasedRef.current = true;
-      if (customStopRef.current) {
-        try {
-          customStopRef.current();
-        } catch {}
-        customStopRef.current = null;
-      }
-      switchableMediaRef.current?.stop();
-      mediaRef.current?.stop();
+      stopCaptures();
       if (backupUrlRef.current) URL.revokeObjectURL(backupUrlRef.current);
       if (wavBackupUrlRef.current) URL.revokeObjectURL(wavBackupUrlRef.current);
       if (syncReportUrlRef.current) URL.revokeObjectURL(syncReportUrlRef.current);
     };
-  }, []);
+  }, [stopCaptures]);
 
   return {
     state,
