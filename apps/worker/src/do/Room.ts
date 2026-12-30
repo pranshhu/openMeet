@@ -447,8 +447,12 @@ export class Room implements DurableObject {
     // the old room may reach the new one. The restart also ends its sockets and
     // whatever its handlers were waiting for; the caller connects again by itself.
     if (this.hostToken !== null && this.hostToken !== room.host_token) {
-      await this.state.storage.deleteAll();
-      this.state.abort('room made again under a used name');
+      await this.state.blockConcurrencyWhile(async () => {
+        await this.state.storage.deleteAll();
+        // abort cancels writes that are not stored yet, and then every connection would end here again.
+        await this.state.storage.sync();
+        this.state.abort('room made again under a used name');
+      });
     }
 
     this.slug = room.slug;

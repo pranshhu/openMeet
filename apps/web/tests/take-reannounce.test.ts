@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
-import { endHostRecording } from '@/hooks/recording-controller';
+import { endGuestRecording, endHostRecording } from '@/hooks/recording-controller';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
@@ -98,8 +98,9 @@ vi.mock('@/hooks/recording-controller', async () => {
   );
   return {
     ...actual,
-    startHostRecording: vi.fn().mockResolvedValue({ recordingId: 'rec-host', hostStartMs: 0 }),
+    startHostRecording: vi.fn().mockImplementation(async () => ({ recordingId: 'rec-host', hostStartMs: 0 })),
     endHostRecording: vi.fn().mockResolvedValue({ backup: null }),
+    endGuestRecording: vi.fn().mockResolvedValue({ drained: true, backup: null }),
     startGuestRecording: vi.fn().mockReturnValue({ recordingId: 'rec-guest' }),
   };
 });
@@ -230,5 +231,75 @@ describe('a take the Room has forgotten', () => {
       })
     );
     expect(announced()).toEqual([]);
+  });
+});
+
+describe('a host the Room seats again as a guest', () => {
+  beforeEach(() => {
+    signalHandlers = {};
+    signalSent = [];
+    vi.stubGlobal('MediaStream', FakeStream);
+    globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    globalThis.URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  /** The new host let this page in after its room was made again. */
+  const seatedAsGuest = () =>
+    act(async () => {
+      emit('role-assigned', {
+        role: 'guest',
+        peerId: 'me-again',
+        ordinal: 1,
+        peers: [{ peerId: 'h2', ordinal: 0, role: 'host', displayName: 'h2' }],
+        recording: false,
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+  it('has its take ended as the host’s, once', async () => {
+    const { result } = await recordingHost();
+    await seatedAsGuest();
+
+    expect(endHostRecording).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(endHostRecording).mock.calls[0]![0]).toMatchObject({ recordingId: 'rec-host' });
+    expect(result.current.state.phase).toBe('done');
+
+    await act(async () => {
+      await result.current.leave();
+    });
+    expect(endHostRecording).toHaveBeenCalledTimes(1);
+    expect(endGuestRecording).not.toHaveBeenCalled();
+  });
+
+  it('is told in the host’s words when the save fails', async () => {
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    const { result } = await recordingHost();
+    await seatedAsGuest();
+
+    expect(endHostRecording).toHaveBeenCalledTimes(1);
+    expect(endGuestRecording).not.toHaveBeenCalled();
+    expect(result.current.state.recordingError).toBe(
+      'Saving didn’t finish (disk full). Some files in your recording folder may be incomplete.'
+    );
+  });
+
+  it('ends nothing when no take runs', async () => {
+    await joinAs('host', [GUEST]);
+    await seatedAsGuest();
+    expect(endHostRecording).not.toHaveBeenCalled();
+    expect(endGuestRecording).not.toHaveBeenCalled();
+  });
+
+  it('ends nothing when it stays the host', async () => {
+    const { result } = await recordingHost();
+    await act(async () => emit('role-assigned', hostIsBack(true)));
+    expect(endHostRecording).not.toHaveBeenCalled();
+    expect(endGuestRecording).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe('recording');
   });
 });

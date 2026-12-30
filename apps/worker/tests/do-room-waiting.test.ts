@@ -662,14 +662,9 @@ describe('Room DO: recreating a room under a used name', () => {
   }
 
   async function connectAfterReset(slug: string): Promise<WebSocket> {
-    let res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
-    if (res.status !== 101) {
-      res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
-    }
-    expect(res.status).toBe(101);
-    const ws = res.webSocket!;
-    ws.accept();
-    return ws as unknown as WebSocket;
+    const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
+    expect(res.status).toBe(500);
+    return openWs(slug);
   }
 
   it('resets stored state and closes old sockets when the name is created again with a new host token', async () => {
@@ -683,15 +678,14 @@ describe('Room DO: recreating a room under a used name', () => {
     });
     const oldSessionId = (await stored(slug, 'session'))?.sessionId as string;
     expect(typeof oldSessionId).toBe('string');
+    const alarm = await objectOf(slug, (state) => state.storage.getAlarm());
+    expect(typeof alarm).toBe('number');
 
-    sendRaw(oldHost.ws, { type: 'room-access', waitingRoom: false, passcode: 'tuesday7', locked: true });
+    sendRaw(oldHost.ws, { type: 'room-access', waitingRoom: false, passcode: 'tuesday7' });
     await until(() => {
       const a = ofType(oldHost.heard, 'room-access').at(-1);
-      return a?.waitingRoom === false && a?.passcode === true && a?.locked === true;
+      return a?.waitingRoom === false && a?.passcode === true;
     });
-    // Seed one wrong passcode try while keeping the lock on (a wrong try needs the room unlocked briefly).
-    sendRaw(oldHost.ws, { type: 'room-access', locked: false });
-    await until(() => lastAccess(oldHost.heard).locked === false);
     const bad = await knock(slug, 'Bad', { clientId: 'tab-bad', passcode: 'wrong-one' });
     await until(() => bad.heard.some((m) => m.type === 'door'));
     await until(async () => ((await stored(slug, 'passFails'))?.count as number) === 1);
@@ -710,6 +704,9 @@ describe('Room DO: recreating a room under a used name', () => {
     expect(await stored(slug, 'access')).toEqual({ waitingRoom: true });
     expect(await stored(slug, 'passFails')).toBeUndefined();
     expect(await stored(slug, 'session')).toBeUndefined();
+    // deleteAll keeps the alarm by writing it again, so it is here only when that write was stored before the
+    // restart. With the flag delete_all_deletes_alarm (on by default for later dates) this needs another proof.
+    expect(await objectOf(slug, (state) => state.storage.getAlarm())).toBe(alarm);
 
     const heard: ServerMessage[] = [];
     nextWs.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as ServerMessage));
@@ -727,13 +724,12 @@ describe('Room DO: recreating a room under a used name', () => {
     const newSessionId = (await stored(slug, 'session'))?.sessionId as string;
     expect(typeof newSessionId).toBe('string');
     expect(newSessionId).not.toBe(oldSessionId);
+    expect(await stored(slug, 'nextOrdinal')).toBe(1);
 
-    // Old token presented in `join` is held at the door and is not Host.
     const oldJoin = await knock(slug, 'OldJoin', { hostToken: 'tok-old', clientId: 'tab-old-join' });
     await until(() => oldJoin.heard.length > 0);
     expect(oldJoin.heard).toEqual([{ type: 'door', state: 'waiting' }]);
 
-    // Old token presented as cookie is held at the door and is not Host.
     const cookieRes = await SELF.fetch(`https://test/ws/r/${slug}`, {
       headers: { Upgrade: 'websocket', Cookie: `host_token__${slug}=tok-old` },
     });
@@ -760,17 +756,12 @@ describe('Room DO: recreating a room under a used name', () => {
     let entered = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
     const atFirstWrite = new Promise<void>((resolve) => (entered = resolve));
-    let origPut: DurableObjectStorage['put'] | null = null;
-    let patchedStorage: DurableObjectStorage | null = null;
-    let pending: Promise<void> | null = null;
 
     await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), async (instance, state) => {
       const hostWs = state
         .getWebSockets()
         .find((x) => (x.deserializeAttachment() as { clientId?: string })?.clientId === 'tab-h-old')!;
-      patchedStorage = state.storage;
       const boundPut = state.storage.put.bind(state.storage);
-      origPut = boundPut as DurableObjectStorage['put'];
       let held = false;
       state.storage.put = (async (...args: unknown[]) => {
         if (!held && args[0] === 'session') {
@@ -780,7 +771,7 @@ describe('Room DO: recreating a room under a used name', () => {
         }
         return (boundPut as (...a: unknown[]) => Promise<void>)(...args);
       }) as DurableObjectStorage['put'];
-      pending = (instance as Room).webSocketMessage(
+      void (instance as Room).webSocketMessage(
         hostWs,
         JSON.stringify({ type: 'room-access', locked: false, waitingRoom: false })
       );
@@ -792,16 +783,7 @@ describe('Room DO: recreating a room under a used name', () => {
 
     const nextWs = await connectAfterReset(slug);
     release();
-    // After abort the old handler never settles; before the fix it resumes and writes within settle().
-    await Promise.race([(pending as Promise<void> | null)?.catch(() => {}), settle()]);
     await settle();
-
-    // Restore only if the instance survived (before the fix).
-    if (patchedStorage && origPut) {
-      await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), async (_i, state) => {
-        if (state.storage === patchedStorage && origPut) state.storage.put = origPut;
-      }).catch(() => {});
-    }
 
     expect(await storedAccess(slug)).toEqual({ waitingRoom: true });
 
@@ -816,14 +798,7 @@ describe('Room DO: recreating a room under a used name', () => {
       await state.storage.delete('room');
     });
 
-    const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
-    expect(res.status).toBe(101);
-    const ws = res.webSocket! as unknown as WebSocket;
-    ws.accept();
-    const heard: ServerMessage[] = [];
-    ws.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as ServerMessage));
-    sendRaw(ws, { type: 'join', displayName: 'G', userAgent: 'ua', clientId: 'tab-g' });
-    await until(() => ofType(heard, 'role-assigned').length > 0);
+    const { ws, heard } = await enter(slug, 'G', { clientId: 'tab-g' });
 
     expect(await storedAccess(slug)).toEqual({ waitingRoom: false });
     expect(await stored(slug, 'room')).toEqual({ slug, hostToken: 'tok-pre' });
@@ -852,21 +827,15 @@ describe('Room DO: recreating a room under a used name', () => {
     bad.ws.close();
     const sessionId = (await stored(slug, 'session'))?.sessionId as string;
 
-    const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
-    expect(res.status).toBe(101);
-    const h2 = res.webSocket! as unknown as WebSocket;
-    h2.accept();
-    const heard: ServerMessage[] = [];
-    h2.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as ServerMessage));
-    sendRaw(h2, { type: 'join', displayName: 'H', userAgent: 'ua', hostToken: 'tok-same', clientId: 'tab-h' });
-    await until(() => ofType(heard, 'room-access').length > 0);
+    const h2 = await enter(slug, 'H', { hostToken: 'tok-same', clientId: 'tab-h' });
+    await until(() => ofType(h2.heard, 'room-access').length > 0);
     await settle();
 
     expect(guestClose.code).toBeUndefined();
-    expect(lastAccess(heard)).toMatchObject({ waitingRoom: false, passcode: true });
+    expect(lastAccess(h2.heard)).toMatchObject({ waitingRoom: false, passcode: true });
     expect((await stored(slug, 'passFails'))?.count).toBe(1);
     expect((await stored(slug, 'session'))?.sessionId).toBe(sessionId);
 
-    [h2, g.ws].forEach((x) => x.close());
+    [h2.ws, g.ws].forEach((x) => x.close());
   });
 });

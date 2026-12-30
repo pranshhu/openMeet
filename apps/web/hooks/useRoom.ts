@@ -1834,6 +1834,10 @@ export function useRoom(slug: string) {
       };
 
       signal.on('role-assigned', (m) => {
+        // A take started as host closes its files as host, before this tab is a guest.
+        if (roleRef.current === 'host' && m.role !== 'host' && recordingRef.current) {
+          void endRecordingRef.current({ internal: true });
+        }
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
         // The end of the take that waits to start here was missed.
@@ -3287,7 +3291,9 @@ export function useRoom(slug: string) {
         typeof opts === 'boolean'
           ? opts
           : Boolean(opts?.internal || opts?.from === 'recording-stop' || opts?.from === 'leave');
-      if (roleRef.current === 'guest' && !isInternal && !fatalCloseRef.current) return;
+      // Read once: the Room can make this tab a guest while its take as host is being saved.
+      const guest = roleRef.current === 'guest';
+      if (guest && !isInternal && !fatalCloseRef.current) return;
       const h = recordingRef.current;
       if (!h) return;
       h.ending = true;
@@ -3318,7 +3324,7 @@ export function useRoom(slug: string) {
       phaseRef.current = 'finalizing';
       setState((s) => ({ ...s, phase: 'finalizing' }));
       try {
-        if (roleRef.current !== 'guest') {
+        if (!guest) {
           // Send FIRST. The guest needs a round trip plus an encoder flush plus
           // three channel drains before its tail is on the wire; endHostRecording
           // waits for that, and the wait only overlaps the host's own flush if the
@@ -3326,7 +3332,7 @@ export function useRoom(slug: string) {
           signalRef.current?.send({ type: 'recording-stop', recordingId: h.recordingId });
           setState((s) => ({ ...s, peerRecording: false }));
         }
-        if (roleRef.current === 'guest') {
+        if (guest) {
           fatalCloseRef.current = false;
           if (hostLeftTakeRef.current) {
             hostLeftTakeRef.current = false;
@@ -3569,7 +3575,6 @@ export function useRoom(slug: string) {
         // A file did not close, so the crash copy stays for the lobby to offer
         // whatever did get committed.
         recordingRef.current = null;
-        const guest = roleRef.current === 'guest';
         const [backup, wavBackup] = await Promise.all([h.backup?.stop(), h.wavBackup?.stop()]).catch(() => []);
         if (backupUrlRef.current) URL.revokeObjectURL(backupUrlRef.current);
         if (wavBackupUrlRef.current) URL.revokeObjectURL(wavBackupUrlRef.current);
