@@ -35,6 +35,18 @@ function createMockStream(audioTrack?: MediaStreamTrack, videoTrack?: MediaStrea
   } as unknown as MediaStream;
 }
 
+function stubHeldGetUserMedia(userAgent = 'test-desktop') {
+  const answers: { arrives: (...tracks: MediaStreamTrack[]) => void; fails: (e: Error) => void }[] = [];
+  const getUserMedia = vi.fn(
+    (_constraints: MediaStreamConstraints) =>
+      new Promise<MediaStream>((resolve, reject) =>
+        answers.push({ arrives: (...tracks) => resolve(new MediaStream(tracks)), fails: reject })
+      )
+  );
+  vi.stubGlobal('navigator', { userAgent, mediaDevices: { getUserMedia } });
+  return { answers, getUserMedia };
+}
+
 describe('SwitchableMedia', () => {
   let originalAudioContext: unknown;
   let originalMSTG: unknown;
@@ -864,14 +876,7 @@ describe.each([
 ])('SwitchableMedia, %s: a device that arrives after stop()', (_name, stable) => {
   /** The lobby's devices, and a getUserMedia whose every answer waits for the test. */
   const waiting = (userAgent = 'test-desktop') => {
-    const answers: { arrives: (...tracks: MediaStreamTrack[]) => void; fails: (e: Error) => void }[] = [];
-    const getUserMedia = vi.fn(
-      (_constraints: MediaStreamConstraints) =>
-        new Promise<MediaStream>((resolve, reject) =>
-          answers.push({ arrives: (...tracks) => resolve(new MediaStream(tracks)), fails: reject })
-        )
-    );
-    vi.stubGlobal('navigator', { userAgent, mediaDevices: { getUserMedia } });
+    const { answers } = stubHeldGetUserMedia(userAgent);
     const onTrackReplaced = vi.fn();
     const lobby = new MediaStream([createMockTrack('audio', 'mic-1'), createMockTrack('video', 'cam-1')]);
     const sm = new SwitchableMedia(lobby, { onTrackReplaced });
@@ -966,14 +971,7 @@ describe('SwitchableMedia: overlapping camera and microphone changes', () => {
     if (stable) installStableGraph();
     else vi.stubGlobal('MediaStreamTrackGenerator', undefined);
 
-    const answers: { arrives: (...tracks: MediaStreamTrack[]) => void; fails: (e: Error) => void }[] = [];
-    const getUserMedia = vi.fn(
-      (_constraints: MediaStreamConstraints) =>
-        new Promise<MediaStream>((resolve, reject) =>
-          answers.push({ arrives: (...tracks) => resolve(new MediaStream(tracks)), fails: reject })
-        )
-    );
-    vi.stubGlobal('navigator', { userAgent, mediaDevices: { getUserMedia } });
+    const { answers, getUserMedia } = stubHeldGetUserMedia(userAgent);
     const cam1 = createMockTrack('video', 'cam-1');
     const mic1 = createMockTrack('audio', 'mic-1');
     const sm = new SwitchableMedia(new MediaStream([mic1, cam1]));
@@ -1032,10 +1030,7 @@ describe('SwitchableMedia: overlapping camera and microphone changes', () => {
     const cam1Again = createMockTrack('video', 'cam-1-again');
     const cam3 = createMockTrack('video', 'cam-3');
 
-    const first = sm.switchCamera('environment').then(
-      () => null,
-      (e: unknown) => e
-    );
+    const failed = expect(sm.switchCamera('environment')).rejects.toThrow('no rear camera');
     const second = sm.switchCamera('cam-3');
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
@@ -1048,9 +1043,7 @@ describe('SwitchableMedia: overlapping camera and microphone changes', () => {
     expect((getUserMedia.mock.calls[2]![0].video as MediaTrackConstraints).deviceId).toEqual({ exact: 'cam-3' });
 
     answers[2]!.arrives(cam3);
-    const [firstErr] = await Promise.all([first, second]);
-    expect(firstErr).toBeInstanceOf(Error);
-    expect((firstErr as Error).message).toBe('no rear camera');
+    await Promise.all([failed, second]);
 
     sm.stop();
     expect(cam1.stop).toHaveBeenCalled();
@@ -1063,19 +1056,14 @@ describe('SwitchableMedia: overlapping camera and microphone changes', () => {
     const { sm, answers, getUserMedia } = waiting();
     const cam3 = createMockTrack('video', 'cam-3');
 
-    const first = sm.switchCamera('cam-2').then(
-      () => null,
-      (e: unknown) => e
-    );
+    const failed = expect(sm.switchCamera('cam-2')).rejects.toThrow('camera busy');
     const second = sm.switchCamera('cam-3');
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
     answers[0]!.fails(new Error('camera busy'));
     await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     answers[1]!.arrives(cam3);
-    const [firstErr] = await Promise.all([first, second]);
-    expect(firstErr).toBeInstanceOf(Error);
-    expect((firstErr as Error).message).toBe('camera busy');
+    await Promise.all([failed, second]);
 
     expect(sm.currentCameraTrack?.id).toBe('cam-3');
   });
@@ -1084,19 +1072,14 @@ describe('SwitchableMedia: overlapping camera and microphone changes', () => {
     const { sm, answers, getUserMedia } = waiting();
     const mic3 = createMockTrack('audio', 'mic-3');
 
-    const first = sm.switchMic('mic-2').then(
-      () => null,
-      (e: unknown) => e
-    );
+    const failed = expect(sm.switchMic('mic-2')).rejects.toThrow('mic busy');
     const second = sm.switchMic('mic-3');
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
     answers[0]!.fails(new Error('mic busy'));
     await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     answers[1]!.arrives(mic3);
-    const [firstErr] = await Promise.all([first, second]);
-    expect(firstErr).toBeInstanceOf(Error);
-    expect((firstErr as Error).message).toBe('mic busy');
+    await Promise.all([failed, second]);
 
     expect(sm.currentMicTrack?.id).toBe('mic-3');
   });
@@ -1186,5 +1169,25 @@ describe('SwitchableMedia: overlapping camera and microphone changes', () => {
     const mic = sm.switchMic('mic-2');
     expect(getUserMedia).not.toHaveBeenCalled();
     await Promise.all([cam, mic]);
+  });
+
+  it('resolves a camera switch called after stop() while an earlier switch is still unanswered', async () => {
+    const { sm, answers, getUserMedia } = waiting();
+    const cam2 = createMockTrack('video', 'cam-2');
+
+    const first = sm.switchCamera('cam-2');
+    sm.stop();
+    let secondResolved = false;
+    const second = sm.switchCamera('cam-3').then(() => {
+      secondResolved = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(secondResolved).toBe(true);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.arrives(cam2);
+    await Promise.all([first, second]);
+    expect(cam2.stop).toHaveBeenCalled();
   });
 });

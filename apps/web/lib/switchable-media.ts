@@ -257,11 +257,12 @@ export class SwitchableMedia {
     })();
   }
 
+  // Two overlapping changes of one kind would leave a device on that stop() cannot reach.
   private inTurn(kind: 'camera' | 'mic', change: () => Promise<void>): Promise<void> {
     if (this.stopped) return Promise.resolve();
     const previous = this.pending[kind];
     const run = () => (this.stopped ? Promise.resolve() : change());
-    const next = previous ? previous.then(run, run) : run();
+    const next = previous ? previous.then(run) : run();
     const link = next.catch(() => {});
     this.pending[kind] = link;
     void link.then(() => {
@@ -271,81 +272,31 @@ export class SwitchableMedia {
   }
 
   switchCamera(target: string): Promise<void> {
-    return this.inTurn('camera', async () => {
-      // Joined with no camera: the stream has no track that would show one, so none is opened.
-      if (this.stream.getVideoTracks().length === 0) return;
-      const oldTrack = this._currentCameraTrack;
-      const qualityId = oldTrack ? presetForTrack(oldTrack).id : this.qualityId;
-      this.qualityId = qualityId;
+    return this.inTurn('camera', () => this.changeCamera(target));
+  }
 
-      if (this.isFallback) {
-        if (this.options.isRecording?.()) {
-          // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take camera switch would break MediaRecorder; switching waits for the take to end.
-          throw new Error('Switch after this take');
-        }
-        if (oldTrack) oldTrack.stop?.();
+  switchMic(deviceId: string): Promise<void> {
+    return this.inTurn('mic', () => this.changeMic(deviceId));
+  }
 
-        const constraints = cameraConstraints(target, qualityId, this.frameRate, this.portrait);
-        const newStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
-        const newTrack = newStream.getVideoTracks()[0];
-        if (!newTrack) return;
-        if (this.stopped) {
-          newTrack.stop();
-          return;
-        }
+  private async changeCamera(target: string): Promise<void> {
+    // Joined with no camera: the stream has no track that would show one, so none is opened.
+    if (this.stream.getVideoTracks().length === 0) return;
+    const oldTrack = this._currentCameraTrack;
+    const qualityId = oldTrack ? presetForTrack(oldTrack).id : this.qualityId;
+    this.qualityId = qualityId;
 
-        this._currentCameraTrack = newTrack;
-        this._activeCamId = newTrack.getSettings?.().deviceId ?? (target !== 'user' && target !== 'environment' ? target : this._activeCamId);
-        if (oldTrack) {
-          // A camera opens enabled: one that is off must not send a frame before the caller turns it off.
-          newTrack.enabled = oldTrack.enabled;
-          this.stream.removeTrack(oldTrack);
-          this.stream.addTrack(newTrack);
-          this.options.onTrackReplaced?.('video', newTrack, oldTrack);
-        }
-        return;
+    if (this.isFallback) {
+      if (this.options.isRecording?.()) {
+        // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take camera switch would break MediaRecorder; switching waits for the take to end.
+        throw new Error('Switch after this take');
       }
+      if (oldTrack) oldTrack.stop?.();
 
-      const phone = isPhone();
-      if (phone && oldTrack) {
-        oldTrack.stop?.();
-      }
-
-      let newStream: MediaStream;
-      try {
-        const constraints = cameraConstraints(target, qualityId, this.frameRate, this.portrait);
-        newStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
-      } catch (err) {
-        if (phone && oldTrack && !this.stopped) {
-          try {
-            const oldDevId = oldTrack.getSettings?.().deviceId;
-            const restored = await navigator.mediaDevices.getUserMedia({
-              video: cameraConstraints(oldDevId, qualityId, this.frameRate, this.portrait),
-              audio: false,
-            });
-            const restoredTrack = restored.getVideoTracks()[0] ?? null;
-            if (this.stopped) {
-              restoredTrack?.stop();
-            } else if (restoredTrack) {
-              this._currentCameraTrack = restoredTrack;
-              this.startVideoPump(restoredTrack);
-            }
-          } catch {}
-        }
-        throw err;
-      }
-
+      const constraints = cameraConstraints(target, qualityId, this.frameRate, this.portrait);
+      const newStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
       const newTrack = newStream.getVideoTracks()[0];
       if (!newTrack) return;
-
-      const oldReader = this.currentVideoReader;
-      this.currentVideoReader = null;
-      if (oldReader) {
-        try {
-          await oldReader.cancel();
-        } catch {}
-      }
-      // After both waits: stop() can run during either.
       if (this.stopped) {
         newTrack.stop();
         return;
@@ -353,42 +304,76 @@ export class SwitchableMedia {
 
       this._currentCameraTrack = newTrack;
       this._activeCamId = newTrack.getSettings?.().deviceId ?? (target !== 'user' && target !== 'environment' ? target : this._activeCamId);
-      this.startVideoPump(newTrack);
-
-      if (!phone && oldTrack) {
-        oldTrack.stop?.();
+      if (oldTrack) {
+        // A camera opens enabled: one that is off must not send a frame before the caller turns it off.
+        newTrack.enabled = oldTrack.enabled;
+        this.stream.removeTrack(oldTrack);
+        this.stream.addTrack(newTrack);
+        this.options.onTrackReplaced?.('video', newTrack, oldTrack);
       }
-    });
+      return;
+    }
+
+    const phone = isPhone();
+    if (phone && oldTrack) {
+      oldTrack.stop?.();
+    }
+
+    let newStream: MediaStream;
+    try {
+      const constraints = cameraConstraints(target, qualityId, this.frameRate, this.portrait);
+      newStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+    } catch (err) {
+      if (phone && oldTrack && !this.stopped) {
+        try {
+          const oldDevId = oldTrack.getSettings?.().deviceId;
+          const restored = await navigator.mediaDevices.getUserMedia({
+            video: cameraConstraints(oldDevId, qualityId, this.frameRate, this.portrait),
+            audio: false,
+          });
+          const restoredTrack = restored.getVideoTracks()[0] ?? null;
+          if (this.stopped) {
+            restoredTrack?.stop();
+          } else if (restoredTrack) {
+            this._currentCameraTrack = restoredTrack;
+            this.startVideoPump(restoredTrack);
+          }
+        } catch {}
+      }
+      throw err;
+    }
+
+    const newTrack = newStream.getVideoTracks()[0];
+    if (!newTrack) return;
+
+    const oldReader = this.currentVideoReader;
+    this.currentVideoReader = null;
+    if (oldReader) {
+      try {
+        await oldReader.cancel();
+      } catch {}
+    }
+    // After both waits: stop() can run during either.
+    if (this.stopped) {
+      newTrack.stop();
+      return;
+    }
+
+    this._currentCameraTrack = newTrack;
+    this._activeCamId = newTrack.getSettings?.().deviceId ?? (target !== 'user' && target !== 'environment' ? target : this._activeCamId);
+    this.startVideoPump(newTrack);
+
+    if (!phone && oldTrack) {
+      oldTrack.stop?.();
+    }
   }
 
-  switchMic(deviceId: string): Promise<void> {
-    return this.inTurn('mic', async () => {
-      if (this.isFallback) {
-        if (this.options.isRecording?.()) {
-          // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take mic switch would break MediaRecorder; switching waits for the take to end.
-          throw new Error('Switch after this take');
-        }
-        const oldTrack = this._currentMicTrack;
-        const constraints = micConstraints(deviceId, this.echoCancellation);
-        const newStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
-        const newTrack = newStream.getAudioTracks()[0];
-        if (!newTrack) return;
-        if (this.stopped) {
-          newTrack.stop();
-          return;
-        }
-
-        this._currentMicTrack = newTrack;
-        this._activeMicId = newTrack.getSettings?.().deviceId ?? deviceId;
-        if (oldTrack) {
-          this.stream.removeTrack(oldTrack);
-          this.stream.addTrack(newTrack);
-          this.options.onTrackReplaced?.('audio', newTrack, oldTrack);
-          oldTrack.stop?.();
-        }
-        return;
+  private async changeMic(deviceId: string): Promise<void> {
+    if (this.isFallback) {
+      if (this.options.isRecording?.()) {
+        // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take mic switch would break MediaRecorder; switching waits for the take to end.
+        throw new Error('Switch after this take');
       }
-
       const oldTrack = this._currentMicTrack;
       const constraints = micConstraints(deviceId, this.echoCancellation);
       const newStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
@@ -399,21 +384,41 @@ export class SwitchableMedia {
         return;
       }
 
-      if (this.audioSourceNode && this.audioCtx && this.destinationNode) {
-        this.audioSourceNode.disconnect();
-        const newSource = this.audioCtx.createMediaStreamSource(new MediaStream([newTrack]));
-        newSource.connect(this.destinationNode);
-        if (this.micDestination) newSource.connect(this.micDestination);
-        if (this.levelTap) newSource.connect(this.levelTap);
-        this.audioSourceNode = newSource;
-      }
-
       this._currentMicTrack = newTrack;
       this._activeMicId = newTrack.getSettings?.().deviceId ?? deviceId;
       if (oldTrack) {
+        this.stream.removeTrack(oldTrack);
+        this.stream.addTrack(newTrack);
+        this.options.onTrackReplaced?.('audio', newTrack, oldTrack);
         oldTrack.stop?.();
       }
-    });
+      return;
+    }
+
+    const oldTrack = this._currentMicTrack;
+    const constraints = micConstraints(deviceId, this.echoCancellation);
+    const newStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
+    const newTrack = newStream.getAudioTracks()[0];
+    if (!newTrack) return;
+    if (this.stopped) {
+      newTrack.stop();
+      return;
+    }
+
+    if (this.audioSourceNode && this.audioCtx && this.destinationNode) {
+      this.audioSourceNode.disconnect();
+      const newSource = this.audioCtx.createMediaStreamSource(new MediaStream([newTrack]));
+      newSource.connect(this.destinationNode);
+      if (this.micDestination) newSource.connect(this.micDestination);
+      if (this.levelTap) newSource.connect(this.levelTap);
+      this.audioSourceNode = newSource;
+    }
+
+    this._currentMicTrack = newTrack;
+    this._activeMicId = newTrack.getSettings?.().deviceId ?? deviceId;
+    if (oldTrack) {
+      oldTrack.stop?.();
+    }
   }
 
   /**

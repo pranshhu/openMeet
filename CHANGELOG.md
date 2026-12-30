@@ -416,6 +416,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until
   you press **Stop and save my recording** or leave.
+- Picking two cameras, or two microphones, quickly one after the other no longer leaves one of
+  them on after you leave the call.
 - When a take ends, a guest's camera and microphone stop being recorded at once, also while
   their shared screen is still being sent to the host. On a slow connection they were
   recorded until the screen had been sent, which could take minutes.
