@@ -443,6 +443,14 @@ export class Room implements DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
 
+    // The name's rows were deleted by hand and the room was made again: nothing of
+    // the old room may reach the new one. The restart also ends its sockets and
+    // whatever its handlers were waiting for; the caller connects again by itself.
+    if (this.hostToken !== null && this.hostToken !== room.host_token) {
+      await this.state.storage.deleteAll();
+      this.state.abort('room made again under a used name');
+    }
+
     this.slug = room.slug;
     this.hostToken = room.host_token;
     await this.state.storage.put('room', { slug: room.slug, hostToken: room.host_token } satisfies RoomRow);

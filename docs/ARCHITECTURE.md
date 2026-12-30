@@ -264,6 +264,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   seated in this session that are not a host's, at most 32, emptied with the rest) and reloaded in
   the constructor via
   `blockConcurrencyWhile`, so a woken instance picks up exactly where the evicted one left off.
+  When the stored `hostToken` is not the one in the room row (the rows were deleted by hand and the
+  name was created again), `fetch` empties the Room's storage and calls `state.abort` to restart the
+  object, which closes leftover sockets and drops waiting handlers; the page connects again and
+  finds a new Room.
   The client's `{"type":"ping"}` heartbeat is answered `{"type":"pong"}` by
   `setWebSocketAutoResponse` without waking the DO; the `ping` case in the message switch stays as
   a fallback.
@@ -2154,7 +2158,10 @@ minute (`readingMinutes`).
 ## Known gaps
 
 - **A room name is never freed, and nothing reserves names.** An expired named room reads "Room not
-  found or expired" and the name cannot be created again. Any name that is not taken can be asked for.
+  found or expired"; openMeet never frees a name, so expired names stay taken unless an operator
+  deletes the rows in D1. Recreating the name then empties the Room's stored state and restarts the
+  object, so it starts with a fresh waiting room (on for a chosen name), no passcode, no wrong-try
+  count, and fresh Session state. Any name that is not taken can be asked for.
 - **A screen file can still end where the connection did.** A share continues in the same host
   file across a reconnect, but one stopped while its connection is down, one on a page that
   reloads, one whose stream was given up or is being sent later, one whose file the host no
