@@ -42,6 +42,8 @@ export function BackupNotice(props: {
   transfers: BackupTransfer[];
   /** A take is recording or saving. */
   takeActive: boolean;
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
+  unsent: boolean;
   onAccept?: (() => void) | undefined;
   onDecline?: (() => void) | undefined;
   /** The host gave up on a dead transfer: drop it so its name can come back. */
@@ -54,7 +56,8 @@ export function BackupNotice(props: {
   const [dismissed, setDismissed] = useState<BackupTransfer[]>([]);
   // A file a participant picked to send has rows of its own (FileNotice):
   // every sentence here is about a backup.
-  const items = props.transfers.filter((t) => t.kind !== 'file' && !dismissed.includes(t));
+  const backups = props.transfers.filter((t) => t.kind !== 'file');
+  const items = backups.filter((t) => !dismissed.includes(t));
   const byStatus = (...statuses: BackupTransfer['status'][]) =>
     items.filter((t) => statuses.includes(t.status));
   const failed = byStatus('failed');
@@ -194,7 +197,9 @@ export function BackupNotice(props: {
       );
     }
 
-    if (saved.length > 0 && offered.length === 0 && moving.length === 0) {
+    // The later of two sends of one backup counts, and a dismissed row still does.
+    const latest = new Map(backups.map((t) => [t.id, t.status]));
+    if (saved.length > 0 && !props.unsent && [...latest.values()].every((status) => status === 'saved')) {
       rows.push(
         <Notice
           key="saved"
