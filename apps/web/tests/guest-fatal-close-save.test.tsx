@@ -127,11 +127,13 @@ function emitSignal(type: string, payload: any) {
   }
 }
 
+const HOST = { peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' };
+
 /** A guest in a take the host started: joined, told its role, and recording. */
-async function recordingGuest() {
+async function recordingGuest(peers = [HOST]) {
   const { result } = renderHook(() => useRoom('xyz-test-room'));
-  const fakeAudio = { id: 'a1', kind: 'audio', enabled: true } as unknown as MediaStreamTrack;
-  const fakeVideo = { id: 'v1', kind: 'video', enabled: true } as unknown as MediaStreamTrack;
+  const fakeAudio = { id: 'a1', kind: 'audio', enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
+  const fakeVideo = { id: 'v1', kind: 'video', enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
   const fakeStream = Object.assign(new EventTarget(), {
     getTracks: () => [fakeAudio, fakeVideo],
     getAudioTracks: () => [fakeAudio],
@@ -147,7 +149,7 @@ async function recordingGuest() {
       role: 'guest',
       peerId: 'p-guest',
       ordinal: 2,
-      peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+      peers,
       recording: false,
     });
   });
@@ -456,6 +458,63 @@ describe('a guest the host removes during a take', () => {
     expect(result.current.state.remoteScreenStream).toBeNull();
   });
 
+  it('closes every connection at once, and goes on capturing until Stop and save', async () => {
+    const result = await recordingGuest([HOST, { peerId: 'p-ann', ordinal: 3, role: 'guest', displayName: 'Ann' }]);
+    const connections = vi.mocked(PeerConnection).mock.results.map((r) => r.value);
+    expect(connections).toHaveLength(2);
+    for (const c of connections) expect(c.close).not.toHaveBeenCalled();
+
+    act(() => {
+      onFatalCloseCallback?.(4007, 'removed');
+    });
+    for (const c of connections) expect(c.close).toHaveBeenCalled();
+
+    const media = vi.mocked(MediaManager).mock.results[0]!.value;
+    const recorder = vi.mocked(startGuestRecording).mock.results[0]!.value.guestRecorder!;
+    expect(result.current.state.phase).toBe('recording');
+    expect(endGuestRecordingCalled).toBe(false);
+    expect(recorder.stopAndFlush).not.toHaveBeenCalled();
+    expect(vi.mocked(BackupRecorder).mock.results[0]!.value.stop).not.toHaveBeenCalled();
+    expect(media.stop).not.toHaveBeenCalled();
+    const tracks = result.current.state.localStream!.getTracks();
+    expect(tracks).toHaveLength(2);
+    for (const track of tracks) expect(track.stop).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('removed');
+    expect(result.current.state.backupBlobUrl).toBeTruthy();
+    expect(media.stop).toHaveBeenCalled();
+  });
+
+  it('marks a chat line written after the removal as delivered to nobody', async () => {
+    const result = await recordingGuest();
+    act(() => {
+      onFatalCloseCallback?.(4007, 'removed');
+    });
+    act(() => {
+      result.current.sendChat('hello');
+    });
+    expect(result.current.state.messages).toHaveLength(1);
+    expect(result.current.state.messages[0]).toMatchObject({ text: 'hello', self: true, notDeliveredTo: [] });
+  });
+
+  it('takes the countdown of the next take down at the removal', async () => {
+    const result = await recordingGuest();
+    act(() => {
+      emitSignal('peer-left', { type: 'peer-left', role: 'host', reason: 'disconnect', peerId: 'p-host', recordingEnded: true });
+      emitSignal('recording-countdown', { type: 'recording-countdown', seconds: 3 });
+    });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+
+    act(() => {
+      onFatalCloseCallback?.(4007, 'removed');
+    });
+    expect(result.current.state.countdownEndsAt).toBeNull();
+  });
+
   it('keeps the call screen with the error when its save fails', async () => {
     const screenTrack = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
     const screenStream = Object.assign(new EventTarget(), {
@@ -708,5 +767,6 @@ describe('a guest the room closes on for good during a take', () => {
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.remotePeers).toHaveLength(1);
     expect(sender.giveUp).not.toHaveBeenCalled();
+    expect(vi.mocked(PeerConnection).mock.results[0]!.value.close).not.toHaveBeenCalled();
   });
 });

@@ -2024,22 +2024,8 @@ export async function endGuestRecording(
 ): Promise<{ drained: boolean; backup: Blob | null; wavBackup?: Blob | null }> {
   // The recording is over for this guest, so its clock sync stops asking.
   h.clockSync?.stop();
-  let captured = false;
-  const fireCaptured = () => {
-    if (captured || !onCaptured) return;
-    captured = true;
-    try {
-      onCaptured();
-    } catch {
-      // Teardown must never hide a Backup error or keep finalize from returning.
-    }
-  };
-  let resolveScreenFlushed: (() => void) | undefined;
-  const screenFlushed = onCaptured
-    ? new Promise<void>((resolve) => {
-        resolveScreenFlushed = resolve;
-      })
-    : Promise.resolve();
+  let resolveScreenFlushed!: () => void;
+  const screenFlushed = new Promise<void>((resolve) => (resolveScreenFlushed = resolve));
   // Everything that records this person is told to stop before anything here
   // waits: a shared screen that cannot be sent, or a recorder that never
   // answers, must not keep the others recording after the take has ended.
@@ -2052,14 +2038,8 @@ export async function endGuestRecording(
     h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
     screenStopped,
   ]);
-  if (onCaptured) {
-    void Promise.allSettled([
-      flushed,
-      screenFlushed,
-      h.backup?.whenFlushed(),
-      h.wavBackup?.whenFlushed(),
-    ]).then(fireCaptured);
-  }
+  // A callback that throws must not hide a Backup error or keep the take from ending.
+  if (onCaptured) void Promise.allSettled([flushed, screenFlushed, h.backup?.whenFlushed(), h.wavBackup?.whenFlushed()]).then(onCaptured).catch(() => {});
   // Same reason as the host path: drain() must not start until the last chunk
   // has actually been handed to the sender, or the tail is silently dropped.
   // For the WAV that is the final PCM batch AND the rewritten header.
@@ -2096,7 +2076,6 @@ export async function endGuestRecording(
     );
   }
   const [backup, wavBackup, screen] = await stopped;
-  fireCaptured();
   if (backup.status === 'rejected') throw backup.reason;
   if (wavBackup.status === 'rejected') throw wavBackup.reason;
   if (screen.status === 'rejected') throw screen.reason;

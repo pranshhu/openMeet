@@ -561,6 +561,9 @@ const FINAL_PHASES: RoomPhase[] = ['full', 'replaced', 'removed', 'refused', 'no
 const SCREEN_NOT_SAVED =
   'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
 
+/** What the state says while this page presents nothing. */
+const NOT_PRESENTING = { screenSharing: false, presentingRearCamera: false, localScreenStream: null, slides: null };
+
 /** Why a take could not be deferred: only a backup on disk can be sent after it. */
 const SEND_LATER_REFUSED =
   'This browser can’t keep your recording on disk, so it is sent to the host while it records.';
@@ -1001,13 +1004,7 @@ export function useRoom(slug: string) {
     }
     if (!screenSharingRef.current) return; // already stopped (avoid double presence)
     screenSharingRef.current = false;
-    setState((s) => ({
-      ...s,
-      screenSharing: false,
-      presentingRearCamera: false,
-      localScreenStream: null,
-      slides: null,
-    }));
+    setState((s) => ({ ...s, ...NOT_PRESENTING }));
     sendPresence();
   }, [sendPresence]);
 
@@ -1481,6 +1478,11 @@ export function useRoom(slug: string) {
             // does not wait for it. The backup has all of it.
             const h = recordingRef.current;
             for (const s of [h?.sender, h?.wavSender, h?.screenSender]) s?.giveUp();
+            // This side closes too, so that nobody goes on receiving this person if their page does not.
+            for (const p of peersRef.current.values()) p.close();
+            peersRef.current.clear();
+            peerRef.current?.close();
+            peerRef.current = null;
           }
           const settle = () =>
             setState((held) => {
@@ -1495,6 +1497,7 @@ export function useRoom(slug: string) {
                   // what the room last said about its take is dropped here.
                   // This tab's own capture is told by its phase.
                   peerRecording: false,
+                  countdownEndsAt: null,
                   recordingError:
                     code === WS_CLOSE_REMOVED
                       ? 'The host removed you from this call. Press Stop and save my recording to keep this recording.'
@@ -2936,7 +2939,8 @@ export function useRoom(slug: string) {
       self: true,
       ...(localNameRef.current ? { fromName: localNameRef.current } : {}),
       ...(to ? { private: true, toPeerId: to, toRole } : {}),
-      ...(notDeliveredTo.length ? { notDeliveredTo } : {}),
+      // A page the host removed lists nobody: its line went nowhere, and the empty list says so.
+      ...(notDeliveredTo.length || removedRef.current ? { notDeliveredTo } : {}),
     };
     messagesRef.current = [...messagesRef.current, msg];
     setState((s) => ({
@@ -3372,13 +3376,7 @@ export function useRoom(slug: string) {
                   micOnRef.current = false;
                   camOnRef.current = false;
                   sendPresence();
-                  setState((s) => ({
-                    ...s,
-                    screenSharing: false,
-                    presentingRearCamera: false,
-                    localScreenStream: null,
-                    slides: null,
-                  }));
+                  setState((s) => ({ ...s, ...NOT_PRESENTING }));
                 }
               : undefined
           );
@@ -3638,7 +3636,7 @@ export function useRoom(slug: string) {
           ...s,
           phase: 'done',
           finalizingGuests: [],
-          ...(removed ? { screenSharing: false, presentingRearCamera: false, localScreenStream: null, slides: null } : {}),
+          ...(removed ? NOT_PRESENTING : {}),
           backupBlobUrl,
           wavBackupBlobUrl,
           // A host keeps what an earlier take left only in this tab: its sync.json is still there.

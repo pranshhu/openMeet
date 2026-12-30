@@ -223,9 +223,15 @@ describe('ChatPanel: a line that was not handed to someone', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('draws no note under a line with an empty list or none', () => {
-    show({ ...own, notDeliveredTo: [] }, { ...own, text: 'again' });
-    expect(screen.getByText('again')).toBeInTheDocument();
+  // The host removed this page, so there is nobody left to name.
+  it('says only "Not delivered." under a line for everyone that names nobody', () => {
+    show({ ...own, notDeliveredTo: [] });
+    expect(screen.getByRole('status')).toHaveTextContent(/^Not delivered\.$/);
+  });
+
+  it('draws no note under a line with no list', () => {
+    show(own);
+    expect(screen.getByText('hello')).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
   });
 
