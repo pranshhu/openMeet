@@ -2,7 +2,7 @@
 
 Studio-quality remote recording that never uploads your footage.
 
-Each person's camera and microphone are recorded locally at full quality and streamed
+Each person's camera, microphone and shared screen are recorded locally at full quality and streamed
 peer-to-peer to the **host's own disk**. No media server, no cloud bucket, no upload
 step, no storage bill — the recording exists on the host's machine and nowhere else.
 Self-hostable on a free Cloudflare account. MIT licensed.
