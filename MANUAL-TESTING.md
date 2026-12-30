@@ -587,9 +587,10 @@ Also not covered automatically. Needs 3 browser profiles.
   seconds to the host."** Nothing is sent. A backup they were sending back stays
   stalled on the host, and a Present-only device removed during a take gets no
   download link.
-- **A room name is never freed.** Once a named room has expired its link reads "Room
-  not found or expired", and choosing the same name again reads "That name is taken.
-  Try another one."
+- **openMeet never frees a room name.** Once a named room has expired its link reads
+  "Room not found or expired", and choosing the same name again reads "That name is
+  taken. Try another one." An expired room's name stays taken unless an operator deletes
+  its rows in D1.
 - **A room expires 30 days after its last call.** Opening a check link (`?check=1`) or
   the record-alone page joins nothing, so neither keeps a room alive; a check link of an
   expired room reads "Room not found or expired".
