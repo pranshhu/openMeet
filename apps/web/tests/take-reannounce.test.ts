@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
-import { endGuestRecording, endHostRecording } from '@/hooks/recording-controller';
+import { endGuestRecording, endHostRecording, startHostRecording } from '@/hooks/recording-controller';
+import { fakeFolder } from './backup-fakes';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
@@ -248,7 +249,6 @@ describe('a host the Room seats again as a guest', () => {
     vi.clearAllMocks();
   });
 
-  /** The new host let this page in after its room was made again. */
   const seatedAsGuest = () =>
     act(async () => {
       emit('role-assigned', {
@@ -286,6 +286,33 @@ describe('a host the Room seats again as a guest', () => {
     expect(result.current.state.recordingError).toBe(
       'Saving didn’t finish (disk full). Some files in your recording folder may be incomplete.'
     );
+  });
+
+  it('keeps a mark from the new room out of the files of the take being saved', async () => {
+    const folder = fakeFolder();
+    vi.mocked(startHostRecording).mockResolvedValueOnce({ recordingId: 'rec-host', hostStartMs: Date.now(), dir: folder });
+    let finish: (v: { backup: null }) => void = () => {};
+    vi.mocked(endHostRecording).mockReturnValueOnce(
+      new Promise<{ backup: null }>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { result } = await recordingHost();
+    act(() => emit('marker', { label: 'Old room mark', from: 'guest', fromPeerId: 'g1', fromName: 'Olga' }));
+    await seatedAsGuest();
+    expect(result.current.state.phase).toBe('finalizing');
+
+    act(() => emit('marker', { label: 'New room mark', from: 'host', fromPeerId: 'h2', fromName: 'Nora' }));
+    await act(async () => {
+      finish({ backup: null });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.state.phase).toBe('done');
+
+    const text = (name: string) => new TextDecoder().decode(folder.files.get(name)!.bytes);
+    expect(JSON.parse(text('sync_rec-host.json')).markers).toMatchObject([{ label: 'Old room mark', name: 'Olga' }]);
+    expect(text('chapters_rec-host.txt')).toContain('Old room mark');
+    for (const name of folder.files.keys()) expect(text(name)).not.toMatch(/New room mark|Nora/);
   });
 
   it('ends nothing when no take runs', async () => {

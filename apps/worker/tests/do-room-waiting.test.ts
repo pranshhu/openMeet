@@ -790,6 +790,36 @@ describe('Room DO: recreating a room under a used name', () => {
     nextWs.close();
   });
 
+  it('does not take a message from the old host while the wipe is being stored', async () => {
+    const slug = 'rwt-reus-hold';
+    await seedRoom(slug, 'tok-old');
+    const oldHost = await enter(slug, 'OldH', { hostToken: 'tok-old', clientId: 'tab-h-old' });
+
+    let storing = false;
+    await objectOf(slug, async (state) => {
+      const boundSync = state.storage.sync.bind(state.storage);
+      state.storage.sync = async () => {
+        storing = true;
+        await new Promise((r) => setTimeout(r, 200));
+        return boundSync();
+      };
+    });
+
+    await deleteRoomRows(slug);
+    await seedRoom(slug, 'tok-new');
+
+    const next = connectAfterReset(slug);
+    await until(() => storing);
+    expect(storing).toBe(true);
+    setWaitingRoom(oldHost.ws, false);
+    const nextWs = await next;
+    await settle();
+
+    expect(await storedAccess(slug)).toEqual({ waitingRoom: true });
+
+    nextWs.close();
+  });
+
   it('leaves a pre-upgrade room without a stored room key unchanged and does not restart', async () => {
     const slug = 'rwt-reus-oldd';
     await seedRoom(slug, 'tok-pre');

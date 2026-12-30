@@ -1725,7 +1725,7 @@ export function useRoom(slug: string) {
               // .catch matters: openIn() rejects on a full or read-only disk,
               // and without it the screen file silently never opens while the
               // guest keeps streaming into nothing.
-              if (recNow) {
+              if (recNow && roleRef.current === 'host') {
                 // This sharer was named as not recorded after a resume. A new
                 // share is recorded, so the line stops naming them.
                 if (unrecordedScreensRef.current.delete(remotePeerId)) {
@@ -1834,7 +1834,7 @@ export function useRoom(slug: string) {
       };
 
       signal.on('role-assigned', (m) => {
-        // A take started as host closes its files as host, before this tab is a guest.
+        // A take started as host is ended as the host's, so its ending starts before this tab is a guest.
         if (roleRef.current === 'host' && m.role !== 'host' && recordingRef.current) {
           void endRecordingRef.current({ internal: true });
         }
@@ -2126,6 +2126,8 @@ export function useRoom(slug: string) {
       });
 
       signal.on('marker', (m) => {
+        // A take that is being saved is over: a mark that arrives now is not part of it.
+        if (recordingRef.current?.ending) return;
         // The same setting that closes this peer's recording channels keeps its
         // markers out of the take.
         if (isNotRecordedPeer(remotePeersRef.current, m.fromPeerId)) return;

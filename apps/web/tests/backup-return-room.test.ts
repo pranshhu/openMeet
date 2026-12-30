@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
 import { PeerConnection } from '@/lib/peer';
-import { bindHostGuestChannel, startHostRecording } from '@/hooks/recording-controller';
+import { bindHostGuestChannel, endHostRecording, startHostRecording } from '@/hooks/recording-controller';
 import { fakeChannel, fakeFolder, flush, framesFor } from './backup-fakes';
 import type { FakeChannel, FakeFolderHandle } from './backup-fakes';
 
@@ -605,6 +605,50 @@ describe('a host taking returned backups', () => {
       sha256: '',
     });
     expect(channel.readyState).toBe('closed');
+  });
+});
+
+describe('a host the Room seats again as a guest while its take is saved', () => {
+  beforeEach(() => {
+    signalHandlers = {};
+    signalSent = [];
+    globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    globalThis.URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('opens no file for a screen shared in the new room', async () => {
+    const folder = fakeFolder();
+    vi.mocked(startHostRecording).mockResolvedValueOnce({ recordingId: 'rec-old', hostStartMs: 1_000_000, dir: folder });
+    let finish: (v: { backup: null }) => void = () => {};
+    vi.mocked(endHostRecording).mockReturnValueOnce(
+      new Promise<{ backup: null }>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { result } = await joined('host', [GUEST]);
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await assigned(result, 'guest', [HOST, OTHER_GUEST]);
+    expect(result.current.state.phase).toBe('finalizing');
+
+    const screen = fakeChannel('recording-screen-1#s1');
+    await act(async () => {
+      optsFor('p-guest-2').onDataChannel!(screen);
+      await flush();
+    });
+    expect(folder.calls).toEqual([]);
+    expect(screen.onmessage).toBeNull();
+
+    await act(async () => {
+      finish({ backup: null });
+      await flush();
+    });
+    expect(result.current.state.phase).toBe('done');
   });
 });
 

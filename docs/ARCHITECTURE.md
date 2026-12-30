@@ -2748,7 +2748,8 @@ minute (`readingMinutes`).
 - **Every take is its own set of files.** `timeline.hostStartUnixMs` in each sync file places the
   takes on one timeline; nothing joins them. After a host reload the next take's files carry no
   `_take<n>`. In a tab that lost the host seat during its take, End & save saves that tab's files,
-  and another take would record that tab alone.
+  and another take would record that tab alone. A host who is let in as a guest because its room
+  was made again has its running take ended and saved by itself.
 - **A guest whose page did not get the stop keeps recording.** Its connection to the Room was down
   at that moment: it goes on capturing into its own backup and reads Recording until the next take
   starts.
