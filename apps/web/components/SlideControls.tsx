@@ -35,7 +35,7 @@ export function SlideControls({ slides }: { slides: PresentedSlides }) {
       // A held key would race through the deck; Alt+Left is the browser's Back.
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
-      // A phone's bar is hidden while chat covers the stage.
+      // A phone's bar is hidden while chat is open.
       if (row.current?.checkVisibility?.() === false) return;
       // The page behind would scroll, also when the button is disabled.
       e.preventDefault();

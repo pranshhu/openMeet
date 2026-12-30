@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
-import { VideoTile } from '@/components/VideoTile';
+import { VideoTile, initial } from '@/components/VideoTile';
+import { axe } from './helpers/axe';
 
 const newStream = () => new EventTarget() as unknown as MediaStream;
 
@@ -87,11 +88,9 @@ describe('VideoTile with a picture taller than wide', () => {
     const { container, rerender } = render(<VideoTile stream={stream} muted={false} label="Bob" camOff />);
     sized(container.querySelector('video')!, 608, 1080, 'resize');
     const box = container.firstChild as HTMLElement;
-    expect(box.className).toContain('bg-[#3c4043]');
     expect(box.className).not.toContain('bg-black');
     rerender(<VideoTile stream={stream} muted={false} label="Bob" />);
     expect(box.className).toContain('bg-black');
-    expect(box.className).not.toContain('bg-[#3c4043]');
   });
 
   it('fills the tile again when the picture turns wide', () => {
@@ -169,23 +168,24 @@ describe('VideoTile: a title under the name', () => {
     expect(lines[1]!.className).toMatch(/\bblock\b|:block\b/);
   });
 
-  it('hides the second line in a tile narrower than 224 px, in CSS', () => {
+  it('hides the second line in a tile narrower than 320 px, in CSS', () => {
     const { container } = render(<VideoTile stream={null} muted={false} label="Bob" title="Founder" />);
     expect((container.firstElementChild as HTMLElement).className).toMatch(/(^|\s)@container(\s|$)/);
     const second = screen.getByText('Founder');
     expect(second.className).toMatch(/(^|\s)hidden(\s|$)/);
-    expect(second.className).toMatch(/@\[224px\]:block/);
+    expect(second.className).toMatch(/@\[320px\]:block/);
   });
 
-  it('draws the title smaller and dimmer than the name, truncated like it', () => {
+  it('truncates the name and the title each on a line of its own', () => {
     render(<VideoTile stream={null} muted={false} label="Bob" title="Founder" />);
-    const name = screen.getByText('Bob');
-    const second = screen.getByText('Founder');
-    expect(second.className).toMatch(/\btruncate\b/);
-    expect(second.className).toMatch(/text-\[11px\]/);
-    expect(second.className).toMatch(/text-white\/70/);
-    expect(name.className).not.toMatch(/text-white\/70/);
-    expect(name.className).toMatch(/\btruncate\b/);
+    expect(screen.getByText('Bob')).toHaveClass('truncate');
+    expect(screen.getByText('Founder')).toHaveClass('truncate');
+  });
+
+  it('keeps the title beside the Host pill and the muted mark', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" title="Founder" isHost micOff />);
+    for (const text of ['Host', 'Bob', 'Founder']) expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'Muted' })).toHaveLength(1);
   });
 
   it('draws the tag as one text with no second element when there is no title', () => {
@@ -194,5 +194,92 @@ describe('VideoTile: a title under the name', () => {
     expect(tag.title).toBe('Bob');
     expect(tag.children).toHaveLength(0);
     expect(tag.textContent).toBe('Bob');
+  });
+});
+
+describe('VideoTile: who it is, at a glance', () => {
+  const img = (name: string) => screen.queryByRole('img', { name });
+
+  it('shows no mark for a person with nothing to say about them', () => {
+    render(tile(null));
+    expect(screen.queryByText('Host')).toBeNull();
+    expect(screen.queryAllByRole('img')).toHaveLength(0);
+  });
+
+  it('puts Host before the name of the host, in the tag', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" isHost />);
+    const tag = screen.getByText('Bob');
+    expect(tag).toContainElement(screen.getByText('Host'));
+    expect(tag.textContent).toBe('HostBob');
+    expect(img('Muted')).toBeNull();
+    expect(img('Not recorded')).toBeNull();
+  });
+
+  it('puts the muted mark after the name, in the tag', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" micOff />);
+    expect(img('Muted')).toBeInTheDocument();
+    expect(screen.getByText('Bob').lastElementChild).toBe(img('Muted'));
+    expect(screen.queryByText('Host')).toBeNull();
+    expect(img('Not recorded')).toBeNull();
+  });
+
+  it('says who is not recorded, outside the tag', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);
+    expect(img('Not recorded')).toBeInTheDocument();
+    expect(screen.getByText('Bob')).not.toContainElement(img('Not recorded'));
+    expect(img('Muted')).toBeNull();
+  });
+
+  it('draws a lane chip as given, in place of Not recorded', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded laneChip={<b>12 MB</b>} />);
+    expect(screen.getByText('12 MB')).toBeInTheDocument();
+    expect(img('Not recorded')).toBeNull();
+  });
+
+  it('still says Not recorded when there is no lane chip to draw', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded laneChip={false} />);
+    expect(img('Not recorded')).toBeInTheDocument();
+  });
+
+  // A narrow tile hides the words, so the name must not come from them.
+  it('names Not recorded without its words', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);
+    expect(screen.getByText('Not recorded')).toHaveClass('hidden');
+    expect(img('Not recorded')).toHaveAttribute('aria-label', 'Not recorded');
+  });
+
+  it('flips the picture alone, never a word or a mark', () => {
+    const { container } = render(
+      <VideoTile stream={null} muted label="Bob" isHost micOff notRecorded presence={<i>hand</i>} mirror />
+    );
+    const flipped = container.querySelectorAll('.-scale-x-100');
+    expect(Array.from(flipped, (el) => el.tagName)).toEqual(['VIDEO']);
+  });
+
+  it('has no accessibility violations with every mark on', async () => {
+    const { container } = render(
+      <VideoTile stream={null} muted={false} label="Bob" title="Founder" camOff isHost micOff notRecorded />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('initial', () => {
+  it.each([
+    ['Sam Rivera (you)', 'SR'],
+    ['Alice (you)', 'A'],
+    ['You', 'Y'],
+    ['Host (You)', 'H'],
+    ['Sam Rivera — on speakers', 'SR'],
+    ["Bob — won't be recorded (browser can't record MP4)", 'B'],
+    ['42', '4'],
+    ['🎙️', '?'],
+  ])('draws %s as %s', (label, letters) => {
+    expect(initial(label)).toBe(letters);
+  });
+
+  it('is what a tile with the camera off shows', () => {
+    render(<VideoTile stream={null} muted={false} label="Sam Rivera" camOff />);
+    expect(screen.getByText('SR')).toBeInTheDocument();
   });
 });

@@ -66,14 +66,14 @@ export function ControlBar({
 }): ReactNode {
   // Control bar: in the flow below the stage, never over it, so the
   // stage ends where the bar begins at every width and however many
-  // rows the bar wraps to. Hidden on mobile while chat or the summary
-  // covers the stage.
+  // rows the bar wraps to. Hidden on a phone while chat or the summary
+  // is open.
   return (
     <div
       className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
-          panel, and it hides with the bar while chat covers a phone. */}
+          panel, and it hides with the bar while chat is open on a phone. */}
       {strips.levels && (
         <LevelsPanel peers={strips.levels.peers} volumes={strips.levels.volumes} onVolume={strips.levels.onVolume} />
       )}
@@ -103,11 +103,12 @@ export function ControlBar({
         aria-label="Call controls"
         // SlideControls owns the arrows while a deck is shown.
         onKeyDown={strips.slides ? undefined : toolbarKeyDown}
-        // On a phone the Share and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
+        // On a phone the Share, Record and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
         className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
       >
-        {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and is never drawn over. */}
-        <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
+        {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and no key is drawn over it.
+            Above Leave: older browsers stack a container on its own, and Leave would lie over an open menu. */}
+        <div className="contents sm:@container sm:z-1 sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
           <DeviceKeys {...devices} />
           <PanelKeys {...panels} />
           <RecordKeys {...record} />
