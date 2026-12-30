@@ -542,6 +542,20 @@ describe('CallStage: the backups a guest is offered after a take', () => {
     ]);
   });
 
+  it('keeps the number of an earlier take’s second screen once the host saved the first one', () => {
+    const id = 'openmeet-backup-screen-1700000000002-abc-defg-hij.mp4';
+    render(
+      <CallStage
+        {...guestDone}
+        earlierTakeBackups={[guestFile({ url: 'blob:s1', transferId: id }), guestFile({ url: 'blob:s2' })]}
+        backupTransfers={[{ id, kind: 'screen', size: 4, status: 'saved', percent: 100 }]}
+      />
+    );
+    expect(links()).toEqual([
+      ['Download your screen backup of the earlier take (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-alice-2-1405.mp4'],
+    ]);
+  });
+
   it('tells the page which file was downloaded', () => {
     const onBackupDownloaded = vi.fn();
     render(

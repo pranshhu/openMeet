@@ -258,8 +258,15 @@ describe('a guest’s other backups after the call', () => {
     expect(document.body.textContent).toContain(ONLY_HERE);
   });
 
-  it('say that this tab’s copy is the only one for a file of the last take too', () => {
-    Object.assign(state, { role: 'guest', lastTakeBackups: [guestFile()] });
+  it.each(['left', 'removed'])('say that this tab’s copy is the only one for a file of the last take too, on the %s screen', (phase) => {
+    // The camera is drawn from its own link, so only the list says that it is nowhere else.
+    Object.assign(state, {
+      phase,
+      role: 'guest',
+      heldInTab: false,
+      backupBlobUrl: 'blob:backup',
+      lastTakeBackups: [guestFile({ url: 'blob:backup', kind: 'camera' })],
+    });
     render(<RoomView slug="abc-defg-hij" />);
     expect(document.body.textContent).toContain(ONLY_HERE);
   });
@@ -952,6 +959,44 @@ describe('closing the tab while a backup waits for the host', () => {
     fireEvent.click(within(notice('warn')).getByRole('button', { name: /dismiss/i }));
     expect(notices('warn')).toEqual([]);
     expect(unloadAsks()).toBe(true);
+  });
+});
+
+describe('a guest’s call screen after a take', () => {
+  const bar = () => within(screen.getByTestId('status-bar'));
+
+  it('offers what the tab holds of the last take and of an earlier one, and says that a turned-down file is only here', () => {
+    const id = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+    hook.markBackupDownloaded = vi.fn();
+    Object.assign(state, inCall, {
+      phase: 'done',
+      drained: true,
+      lastTakeRecorded: true,
+      lastTakeBackups: [guestFile({ url: 'blob:s1', startedAtMs: AT_1420 })],
+      earlierTakeBackups: [guestFile({ url: 'blob:ec', kind: 'camera', transferId: id })],
+      backupTransfers: [{ id, kind: 'camera', size: 1, status: 'failed', percent: 0 }],
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    const links = bar().getAllByRole('link');
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Download your screen backup', 'blob:s1'],
+      ['Download your backup of the earlier take', 'blob:ec'],
+    ]);
+    for (const link of links) {
+      link.addEventListener('click', (e) => e.preventDefault());
+      fireEvent.click(link);
+    }
+    expect(vi.mocked(hook.markBackupDownloaded as () => void).mock.calls).toEqual([['blob:s1'], ['blob:ec']]);
+    expect(notice('alert')).toHaveTextContent('It exists only in this tab — download it before you close the tab.');
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('says that the take was sent only when this device recorded in it (%s)', (lastTakeRecorded, times) => {
+    Object.assign(state, inCall, { phase: 'done', drained: true, lastTakeRecorded, backupTransfers: [] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(bar().queryAllByText('Sent to the host.')).toHaveLength(times);
   });
 });
 

@@ -325,8 +325,7 @@ export function RoomView({ slug }: { slug: string }) {
   }
   if (state.phase === 'removed') {
     // The backup of a recording this tab saved is a link held in memory, and
-    // Back to the lobby reloads the page. Offered here first; the lobby lists
-    // the copy in browser storage afterwards.
+    // Back to the lobby reloads the page.
     const { files, anyTabOnly } = tabFiles(slug, state, 'removed');
     return (
       <StatusScreen

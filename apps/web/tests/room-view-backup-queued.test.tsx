@@ -53,9 +53,9 @@ describe('a take whose backup was offered to the host', () => {
   });
 });
 
-describe('a take whose backup is held in memory only', () => {
+describe('a take that did not all arrive and whose backup was not offered', () => {
   it('sends the guest to the download', () => {
-    state = { ...state, backupQueued: false, backupInMemory: true };
+    state = { ...state, backupQueued: false };
     render(<RoomView slug="abc-defg-hij" />);
     expect(
       screen.getByText('Some of your recording may not have reached the host — download your backup.')

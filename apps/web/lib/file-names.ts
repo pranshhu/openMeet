@@ -46,7 +46,6 @@ export function downloadNamesFor(o: {
   };
 }
 
-/** The local time of day, `14:05`: what tells a guest's earlier takes apart. */
 export function formatTakeTime(ms: number): string {
   const at = new Date(ms);
   return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
@@ -54,7 +53,6 @@ export function formatTakeTime(ms: number): string {
 
 const timeTag = (ms: number) => `-${formatTakeTime(ms).replace(':', '')}`;
 
-/** The same download name with the time its take started before the extension. */
 export function backupDownloadNameWithTime(name: string, startedAtMs: number): string {
   return name.replace(/\.[^.]+$/, (ext) => timeTag(startedAtMs) + ext);
 }

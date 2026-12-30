@@ -255,29 +255,6 @@ describe('a guest whose take did not all reach the host', () => {
     expect(JSON.parse(backupChannels()[0]!.sent[0] as string)).toMatchObject({ type: 'backup_offer', size: 4 });
   });
 
-  it('says a camera backup that has no name is held in memory only', async () => {
-    ended = { drained: false, backup: new Blob([new Uint8Array([1, 2, 3, 4])]) };
-    cameraOnDisk = false;
-    const result = await recordingGuest();
-    await hostStops('rec-host-1');
-    expect(result.current.state.backupInMemory).toBe(true);
-  });
-
-  it('does not say so of a camera backup that has a name', async () => {
-    ended = { drained: false, backup: backupFile(CAMERA) };
-    const result = await recordingGuest();
-    await hostStops('rec-host-1');
-    expect(result.current.state.backupInMemory).toBe(false);
-  });
-
-  it('says so of a camera backup that has a name but took no chunk on the disk', async () => {
-    ended = { drained: false, backup: backupFile(CAMERA) };
-    cameraOnDisk = false;
-    const result = await recordingGuest();
-    await hostStops('rec-host-1');
-    expect(result.current.state.backupInMemory).toBe(true);
-  });
-
   it('offers the backup of each screen stretch with them', async () => {
     ended = { drained: false, backup: backupFile(CAMERA), wavBackup: backupFile(WAV) };
     screens = [{ stop: async () => backupFile(SCREEN) }];
@@ -366,29 +343,6 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.backupQueued).toBe(false);
   });
 
-  it('says the backup is in memory only when the take failed to end and it has no name', async () => {
-    held = new Blob([new Uint8Array([1, 2, 3, 4])]);
-    ended = new Error('storage');
-    cameraOnDisk = false;
-    const result = await recordingGuest();
-    await hostStops('rec-host-1');
-
-    expect(result.current.state.phase).toBe('done');
-    expect(result.current.state.backupBlobUrl).not.toBeNull();
-    expect(result.current.state.backupInMemory).toBe(true);
-  });
-
-  it('says so when the take failed to end and the backup has a name but took no chunk on the disk', async () => {
-    held = backupFile(CAMERA);
-    ended = new Error('storage');
-    cameraOnDisk = false;
-    const result = await recordingGuest();
-    await hostStops('rec-host-1');
-
-    expect(result.current.state.phase).toBe('done');
-    expect(result.current.state.backupInMemory).toBe(true);
-  });
-
   // heldInTab: closing the tab would lose the only copy of what the host did not get.
   it('holds nothing in this tab when the whole take reached the host, though its backup is in memory only', async () => {
     ended = { drained: true, backup: new Blob([new Uint8Array([1, 2, 3, 4])]) };
@@ -396,7 +350,6 @@ describe('a guest whose take did not all reach the host', () => {
     const result = await recordingGuest();
     await hostStops('rec-host-1');
 
-    expect(result.current.state.backupInMemory).toBe(true);
     expect(result.current.state.heldInTab).toBe(false);
   });
 
@@ -684,12 +637,13 @@ describe('a guest whose take did not all reach the host', () => {
       ['ended clean', false],
       ['did not end cleanly', true],
     ])('holds nothing once the host saved the first one, when the second %s', async (_how, throws) => {
-      const { result } = await takeOneHeld();
+      const { result, url } = await takeOneHeld();
       if (throws) {
         held = backupFile(CAMERA_2);
         ended = new Error('storage');
       }
       await takeTwo();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
       expect(result.current.state.heldInTab).toBe(true);
       expect(result.current.state.earlierTakeBackups).toHaveLength(1);
 

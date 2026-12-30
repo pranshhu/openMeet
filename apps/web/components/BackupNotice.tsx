@@ -44,7 +44,7 @@ export function BackupNotice(props: {
   takeActive: boolean;
   /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
   unsent: boolean;
-  /** Guest: the backups this tab holds the only whole copy of, by id. */
+  /** Guest: the backups that are not whole in browser storage, by id. */
   tabOnlyIds?: readonly string[] | undefined;
   /** The status bar shows no download links now: a take runs or is being saved. */
   downloadsHidden: boolean;
