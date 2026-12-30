@@ -223,7 +223,7 @@ wrong five times on one socket or twenty times in the room, reason `passcode`).
   **not** check room expiry).
   PATCH validates field values (400 `invalid_field` on bad fields, 200 on no-op);
   setting status to `finalized` stamps `finalized_at` with server time.
-- `GET /api/sponsors` → 200 JSON sponsor wall data read from Polar (`POLAR_ACCESS_TOKEN`,
+- `GET /api/sponsors` → 200 JSON sponsor strip data read from Polar (`POLAR_ACCESS_TOKEN`,
   `POLAR_PRODUCT_ID`, `SPONSOR_CHECKOUT_URL`, optional `POLAR_API_BASE`). Filtered to customers
   with `metadata.sponsor_approved` (`true` or `"true"`) and total ≥ 2500 cents ($25). Returns
   normalized weights (never absolute amounts) and available space. Cached for 10 minutes
@@ -467,7 +467,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 ### Routes / UI (all components are `'use client'`; layouts are server)
 - `/` → `app/page.tsx` (Landing). "New Room" → `createRoom()` → `window.location.href =
   '/r/${slug}/'` (**trailing slash required** for static export). "Choose your own link"
-  (`NamedRoom`) → `createRoom(name)`, the same navigation.
+  (`NamedRoom`) → `createRoom(name)`, the same navigation. When `getSponsors()` returns a
+  `checkoutUrl`, `Landing` passes `SponsorStrip` to `DeskPage`'s `strip` slot, between `<main>` and
+  the footer; it reads neither `weight` nor `available`.
 - `/r/[slug]` → `RoomPage` unwraps `params: Promise` via React `use()` → `<RoomView>`.
   `app/r/[slug]/layout.tsx` is **server** (hosts `generateStaticParams` placeholder shell;
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that

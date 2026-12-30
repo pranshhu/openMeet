@@ -352,6 +352,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- Sponsors on the home page stand in one quiet strip under the page instead of a wall beside
+  it: every tile is the same size, the highest total first, with a **Sponsor openMeet** link.
+  With no sponsors yet it says that $25 or more puts a logo there. A window narrower than
+  640 px shows the strip only to someone who comes back from the checkout, and then only a
+  thank-you line.
+- The home page says "Up to 4 on camera, or 8 on microphone only" and "Video, plus studio
+  audio in Chrome, Edge or Arc", in place of two lines that promised more than openMeet does.
 - **Record** and **End & save** are pills with their words on them at every width, and the
   marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
   folder the take is saved to, with **Change**, and says that a countdown comes first.

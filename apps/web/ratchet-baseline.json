@@ -1,5 +1,4 @@
 {
-  "app/page.tsx": [3, 0],
   "components/CalendarInvite.tsx": [14, 1],
   "components/CallStage.tsx": [13, 1],
   "components/ChatPanel.tsx": [13, 3],
