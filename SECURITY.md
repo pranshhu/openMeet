@@ -25,16 +25,20 @@ during a take the host also records each recorded guest's incoming live call aud
 into the same folder, a copy that starts only once that guest's browser has begun
 recording its own track. The guest streams chunks to the host over a WebRTC
 DataChannel, and the host writes them straight to local disk via the File System
-Access API. There is no upload, no object storage, and no server-side copy — by
-design, and it's also why the project costs nothing to run.
+Access API. Each browser also keeps temporary safety copies: every participant's
+browser a backup of that person's own part, and the host's browser a crash copy of
+the guests' parts of the take
+([data map](docs/privacy/data-map.md#kept-by-this-sites-server)). There is no
+upload, no object storage, and no server-side copy — by design, and it's also why
+the project costs nothing to run.
 
 **The server sees metadata only.** The Cloudflare Worker and its Durable Object
 handle REST and WebSocket signaling. The Durable Object is a dumb relay: it
 forwards SDP and ICE between peers and never inspects them. D1 stores
 room, session, participant and recording metadata (one row per take, written
 only by the authenticated host) — never media, and from version 0.2.0 no display name
-and no browser description (the user agent text). D1 does store the room name, including one you chose, and
-the times of each call, each join and each leave. The
+and no browser description (the user agent text). D1 does store the room name,
+including one you chose, and the times of each call, each join and each leave. The
 [data map](docs/privacy/data-map.md#kept-by-this-sites-server) lists every field.
 
 **TURN relay traffic is opaque to the operator.** When symmetric NAT forces a
@@ -88,7 +92,9 @@ Also leaves something behind (the
   where the browser keeps one; the server stores it, in D1 and in the room's own storage
 - the room passcode: the room's own storage holds only its digest
 - the host's choice of who is recorded: held in the room's own storage
-- the host's room controls (lock, waiting room, letting in, removing): the room's own storage holds whether the lock and the waiting room are on (plus the entries for letting in and removing noted above)
+- the host's room controls (lock, waiting room, letting in, removing): the room's own
+  storage holds whether the lock and the waiting room are on (plus the entries for letting in
+  and removing noted above)
 - browser descriptions: the server's logs can hold them, the room name and the internet address
   for up to 7 days. Versions before 0.2.0 also store browser descriptions in D1
 
@@ -112,9 +118,10 @@ only the presented picture of a page leaves the page.
 
 **Room names and the times of calls are stored in D1 and never deleted.** D1 keeps
 the room name, including one you chose, and any person's name in it. There is no retention
-policy or cleanup job today. From version 0.2.0, display names pass through the server during a
-call and are not stored. D1 does not keep browser descriptions either (see above for server logs). Older versions, and rows written before the
-update, keep both until the operator deletes them; the
+policy or cleanup job today. From version 0.2.0, display names pass through the server
+during a call and are not stored. D1 does not keep browser descriptions either (the
+server's logs can: see "browser descriptions" in the list above). Older versions, and
+rows written before the update, keep both until the operator deletes them; the
 [data map](docs/privacy/data-map.md#kept-by-this-sites-server) has the statement for that.
 
 ## Known limitations

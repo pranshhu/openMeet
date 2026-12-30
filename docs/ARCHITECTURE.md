@@ -1553,11 +1553,12 @@ minute (`readingMinutes`).
   labels it "(WAV)") → **writes committed per-chunk files** (`NNNNNN.part`) to an OPFS directory
   (`openmeet-backup-<ts>-<slug>`, host `openmeet-backup-host-<ts>-<slug>`; disk-backed, no picker) so
   backups survive tab crashes. Every WAV master starts with an 80-byte header that keeps a
-  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB.
-  A take a guest records alone (`SoloTake`) uses
-  `openmeet-backup-solo-<ts>-<slug>` (MP4) and `openmeet-backup-solo-audio-<ts>-<slug>` (WAV);
-  `parseBackupName` reads both, with `solo: true` (a key present only when true) and the same
-  `kind`, `startedMs`, `room` and `ext`, and a `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM + warning).
+  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB. A take a
+  guest records alone (`SoloTake`) uses `openmeet-backup-solo-<ts>-<slug>` (MP4) and
+  `openmeet-backup-solo-audio-<ts>-<slug>` (WAV); `parseBackupName` reads both, with `solo: true`
+  (a key present only when true) and the same `kind`, `startedMs`, `room` and `ext`, and a
+  `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM +
+  warning).
   Storage that has not answered five seconds after `start()` is treated the same way: the wait
   ends, the copy is held in RAM with that warning, and an answer that comes later is ignored
   and the directory it created is removed, so `stop()` and `whenOpen()` never wait on it for
@@ -2038,7 +2039,6 @@ minute (`readingMinutes`).
   so every later recording channel opens without renegotiation (the first data channel on a connection is
   the only one that renegotiates, and that renegotiation would collide with the host's track offer and wedge the channels).
   The same channel carries chat (`lib/peer-chat.ts`).
-- Time units: D1 timestamps are uniformly ms (TURN TTL stays seconds).
 - **Recording is Chromium + MP4 only (by design), and the codec is PROBED, never assumed.**
   Which codecs `MediaRecorder` can encode varies **by OS**, not by Chrome build. Measured on
   Chrome 151: **Linux has NO AAC-LC encoder — in the official `.deb` *and* the Chromium snap** —
@@ -2362,7 +2362,8 @@ minute (`readingMinutes`).
   the host, in the waiting room and in the call's top bar before a take.** The lobby and the take
   summary offer the plain invite link alone, and during a take and after one the top bar has none
   of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host`,
-  `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well.
+  `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well. The
+  stage view link is also in the host's **More** menu as **Use in OBS**, during a take as well.
 - **A speaker that goes away, or that the browser refuses, is forgotten.** The call goes
   back to the system default at once, and plugging the device in again does not bring the
   choice back. A producer joins without microphone permission; a browser that refuses a
@@ -2526,12 +2527,14 @@ minute (`readingMinutes`).
   the call".** The take is saved the same way and that screen offers the backup, but its
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
-- **A backup a removed participant was sending back stays stalled on the host.** It is listed in that person's lobby of any ordinary room link, unless the browser clears it.
+- **A backup a removed participant was sending back stays stalled on the host.** That person
+  still finds it in the lobby of any ordinary room link, unless the browser clears it.
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
 - **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room link until it is deleted or the browser clears it.
+  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room
+  link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2791,22 +2794,24 @@ minute (`readingMinutes`).
   the guest's own word: a guest that says it for a file with a picture gets that one file
   listed as audio only.
 - **A backup is offered by itself only after the host's stop.** A guest who leaves during a
-  take, whose tab the room closed, or whose take a new take ended, has the backup listed in its lobby with **Send to host**, unless the browser clears it. A backup of which no chunk reached the disk (browser
-  storage unavailable, or a directory that took none) is in memory only and is not in the
-  lobby: the done line sends the guest to the download link and does not say to rejoin. The
-  end of a take says only whether the camera and the WAV arrived: a screen recording that
-  fell behind while those two arrived is not offered, and neither is a present-only
+  take, whose tab the room closed, or whose take a new take ended, has the backup listed in its
+  lobby with **Send to host**, unless the browser clears it. A backup of which no chunk reached
+  the disk (browser storage unavailable, or a directory that took none) is in memory only and is
+  not in the lobby: the done line sends the guest to the download link and does not say to
+  rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
+  that fell behind while those two arrived is not offered, and neither is a present-only
   device's. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.
 - **A guest with more than eight offers waiting is turned away.** After several takes the
   host has not answered, the next take's backups are refused and the guest reads that the
-  backup was not saved on the host's computer; the lobby lists them until they are deleted or the browser clears them.
-- **A take sent later leaves the host with nothing of that guest until the backup is
-  saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty (or end
-  where the switch was turned on) and read Empty or Incomplete in the summary and the sync
-  file, with the advice to ask for the backup. The whole take is the returned backup,
+  backup was not saved on the host's computer; the lobby lists them until they are deleted or
+  the browser clears them.
+- **A take sent later leaves the host without that guest's full-quality files until the
+  backup is saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty
+  (or end where the switch was turned on) and read Empty or Incomplete in the summary and the
+  sync file, with the advice to ask for the backup. The whole take is the returned backup,
   `backup_<name>_…`, which the sync file does not list and whose own `.json` says to align
   it by waveform; the call-audio copy of that guest is on the host's timeline. If the guest
   leaves or closes the tab before the host has saved it, or the host answers **Not now**,
@@ -2924,7 +2929,7 @@ minute (`readingMinutes`).
   join again, which ends the host's part of a running take.
 - **While the host is away, a person who joins sees the plain look.** The people already there
   keep the last one.
-- **The waiting room and the lobby preview have the plain look.**
+- **The waiting room and the lobby preview have the plain look: no colour and no logo.**
 - **The look is the host's in one browser.** Another browser starts without it.
 - **A Worker deployed before `look` passes nothing on.** Guests then see the plain look.
 - **The logo passes through the signalling server like every `look`.** It is relayed and never
@@ -2932,7 +2937,6 @@ minute (`readingMinutes`).
 - **Someone who shares their entire screen shows the logo,** and that screen recording holds it.
   The logo is drawn by the page, so no recording of a camera or a microphone holds it.
 - **A notice at the top of the stage can cover the logo on a phone.**
-- **The waiting room has no logo.**
 - **A room's colour and logo stay in the host's browser after the room has expired.** The look
   is kept under `om_look_<slug>` in `localStorage` and is not removed with the room, so it
   stays until the site's data is cleared or the browser deletes it.
