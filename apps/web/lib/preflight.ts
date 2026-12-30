@@ -1,6 +1,5 @@
 import { MAX_RECORDED_PEERS } from '@openmeet/protocol';
-import { bytesPerHour, recordingFolderBytesPerHour, type QualityPreset } from './quality';
-import { MIC_CLIP_PEAK } from './mic-watch';
+import { bytesPerHour, type QualityPreset } from './quality';
 
 /**
  * Pre-join checks.
@@ -26,7 +25,7 @@ export interface Check {
  * free space on the disk the recordings are saved to, so it is named as such.
  * A guest's storage holds only its own backup — its camera MP4 plus a WAV
  * master, budgeted as stereo — and the host's copies of everyone's tracks go to
- * the recording folder instead (folderCheck). A host's storage also holds the
+ * the recording folder instead. A host's storage also holds the
  * take's crash journal, which is why `host` counts it against the same quota.
  */
 export function diskCheck(
@@ -93,35 +92,8 @@ export function journalSpaceCheck(
   return free >= (perHour * JOURNAL_FLOOR_MINUTES) / 60;
 }
 
-/**
- * What the host's recording folder takes per hour: every recorded
- * participant's camera MP4 and stereo WAV. The lobby cannot know how many will
- * join, so it budgets for the room's cap. The browser cannot see free space on
- * that drive, so this informs rather than judges.
- */
-export function folderCheck(preset: QualityPreset, peers = MAX_RECORDED_PEERS): Check {
-  const gb = (recordingFolderBytesPerHour(preset, peers) / 1e9).toFixed(1);
-  return {
-    id: 'folder',
-    level: 'ok',
-    message: `Recording folder: about ${gb} GB per hour for ${peers} people (more with screen sharing).`,
-  };
-}
-
 /** A mic whose loudest sample stays under this is giving no sound. */
 export const MIC_SILENT_PEAK = 0.005;
-
-/** Is the mic actually producing signal, or muted at the OS level? */
-export function micCheck(peakLevel: number, elapsedMs: number): Check {
-  if (elapsedMs < 1500) return { id: 'mic', level: 'warn', message: 'Listening…' };
-  if (peakLevel < MIC_SILENT_PEAK) {
-    return { id: 'mic', level: 'fail', message: 'No sound detected. Check the mic is not muted in your OS or hardware.' };
-  }
-  if (peakLevel > MIC_CLIP_PEAK) {
-    return { id: 'mic', level: 'warn', message: 'Mic is clipping — lower the input gain, or you will bake distortion into the recording.' };
-  }
-  return { id: 'mic', level: 'ok', message: 'Mic is picking up sound.' };
-}
 
 export function codecCheck(mime: string | null): Check {
   return mime

@@ -279,6 +279,8 @@ describe('Lobby: the speakers box', () => {
   it('does not tell a host that the host sees the answer', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     stubMedia();
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const box = await ready();
     expect(box).toHaveAccessibleDescription('');

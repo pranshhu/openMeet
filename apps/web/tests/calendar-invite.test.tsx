@@ -330,6 +330,9 @@ describe('Lobby: calendar entry', () => {
 
   it('offers it to the browser that holds the host token inside closed Room options, loading on focus', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+    // A browser that can record and save.
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('heading', { name: 'Get ready to record' });
     const sessionStart = screen.getByLabelText('Session start');

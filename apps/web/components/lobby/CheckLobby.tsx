@@ -12,7 +12,7 @@ import { PreflightPanel } from '@/components/PreflightPanel';
 import { SiteHeader } from '@/components/Logo';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
 import { primaryBtn, focusRing, textInput } from './classes';
-import type { LobbyBodyProps } from './types';
+import type { LobbyBodyProps, MicStatus } from './types';
 import { RecordingDisclosure } from './RecordingDisclosure';
 import { NameField } from './NameField';
 import { InviteLinks } from './InviteLinks';
@@ -42,6 +42,7 @@ export function CheckLobby({ slug, isHost, capture, onSubmitJoin, onPresentOnly 
   // Typed per visit: nothing keeps it for the next one.
   const [title, setTitle] = useState('');
   const [checkLevel, setCheckLevel] = useState<CheckLevel>('ok');
+  const [micStatus, setMicStatus] = useState<MicStatus>('waiting');
 
   return (
     <main className="theme-light min-h-screen bg-white text-[#202124]">
@@ -49,7 +50,14 @@ export function CheckLobby({ slug, isHost, capture, onSubmitJoin, onPresentOnly 
 
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-10 px-4 pb-16 pt-6 sm:px-6 lg:grid lg:grid-cols-[minmax(0,42rem)_minmax(0,24rem)] lg:justify-center lg:gap-x-16 lg:gap-y-0 lg:pb-8 lg:pt-10">
         {/* Preview */}
-        <PreviewTile slug={slug} solo={false} isHost={isHost} name={name} capture={capture} />
+        <PreviewTile
+          slug={slug}
+          solo={false}
+          isHost={isHost}
+          name={name}
+          capture={capture}
+          onMicStatus={setMicStatus}
+        />
 
         {/* Join panel. Top-aligned with the preview, so it stays put while the
             column under the preview fills in. */}
@@ -59,14 +67,6 @@ export function CheckLobby({ slug, isHost, capture, onSubmitJoin, onPresentOnly 
             <p className="text-[15px] leading-relaxed text-[#5f6368]">
               You’re not in the room. This page tests your camera, microphone and connection on this device.
             </p>
-            {stream && (
-              <a
-                href="#preflight"
-                className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focusRing}`}
-              >
-                See your checks ↓
-              </a>
-            )}
             <a
               href={`/r/${encodeURIComponent(slug)}/`}
               className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focusRing}`}
@@ -201,6 +201,7 @@ export function CheckLobby({ slug, isHost, capture, onSubmitJoin, onPresentOnly 
                 frameRate={deliveredFps}
                 isHost={isHost}
                 onLevel={setCheckLevel}
+                micStatus={micStatus}
               />
             </div>
           )}

@@ -6,7 +6,7 @@ export const MIC_DEAD_PEAK = 0.0001;
 // How long an input stays dead before it is reported, so a pause or a cable swap is not.
 export const MIC_SILENT_AFTER_MS = 10_000;
 
-// A sample above this is clipped. The lobby's micCheck uses the same level, so the two cannot disagree.
+// A sample above this is clipped. The lobby's preview mic status uses the same level, so the two cannot disagree.
 export const MIC_CLIP_PEAK = 0.98;
 
 // How many clipped polls trigger a clipping warning, so a cough or bumped stand is not.

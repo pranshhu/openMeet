@@ -91,17 +91,14 @@ describe('check link', () => {
     expect(onJoin).not.toHaveBeenCalled();
   });
 
-  it('links to the checks and to the room', async () => {
+  it('links to the room, and to no list of checks', async () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} checkOnly />);
     const room = screen.getByRole('link', { name: 'Go to the room' });
     expect(room).toHaveAttribute('href', `/r/${SLUG}/`);
     expect(room.className).toMatch(/(^|\s)min-h-11(\s|$)/);
     // The checks are on the page only once the camera and mic are.
-    expect(screen.queryByRole('link', { name: 'See your checks ↓' })).toBeNull();
-    const checks = await screen.findByRole('link', { name: 'See your checks ↓' });
-    expect(checks).toHaveAttribute('href', '#preflight');
-    expect(checks.className).toMatch(/(^|\s)min-h-11(\s|$)/);
-    expect(document.getElementById('preflight')).not.toBeNull();
+    await screen.findByText(/Wear headphones/);
+    expect(screen.queryByRole('link', { name: /See your checks/ })).toBeNull();
   });
 
   it('leaves the ordinary lobby as it is', async () => {
@@ -112,7 +109,6 @@ describe('check link', () => {
     expect(screen.getByRole('button', { name: 'Join now' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Present only' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Go to the room' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'See your checks ↓' })).toBeNull();
     expect(screen.queryByText(/You’re not in the room\./)).toBeNull();
   });
 
@@ -133,14 +129,14 @@ describe('check link', () => {
       const { unmount } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
       await settle();
       expect(screen.getByRole('heading', { name: 'Backups on this device' })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Unsaved recording' })).toBeInTheDocument();
+      expect(screen.getByText('Your last recording wasn’t saved')).toBeInTheDocument();
       unmount();
 
       render(<Lobby slug={SLUG} onJoin={vi.fn()} checkOnly />);
       await settle();
       expect(screen.getByLabelText('Microphone')).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Backups on this device' })).toBeNull();
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).toBeNull();
+      expect(screen.queryByText('Your last recording wasn’t saved')).toBeNull();
     } finally {
       findBackups.mockRestore();
       findJournals.mockRestore();
@@ -159,6 +155,9 @@ describe('check link', () => {
     unmount();
 
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
+    // A browser that can record and save.
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
     const { container } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await settle();
     expect(screen.getByRole('heading', { name: 'Get ready to record' })).toBeInTheDocument();

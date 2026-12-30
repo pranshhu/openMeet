@@ -1,11 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  diskCheck, folderCheck, micCheck, codecCheck, connectionCheck, overallLevel, probeIce, wavCheck,
+  diskCheck, codecCheck, connectionCheck, overallLevel, probeIce, wavCheck,
   journalSpaceCheck, journalSpaceNeed, JOURNAL_FLOOR_MINUTES,
 } from '@/lib/preflight';
-import { bytesPerHour, presetById, recordingFolderBytesPerHour, QUALITY_PRESETS } from '@/lib/quality';
-import { MAX_RECORDED_PEERS } from '@openmeet/protocol';
-import { MIC_CLIP_PEAK } from '@/lib/mic-watch';
+import { bytesPerHour, presetById, QUALITY_PRESETS } from '@/lib/quality';
 
 const p1080 = presetById('1080p');
 const GB = 1e9;
@@ -133,40 +131,6 @@ describe('journalSpaceCheck', () => {
   it('promises nothing when the browser cannot report a usable quota', () => {
     expect(journalSpaceCheck(undefined, 0, p1080)).toBe(false);
     expect(journalSpaceCheck(Infinity, 0, p1080)).toBe(false);
-  });
-});
-
-describe('folderCheck', () => {
-  it('states recording-folder space per hour for a full room', () => {
-    const c = folderCheck(p1080);
-    const gb = (recordingFolderBytesPerHour(p1080, MAX_RECORDED_PEERS) / 1e9).toFixed(1);
-    expect(gb).toBe('13.4');
-    expect(c.message).toBe(
-      `Recording folder: about ${gb} GB per hour for ${MAX_RECORDED_PEERS} people (more with screen sharing).`
-    );
-  });
-  // The browser cannot see free space on the folder's drive, so this informs
-  // rather than judging — it must never make the checklist amber.
-  it('is informational, never a warning', () => {
-    expect(folderCheck(presetById('4k')).level).toBe('ok');
-  });
-});
-
-describe('micCheck', () => {
-  it('holds judgement until enough audio has been sampled', () => {
-    expect(micCheck(0, 200).level).toBe('warn');
-  });
-  it('fails on silence — the OS-muted case', () => {
-    expect(micCheck(0.001, 3000).level).toBe('fail');
-  });
-  it('warns on clipping, which bakes distortion into the master', () => {
-    expect(micCheck(0.99, 3000).level).toBe('warn');
-  });
-  it('does not warn at exactly MIC_CLIP_PEAK', () => {
-    expect(micCheck(MIC_CLIP_PEAK, 3000).level).toBe('ok');
-  });
-  it('passes on normal speech level', () => {
-    expect(micCheck(0.3, 3000).level).toBe('ok');
   });
 });
 
