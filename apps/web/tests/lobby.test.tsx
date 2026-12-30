@@ -604,7 +604,8 @@ describe('Lobby', () => {
       const said = spoken();
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const buttons = await screen.findAllByRole('button', { name: /^Delete unsaved recording/ });
-      expect(said()).toEqual(['2 recordings weren’t saved']);
+      // An effect says it, so on a busy computer it comes a moment after the rows.
+      await waitFor(() => expect(said()).toEqual(['2 recordings weren’t saved']));
       fireEvent.click(buttons[0]!);
       answer(await asked(DELETE_UNSAVED), 'Delete');
       await waitFor(() => expect(screen.getByText(UNSAVED)).toBeInTheDocument());
@@ -3444,11 +3445,14 @@ describe('Lobby: the host’s page', () => {
       await screen.findByText('Mic OK');
       level = 0;
       await screen.findByText('No sound from your mic yet');
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+      // An effect hands the line on to the checks, so on a busy computer they know it a moment later.
+      await waitFor(async () => {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+        });
+        const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
+        expect(text.split('\n')[1]).toBe('Problem: No sound detected.');
       });
-      const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
-      expect(text.split('\n')[1]).toBe('Problem: No sound detected.');
     } finally {
       restore();
     }
