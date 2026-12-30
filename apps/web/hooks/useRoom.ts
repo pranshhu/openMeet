@@ -2714,6 +2714,7 @@ export function useRoom(slug: string) {
   const saveRecordingFromCall = useCallback(async () => {
     const journal = resumeJournalRef.current;
     if (!journal || recoveryBusyRef.current) return;
+    cancelCountdown();
     recoveryBusyRef.current = true;
     setState((s) => ({ ...s, recoveryBusy: true }));
     try {
@@ -2749,7 +2750,7 @@ export function useRoom(slug: string) {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
     }
-  }, []);
+  }, [cancelCountdown]);
 
   /**
    * Leave the summary and go back to the call so another take can be recorded.
@@ -3415,7 +3416,7 @@ export function useRoom(slug: string) {
 
   /** The Record click. With no folder it does nothing, so nobody sits through a count while the host looks for one. */
   const recordWithCountdown = useCallback(async () => {
-    if (startingRef.current || !dirRef.current || takeRuns()) return;
+    if (startingRef.current || recoveryBusyRef.current || !dirRef.current || takeRuns()) return;
     startingRef.current = true;
     try {
       const ms = RECORD_COUNTDOWN_S * 1000;
@@ -3433,8 +3434,7 @@ export function useRoom(slug: string) {
         countdownSettleRef.current = settle;
       });
       setState((s) => ({ ...s, countdownEndsAt: null }));
-      // A take that took the room while this one counted, a resume, keeps it.
-      if (!go || recordingRef.current) return;
+      if (!go) return;
       await startRecording();
     } catch (e) {
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
