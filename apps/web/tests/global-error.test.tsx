@@ -55,12 +55,7 @@ it('still shows its message, and stays silent, when Sentry fails to load', async
 
 it('has no axe violations on the full error document', async () => {
   await show('');
-  // vitest-axe rewrites document.body.innerHTML when given <html>, detaching the nodes React unmounts in cleanup.
-  const nodes = [...document.body.childNodes];
-  const results = await axe(document.documentElement);
-  document.body.replaceChildren(...nodes);
-  expect(results).toHaveNoViolations();
-  // vitest-axe checks only document.body after re-parsing outerHTML, so verify lang and title directly too.
+  expect(await axe(document.body)).toHaveNoViolations();
   expect(document.documentElement).toHaveAttribute('lang', 'en');
   expect(document.title).toBe('Something went wrong · openMeet');
 });

@@ -5,13 +5,22 @@ import { Icon } from '@/components/Icon';
 import { StatusScreen } from '@/components/StatusScreen';
 import { Button } from '@/components/ui/Button';
 
+/** Never throws: a crash screen that fails would hide the first error. */
+function messageOf(error: unknown): string {
+  try {
+    return String(error instanceof Error ? error.message : error);
+  } catch {
+    return '';
+  }
+}
+
 export default function CrashScreen({ error }: { error: unknown }): ReactNode {
   useEffect(() => {
     if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
     import('@sentry/nextjs').then(({ captureException }) => captureException(error)).catch(() => {});
   }, [error]);
 
-  const message = error instanceof Error ? error.message : String(error);
+  const message = messageOf(error);
   const digest =
     error instanceof Error && 'digest' in error && typeof error.digest === 'string' ? error.digest : undefined;
 
@@ -22,7 +31,7 @@ export default function CrashScreen({ error }: { error: unknown }): ReactNode {
       actions={
         <>
           <div className="flex flex-wrap justify-center gap-2 sm:ml-6">
-            {/* A full reload clears the old Room's closing writers and take lock; Next's retry would remount over them. */}
+            {/* Not Next's retry: it would mount a new Room while the old one is still closing its files. */}
             <Button size="lg" onClick={() => window.location.reload()}>
               Reload
             </Button>

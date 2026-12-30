@@ -42,14 +42,7 @@ it('focuses the heading and keeps both exact paragraphs inside role="alert" with
 
 it('reloads the whole page on Reload and links Back to home to /', () => {
   const reload = vi.fn();
-  const originalLocation = window.location;
-  vi.stubGlobal('location', {
-    ...originalLocation,
-    href: originalLocation.href,
-    origin: originalLocation.origin,
-    pathname: originalLocation.pathname,
-    reload,
-  });
+  vi.stubGlobal('location', { ...window.location, reload });
 
   render(<CrashScreen error={new Error('boom')} />);
   fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
@@ -78,6 +71,14 @@ it('renders a thrown string inside Details without throwing', () => {
   expect(details).not.toBeNull();
   expect(details!.open).toBe(false);
   expect(within(details!).getByText('plain string failure')).toBeInTheDocument();
+});
+
+it.each([
+  ['an error whose message is an object', Object.defineProperty(new Error(), 'message', { value: { boom: true } })],
+  ['a value that String() cannot turn into text', Object.create(null)],
+])('still shows the screen for %s', (_name, error) => {
+  render(<CrashScreen error={error} />);
+  expect(screen.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
 });
 
 it('reports the error once to Sentry when NEXT_PUBLIC_SENTRY_DSN is set', async () => {
