@@ -18,7 +18,7 @@ async function until(cond: () => boolean): Promise<void> {
   expect(cond()).toBe(true);
 }
 
-async function enter(slug: string, displayName: string, extra: Record<string, unknown> = {}) {
+async function open(slug: string) {
   const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
   expect(res.status).toBe(101);
   const ws = res.webSocket! as unknown as WebSocket & { accept(): void };
@@ -26,10 +26,15 @@ async function enter(slug: string, displayName: string, extra: Record<string, un
   const heard: Heard[] = [];
   ws.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as Heard));
   const send = (msg: Record<string, unknown>) => ws.send(JSON.stringify(msg));
-  send({ type: 'join', displayName, userAgent: 'ua', ...extra });
   const of = (type: ServerMessage['type']) => heard.filter((m) => m.type === type);
-  await until(() => of('role-assigned').length > 0);
-  return { ws, heard, send, of, peerId: of('role-assigned')[0]!.peerId as string };
+  return { ws, heard, send, of };
+}
+
+async function enter(slug: string, displayName: string, extra: Record<string, unknown> = {}) {
+  const socket = await open(slug);
+  socket.send({ type: 'join', displayName, userAgent: 'ua', ...extra });
+  await until(() => socket.of('role-assigned').length > 0);
+  return { ...socket, peerId: socket.of('role-assigned')[0]!.peerId as string };
 }
 type Person = Awaited<ReturnType<typeof enter>>;
 
@@ -96,21 +101,14 @@ describe('Room DO: what one person can send in ten seconds', () => {
   it('does not count chat sent before join against the allowance', async () => {
     await seedRoom('fld-prej-aaa', 'tok-fld-prej-aaa');
     const host = await enter('fld-prej-aaa', 'H', { hostToken: 'tok-fld-prej-aaa' });
-    const res = await SELF.fetch('https://test/ws/r/fld-prej-aaa', { headers: { Upgrade: 'websocket' } });
-    expect(res.status).toBe(101);
-    const ws = res.webSocket! as unknown as WebSocket & { accept(): void };
-    ws.accept();
-    const heard: Heard[] = [];
-    ws.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as Heard));
-    const send = (msg: Record<string, unknown>) => ws.send(JSON.stringify(msg));
-    const of = (type: ServerMessage['type']) => heard.filter((m) => m.type === type);
-    times(25, () => send({ type: 'chat', text: 'before', ts: 1 }));
-    send({ type: 'join', displayName: 'G', userAgent: 'ua' });
-    await until(() => of('role-assigned').length > 0);
-    times(25, (i) => send({ type: 'chat', text: `after ${i}`, ts: i }));
-    await afterEverything({ ws, heard, send, of, peerId: of('role-assigned')[0]!.peerId as string }, host);
+    const guest = await open('fld-prej-aaa');
+    times(25, () => guest.send({ type: 'chat', text: 'before', ts: 1 }));
+    guest.send({ type: 'join', displayName: 'G', userAgent: 'ua' });
+    await until(() => guest.of('role-assigned').length > 0);
+    times(25, (i) => guest.send({ type: 'chat', text: `after ${i}`, ts: i }));
+    await afterEverything({ ...guest, peerId: guest.of('role-assigned')[0]!.peerId as string }, host);
     expect(host.of('chat').map((m) => m.text)).toEqual(Array.from({ length: 20 }, (_, i) => `after ${i}`));
-    [host.ws, ws].forEach((w) => w.close());
+    [host.ws, guest.ws].forEach((w) => w.close());
   });
 
   it('lets a full call reconnect with offers, candidates and answers within ten seconds', async () => {
@@ -163,6 +161,7 @@ describe('Room DO: what one person can send in ten seconds', () => {
     const { host, guest } = await hostAndGuest('fld-rest-aaa');
     times(50, () => guest.send({ type: 'recording-started', recordingId: 'r' }));
     times(50, () => guest.send({ type: 'recording-stop', recordingId: 'r' }));
+    times(10, () => guest.send({ type: 'peer-mute', peerId: host.peerId }));
     times(40, () => guest.send({ type: 'constructor' }));
     times(40, () => guest.send({ type: 7 }));
     times(100, () => guest.send({ type: 'marker', label: 'm' }));
@@ -171,7 +170,7 @@ describe('Room DO: what one person can send in ten seconds', () => {
       host.of('recording-started').length,
       host.of('recording-stop').length,
       host.of('marker').length,
-    ]).toEqual([50, 50, 20]);
+    ]).toEqual([50, 50, 10]);
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
@@ -189,6 +188,7 @@ describe('Room DO: what one person can send in ten seconds', () => {
     const pad = 'p'.repeat(99_000);
     times(3, () => host.send({ type: 'chat', text: 'x', ts: 1, pad }));
     times(3, () => host.send({ type: 'marker', label: 'm', pad }));
+    times(3, () => host.send({ type: 'peer-mute', peerId: guest.peerId, pad }));
     times(42, () => host.send({ type: 'look', pad: pad.repeat(3) }));
     times(3_001, () => host.send({ type: 'ice-candidate', candidate: {} }));
     host.send({ type: 'recording-stop', recordingId: 'last' });
@@ -196,9 +196,10 @@ describe('Room DO: what one person can send in ten seconds', () => {
     expect([
       guest.of('chat').length,
       guest.of('marker').length,
+      guest.of('peer-mute').length,
       guest.of('look').length,
       guest.of('ice-candidate').length,
-    ]).toEqual([2, 2, 13, 3_000]);
+    ]).toEqual([2, 2, 2, 13, 3_000]);
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
@@ -223,6 +224,7 @@ describe('Room DO: what one person can send in ten seconds', () => {
     times(31, () => host.send({ type: 'look' }));
     times(21, () => host.send({ type: 'chat', text: 'x', ts: 1 }));
     times(201, () => host.send({ type: 'presence', micOn: true, camOn: true, screenSharing: false }));
+    times(201, () => host.send({ type: 'peer-mute', peerId: guest.peerId }));
     host.send({ type: 'recording-countdown', seconds: 3 });
     host.send({ type: 'recording-started', recordingId: 'take', kind: 'camera', filename: 'host_take.mp4' });
     host.send({ type: 'recording-stop', recordingId: 'take' });
@@ -246,13 +248,8 @@ describe('Room DO: what one person can send in ten seconds', () => {
     });
     host.send({ type: 'room-access', waitingRoom: true });
     await until(() => host.of('room-access').at(-1)?.waitingRoom === true);
-    const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
-    expect(res.status).toBe(101);
-    const waiterWs = res.webSocket! as unknown as WebSocket & { accept(): void };
-    waiterWs.accept();
-    const waiterHeard: Heard[] = [];
-    waiterWs.addEventListener('message', (e) => waiterHeard.push(JSON.parse(e.data as string) as Heard));
-    waiterWs.send(JSON.stringify({ type: 'join', displayName: 'W', userAgent: 'ua' }));
+    const waiter = await open(slug);
+    waiter.send({ type: 'join', displayName: 'W', userAgent: 'ua' });
     await until(
       () => ((host.of('room-access').at(-1)?.waiting as Array<{ peerId: string }> | undefined)?.length ?? 0) === 1
     );
@@ -266,15 +263,14 @@ describe('Room DO: what one person can send in ten seconds', () => {
     host.send({ type: 'admit', peerId: waitingId, admit: true });
     host.send({ type: 'peer-remove', peerId: guest.peerId });
     await until(() => closeCode !== undefined);
-    await new Promise((r) => setTimeout(r, 150));
+    await until(() => waiter.of('role-assigned').length > 0);
     expect(guest.of('peer-mute')).toHaveLength(1);
     expect(guest.of('peer-help')).toEqual([{ type: 'peer-help', ask: 'reconnect' }]);
     expect(guest.of('peer-recorded')).toEqual([{ type: 'peer-recorded', peerId: guest.peerId, recorded: false }]);
     expect(host.of('peer-recorded')).toEqual([{ type: 'peer-recorded', peerId: guest.peerId, recorded: false }]);
     expect(host.of('room-access').some((m) => m.locked === true)).toBe(true);
-    expect(waiterHeard.some((m) => m.type === 'role-assigned')).toBe(true);
     expect(closeCode).toBe(4007);
-    [host.ws, waiterWs].forEach((w) => w.close());
+    [host.ws, waiter.ws].forEach((w) => w.close());
   });
 
   it('passes on 200 of 201 peer-mute messages from the host', async () => {
