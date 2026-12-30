@@ -41,7 +41,7 @@ export function DeskPage({ children }: { children: ReactNode }): ReactNode {
           </span>
           <Quiet href={SELF_HOST}>Self-host on Cloudflare</Quiet>
         </div>
-        <TelemetryNotice short className="mt-1 text-sm/5 text-fg-2" />
+        <TelemetryNotice short privacyLink={false} className="mt-1 text-sm/5 text-fg-2" />
       </footer>
     </div>
   );
