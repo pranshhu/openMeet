@@ -1414,7 +1414,9 @@ minute (`readingMinutes`).
   window holds at most 8 separate runs of bytes, so a sender that scatters its offsets further is
   acknowledged from the folder write for the runs the journal did not take; a journal that fails,
   or a commit that does not answer within 15 s, falls back to the folder-write ack for that file
-  with one warning, and the take goes on); `answerResume` replies
+  with one warning, and the take goes on); once the folder refused a piece of a live file, acks stay
+  one piece behind, so the guest goes on emptying its buffer and never sees its last piece
+  confirmed; `answerResume` replies
   `resume_offset{lastByte,lastIdx}` and runs on every channel bind, so an attached guest learns
   where the file ends without having to ask.
 - `fs-writer.ts` `FileWriter`: `openIn(dir, name)` inside the one folder from

@@ -90,6 +90,8 @@ export class ChunkReceiver {
   private nextOffset = 0;
   /** Bounded mode: a chunk was refused, so no more data is taken. */
   private refused = false;
+  /** Live file: the folder refused a piece, so this file has a hole. */
+  private writeFailed = false;
   private pendingHeader: ChunkHeader | null = null;
   private lastIdx = -1;
   private lastOffset = 0;
@@ -449,6 +451,7 @@ export class ChunkReceiver {
       // this chunk. Caller transitions the room to an error state. A bounded
       // receiver stops at this first error like a refusal.
       if (this.maxBytes !== undefined) this.refused = true;
+      else this.writeFailed = true;
       this.onError?.(err);
       return;
     } finally {
@@ -612,10 +615,13 @@ export class ChunkReceiver {
   }
 
   private emitAckAt(uptoIdx: number, uptoOffset: number): void {
+    // After a refused piece the sender must go on emptying its buffer, and must never see its last piece confirmed.
+    const upto = this.writeFailed ? uptoIdx - 1 : uptoIdx;
+    if (upto < 0) return;
     const ack: ChunkAck = {
       type: 'ack',
       recordingId: this.recordingId,
-      uptoIdx,
+      uptoIdx: upto,
       uptoOffset,
     };
     this.sendControl(JSON.stringify(ack));

@@ -140,6 +140,16 @@ describe('ChunkSender', () => {
     await expect(p).resolves.toBe(true);
   });
 
+  it('drain() does not wait for the host to confirm the last chunk', async () => {
+    const ch = new FakeChannel();
+    const s = new ChunkSender({ recordingId: 'r1', channel: ch as unknown as RTCDataChannel });
+    s.sendChunk(chunk(0, 0, 8));
+    s.sendChunk(chunk(1, 8, 8));
+    s.handleControl({ type: 'ack', recordingId: 'r1', uptoIdx: 0, uptoOffset: 16 });
+    await expect(s.drain()).resolves.toBe(true);
+    expect(s.lastAckedIdx).toBe(0);
+  });
+
   it('drain() resolves false when the hard cap elapses with buffer remaining', async () => {
     const ch = new FakeChannel();
     ch.bufferedAmount = 1000;
