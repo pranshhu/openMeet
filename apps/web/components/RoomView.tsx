@@ -202,7 +202,7 @@ export function RoomView({ slug }: { slug: string }) {
   const {
     state, join, leave, setMic, setCam, switchCamera, switchMic, sendChat, setPeerRecorded, toggleScreenShare,
     mutePeer, askPeer, dismissHelpAsk, restartConnection, removePeer, setRoomAccess, sendPasscode, admitPeer,
-    chooseFolder, recordWithCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
+    chooseFolder, recordWithCountdown, cancelCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
     readTrackHealth, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
@@ -664,6 +664,7 @@ export function RoomView({ slug }: { slug: string }) {
       folderName={state.folderName}
       onChooseFolder={chooseFolder}
       onRecord={() => void recordWithCountdown()}
+      onCancelCountdown={cancelCountdown}
       onEnd={() => void endRecording()}
       onLeave={leave}
       onSendChat={sendChat}

@@ -412,6 +412,35 @@ describe('CallStage status bar: the recording badge', () => {
     expect(bar().queryByRole('timer')).toBeNull();
   });
 
+  it('counts down with the next Take number for the host, and keeps it after a Cancel', async () => {
+    const endsAt = Date.now() + 3000;
+    const { container, rerender } = render(<CallStage {...baseProps} countdownEndsAt={endsAt} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3·Take 1/);
+    expect(bar().getByText('3')).toHaveAttribute('aria-live', 'off');
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...baseProps} phase="done" summary={takeSummary} take={1} countdownEndsAt={endsAt} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3·Take 2/);
+
+    rerender(<CallStage {...baseProps} phase="done" summary={takeSummary} take={1} countdownEndsAt={null} />);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Recording starts in/);
+
+    rerender(<CallStage {...baseProps} phase="done" summary={takeSummary} take={1} countdownEndsAt={endsAt} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3·Take 2/);
+  });
+
+  it('counts down with no Take number for a guest, and keeps REC once a take runs', async () => {
+    const endsAt = Date.now() + 3000;
+    const { container, rerender } = render(<CallStage {...guest} countdownEndsAt={endsAt} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3/);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Take/);
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...baseProps} phase="recording" take={1} countdownEndsAt={endsAt} />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Recording starts in/);
+  });
+
   it('gives a Present-only device the guest’s words, a host’s second device too', async () => {
     const { container } = render(<CallStage {...baseProps} companion />);
     expect(bar().getByText('The host may record this call')).toBeInTheDocument();

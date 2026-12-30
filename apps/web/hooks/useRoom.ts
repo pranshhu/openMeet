@@ -979,8 +979,9 @@ export function useRoom(slug: string) {
   // A Record click, from its count until its take has started or been
   // dropped: a press while the countdown is up is the same press again.
   const startingRef = useRef(false);
-  // The countdown's timer, so a page that goes away takes it along.
+  // The countdown's timer and resolver, so cancelling or leaving frees startingRef.
   const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownSettleRef = useRef<((go: boolean) => void) | null>(null);
   // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
   const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The host's record of who was told that the take in progress was being
@@ -1934,8 +1935,9 @@ export function useRoom(slug: string) {
 
       signal.on('role-assigned', (m) => {
         // A take started as host is ended as the host's, so its ending starts before this tab is a guest.
-        if (roleRef.current === 'host' && m.role !== 'host' && recordingRef.current) {
-          void endRecordingRef.current({ internal: true });
+        if (roleRef.current === 'host' && m.role !== 'host') {
+          if (recordingRef.current) void endRecordingRef.current({ internal: true });
+          countdownSettleRef.current?.(false);
         }
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
@@ -3413,12 +3415,19 @@ export function useRoom(slug: string) {
       setState((s) => ({ ...s, countdownEndsAt: endsAt }));
       // A cue for the other screens. The take does not wait to hear it arrived.
       signalRef.current?.send({ type: 'recording-countdown', seconds: RECORD_COUNTDOWN_S });
-      await new Promise<void>((resolve) => {
-        countdownTimerRef.current = setTimeout(resolve, ms);
+      const go = await new Promise<boolean>((resolve) => {
+        const settle = (ok: boolean) => {
+          if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
+          countdownTimerRef.current = null;
+          countdownSettleRef.current = null;
+          resolve(ok);
+        };
+        countdownSettleRef.current = settle;
+        countdownTimerRef.current = setTimeout(() => settle(true), ms);
       });
       setState((s) => ({ ...s, countdownEndsAt: null }));
       // A take that took the room while this one counted, a resume, keeps it.
-      if (recordingRef.current) return;
+      if (!go || recordingRef.current) return;
       await startRecording();
     } catch (e) {
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
@@ -3426,6 +3435,14 @@ export function useRoom(slug: string) {
       startingRef.current = false;
     }
   }, [startRecording, takeRuns]);
+
+  /** Stop a pending host countdown and tell the others; once the timer fired, the take goes on. */
+  const cancelCountdown = useCallback(() => {
+    const settle = countdownSettleRef.current;
+    if (!settle) return;
+    settle(false);
+    signalRef.current?.send({ type: 'recording-countdown', seconds: 0 });
+  }, []);
 
   const endTake = useCallback(
     async (opts?: { from?: 'recording-stop' | 'leave'; internal?: boolean } | boolean) => {
@@ -3913,8 +3930,8 @@ export function useRoom(slug: string) {
     peersRef.current.clear();
     peerRef.current?.close();
     peerRef.current = null;
-    // The tracks are stopped below. startRecording reads this ref, so a
-    // countdown that is still running when the host leaves starts nothing.
+    // End a pending countdown before the tracks stop; startRecording checks this ref too.
+    countdownSettleRef.current?.(false);
     localStreamRef.current = null;
     stopCaptures();
   }, [stopCaptures]);
@@ -3931,6 +3948,7 @@ export function useRoom(slug: string) {
   }, [state.phase, release]);
 
   const leave = useCallback(async () => {
+    cancelCountdown();
     fatalCloseRef.current = false;
     nextTakeRef.current = null;
     // "Leave call" sits directly beside "End & save" during a recording. It used
@@ -3961,7 +3979,7 @@ export function useRoom(slug: string) {
         connectionWarning: null,
       })
     );
-  }, [endRecording, release]);
+  }, [cancelCountdown, endRecording, release]);
 
   // Last-resort commit. A FileSystemWritableFileStream only writes through to
   // the real file on close(), so an unclosed handle means a zero-byte MP4.
@@ -3987,7 +4005,7 @@ export function useRoom(slug: string) {
 
   useEffect(() => {
     return () => {
-      if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
+      countdownSettleRef.current?.(false);
       clearTimeout(countdownExpiryRef.current);
       // Same reason as pagehide: never unmount holding an open writer.
       for (const b of backupSendsRef.current) b.cancel();
@@ -4029,6 +4047,7 @@ export function useRoom(slug: string) {
     startRecording,
     chooseFolder,
     recordWithCountdown,
+    cancelCountdown,
     resumeRecording,
     saveRecordingFromCall,
     endRecording,

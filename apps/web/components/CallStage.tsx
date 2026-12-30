@@ -21,7 +21,7 @@ import { Icon } from './Icon';
 import { MicTest } from './MicTest';
 import { Dialog, modalOpen, useConfirm } from './ui/Dialog';
 import { CallNotices } from './CallNotices';
-import { RecordingCountdown } from './RecordingNotice';
+import { CountdownOverlay } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { StatusBar } from './StatusBar';
@@ -84,6 +84,7 @@ export function CallStage({
   folderName,
   onChooseFolder,
   onRecord,
+  onCancelCountdown,
   onEnd,
   onLeave,
   onSendChat,
@@ -219,6 +220,7 @@ export function CallStage({
   folderName?: string | null | undefined;
   onChooseFolder?: (() => Promise<void>) | undefined;
   onRecord: () => void;
+  onCancelCountdown?: (() => void) | undefined;
   onEnd: () => void;
   onLeave: () => void;
   onSendChat: (text: string, to?: string) => void;
@@ -776,6 +778,10 @@ export function CallStage({
     void handleRecord();
   };
 
+  const cancelCountdown = () => {
+    onCancelCountdown?.();
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="Start recording"]')?.focus());
+  };
   const toastPlace = prompterOpen ? 'top-3 sm:top-auto sm:bottom-3' : 'top-3';
   // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
   const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
@@ -854,6 +860,7 @@ export function CallStage({
         slug={slug}
         phase={phase}
         roomRecording={roomRecording}
+        countdownEndsAt={countdownEndsAt}
         canRecord={canRecord}
         companion={companion}
         // Why there is no Record button, when that is just how the room works (a guest or producer).
@@ -1037,8 +1044,6 @@ export function CallStage({
               onAdmit={onAdmit}
               heardKnocks={heardKnocks}
             />
-            {/* An open teleprompter has its controls in the top band, so on desktop the countdown goes to the bottom centre. */}
-            <RecordingCountdown endsAt={countdownEndsAt} className={toastPlace} />
             <Stage
               companion={companion}
               local={local}
@@ -1094,6 +1099,12 @@ export function CallStage({
                 {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
               </PeoplePanel>
             )}
+            <CountdownOverlay
+              endsAt={countdownEndsAt}
+              host={role === 'host'}
+              hostName={hostName}
+              onCancel={role === 'host' && onCancelCountdown ? cancelCountdown : undefined}
+            />
           </main>
 
           <ControlBar

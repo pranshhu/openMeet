@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import { Notice } from './ui/Notice';
+import { Button } from './ui/Button';
 
 /** After it the REC pill alone says that a take runs. */
 export const NOTICE_MS = 8000;
@@ -58,6 +59,76 @@ export function RecordingNotice({
   );
 }
 
+function useSecondsLeft(endsAt: number | null): number {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+
+  // Four times a second, so the figure changes within a quarter of a second
+  // of its moment, and not at all once the count is over.
+  useEffect(() => {
+    if (endsAt === null || Date.now() >= endsAt) return;
+    const id = setInterval(() => {
+      redraw();
+      if (Date.now() >= endsAt) clearInterval(id);
+    }, 250);
+    return () => clearInterval(id);
+  }, [endsAt]);
+
+  return endsAt === null ? 0 : Math.ceil((endsAt - Date.now()) / 1000);
+}
+
+/** The whole seconds left before a take, with its own redraw so the bar stays still. */
+export function CountdownLeft({ endsAt }: { endsAt: number | null }): ReactNode {
+  const left = useSecondsLeft(endsAt);
+  return left > 0 ? left : null;
+}
+
+/** Scrim over the stage before a take; the status bar speaks the count for screen readers. */
+export function CountdownOverlay({
+  endsAt,
+  host,
+  hostName,
+  onCancel,
+}: {
+  endsAt: number | null;
+  host: boolean;
+  hostName: string | null;
+  onCancel?: (() => void) | undefined;
+}): ReactNode {
+  const left = useSecondsLeft(endsAt);
+  if (left <= 0) return null;
+  return (
+    <div
+      role={host ? 'status' : 'alert'}
+      className="absolute inset-0 z-20 flex items-center justify-center bg-scrim p-4"
+    >
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div
+          aria-hidden="true"
+          className="flex size-30 items-center justify-center rounded-full border-2 border-rec text-[3.5rem]/[3.75rem] font-semibold tabular-nums text-fg"
+        >
+          {left}
+        </div>
+        <div className="text-xl/7 font-semibold tracking-[-0.006em] text-fg">
+          {host ? (
+            'Recording starts'
+          ) : hostName ? (
+            <>
+              <bdi>{hostName}</bdi> is starting the recording
+            </>
+          ) : (
+            'The host is starting the recording'
+          )}
+        </div>
+        {host && onCancel && (
+          <Button kind="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The seconds before a take, counted down on screen. Display only: the take
  * starts on the host's own timer whether or not this was ever shown, and the
@@ -72,20 +143,7 @@ export function RecordingCountdown({
   /** Where it sits in its positioned parent. */
   className?: string;
 }) {
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-
-  // Four times a second, so the figure changes within a quarter of a second
-  // of its moment, and not at all once the count is over.
-  useEffect(() => {
-    if (endsAt === null) return;
-    const id = setInterval(() => {
-      redraw();
-      if (Date.now() >= endsAt) clearInterval(id);
-    }, 250);
-    return () => clearInterval(id);
-  }, [endsAt]);
-
-  const left = endsAt === null ? 0 : Math.ceil((endsAt - Date.now()) / 1000);
+  const left = useSecondsLeft(endsAt);
   if (left <= 0) return null;
   return (
     <div className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${className}`}>

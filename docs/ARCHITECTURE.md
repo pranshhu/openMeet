@@ -1448,14 +1448,21 @@ once another take runs, nothing is said. A guest's file that is refused or fails
 message on the page. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only
 `startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
-`recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
-press while a folder is being chosen, or while a take runs, does nothing): it counts
-`RECORD_COUNTDOWN_S` seconds (`CallStage`
-draws `RecordingCountdown` over the stage and `bar/RecordKeys` keeps Record disabled), then calls `startRecording`.
+`recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once):
+`CallStage`'s `askingRef` refuses a second press while a folder is being chosen, and
+`recordWithCountdown` refuses one during the count or while a take runs. It counts
+`RECORD_COUNTDOWN_S` seconds (`CallStage` draws `CountdownOverlay` over `stage-main`, `StatusBar`
+shows `CountdownLeft` in the countdown badge with the host's next Take number, and `bar/RecordKeys`
+keeps Record and its arrow `aria-disabled`), then calls `startRecording`.
+`cancelCountdown` settles the pending wait so `startingRef` is freed without starting a take and
+sends `recording-countdown` with `seconds: 0`; once the timer has fired, it does nothing and sends
+nothing. Losing the host role, `release()`, `leave()` (which also sends `0`) and unmount settle a
+pending count the same way.
 A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
 down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
-`recording-started`, or at the count's own end when no take follows it. A lost cue costs the count, never the take.
+`recording-started`, on `0`, or at the count's own end when no take follows it. A lost cue costs the
+count, never the take.
 A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
 whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
 on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
