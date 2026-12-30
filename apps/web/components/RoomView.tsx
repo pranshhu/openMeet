@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useRoom, type CallPhase } from '@/hooks/useRoom';
+import { useRoom, type CallPhase, type RoomState } from '@/hooks/useRoom';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
 import { isFsAccessSupported } from '@/lib/fs-writer';
@@ -18,6 +18,7 @@ import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
 import { WaitingRoom } from './WaitingRoom';
+import { guestBackupLinks } from './guest-backup-links';
 import { KnockNotice, knockLabel } from './KnockNotice';
 import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
@@ -118,14 +119,21 @@ function isSoloLink(): boolean {
 const ENDED_PHASES: readonly string[] = ['not-found', 'full', 'replaced', 'removed', 'refused', 'error', 'left'];
 
 /** Download links for files this tab holds only as links in memory. */
-function FileLinks({ files }: { files: readonly (readonly [string | null, string, string])[] }) {
+function FileLinks({
+  files,
+  onDownload,
+}: {
+  files: readonly { url: string; name: string; label: string }[];
+  onDownload?: ((url: string) => void) | undefined;
+}) {
   return (
     <div className="mt-2 flex flex-wrap justify-center gap-x-5">
-      {files.map(([url, name, label]) => (
+      {files.map(({ url, name, label }) => (
         <a
-          key={name}
-          href={url ?? undefined}
+          key={url}
+          href={url}
           download={name}
+          onClick={() => onDownload?.(url)}
           className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-[#0b57d0] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b57d0]"
         >
           {label}
@@ -134,6 +142,31 @@ function FileLinks({ files }: { files: readonly (readonly [string | null, string
     </div>
   );
 }
+
+/** The files this tab can still give after the call, and whether one of a guest's is nowhere else. */
+function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
+  const { role, localName } = state;
+  const take = state.takes[state.takes.length - 1]?.take;
+  const names = downloadNamesFor({ room: slug, take, localName, role });
+  const links = guestBackupLinks({ ...state, place: place === 'left' ? 'left' : 'call', room: slug });
+  const files = [
+    ...(place === 'left'
+      ? [
+          { url: state.syncReportUrl, name: names.sync, label: 'sync.json' },
+          { url: state.chaptersUrl, name: names.chapters, label: 'chapters.txt' },
+          { url: state.backupBlobUrl, name: names.backup, label: 'Backup video' },
+          { url: state.wavBackupBlobUrl, name: names.wav, label: 'Backup audio (WAV)' },
+        ]
+      : [
+          { url: state.backupBlobUrl, name: names.backup, label: 'Download your backup' },
+          { url: state.wavBackupBlobUrl, name: names.wav, label: 'Download your WAV backup' },
+        ]),
+    ...links,
+  ].flatMap(({ url, name, label }) => (url ? [{ url, name, label }] : []));
+  return { files, anyTabOnly: [...(state.lastTakeBackups ?? []), ...links].some((f) => f.tabOnly) };
+}
+
+const ONLY_IN_THIS_TAB = 'Download these before you close this tab — they exist only here.';
 
 /** What a refused person reads, by the reason the Room gave. */
 const REFUSALS = {
@@ -151,6 +184,7 @@ export function RoomView({ slug }: { slug: string }) {
     chooseFolder, recordWithCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
     readTrackHealth, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
+    markBackupDownloaded,
     resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
     setSendLater,
@@ -195,8 +229,9 @@ export function RoomView({ slug }: { slug: string }) {
   // room: the call screen then stays up while they are alone, while someone
   // connects and after everyone has left.
   const [alone, setAlone] = useState(false);
-  // A closed tab loses the take it is recording or saving, and any file that
-  // exists only in this tab (`heldInTab`), also after a leave: Rejoin reloads.
+  // A closed tab loses the take it is recording or saving, and any file of any
+  // take that exists only in this tab (`heldInTab`), also after a leave: Rejoin
+  // reloads.
   useLeaveGuard(state.phase === 'recording' || state.phase === 'finalizing' || state.heldInTab);
 
   // A second tab in this browser would take the host seat from under a live
@@ -263,13 +298,7 @@ export function RoomView({ slug }: { slug: string }) {
     // The backup of a recording this tab saved is a link held in memory, and
     // Back to the lobby reloads the page. Offered here first; the lobby lists
     // the copy in browser storage afterwards.
-    const names = downloadNamesFor({ room: slug, localName: state.localName, role: state.role });
-    const files = (
-      [
-        [state.backupBlobUrl, names.backup, 'Download your backup'],
-        [state.wavBackupBlobUrl, names.wav, 'Download your WAV backup'],
-      ] as const
-    ).filter(([url]) => url);
+    const { files, anyTabOnly } = tabFiles(slug, state, 'removed');
     return (
       <StatusScreen
         title="The host removed you from this call"
@@ -277,10 +306,12 @@ export function RoomView({ slug }: { slug: string }) {
         secondary={{ label: 'Back to home', href: '/' }}
       >
         This tab can’t rejoin until the call has ended.{' '}
-        {files.length > 0
-          ? 'Your backup copies stay in this browser — download them now, or later from the lobby.'
-          : 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'}
-        {files.length > 0 && <FileLinks files={files} />}
+        {files.length === 0
+          ? 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
+          : anyTabOnly
+            ? ONLY_IN_THIS_TAB
+            : 'Your backup copies stay in this browser — download them now, or later from the lobby.'}
+        {files.length > 0 && <FileLinks files={files} onDownload={markBackupDownloaded} />}
       </StatusScreen>
     );
   }
@@ -484,29 +515,16 @@ export function RoomView({ slug }: { slug: string }) {
     // Leaving mid-take (or from the summary) finalizes the take, but these
     // files exist only as in-memory links in this tab. Offer them before Rejoin,
     // whose reload would lose them.
-    const names = downloadNamesFor({
-      room: slug,
-      take: state.takes[state.takes.length - 1]?.take,
-      localName: state.localName,
-      role: state.role,
-    });
-    const files = (
-      [
-        [state.syncReportUrl, names.sync, 'sync.json'],
-        [state.chaptersUrl, names.chapters, 'chapters.txt'],
-        [state.backupBlobUrl, names.backup, 'Backup video'],
-        [state.wavBackupBlobUrl, names.wav, 'Backup audio (WAV)'],
-      ] as const
-    ).filter(([url]) => url);
+    const { files, anyTabOnly } = tabFiles(slug, state, 'left');
     return (
       <StatusScreen title="You left the call" action="Rejoin" secondary={{ label: 'Back to home', href: '/' }}>
         {files.length > 0 ? (
           <>
-            {state.role === 'host'
-              ? 'Download these before you close this tab — they exist only here.'
+            {state.role === 'host' || anyTabOnly
+              ? ONLY_IN_THIS_TAB
               : // A guest's backups are never deleted and are listed in every lobby.
                 'Your backup copies stay in this browser — download them now, or later from the lobby next time you open openMeet.'}
-            <FileLinks files={files} />
+            <FileLinks files={files} onDownload={markBackupDownloaded} />
           </>
         ) : state.role === 'producer' || state.companion ? (
           'You can close this tab.'
@@ -573,6 +591,9 @@ export function RoomView({ slug }: { slug: string }) {
       drained={state.drained}
       backupQueued={state.backupQueued}
       backupInMemory={state.backupInMemory}
+      lastTakeBackups={state.lastTakeBackups}
+      earlierTakeBackups={state.earlierTakeBackups}
+      onBackupDownloaded={markBackupDownloaded}
       readLoad={readLoad}
       readTrackHealth={readTrackHealth}
       lowPower={state.lowPower}

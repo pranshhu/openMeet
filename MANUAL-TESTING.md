@@ -725,9 +725,9 @@ Also not covered automatically. Needs 3 browser profiles.
 - **A backup is offered by itself only after the host's stop.** A guest who left, whose
   tab the room closed or whose take a later take ended has it listed in the lobby with
   **Send to host**, unless the browser clears it. A backup held in memory only is not in
-  the lobby (the done line has the download link), and no page offers one of a screen. A
-  screen recording that fell behind and a Present-only device's are not offered; a guest
-  set as not recorded offers nothing.
+  the lobby (the done line has the download link, one of a screen too). A screen
+  recording that fell behind and a Present-only device's are not offered to the host; a
+  guest set as not recorded offers nothing.
 - **An offered backup is the whole take again, on the call's uplink;** it waits while
   that guest's next take records. More than eight offers waiting are turned away. A
   returned backup is not paused while the host records.

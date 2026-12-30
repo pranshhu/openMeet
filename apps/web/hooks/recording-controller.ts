@@ -272,6 +272,10 @@ export interface RecordingHandles {
   screenBackups?: BackupRecorder[] | undefined;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
+  /** Guest: the finished backup of each stretch in screenUnsent, once its recorder has handed over the last piece. */
+  screenStops?: Map<BackupRecorder, Promise<Blob | null>>;
+  /** Guest: when this take started on this device. */
+  guestStartMs?: number;
   /** Guest: called when the host's word on a stretch has come, which can be after the take. */
   onScreenArrived?: () => void;
   screenChannel?: RTCDataChannel | undefined;
@@ -2417,16 +2421,18 @@ export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () =>
   h.screenBackup = undefined;
   // Noted before anything is waited for: the take can end while this stretch is still being sent.
   if (sb) (h.screenUnsent ??= new Set()).add(sb);
-  try {
-    await rec?.stopAndFlush();
-  } finally {
-    onFlushed?.();
+  const flushed = (rec?.stopAndFlush() ?? Promise.resolve()).finally(() => onFlushed?.());
+  let backupStopped: Promise<Blob | null> | undefined;
+  if (sb) {
+    // The recorder feeds the Backup, so it stops once the last piece is in, not
+    // after the send. A failure is reported at the end.
+    const stopBackup = () => sb.stop();
+    backupStopped = flushed.then(stopBackup, stopBackup);
+    (h.screenStops ??= new Map()).set(sb, backupStopped);
+    // Listed at once: the file can be offered while the stretch is still being sent.
+    backupStopped.then(() => (h.screenBackups = [...(h.screenBackups ?? []), sb]), () => {});
   }
-  // The recorder feeds the Backup, which now holds the last piece: it stops
-  // here, not after the send. A failure is reported at the end.
-  const backupStopped = sb?.stop();
-  // Listed at once: the file can be offered while the stretch is still being sent.
-  backupStopped?.then(() => (h.screenBackups = [...(h.screenBackups ?? []), sb!]), () => {});
+  await flushed;
   let arrived: Promise<boolean> | undefined;
   if (sender && channel?.readyState === 'open') {
     await sender.drain();

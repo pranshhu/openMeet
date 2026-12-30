@@ -432,6 +432,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest whose backup of one take exists only in the tab is still asked before the tab closes
+  after a later take went well. The status bar and the screens after the call keep a download
+  link for it, and for a shared screen that is only in the tab. Pressing the link, or the host
+  saving the file, ends the question. A shared screen stopped just before End & save is kept to
+  its last second.
 - The lobby's line for joining with sound only now also names a screen you share.
 - A guest's shared screen is recorded once when their connection is rebuilt twice in quick
   succession. A second recording could go on after the take had ended.

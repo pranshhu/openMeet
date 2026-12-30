@@ -557,8 +557,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   other than these reads "You
   can’t join this room right now"), `removed` (4007: the host removed
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
-  **Download your WAV backup** when this tab holds the backup of a recording it saved, drawn by
-  the same `FileLinks` as the `left` screen's), `left` (Rejoin + Back to home, plus
+  **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
+  to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
+  call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
+  screen), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
@@ -1248,17 +1250,24 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
-`heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
-The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+`heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
+The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
+`sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
-and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`: every chunk reached
-OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
-part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
-Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
-queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
+last take's sidecars are unsaved. A guest's is worked out from two lists of `GuestBackupFile`,
+`lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
+the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
+chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
+pressed. A Backup that only has its first chunks in OPFS, because storage filled part way, counts: its
+complete copy is the one in the tab. When a take ends, `keepBackups` lists its camera, its WAV and each
+shared screen that is not whole in OPFS and either did not arrive or is offered to the host; moves what
+is still at risk of the takes before into `earlierTakeBackups`, a downloaded file too, since a press does
+not say that it was saved; and revokes every other link. A shared screen's finished Backup comes from
+`screenStops`, so a stretch that stopped just before the take is waited for and is whole. A saved earlier
+file is no longer drawn. `takeTroubleRef` is sticky, so a host whose Backup sits safely in OPFS, or whose
+save threw, is asked once more than needed. `beginGuestRecording` sets it as soon as the
 guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
 mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
@@ -2870,7 +2879,7 @@ minute (`readingMinutes`).
   not in the lobby: the done line sends the guest to the download link and does not say to
   rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
   that fell behind while those two arrived is not offered, and neither is a present-only
-  device's. A guest the host set as not recorded offers nothing.
+  device's; one that is not whole in browser storage has a download link in the tab. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.

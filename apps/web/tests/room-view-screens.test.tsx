@@ -4,7 +4,7 @@ import { RoomView } from '@/components/RoomView';
 import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
-import { baseProps, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
+import { AT_1405, AT_1420, baseProps, guestFile, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
 
 /**
@@ -16,7 +16,8 @@ import { notice, notices } from './helpers/notices';
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 
-vi.mock('@/hooks/useRoom', () => ({
+vi.mock('@/hooks/useRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRoom')>()),
   useRoom: () => ({ state, join: vi.fn(), leave: vi.fn(), setMic: vi.fn(), setCam: vi.fn(), ...hook }),
 }));
 
@@ -179,6 +180,117 @@ describe('removed', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/download them now/)).toBeNull();
     expect(screen.queryByText(/^Download your/)).toBeNull();
+  });
+});
+
+const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
+
+/** The label, the address and the file name of every download link on the page. */
+const downloads = () =>
+  [...document.querySelectorAll('a[download]')].map((a) => [
+    a.textContent,
+    a.getAttribute('href'),
+    a.getAttribute('download'),
+  ]);
+
+describe('a guest’s other backups after the call', () => {
+  const files = {
+    role: 'guest',
+    localName: 'Sam Lee',
+    backupBlobUrl: 'blob:backup',
+    wavBackupBlobUrl: 'blob:wav',
+    lastTakeBackups: [
+      guestFile({ url: 'blob:backup', kind: 'camera', tabOnly: false }),
+      guestFile({ url: 'blob:wav', kind: 'wav', tabOnly: false }),
+      guestFile({ url: 'blob:s1', startedAtMs: AT_1420 }),
+      guestFile({ url: 'blob:s2', startedAtMs: AT_1420 }),
+    ],
+    earlierTakeBackups: [
+      guestFile({ url: 'blob:ec', kind: 'camera' }),
+      guestFile({ url: 'blob:ew', kind: 'wav' }),
+      guestFile({ url: 'blob:es' }),
+    ],
+  };
+
+  it.each([
+    [
+      'left',
+      [
+        ['Backup video', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
+        ['Backup audio (WAV)', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
+        ['Backup shared screen', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-sam-lee.mp4'],
+        ['Backup shared screen (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4'],
+        ['Backup video of the earlier take', 'blob:ec', 'openmeet-abc-defg-hij-backup-sam-lee-1405.mp4'],
+        ['Backup audio (WAV) of the earlier take', 'blob:ew', 'openmeet-abc-defg-hij-backup-sam-lee-1405.wav'],
+        ['Backup shared screen of the earlier take', 'blob:es', 'openmeet-abc-defg-hij-backup-screen-sam-lee-1405.mp4'],
+      ],
+    ],
+    [
+      'removed',
+      [
+        ['Download your backup', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
+        ['Download your WAV backup', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
+        ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-sam-lee.mp4'],
+        ['Download your screen backup (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4'],
+        ['Download your backup of the earlier take', 'blob:ec', 'openmeet-abc-defg-hij-backup-sam-lee-1405.mp4'],
+        ['Download your WAV backup of the earlier take', 'blob:ew', 'openmeet-abc-defg-hij-backup-sam-lee-1405.wav'],
+        ['Download your screen backup of the earlier take', 'blob:es', 'openmeet-abc-defg-hij-backup-screen-sam-lee-1405.mp4'],
+      ],
+    ],
+  ])('are offered on the %s screen, each under its own label', async (phase, expected) => {
+    Object.assign(state, files, { phase });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(downloads()).toEqual(expected);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each(['left', 'removed'])('say on the %s screen that a file is only in this tab, also after it was downloaded', (phase) => {
+    hook.markBackupDownloaded = vi.fn();
+    Object.assign(state, { phase, role: 'guest', heldInTab: false, earlierTakeBackups: [guestFile({ kind: 'camera' })] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.body.textContent).toContain(ONLY_HERE);
+    const link = document.querySelector('a[download]')!;
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(hook.markBackupDownloaded).toHaveBeenCalledWith('blob:screen');
+    expect(document.body.textContent).toContain(ONLY_HERE);
+  });
+
+  it('say that this tab’s copy is the only one for a file of the last take too', () => {
+    Object.assign(state, { role: 'guest', lastTakeBackups: [guestFile()] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.body.textContent).toContain(ONLY_HERE);
+  });
+
+  it('leave out an earlier one that the host saved, and the warning with it', () => {
+    const id = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+    Object.assign(state, {
+      role: 'guest',
+      backupBlobUrl: 'blob:backup',
+      earlierTakeBackups: [guestFile({ url: 'blob:ec', kind: 'camera', transferId: id })],
+      backupTransfers: [{ id, kind: 'camera', size: 1, status: 'saved', percent: 100 }],
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(downloads().map(([label]) => label)).toEqual(['Backup video']);
+    expect(document.body.textContent).not.toContain(ONLY_HERE);
+  });
+
+  it('are drawn once each, also when two of them have the same file name', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      Object.assign(state, {
+        role: 'guest',
+        earlierTakeBackups: [
+          guestFile({ url: 'blob:a', kind: 'camera', startedAtMs: AT_1405 }),
+          guestFile({ url: 'blob:b', kind: 'camera', startedAtMs: AT_1405 + 20_000 }),
+        ],
+      });
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(downloads().map(([, href]) => href)).toEqual(['blob:a', 'blob:b']);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 

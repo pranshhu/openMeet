@@ -12,7 +12,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import type { CallPhase, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
+import type { CallPhase, GuestBackupFile, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
@@ -25,6 +25,7 @@ import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { StatusBar } from './StatusBar';
+import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
@@ -75,6 +76,9 @@ export function CallStage({
   drained = true,
   backupQueued = false,
   backupInMemory = false,
+  lastTakeBackups,
+  earlierTakeBackups,
+  onBackupDownloaded,
   onToggleMic,
   onToggleCam,
   folderName,
@@ -196,6 +200,12 @@ export function CallStage({
   backupQueued?: boolean;
   /** Guest: the last take's camera backup is held in memory only, so no lobby lists it. */
   backupInMemory?: boolean;
+  /** Guest: the last take's backups on offer in this tab. */
+  lastTakeBackups?: GuestBackupFile[] | undefined;
+  /** Guest: the backups of earlier takes that this tab still holds. */
+  earlierTakeBackups?: GuestBackupFile[] | undefined;
+  /** A backup's download link was pressed. */
+  onBackupDownloaded?: ((url: string) => void) | undefined;
   // Non-fatal: it does not end the call.
   recordingError: string | null;
   micWarning?: MicWarning | null;
@@ -903,15 +913,39 @@ export function CallStage({
               </span>
             )}
             {!(isHost && summary) && backupUrl && (
-              <a href={backupUrl} download={downloadNames.backup} className={guestLink}>
+              <a
+                href={backupUrl}
+                download={downloadNames.backup}
+                className={guestLink}
+                onClick={() => onBackupDownloaded?.(backupUrl)}
+              >
                 Download your backup
               </a>
             )}
             {!(isHost && summary) && wavBackupUrl && (
-              <a href={wavBackupUrl} download={downloadNames.wav} className={guestLink}>
+              <a
+                href={wavBackupUrl}
+                download={downloadNames.wav}
+                className={guestLink}
+                onClick={() => onBackupDownloaded?.(wavBackupUrl)}
+              >
                 Download your WAV backup
               </a>
             )}
+            {!isHost &&
+              guestBackupLinks({
+                place: 'call',
+                room: slug,
+                localName,
+                role,
+                lastTakeBackups,
+                earlierTakeBackups,
+                backupTransfers,
+              }).map(({ url, name, label }) => (
+                <a key={url} href={url} download={name} className={guestLink} onClick={() => onBackupDownloaded?.(url)}>
+                  {label}
+                </a>
+              ))}
           </span>
           )
         }
