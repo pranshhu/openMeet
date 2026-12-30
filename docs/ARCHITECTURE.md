@@ -1361,7 +1361,11 @@ cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the 
 A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
 whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
 on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
-countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
+countdown's end and "Recording started." While `capturing()` is true, `recording-countdown` still sets
+`countdownEndsAt` (keeping `peerRecording` true), `peer-left` with `recordingEnded` clears
+`countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
+bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
+closes its open dialog. A guest that is recording goes on and keeps the badge;
 `hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
 `recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went

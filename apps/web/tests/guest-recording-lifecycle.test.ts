@@ -5890,7 +5890,7 @@ describe('a take whose host dropped out of the room', () => {
     expect(result.current.state.peerRecording).toBe(true);
   });
 
-  it('goes on for a guest who is still recording it, badge and all', async () => {
+  it('goes on for a guest who is still recording it, badge and all, and shows the countdown for a new take', async () => {
     const { result } = await pageOf('recorded guest');
     await started('take-1');
     hostLeft();
@@ -5898,8 +5898,60 @@ describe('a take whose host dropped out of the room', () => {
     countdown();
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.peerRecording).toBe(true);
-    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
     expect(vi.mocked(endGuestRecording)).not.toHaveBeenCalled();
+
+    await started('take-2');
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.peerRecordingSeq).toBe(1);
+  });
+
+  it('keeps peerRecordingSeq at 0 when the host resumes the same take id', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await started('take-1');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.peerRecordingSeq).toBe(0);
+  });
+
+  it.each(['left-out guest', 'present-only device'] as const)(
+    'keeps peerRecordingSeq at 0 for a %s when the same take id is re-announced',
+    async (who) => {
+      const { result } = await pageOf(who);
+      await started('take-1');
+      hostBack();
+      hostLeft({});
+      await started('take-1');
+      expect(result.current.state.peerRecording).toBe(true);
+      expect(result.current.state.peerRecordingSeq).toBe(0);
+    }
+  );
+
+  it('clears the countdown while keeping the REC badge when the host drops mid-countdown on a recording guest', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    countdown();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
+
+    hostLeft();
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
+  });
+
+  it('keeps peerRecordingSeq at 0 for a producer when a new take starts after the host left', async () => {
+    const { result } = await pageOf('producer');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await started('take-2');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.peerRecordingSeq).toBe(0);
   });
 
   it('is believed over by a recording guest once it is left out, who is told of the next take when ticked again', async () => {

@@ -284,6 +284,8 @@ export interface RoomState {
    * capture started.
    */
   peerRecording: boolean;
+  /** Incremented when a new host take starts while peerRecording is already true. */
+  peerRecordingSeq: number;
   /** Host: the number of the take that runs or ran last, 0 until one starts. A guest is not told it and keeps 0. */
   take: number;
   /**
@@ -769,6 +771,7 @@ export function useRoom(slug: string) {
     summary: null,
     takes: [],
     peerRecording: false,
+    peerRecordingSeq: 0,
     take: 0,
     notRecorded: false,
     refusal: null,
@@ -2050,15 +2053,24 @@ export function useRoom(slug: string) {
         if (m.from !== 'host') return;
         hostLeftTakeRef.current = false;
         clearTimeout(countdownExpiryRef.current);
-        setState((s) => ({ ...s, peerRecording: true, countdownEndsAt: null }));
-        if (roleRef.current !== 'guest' || asProducer) return;
+        if (roleRef.current !== 'guest' || asProducer) {
+          setState((s) => ({ ...s, peerRecording: true, countdownEndsAt: null }));
+          return;
+        }
         const id =
           typeof m.recordingId === 'string' && m.recordingId.length <= 64 ? m.recordingId : null;
         // A resumed host announces the same take again. Ending the file here and
         // starting another would split one guest into two files with a gap. One
         // that is ending is no reason to ignore it: the guest starts behind it.
         const following = nextTakeRef.current || (recordingRef.current && !recordingRef.current.ending);
-        if (id && hostTakeIdRef.current === id && following) return;
+        const sameId = Boolean(id && hostTakeIdRef.current === id);
+        setState((s) => ({
+          ...s,
+          peerRecording: true,
+          countdownEndsAt: null,
+          ...(!sameId && s.peerRecording ? { peerRecordingSeq: s.peerRecordingSeq + 1 } : {}),
+        }));
+        if (sameId && following) return;
         if (id) hostTakeIdRef.current = id;
         // A guest who is left out has no next take; the earlier one still ends.
         const next = (nextTakeRef.current = notRecordedRef.current ? null : {});
@@ -2103,9 +2115,11 @@ export function useRoom(slug: string) {
           );
         }
         const recording = capturing();
-        setState((s) =>
-          recording && s.peerRecording ? s : { ...s, peerRecording: false, countdownEndsAt: endsAt }
-        );
+        setState((s) => ({
+          ...s,
+          countdownEndsAt: endsAt,
+          peerRecording: recording ? s.peerRecording : false,
+        }));
       });
 
       // The host's teleprompter script, offered to this person. Only the
@@ -2307,8 +2321,13 @@ export function useRoom(slug: string) {
           syncSendQuality();
         }
         if (m.recordingEnded === true) {
-          if (capturing()) hostLeftTakeRef.current = true;
-          else setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
+          clearTimeout(countdownExpiryRef.current);
+          if (capturing()) {
+            hostLeftTakeRef.current = true;
+            setState((s) => (s.countdownEndsAt === null ? s : { ...s, countdownEndsAt: null }));
+          } else {
+            setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
+          }
         }
         setState((s) => {
           // A peer this tab never knew changes nothing. When a new tab takes
