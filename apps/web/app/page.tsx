@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { createProblem, createRoom, getSponsors } from '@/lib/api';
+import { createProblem, createRoom, getRoom, getSponsors } from '@/lib/api';
 import type { CreateProblem, SponsorsResponse } from '@/lib/api';
-import { canStoreHostToken, storeHostToken } from '@/lib/host-token';
+import { canStoreHostToken, clearLastHostRoom, getLastHostRoom, storeHostToken } from '@/lib/host-token';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isPhone } from '@/lib/switchable-media';
 import { useCopy } from '@/hooks/use-copy';
@@ -18,6 +18,7 @@ type Start = 'ok' | 'computer' | 'phone' | 'storage';
 type Creating = { name: string | undefined } | null;
 type Problem = (CreateProblem & { name: string | undefined }) | null;
 type Form = 'closed' | 'open' | 'cancelled';
+type LastRoom = { slug: string; live: boolean } | null;
 
 const CHIP =
   'min-h-8 items-center rounded-lg border border-hairline px-3 py-1 font-mono text-sm/5 font-medium text-fg-2';
@@ -27,6 +28,7 @@ export default function Landing() {
   const [creating, setCreating] = useState<Creating>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const [form, setForm] = useState<Form>('closed');
+  const [last, setLast] = useState<LastRoom>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [sponsorsData, setSponsorsData] = useState<SponsorsResponse | null>(null);
   const [sponsored, setSponsored] = useState(false);
@@ -35,6 +37,7 @@ export default function Landing() {
   const actionsRef = useRef<HTMLDivElement>(null);
   const storageRef = useRef<HTMLDivElement>(null);
   const focusStorageRef = useRef(false);
+  const lookRef = useRef(0);
   const { state: copyState, copy } = useCopy({ say: false });
 
   function look() {
@@ -47,6 +50,22 @@ export default function Landing() {
       return;
     }
     setStart('ok');
+    const slug = getLastHostRoom();
+    // Only the newest question may change the card: a page restored by Back asks again.
+    const turn = ++lookRef.current;
+    setLast((now) => (now?.slug === slug ? now : slug ? { slug, live: false } : null));
+    if (!slug) return;
+    const answer = (live: boolean) => {
+      if (turn === lookRef.current) setLast(live ? { slug, live } : null);
+    };
+    getRoom(slug).then(
+      (room) => {
+        // New Room may have stored a newer room while this was out.
+        if (!room && getLastHostRoom() === slug) clearLastHostRoom();
+        answer(room !== null);
+      },
+      () => answer(false)
+    );
   }
 
   useEffect(() => {
@@ -148,9 +167,21 @@ export default function Landing() {
           <div ref={actionsRef} className="flex flex-col gap-6">
             {start === 'ok' && (
               <>
+                {last !== null && form !== 'open' && (
+                  <div
+                    className={`flex flex-wrap items-center gap-4 rounded-2xl border border-hairline bg-surface p-6 ${last.live ? '' : 'invisible'}`}
+                  >
+                    <p className="min-w-0 grow basis-60 text-[length:var(--fs-20)] leading-[var(--lh-20)] font-semibold tracking-[-0.006em] text-fg">
+                      You’re hosting <span className="font-mono wrap-anywhere">{last.slug}</span> in this browser
+                    </p>
+                    <Button kind="primary" size="md" href={`/r/${last.slug}/`}>
+                      Back to your room
+                    </Button>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
                   <Button
-                    kind={form === 'open' ? 'secondary' : 'primary'}
+                    kind={form === 'open' || last?.live ? 'secondary' : 'primary'}
                     size="lg"
                     loading={creating !== null && creating.name === undefined}
                     loadingLabel="Creating your room…"

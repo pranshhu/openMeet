@@ -9,7 +9,10 @@
  * Not a cookie: cross-origin deploys (*.pages.dev + *.workers.dev) can't share
  * them. Scope is origin + browser, which is exactly "this person's machine".
  */
+import { isRoomSlug } from '@openmeet/protocol';
+
 const key = (slug: string) => `om_host_${slug}`;
+const LAST_HOST_KEY = 'om_last_host';
 
 export function canStoreHostToken(): boolean {
   try {
@@ -28,9 +31,33 @@ export function canStoreHostToken(): boolean {
 export function storeHostToken(slug: string, token: string): boolean {
   try {
     localStorage.setItem(key(slug), token);
-    return localStorage.getItem(key(slug)) === token;
+    if (localStorage.getItem(key(slug)) !== token) return false;
   } catch {
     return false;
+  }
+  try {
+    localStorage.setItem(LAST_HOST_KEY, slug);
+  } catch {
+    /* a missing pointer costs the card, never the room */
+  }
+  return true;
+}
+
+export function getLastHostRoom(): string | null {
+  try {
+    const slug = localStorage.getItem(LAST_HOST_KEY);
+    if (slug === null || !isRoomSlug(slug)) return null;
+    return getHostToken(slug, { promote: false }) !== null ? slug : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLastHostRoom(): void {
+  try {
+    localStorage.removeItem(LAST_HOST_KEY);
+  } catch {
+    /* nothing to clear */
   }
 }
 

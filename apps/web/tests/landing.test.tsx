@@ -22,17 +22,28 @@ const FIVE = [
 ];
 
 const roomCalls = () =>
-  (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms')) as [
+  (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(
+    ([url, init]) => String(url).includes('/api/rooms') && init?.method === 'POST'
+  ) as [string, RequestInit][];
+
+const lookupCalls = () =>
+  (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms/')) as [
     string,
-    RequestInit,
+    RequestInit | undefined,
   ][];
 
-function mockFetch(roomReply: () => Response | Promise<Response> = () => new Response('{}', { status: 500 })) {
-  vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) =>
-    String(url).includes('/api/sponsors')
-      ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })
-      : roomReply()
-  );
+function mockFetch(
+  roomReply: () => Response | Promise<Response> = () => new Response('{}', { status: 500 }),
+  lookupReply: (url: string) => Response | Promise<Response> = () => new Response('{}', { status: 404 })
+) {
+  vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+    const target = String(url);
+    if (target.includes('/api/sponsors')) {
+      return new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 });
+    }
+    if (target.includes('/api/rooms/')) return lookupReply(target);
+    return roomReply();
+  });
 }
 
 describe('Landing page', () => {
@@ -41,6 +52,8 @@ describe('Landing page', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     delete (window as any).location;
     (window as any).location = new URL('http://localhost:3000/');
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -215,6 +228,8 @@ describe('Landing page without sponsors', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     delete (window as any).location;
     (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -324,6 +339,7 @@ describe('Choose your own link', () => {
     delete (window as any).location;
     (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -701,6 +717,7 @@ describe('Landing browser checks', () => {
     delete (window as any).location;
     (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -860,6 +877,314 @@ describe('Landing browser checks', () => {
     });
     expect(screen.getByRole('button', { name: 'New Room' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Back to your room', () => {
+  const seed = (slug: string, token = 'tok-secret') => {
+    localStorage.setItem(`om_host_${slug}`, token);
+    localStorage.setItem('om_last_host', slug);
+  };
+  const roomOk = (slug: string) =>
+    new Response(JSON.stringify({ slug, expires_at: 9999999999999, consumed: 0 }), { status: 200 });
+  const cardBox = () => screen.getByRole('link', { name: 'Back to your room' }).parentElement!;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    delete (window as any).location;
+    (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('reserves the card invisibly while the room lookup is pending and keeps New Room primary', async () => {
+    seed('my-show');
+    mockFetch(undefined, () => new Promise<Response>(() => {}));
+    const { container } = render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+
+    expect(cardBox()).toHaveClass('invisible');
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows the live card with mono slug, link, and secondary New Room on 200', async () => {
+    seed('my-show');
+    mockFetch(undefined, () => roomOk('my-show'));
+    const { container } = render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+    expect(cardBox()).toHaveTextContent('You’re hosting my-show in this browser');
+    expect(within(cardBox()).getByText('my-show')).toHaveClass('font-mono');
+    expect(screen.getByRole('link', { name: 'Back to your room' })).toHaveAttribute('href', '/r/my-show/');
+    const newRoom = screen.getByRole('button', { name: 'New Room' });
+    expect(newRoom).not.toHaveClass('bg-primary');
+    expect(newRoom).toHaveClass('border-hairline');
+    expect(localStorage.getItem('om_last_host')).toBe('my-show');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('closes the card and clears only om_last_host on 404', async () => {
+    seed('my-show');
+    let reply = (_: Response) => {};
+    mockFetch(undefined, () => new Promise<Response>((resolve) => { reply = resolve; }));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+
+    expect(cardBox()).toHaveClass('invisible');
+    await act(async () => {
+      reply(new Response('{}', { status: 404 }));
+    });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+    expect(localStorage.getItem('om_last_host')).toBeNull();
+    expect(localStorage.getItem('om_host_my-show')).toBe('tok-secret');
+  });
+
+  it('does not clear a newer om_last_host when an earlier lookup returns 404', async () => {
+    seed('room-a', 'tok-a');
+    let reply = (_: Response) => {};
+    mockFetch(undefined, () => new Promise<Response>((resolve) => { reply = resolve; }));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+
+    expect(cardBox()).toHaveClass('invisible');
+    seed('room-b', 'tok-b');
+    await act(async () => {
+      reply(new Response('{}', { status: 404 }));
+    });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull());
+    expect(localStorage.getItem('om_last_host')).toBe('room-b');
+  });
+
+  it.each([
+    ['500', () => new Response('{}', { status: 500 })],
+    ['429', () => new Response('{}', { status: 429 })],
+    ['TypeError', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['bad JSON', () => new Response('not json', { status: 200 })],
+  ])('closes the card without error or clearing om_last_host on %s', async (_, makeError) => {
+    seed('my-show');
+    let reply = (_: Promise<Response>) => {};
+    mockFetch(undefined, () => new Promise<Response>((resolve, reject) => {
+      reply = (p) => { p.then(resolve, reject); };
+    }));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+
+    expect(cardBox()).toHaveClass('invisible');
+    await act(async () => {
+      reply(Promise.resolve().then(makeError));
+    });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+    expect(localStorage.getItem('om_last_host')).toBe('my-show');
+    expect(localStorage.getItem('om_host_my-show')).toBe('tok-secret');
+  });
+
+  it('hides the card while Choose your own link is open and restores it on Cancel', async () => {
+    seed('my-show');
+    mockFetch(undefined, () => roomOk('my-show'));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose your own link' }));
+    expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create link' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: 'New Room' })).not.toHaveClass('bg-primary');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cardBox()).not.toHaveClass('invisible');
+    expect(screen.getByRole('link', { name: 'Back to your room' })).toHaveAttribute('href', '/r/my-show/');
+    expect(screen.getByRole('button', { name: 'New Room' })).not.toHaveClass('bg-primary');
+  });
+
+  it('keeps the live card above the spinning secondary New Room button while creating', async () => {
+    seed('my-show');
+    mockFetch(() => new Promise<Response>(() => {}), () => roomOk('my-show'));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    const busy = screen.getByRole('button', { name: 'Creating your room…' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).not.toHaveClass('bg-primary');
+    expect(cardBox()).not.toHaveClass('invisible');
+    expect(cardBox().compareDocumentPosition(busy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('persisted pageshow keeps the live card, secondary New Room and focus while rechecking the same room, then closes it on 404', async () => {
+    seed('my-show');
+    let attempt = 0;
+    let reply = (_: Response) => {};
+    mockFetch(undefined, () => {
+      attempt += 1;
+      if (attempt === 1) return roomOk('my-show');
+      return new Promise<Response>((resolve) => {
+        reply = resolve;
+      });
+    });
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+
+    const backLink = screen.getByRole('link', { name: 'Back to your room' });
+    backLink.focus();
+    expect(backLink).toHaveFocus();
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(lookupCalls()).toHaveLength(2);
+    expect(cardBox()).not.toHaveClass('invisible');
+    expect(screen.getByRole('button', { name: 'New Room' })).not.toHaveClass('bg-primary');
+    expect(screen.getByRole('link', { name: 'Back to your room' })).toHaveFocus();
+
+    await act(async () => {
+      reply(new Response('{}', { status: 404 }));
+    });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+    expect(localStorage.getItem('om_last_host')).toBeNull();
+  });
+
+  it('persisted pageshow with a newer room stored hides the card until the answer arrives', async () => {
+    seed('room-a', 'tok-a');
+    let reply = (_: Response) => {};
+    mockFetch(undefined, (url) => {
+      if (url.includes('/api/rooms/room-a')) return roomOk('room-a');
+      return new Promise<Response>((resolve) => {
+        reply = resolve;
+      });
+    });
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+
+    seed('room-b', 'tok-b');
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(lookupCalls()).toHaveLength(2);
+    expect(cardBox()).toHaveClass('invisible');
+    expect(cardBox()).toHaveTextContent('You’re hosting room-b in this browser');
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+
+    await act(async () => {
+      reply(roomOk('room-b'));
+    });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+    expect(cardBox()).toHaveTextContent('You’re hosting room-b in this browser');
+    expect(screen.getByRole('button', { name: 'New Room' })).not.toHaveClass('bg-primary');
+  });
+
+  it('persisted pageshow asks for the newer room and ignores a late reply for the older one', async () => {
+    seed('room-a', 'tok-a');
+    const pending: Record<string, (res: Response) => void> = {};
+    mockFetch(undefined, (url) => new Promise<Response>((resolve) => {
+      pending[url] = resolve;
+    }));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    expect(lookupCalls().map(([url]) => url)).toEqual([expect.stringContaining('/api/rooms/room-a')]);
+
+    seed('room-b', 'tok-b');
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(lookupCalls().map(([url]) => url)).toEqual([
+      expect.stringContaining('/api/rooms/room-a'),
+      expect.stringContaining('/api/rooms/room-b'),
+    ]);
+
+    const keyA = Object.keys(pending).find((u) => u.includes('/api/rooms/room-a'))!;
+    const keyB = Object.keys(pending).find((u) => u.includes('/api/rooms/room-b'))!;
+    await act(async () => {
+      pending[keyA]!(roomOk('room-a'));
+    });
+    expect(cardBox()).toHaveClass('invisible');
+
+    await act(async () => {
+      pending[keyB]!(roomOk('room-b'));
+    });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+    expect(cardBox()).toHaveTextContent('You’re hosting room-b in this browser');
+  });
+
+  it('persisted pageshow hides the card when storage was cleared', async () => {
+    seed('my-show');
+    mockFetch(undefined, () => roomOk('my-show'));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+    expect(lookupCalls()).toHaveLength(1);
+
+    localStorage.clear();
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+    expect(lookupCalls()).toHaveLength(1);
+  });
+
+  it('persisted pageshow hides the card and shows storage alert with 0 lookups when storage is blocked', async () => {
+    seed('my-show');
+    mockFetch(undefined, () => roomOk('my-show'));
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    await waitFor(() => expect(cardBox()).not.toHaveClass('invisible'));
+    expect(lookupCalls()).toHaveLength(1);
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('This browser blocks site storage');
+    expect(lookupCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ['no pointer', () => {}],
+    ['pointer without token', () => localStorage.setItem('om_last_host', 'my-show')],
+    [
+      'invalid slug',
+      () => {
+        localStorage.setItem('om_last_host', '../bad');
+        localStorage.setItem('om_host_../bad', 'tok-bad');
+      },
+    ],
+  ])('shows no card and makes 0 lookups with %s', async (_, setup) => {
+    setup();
+    mockFetch();
+    render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveClass('bg-primary');
+    expect(lookupCalls()).toHaveLength(0);
+  });
+
+  it('without showDirectoryPicker: shows no card and makes 0 lookups even with pointer and token', async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal('fetch', vi.fn());
+    seed('my-show');
+    mockFetch();
+    render(<Landing />);
+    expect(await screen.findByRole('status')).toHaveTextContent('Hosting needs Chrome, Edge or Arc on a computer');
+    expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull();
+    expect(lookupCalls()).toHaveLength(0);
   });
 });
 

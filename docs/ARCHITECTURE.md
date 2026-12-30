@@ -472,7 +472,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   required** for static export) only after `storeHostToken` returned true. `createProblem` puts
   409 and 400 for a chosen name on the field and everything else in a callout with **Try again**.
   When `getSponsors()` returns a `checkoutUrl`, `Landing` passes `SponsorStrip` to `DeskPage`'s
-  `strip` slot, between `<main>` and the footer.
+  `strip` slot, between `<main>` and the footer. `storeHostToken` also keeps the slug of the
+  newest room as `om_last_host`, in its own `try`. When that room's token is still here, `look()`
+  asks `getRoom` once: found shows **Back to your room** and makes **New Room** secondary, a 404
+  removes the pointer (never the token), an error only hides the card. Its place is laid out with
+  `invisible` while the answer is out.
 - `/r/[slug]` → `RoomPage` unwraps `params: Promise` via React `use()` → `<RoomView>`.
   `app/r/[slug]/layout.tsx` is **server** (hosts `generateStaticParams` placeholder shell;
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that

@@ -1,5 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { canStoreHostToken, storeHostToken, getHostToken, clearHostToken } from '@/lib/host-token';
+import {
+  canStoreHostToken,
+  storeHostToken,
+  getHostToken,
+  clearHostToken,
+  getLastHostRoom,
+  clearLastHostRoom,
+} from '@/lib/host-token';
+
+// Two stores of their own: this environment's share one map.
+const store = (held: Map<string, string>) => ({
+  getItem: (k: string) => held.get(k) ?? null,
+  setItem: (k: string, v: string) => void held.set(k, v),
+  removeItem: (k: string) => void held.delete(k),
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -33,11 +47,6 @@ describe('host token storage', () => {
   });
 
   it('reads a legacy token without writing it when told not to promote', () => {
-    // Two stores of their own: this environment's share one map.
-    const store = (held: Map<string, string>) => ({
-      getItem: (k: string) => held.get(k) ?? null,
-      setItem: (k: string, v: string) => void held.set(k, v),
-    });
     const local = new Map<string, string>();
     vi.stubGlobal('localStorage', store(local));
     vi.stubGlobal('sessionStorage', store(new Map([['om_host_leg-acyy-bbb', 'legacy-tok']])));
@@ -45,7 +54,10 @@ describe('host token storage', () => {
     expect(getHostToken('room-none', { promote: false })).toBeNull();
     expect([...local]).toEqual([]);
     expect(getHostToken('leg-acyy-bbb')).toBe('legacy-tok');
-    expect([...local]).toEqual([['om_host_leg-acyy-bbb', 'legacy-tok']]);
+    expect([...local]).toEqual([
+      ['om_host_leg-acyy-bbb', 'legacy-tok'],
+      ['om_last_host', 'leg-acyy-bbb'],
+    ]);
     expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
   });
 
@@ -102,5 +114,107 @@ describe('host token storage', () => {
     expect(storeHostToken('my-show', 'new-tok')).toBe(false);
     expect(localStorage.getItem('om_host_my-show')).toBe('old-tok');
     expect(storeHostToken('other-show', 'new-tok')).toBe(false);
+  });
+
+  it('stores only the slug under om_last_host and never writes the token to a second key', () => {
+    expect(storeHostToken('my-show', 'tok-secret')).toBe(true);
+    expect(localStorage.getItem('om_last_host')).toBe('my-show');
+    const keysHoldingSecret: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i)!;
+      if (localStorage.getItem(k) === 'tok-secret') keysHoldingSecret.push(k);
+    }
+    expect(keysHoldingSecret).toEqual(['om_host_my-show']);
+  });
+
+  it('keeps earlier om_host_* keys when a newer room moves om_last_host', () => {
+    expect(storeHostToken('room-a', 'tok-a')).toBe(true);
+    expect(storeHostToken('room-b', 'tok-b')).toBe(true);
+    expect(localStorage.getItem('om_host_room-a')).toBe('tok-a');
+    expect(localStorage.getItem('om_host_room-b')).toBe('tok-b');
+    expect(localStorage.getItem('om_last_host')).toBe('room-b');
+  });
+
+  it('getLastHostRoom returns the slug only when valid and its token exists', () => {
+    expect(getLastHostRoom()).toBeNull();
+
+    localStorage.setItem('om_last_host', 'my-show');
+    expect(getLastHostRoom()).toBeNull();
+    expect(localStorage.getItem('om_last_host')).toBe('my-show');
+
+    localStorage.setItem('om_host_my-show', 'tok-secret');
+    expect(getLastHostRoom()).toBe('my-show');
+
+    for (const bad of ['../bad', 'MY-SHOW', 'ab', 'a'.repeat(64)]) {
+      localStorage.setItem('om_last_host', bad);
+      localStorage.setItem(`om_host_${bad}`, 'tok-bad');
+      expect(getLastHostRoom()).toBeNull();
+    }
+  });
+
+  it('getLastHostRoom reads a legacy sessionStorage token without promoting it', () => {
+    const local = new Map<string, string>([['om_last_host', 'leg-acyy-ccc']]);
+    const session = new Map<string, string>([['om_host_leg-acyy-ccc', 'legacy-tok']]);
+    vi.stubGlobal('localStorage', store(local));
+    vi.stubGlobal('sessionStorage', store(session));
+
+    expect(getLastHostRoom()).toBe('leg-acyy-ccc');
+    expect(local.has('om_host_leg-acyy-ccc')).toBe(false);
+  });
+
+  it('clearLastHostRoom removes only om_last_host and swallows a throwing removeItem', () => {
+    const local = new Map<string, string>([
+      ['om_host_my-show', 'tok-secret'],
+      ['om_last_host', 'my-show'],
+    ]);
+    const session = new Map<string, string>([['om_host_my-show', 'legacy-secret']]);
+    vi.stubGlobal('localStorage', store(local));
+    vi.stubGlobal('sessionStorage', store(session));
+
+    clearLastHostRoom();
+    expect(local.has('om_last_host')).toBe(false);
+    expect(local.get('om_host_my-show')).toBe('tok-secret');
+    expect(session.get('om_host_my-show')).toBe('legacy-secret');
+
+    vi.stubGlobal('localStorage', {
+      removeItem: () => {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    expect(() => clearLastHostRoom()).not.toThrow();
+  });
+
+  it('storeHostToken returns true and keeps om_host_my-show when setItem throws only for om_last_host', () => {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === 'om_last_host') throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, k, v);
+    });
+    expect(storeHostToken('my-show', 'tok-secret')).toBe(true);
+    expect(localStorage.getItem('om_host_my-show')).toBe('tok-secret');
+    expect(localStorage.getItem('om_last_host')).toBeNull();
+  });
+
+  it('storeHostToken does not overwrite or create om_last_host when om_host_* fails to write', () => {
+    localStorage.setItem('om_last_host', 'room-a');
+    const setItem = Storage.prototype.setItem;
+    const throwSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      k: string,
+      v: string
+    ) {
+      if (k.startsWith('om_host_')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, k, v);
+    });
+    expect(storeHostToken('room-b', 'tok-b')).toBe(false);
+    expect(localStorage.getItem('om_last_host')).toBe('room-a');
+
+    throwSpy.mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k.startsWith('om_host_')) return;
+      setItem.call(this, k, v);
+    });
+    localStorage.removeItem('om_last_host');
+    expect(storeHostToken('room-b', 'tok-b')).toBe(false);
+    expect(localStorage.getItem('om_last_host')).toBeNull();
   });
 });
