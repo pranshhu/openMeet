@@ -649,6 +649,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   tile.
 - A person could stay on "Connecting…" while they took up a seat in the room. This happened
   when the server's database could not save their join. They now join like everyone else.
+- A chapter marker reads the same in every file of a take: the sync file and the summary on
+  screen clean its label as the chapters file does, and the name on it too. A guest's label
+  with a line break, or a character that turns the reading direction, went into the sync
+  file as it came.
+- On Windows, a local install (`install.sh --local`) says at the start that the folder's
+  path is too long. It used to download everything and then fail at the database with
+  "internal error".
 
 ### Security
 
