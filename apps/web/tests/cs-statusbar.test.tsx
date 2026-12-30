@@ -1,7 +1,8 @@
-import { Profiler } from 'react';
+import { Profiler, type ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import type { BackupTransfer } from '@/hooks/backup-return';
 import { baseProps, takeSummary, doneProps, bobPeer, patPeer, guestFile, AT_1405, AT_1420 } from './helpers/call-stage';
 import { axe } from './helpers/axe';
 import { notice } from './helpers/notices';
@@ -563,5 +564,51 @@ describe('CallStage: the backups a guest is offered after a take', () => {
   it('offers a host none of them', () => {
     render(<CallStage {...guestDone} role="host" lastTakeBackups={[guestFile()]} earlierTakeBackups={[guestFile({ url: 'blob:e' })]} />);
     expect(links()).toEqual([]);
+  });
+});
+
+describe('CallStage: what a guest whose take was sent is told', () => {
+  const SENT = 'Sent to the host.';
+  const UNCONFIRMED =
+    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.';
+  const said = (props: Partial<ComponentProps<typeof CallStage>>) => {
+    render(<CallStage {...baseProps} role="guest" phase="done" drained {...props} />);
+    const bar = screen.getByTestId('status-bar').textContent!;
+    return [SENT, UNCONFIRMED].filter((line) => bar.includes(line));
+  };
+  const send = (status: BackupTransfer['status'], over: Partial<BackupTransfer> = {}): BackupTransfer => ({
+    id: 'openmeet-backup-1700000000000-abc-defg-hij.mp4',
+    kind: 'camera',
+    size: 4,
+    status,
+    percent: 0,
+    ...over,
+  });
+
+  it('does not read that it was sent while something of this visit is unconfirmed', () => {
+    expect(said({ backupUnsent: true })).toEqual([UNCONFIRMED]);
+  });
+
+  it.each(['offered', 'active', 'stalled', 'failed'] as const)(
+    'does not read that it was sent while the backup of an earlier take is %s',
+    (status) => {
+      expect(said({ backupTransfers: [send(status)] })).toEqual([UNCONFIRMED]);
+    }
+  );
+
+  it.each([
+    ['every backup was saved', [send('saved')]],
+    ['a backup that failed was sent again and saved', [send('failed'), send('saved')]],
+    ['all that waits is a picked file', [send('offered', { id: 'file-1', kind: 'file', name: 'notes.pdf' })]],
+  ])('reads that it was sent when %s', (_when, backupTransfers) => {
+    expect(said({ backupTransfers })).toEqual([SENT]);
+  });
+
+  it('reads neither when this device recorded nothing in the take', () => {
+    expect(said({ lastTakeRecorded: false })).toEqual([]);
+  });
+
+  it('reads what is unconfirmed also when this device recorded nothing in the last take', () => {
+    expect(said({ lastTakeRecorded: false, backupUnsent: true })).toEqual([UNCONFIRMED]);
   });
 });

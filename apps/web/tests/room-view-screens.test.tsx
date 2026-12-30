@@ -31,6 +31,9 @@ function unloadAsks(): boolean {
   return e.defaultPrevented;
 }
 
+const IN_BROWSER =
+  'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
+
 beforeEach(() => {
   hook = {};
   state = {
@@ -79,11 +82,11 @@ describe('left', () => {
     expect(unloadAsks()).toBe(false);
   });
 
-  // A guest's backups live on in this browser and are listed in every lobby.
-  it('tells a guest the backups stay in this browser, and does not hold the page', () => {
+  // A guest's backups are listed in the lobby of the room link for as long as the browser keeps them.
+  it('tells a guest that the browser can delete the backups it keeps, and does not hold the page', () => {
     Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: false });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText(/Your backup copies stay in this browser/)).toBeInTheDocument();
+    expect(document.body.textContent).toContain(IN_BROWSER);
     expect(screen.queryByText(/they exist only here/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Backup video' }).className).toMatch(/(^|\s)underline(\s|$)/);
     expect(unloadAsks()).toBe(false);
@@ -152,9 +155,7 @@ describe('removed', () => {
     render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Your backup copies stay in this browser — download them now, or later from the lobby\./)
-    ).toBeInTheDocument();
+    expect(document.body.textContent).toContain(`This tab can’t rejoin until the call has ended. ${IN_BROWSER}`);
     const mp4 = screen.getByRole('link', { name: 'Download your backup' });
     expect(mp4).toHaveAttribute('href', 'blob:backup');
     expect(mp4).toHaveAttribute('download', 'openmeet-abc-defg-hij-backup-sam-lee.mp4');
@@ -292,6 +293,64 @@ describe('a guest’s other backups after the call', () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+describe.each([
+  ['not-found', null],
+  ['full', null],
+  ['replaced', null],
+  ['refused', 'locked'],
+  ['refused', 'passcode'],
+])('the files this tab holds, on the %s screen (%s)', (phase, refusal) => {
+  const MAYBE_ONLY_HERE = 'Some of these files may exist only in this tab. Download them before you leave.';
+  const YOU_CAN = 'You can download these before you leave.';
+  const open = (over: Record<string, unknown>) => {
+    Object.assign(state, { phase, refusal, role: 'guest', localName: 'Sam Lee', heldInTab: false }, over);
+    return render(<RoomView slug="abc-defg-hij" />);
+  };
+  const said = () => [MAYBE_ONLY_HERE, YOU_CAN, IN_BROWSER].filter((line) => document.body.textContent!.includes(line));
+
+  it('are offered, with a warning while one of them may be nowhere else', async () => {
+    const { container } = open({ backupBlobUrl: 'blob:backup', heldInTab: true });
+    expect(said()).toEqual([MAYBE_ONLY_HERE]);
+    expect(downloads()).toEqual([['Backup video', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4']]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['a guest', 'guest', IN_BROWSER],
+    ['a page that was given no role', null, IN_BROWSER],
+    ['a producer', 'producer', IN_BROWSER],
+    ['the host', 'host', YOU_CAN],
+  ])('are offered to %s in other words when none is only here', (_who, role, line) => {
+    const file = guestFile({ url: 'blob:backup', kind: 'camera', tabOnly: false });
+    open({ role, backupBlobUrl: 'blob:backup', lastTakeBackups: [file] });
+    expect(said()).toEqual([line]);
+    expect(downloads()).toHaveLength(1);
+  });
+
+  it('include shared screens and earlier takes, and a press is told to the page', () => {
+    hook.markBackupDownloaded = vi.fn();
+    open({
+      lastTakeBackups: [guestFile({ url: 'blob:s1' })],
+      earlierTakeBackups: [guestFile({ url: 'blob:s0', startedAtMs: AT_1405 - 60_000 })],
+    });
+    expect(said()).toEqual([MAYBE_ONLY_HERE]);
+    expect(downloads().map(([label]) => label)).toEqual([
+      'Backup shared screen',
+      'Backup shared screen of the earlier take',
+    ]);
+    const link = document.querySelector('a[download]')!;
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(hook.markBackupDownloaded).toHaveBeenCalledWith('blob:s1');
+  });
+
+  it('are not spoken of when there are none', () => {
+    open({ heldInTab: true });
+    expect(said()).toEqual([]);
+    expect(downloads()).toEqual([]);
   });
 });
 

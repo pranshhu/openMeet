@@ -29,7 +29,7 @@ import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
-import type { BackupTransfer } from '@/hooks/backup-return';
+import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
@@ -78,6 +78,7 @@ export function CallStage({
   lastTakeBackups,
   earlierTakeBackups,
   onBackupDownloaded,
+  lastTakeRecorded = true,
   onToggleMic,
   onToggleCam,
   folderName,
@@ -203,6 +204,8 @@ export function CallStage({
   earlierTakeBackups?: GuestBackupFile[] | undefined;
   /** A backup's download link was pressed. */
   onBackupDownloaded?: ((url: string) => void) | undefined;
+  /** Guest: this device recorded something in the last take. */
+  lastTakeRecorded?: boolean | undefined;
   // Non-fatal: it does not end the call.
   recordingError: string | null;
   micWarning?: MicWarning | null;
@@ -718,6 +721,9 @@ export function CallStage({
 
   const summaryFiles = summary?.fileList ?? [];
   const fileCount = summaryFiles.length;
+  const unconfirmed =
+    backupUnsent ||
+    [...latestBackupStatuses(backupTransfers ?? []).values()].some((status) => status !== 'saved');
   const hasBackupDownload = Boolean(
     backupUrl || wavBackupUrl || lastTakeBackups?.some((f) => f.kind === 'screen')
   );
@@ -900,20 +906,22 @@ export function CallStage({
             ) : isHost ? (
               // No summary means the finalize threw; the notice says why.
               <span className="text-[#fdd663]">Saving didn’t finish.</span>
-            ) : drained ? (
-              <span className="text-[#81c995]">Sent to the host.</span>
-            ) : backupQueued ? (
-              // Not all of it arrived while the take ran. The backup that
-              // holds all of it has its own rows below, which say where it is.
-              <span className="text-[#fdd663]">
-                Your backup of this take holds all of it and was offered to the host.
-              </span>
+            ) : drained && !unconfirmed ? (
+              // A Present-only device that recorded no screen in this take sent nothing.
+              lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
             ) : (
-              // The drain hit its cap or the sender gave up: the host's copy may
-              // be short, and only this guest's backup has the rest. Never "rejoin":
-              // that reloads the page, and a backup only in this tab goes with it.
               <span className="text-[#fdd663]">
-                {`Some of your recording may not have reached the host${hasBackupDownload ? ' — download your backup.' : '.'}`}
+                {drained
+                  ? // The camera and the WAV went out. A shared screen or an earlier take may still be here alone.
+                    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.'
+                  : backupQueued
+                    ? // Not all of it arrived while the take ran. The backup that
+                      // holds all of it has its own rows below, which say where it is.
+                      'Your backup of this take holds all of it and was offered to the host.'
+                    : // The drain hit its cap or the sender gave up: the host's copy may
+                      // be short, and only this guest's backup has the rest. Never "rejoin":
+                      // that reloads the page, and a backup only in this tab goes with it.
+                      `Some of your recording may not have reached the host${hasBackupDownload ? ' — download your backup.' : '.'}`}
               </span>
             )}
             {!(isHost && summary) && backupUrl && (

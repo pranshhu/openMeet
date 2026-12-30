@@ -168,6 +168,26 @@ function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
 }
 
 const ONLY_IN_THIS_TAB = 'Download these before you close this tab — they exist only here.';
+const IN_THIS_BROWSER =
+  'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
+
+/** The files this tab holds, under the words of a screen that ends the visit; nothing when it holds none. */
+function endScreenFiles(slug: string, state: RoomState, markBackupDownloaded: (url: string) => void) {
+  const { files, anyTabOnly } = tabFiles(slug, state, 'left');
+  if (files.length === 0) return null;
+  return (
+    <>
+      <p className="mt-3">
+        {state.heldInTab || anyTabOnly
+          ? 'Some of these files may exist only in this tab. Download them before you leave.'
+          : state.role === 'host'
+            ? 'You can download these before you leave.'
+            : IN_THIS_BROWSER}
+      </p>
+      <FileLinks files={files} onDownload={markBackupDownloaded} />
+    </>
+  );
+}
 
 /** What a refused person reads, by the reason the Room gave. */
 const REFUSALS = {
@@ -281,6 +301,7 @@ export function RoomView({ slug }: { slug: string }) {
       <StatusScreen title="Room not found or expired" action="Go to openMeet" href="/">
         Rooms expire after 30 days without a call. Ask the host for a fresh link, or start your own from
         the home page.
+        {endScreenFiles(slug, state, markBackupDownloaded)}
       </StatusScreen>
     );
   }
@@ -289,6 +310,7 @@ export function RoomView({ slug }: { slug: string }) {
       <StatusScreen title="This room is full" action="Try again">
         A room seats 4 people, or 8 when everyone joins with the microphone only, plus 2 producers, view links or
         present‑only screens. Try again once someone leaves.
+        {endScreenFiles(slug, state, markBackupDownloaded)}
       </StatusScreen>
     );
   }
@@ -297,6 +319,7 @@ export function RoomView({ slug }: { slug: string }) {
       <StatusScreen title="You joined from another tab or device" action="Use this tab instead">
         The call continues in the other tab or device. Using this tab instead disconnects that one — if
         it’s recording, press End &amp; save there first.
+        {endScreenFiles(slug, state, markBackupDownloaded)}
       </StatusScreen>
     );
   }
@@ -316,7 +339,7 @@ export function RoomView({ slug }: { slug: string }) {
           ? 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
           : anyTabOnly
             ? ONLY_IN_THIS_TAB
-            : 'Your backup copies stay in this browser — download them now, or later from the lobby.'}
+            : IN_THIS_BROWSER}
         {files.length > 0 && <FileLinks files={files} onDownload={markBackupDownloaded} />}
       </StatusScreen>
     );
@@ -351,12 +374,14 @@ export function RoomView({ slug }: { slug: string }) {
           }
         >
           {text}
+          {endScreenFiles(slug, state, markBackupDownloaded)}
         </StatusScreen>
       );
     }
     return (
       <StatusScreen title={title} action="Try again" secondary={{ label: 'Back to home', href: '/' }}>
         {text}
+        {endScreenFiles(slug, state, markBackupDownloaded)}
       </StatusScreen>
     );
   }
@@ -536,8 +561,8 @@ export function RoomView({ slug }: { slug: string }) {
           <>
             {state.role === 'host' || anyTabOnly
               ? ONLY_IN_THIS_TAB
-              : // A guest's backups are never deleted and are listed in every lobby.
-                'Your backup copies stay in this browser — download them now, or later from the lobby next time you open openMeet.'}
+              : // openMeet deletes none of them; the browser can. Until then the lobby lists them.
+                IN_THIS_BROWSER}
             <FileLinks files={files} onDownload={markBackupDownloaded} />
           </>
         ) : state.role === 'producer' || state.companion ? (
@@ -607,6 +632,7 @@ export function RoomView({ slug }: { slug: string }) {
       lastTakeBackups={state.lastTakeBackups}
       earlierTakeBackups={state.earlierTakeBackups}
       onBackupDownloaded={markBackupDownloaded}
+      lastTakeRecorded={state.lastTakeRecorded}
       readLoad={readLoad}
       readTrackHealth={readTrackHealth}
       lowPower={state.lowPower}

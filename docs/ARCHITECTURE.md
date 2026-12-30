@@ -561,7 +561,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
   to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
   call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
-  screen), `left` (Rejoin + Back to home, plus
+  screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
+  says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
@@ -1370,7 +1371,10 @@ it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
 has ended. `backupUnsent` is then false again, unless something else of that take or another take of
 this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
-the WAV master only.
+the WAV master only, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
+and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
+has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
+Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -2236,9 +2240,8 @@ minute (`readingMinutes`).
   what came before the connection was lost: it is in the folder, marked as ended early, if the first file
   opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
   screen backup holds all of it. The host is told nothing when the newer channel came but brought
-  nothing, because End & save came first or the connection dropped again. The sharer is not told either:
-  the page can read "Sent to the host.", which speaks of the camera and the WAV master only. It does not
-  say, though, that the backup can be deleted.
+  nothing, because End & save came first or the connection dropped again. The sharer reads only that the
+  host has not confirmed everything recorded on this device, not which part is missing.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
