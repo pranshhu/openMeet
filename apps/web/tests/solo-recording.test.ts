@@ -4,6 +4,7 @@ import { useRoom } from '@/hooks/useRoom';
 import { startHostRecording, startScreenRecording } from '@/hooks/recording-controller';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
 import { getScreenStream } from '@/lib/screen';
+import { SignalClient } from '@/lib/signal';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
@@ -305,6 +306,23 @@ describe('a host records with nobody else in the room', () => {
       result.current.cancelCountdown();
     });
     expect(signalSent).toEqual([]);
+  });
+
+  it('cancels a count and settles the press when the room closes the page for good', async () => {
+    const { result, done, isSettled } = await setupCounting();
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    await act(async () => {
+      onFatalClose?.(4006, 'signal_lost');
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(isSettled()).toBe(true);
+    await done;
+    expect(result.current.state.countdownEndsAt).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
   });
 });
 

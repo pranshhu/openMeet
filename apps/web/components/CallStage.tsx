@@ -882,7 +882,8 @@ export function CallStage({
         ]}
         invite={
           isHost &&
-          phase === 'in-call' && (
+          phase === 'in-call' &&
+          countdownEndsAt === null && (
             <>
               {/* 44px tall for touch; the negative margin keeps the bar from growing when a take starts. */}
               <button

@@ -1098,7 +1098,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
   whether the field is open for the take that is running and listens for **N** (ignored while
   typing, as **M** is); the pencil button beside the marker button opens it too. `MarkerNote` is
-  the field: it sits where the countdown goes (`toastPlace`) and before the notices in the page, so
+  the field: it sits at the top of the stage, or at the bottom from 640 px up while the teleprompter
+  is open (`toastPlace`), and before the notices in the page, so
   the recording notice is drawn over it, and on a phone it hides with the control bar while chat
   is open. Enter hands the trimmed note to `onMark`, the entry the marker button and the media
   board use, so a note has no path of its own: it is the marker's label in `chapters_<id>.txt`,
@@ -1458,8 +1459,8 @@ keeps Record and its arrow `aria-disabled`), then calls `startRecording`.
 sends `recording-countdown` with `seconds: 0`; once the timer has fired, it does nothing and sends
 nothing. Losing the host role, `release()`, `leave()` (which also sends `0`) and unmount settle a
 pending count the same way.
-A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
-down. The host sends `recording-countdown` as its count starts; every other tab counts from the
+A take that took the room while it counted (a resume) keeps it, and a press on **Resume recording**
+ends a count; `resumeRecording` never counts down. The host sends `recording-countdown` as its count starts; every other tab counts from the
 cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
 `recording-started`, on `0`, or at the count's own end when no take follows it. A lost cue costs the
 count, never the take.

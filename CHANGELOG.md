@@ -183,7 +183,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   click cuts it.
 - The host's screen counts down the three seconds before a take: "Recording
   starts in 3".
-- Everyone in the call sees the countdown before a take, not only the host.
+- Everyone in the call sees the countdown before a take, not only the host; it
+  covers the stage and the host can cancel it before anything is recorded.
 - A person who presents a video from a computer hears it too. A phone and a
   Present-only device stay silent, so the sound is not picked up again by a
   microphone.

@@ -979,8 +979,7 @@ export function useRoom(slug: string) {
   // A Record click, from its count until its take has started or been
   // dropped: a press while the countdown is up is the same press again.
   const startingRef = useRef(false);
-  // The countdown's timer and resolver, so cancelling or leaving frees startingRef.
-  const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The countdown's resolver, so cancelling or leaving frees startingRef.
   const countdownSettleRef = useRef<((go: boolean) => void) | null>(null);
   // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
   const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -2560,6 +2559,14 @@ export function useRoom(slug: string) {
     [recordMarker]
   );
 
+  /** Once the timer fired, the take goes on. */
+  const cancelCountdown = useCallback(() => {
+    const settle = countdownSettleRef.current;
+    if (!settle) return;
+    settle(false);
+    signalRef.current?.send({ type: 'recording-countdown', seconds: 0 });
+  }, []);
+
   /**
    * Continue the take whose crash copy the offer came from, binding whatever
    * guest channels are still waiting and re-announcing the same take id so the
@@ -2568,6 +2575,7 @@ export function useRoom(slug: string) {
   const resumeRecording = useCallback(async () => {
     const journal = resumeJournalRef.current;
     if (!journal || recordingRef.current || recoveryBusyRef.current) return;
+    cancelCountdown();
     recoveryBusyRef.current = true;
     // Cleared here and not after the call: what the resume reports while it
     // runs is about the take that follows, and has to stay on screen.
@@ -2700,7 +2708,7 @@ export function useRoom(slug: string) {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
     }
-  }, [setFolder]);
+  }, [cancelCountdown, setFolder]);
 
   /** Rebuild the interrupted take into a folder this browser can write to. */
   const saveRecordingFromCall = useCallback(async () => {
@@ -3417,13 +3425,12 @@ export function useRoom(slug: string) {
       signalRef.current?.send({ type: 'recording-countdown', seconds: RECORD_COUNTDOWN_S });
       const go = await new Promise<boolean>((resolve) => {
         const settle = (ok: boolean) => {
-          if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
-          countdownTimerRef.current = null;
+          clearTimeout(timer);
           countdownSettleRef.current = null;
           resolve(ok);
         };
+        const timer = setTimeout(() => settle(true), ms);
         countdownSettleRef.current = settle;
-        countdownTimerRef.current = setTimeout(() => settle(true), ms);
       });
       setState((s) => ({ ...s, countdownEndsAt: null }));
       // A take that took the room while this one counted, a resume, keeps it.
@@ -3435,14 +3442,6 @@ export function useRoom(slug: string) {
       startingRef.current = false;
     }
   }, [startRecording, takeRuns]);
-
-  /** Stop a pending host countdown and tell the others; once the timer fired, the take goes on. */
-  const cancelCountdown = useCallback(() => {
-    const settle = countdownSettleRef.current;
-    if (!settle) return;
-    settle(false);
-    signalRef.current?.send({ type: 'recording-countdown', seconds: 0 });
-  }, []);
 
   const endTake = useCallback(
     async (opts?: { from?: 'recording-stop' | 'leave'; internal?: boolean } | boolean) => {
@@ -3930,8 +3929,8 @@ export function useRoom(slug: string) {
     peersRef.current.clear();
     peerRef.current?.close();
     peerRef.current = null;
-    // End a pending countdown before the tracks stop; startRecording checks this ref too.
     countdownSettleRef.current?.(false);
+    // startRecording starts nothing without this stream.
     localStreamRef.current = null;
     stopCaptures();
   }, [stopCaptures]);

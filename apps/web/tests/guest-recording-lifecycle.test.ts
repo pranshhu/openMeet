@@ -5277,6 +5277,54 @@ describe('resuming a crashed take from inside the call', () => {
     });
   });
 
+  it('ends the countdown when a resume begins, sending 0 once before recording-started', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    guestChannel('recording#R1');
+    await vi.waitFor(() => expect(result.current.state.resumeOffer?.canResume).toBe(true));
+    vi.mocked(startHostRecording).mockClear();
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    vi.mocked(resumeHostRecording).mockResolvedValue(resumed);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+
+    vi.useFakeTimers();
+    try {
+      signalSent.length = 0;
+      let counting = Promise.resolve();
+      await act(async () => {
+        counting = result.current.recordWithCountdown();
+        await vi.advanceTimersByTimeAsync(1000);
+        await result.current.resumeRecording();
+      });
+      expect(result.current.state.countdownEndsAt).toBeNull();
+      const sentAfterResume = signalSent.length;
+      act(() => {
+        result.current.cancelCountdown();
+      });
+      expect(signalSent).toHaveLength(sentAfterResume);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+        await counting;
+      });
+      const zeros = signalSent
+        .map((m, i) => (m.type === 'recording-countdown' && m.seconds === 0 ? i : -1))
+        .filter((i) => i >= 0);
+      const started = signalSent.findIndex((m) => m.type === 'recording-started');
+      expect(zeros).toHaveLength(1);
+      expect(started).toBeGreaterThan(zeros[0]!);
+      expect(result.current.state.phase).toBe('recording');
+      expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
   it('opens no picker while a resume runs, and keeps the folder the resume was given', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);

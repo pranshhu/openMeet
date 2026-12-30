@@ -62,10 +62,9 @@ export function RecordingNotice({
 function useSecondsLeft(endsAt: number | null): number {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
-  // Four times a second, so the figure changes within a quarter of a second
-  // of its moment, and not at all once the count is over.
+  // Four times a second so each change shows within a quarter second.
   useEffect(() => {
-    if (endsAt === null || Date.now() >= endsAt) return;
+    if (endsAt === null) return;
     const id = setInterval(() => {
       redraw();
       if (Date.now() >= endsAt) clearInterval(id);
@@ -76,13 +75,13 @@ function useSecondsLeft(endsAt: number | null): number {
   return endsAt === null ? 0 : Math.ceil((endsAt - Date.now()) / 1000);
 }
 
-/** The whole seconds left before a take, with its own redraw so the bar stays still. */
+/** Keeps the redraw out of the status bar. */
 export function CountdownLeft({ endsAt }: { endsAt: number | null }): ReactNode {
   const left = useSecondsLeft(endsAt);
   return left > 0 ? left : null;
 }
 
-/** Scrim over the stage before a take; the status bar speaks the count for screen readers. */
+/** The digit is aria-hidden because the status bar says the count. */
 export function CountdownOverlay({
   endsAt,
   host,
@@ -136,17 +135,14 @@ export function CountdownOverlay({
  */
 export function RecordingCountdown({
   endsAt,
-  className = 'top-3',
 }: {
   /** When the take is due, in this tab's own time; null while nothing is counted. */
   endsAt: number | null;
-  /** Where it sits in its positioned parent. */
-  className?: string;
 }) {
   const left = useSecondsLeft(endsAt);
   if (left <= 0) return null;
   return (
-    <div className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${className}`}>
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-4">
       <div
         role="status"
         className="rounded-3xl bg-[#3c4043] px-5 py-2.5 text-sm font-medium tabular-nums text-white shadow-2xl"

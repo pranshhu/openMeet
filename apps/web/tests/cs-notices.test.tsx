@@ -1273,6 +1273,14 @@ describe('countdown before a take', () => {
     }
   });
 
+  it('ignores a repeated Enter key on Start recording so a held key on Cancel starts no new count', async () => {
+    const { container } = render(<CallStage {...baseProps} onRecord={vi.fn()} />);
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    expect(fireEvent.keyDown(record, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(record, { key: 'Enter' })).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('shows the guest an alert naming the host, or "The host", with no Cancel, and nothing at 0', async () => {
     const onCancelCountdown = vi.fn();
     const { container, rerender } = render(
