@@ -122,6 +122,7 @@ describe('calendar entry', () => {
       location: LINK,
       body: inviteText(LINK),
     });
+    expect(url.search).not.toContain('+');
   });
 });
 
