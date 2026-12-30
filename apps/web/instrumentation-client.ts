@@ -7,7 +7,7 @@ import { scrub } from '@/lib/telemetry';
 
 // Any other address shows "This page doesn’t exist" and can hold a room code typed in the wrong
 // place, so nothing starts there. Its links load the next page anew, which starts the tools itself.
-const isPage = /^\/(r\/[^/].*)?$/.test(window.location.pathname);
+const isPage = /^\/(?:r\/[A-Za-z0-9-]+\/?)?$/.test(window.location.pathname);
 
 let captureTransition: typeof onRouterTransitionStart | undefined;
 

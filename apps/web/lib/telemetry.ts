@@ -2,14 +2,17 @@
 // link is the key to its room and a view link carries a person's name (`?name=`), so every
 // string in an outgoing event loses its room slug and the query string of any URL or path.
 const QUERY = /(\/[^\s?#"']*)\?[^\s#"']*/g;
-// `[slug]` and its encoded form are the route's own name in a stack frame, not a room. Any case
-// and repeated slashes still reach the 404 page with the slug in its address. Route segments
-// stacked in front (`/R/r/<slug>`) are swallowed, or the real route segment is taken for the slug.
-const ROOM = /\/+(r|rooms)(?:\/+(?:r|rooms)(?=\/))*\/+(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/gi;
-// The path after this site's origin when it is none of the site's own, such as a room code typed
-// without `/r/`. It ends at the last letter, digit or underscore, with a `]` or `/` right behind it,
-// so a second scrub adds no second `]` and other punctuation around an address stays.
-const UNKNOWN_PAGE = /^(?!(?:r|rooms|api|ws|_next)(?:[/\s?#"]|$))[^\s?#"]*\w\]?\/?/;
+// `/_next/static/` is matched first and left alone so Sentry source maps still match. `[slug]` and
+// its encoded form are the route's own name in a stack frame, not a room, unless more path follows
+// them. Any case, repeated slashes, stacked route segments (`/R/r/<slug>`) and extra segments
+// after `/r/` or `/rooms/` are swallowed into `/[slug]`; trailing punctuation is put back.
+const ROOM =
+  /\/_next\/static\/[^\s?#"',;<>]*|\/+(r|rooms)(?:\/+(?:r|rooms)(?=\/))*\/+(?:(?!(?:\[slug\]|%5Bslug%5D)(?:[/?#\s"'(),;<>]|$))([^\s?#"'<>]+)|(?:\[slug\]|%5Bslug%5D)(\/+[^\s?#"'<>]+))/gi;
+// The path after this site's origin when it is not one of the site's own exact routes (with an
+// optional trailing `/`) or `_next/static/`. It ends at the last letter, digit or underscore, with
+// a `]` or `/` right behind it, so a second scrub adds no second `]` and surrounding punctuation stays.
+const UNKNOWN_PAGE =
+  /^(?!(?:(?:r|rooms)\/\[slug\]|api\/(?:rooms(?:\/\[slug\])?|turn-cred|sponsors|health)|ws\/r\/\[slug\])\/?(?:$|[\s?#]|["'(),;<>](?:$|[\s?#"'(),;<>.:!]))|_next\/static\/)[^\s?#"]*\w\]?\/*/;
 // Sentry describes a clicked or shifting element by these attributes, and here they can hold a
 // guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
 // `s`: a video tile's title is the name, a line break, then the name-tag title.
@@ -26,7 +29,13 @@ export function scrub<T>(value: T, seen = new WeakSet<object>()): T {
     const site = `${window.location.origin}/`;
     return value
       .replace(QUERY, '$1')
-      .replace(ROOM, (_, route: string) => `/${route.toLowerCase()}/[slug]`)
+      .replace(ROOM, (match, route: string | undefined, plain: string | undefined, afterSlug: string | undefined) => {
+        if (!route) return match;
+        const body = plain ?? afterSlug ?? '';
+        const punct = body.match(/[),;.]+$/)?.[0] ?? '';
+        const path = punct ? body.slice(0, -punct.length) : body;
+        return `/${route.toLowerCase()}/[slug]${path.endsWith('/') ? '/' : ''}${punct}`;
+      })
       .split(site)
       .map((rest, i) => (i ? rest.replace(UNKNOWN_PAGE, '[page]') : rest))
       .join(site)

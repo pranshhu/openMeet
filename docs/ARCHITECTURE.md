@@ -47,8 +47,10 @@ Each is loaded with `import()` after the page, only when its key is set and only
 error or a call to the API before Sentry has loaded is not reported. Any other address shows
 "This page doesn’t exist", can hold a room code typed in the wrong place, and reports
 nothing. Every outgoing event passes through `scrub` in
-`lib/telemetry.ts`, which replaces room slugs, drops query strings, turns any other address
-on this site whose path does not start with `r`, `rooms`, `api`, `ws` or `_next` into
+`lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
+`/_next/static/`), drops query strings, turns any other path on this site other than `r/[slug]`,
+`rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/sponsors`, `api/health`,
+`ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
 `<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
 `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
 click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby
