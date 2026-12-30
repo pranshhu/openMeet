@@ -17,8 +17,8 @@ export function Disclosure({
     <details
       className={
         flat
-          ? 'group w-full border-t border-hairline'
-          : 'group w-full rounded-2xl border border-hairline bg-surface'
+          ? 'w-full border-t border-hairline'
+          : 'w-full rounded-2xl border border-hairline bg-surface'
       }
     >
       <summary
@@ -30,7 +30,7 @@ export function Disclosure({
           <span className="text-sm/5 font-semibold text-fg">{title}</span>
           {summary && <span className="text-sm/5 text-fg-2">{summary}</span>}
         </span>
-        <Icon name="expand_more" size={20} className="shrink-0 text-fg-2 group-open:rotate-180" />
+        <Icon name="expand_more" size={20} className="shrink-0 text-fg-2 [[open]>summary>&]:rotate-180" />
       </summary>
       <div className={flat ? 'flex flex-col gap-3 pb-2' : 'flex flex-col gap-4 px-4 pt-1 pb-4'}>{children}</div>
     </details>

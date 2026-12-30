@@ -67,4 +67,34 @@ describe('Disclosure', () => {
     expect(summary).toHaveClass('min-h-11');
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('turns the arrow of a row only when that row is open, not the row around it', async () => {
+    const { container } = render(
+      <div className="theme-dark">
+        <Disclosure title="Recording settings">
+          <Disclosure title="Advanced" flat>
+            <p>Bitrate</p>
+          </Disclosure>
+        </Disclosure>
+      </div>
+    );
+    const [outer, inner] = Array.from(container.querySelectorAll('summary'));
+    const outerArrow = outer!.lastElementChild!;
+    const innerArrow = inner!.lastElementChild!;
+    for (const arrow of [outerArrow, innerArrow]) {
+      expect(arrow).toHaveClass('[[open]>summary>&]:rotate-180');
+      expect(Array.from(arrow.classList).filter((c) => c.startsWith('group-open'))).toEqual([]);
+    }
+    // jsdom applies no Tailwind: this is the selector that the class stands for.
+    const turned = (arrow: Element) => arrow.matches('[open] > summary > *');
+
+    fireEvent.click(outer!);
+    expect(turned(outerArrow)).toBe(true);
+    expect(turned(innerArrow)).toBe(false);
+
+    fireEvent.click(inner!);
+    expect(turned(outerArrow)).toBe(true);
+    expect(turned(innerArrow)).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

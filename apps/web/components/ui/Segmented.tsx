@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 export function Segmented({
   label,
@@ -18,12 +18,20 @@ export function Segmented({
   const labelId = useId();
   const name = useId();
   const wrapped = options.length > 4;
+  const group = useRef<HTMLDivElement>(null);
+  // A press the caller does not take leaves the browser's focus on that option; put it back on value.
+  useEffect(() => {
+    if (group.current?.contains(document.activeElement)) {
+      group.current.querySelector<HTMLInputElement>('input:checked')?.focus();
+    }
+  }, [value]);
   return (
     <div className="flex flex-col gap-2 text-left">
       <span id={labelId} className="text-sm/5 font-semibold text-fg">
         {label}
       </span>
       <div
+        ref={group}
         role="radiogroup"
         aria-labelledby={labelId}
         className={`ds-seg${wrapped ? ' grid grid-cols-3' : ''}${disabled ? ' opacity-40' : ''}`}
@@ -33,7 +41,7 @@ export function Segmented({
             key={opt.value}
             className={
               [
-                wrapped ? 'min-h-10 [&:nth-child(3n+1)]:border-s-0' : '',
+                wrapped ? 'min-h-10 min-w-6 [&:nth-child(3n+1)]:border-s-0' : '',
                 wrapped && i >= 3 ? 'border-t border-hairline' : '',
                 disabled ? 'cursor-not-allowed' : '',
               ]

@@ -284,6 +284,7 @@
   /* A radio group drawn as one row of options: <div class="ds-seg" role="radiogroup"> of <label><input type="radio">. */
   .ds-seg {
     display: flex;
+    flex-wrap: wrap;
     min-block-size: 40px;
     border: 1px solid var(--edge);
     border-radius: 8px;
@@ -296,7 +297,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    min-inline-size: 24px;
+    min-inline-size: fit-content;
     min-block-size: 24px;
     padding-inline: 8px;
     color: var(--fg-2);

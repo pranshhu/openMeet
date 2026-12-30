@@ -68,6 +68,33 @@ describe('Segmented', () => {
     }
   });
 
+  it('puts the focus back on the choice in force when the value changes under it', async () => {
+    const group = (value: string) => (
+      <div className="theme-dark">
+        <Segmented label="Quality" options={QUALITY} value={value} onChange={vi.fn()} />
+      </div>
+    );
+    const { container, rerender } = render(group('1080p'));
+    screen.getByRole('radio', { name: '4K' }).focus();
+    rerender(group('1440p'));
+    expect(screen.getByRole('radio', { name: '1440p' })).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('leaves the focus alone when it is outside the group', async () => {
+    const page = (value: string) => (
+      <div className="theme-dark">
+        <button type="button">Join now</button>
+        <Segmented label="Quality" options={QUALITY} value={value} onChange={vi.fn()} />
+      </div>
+    );
+    const { container, rerender } = render(page('1080p'));
+    screen.getByRole('button', { name: 'Join now' }).focus();
+    rerender(page('1440p'));
+    expect(screen.getByRole('button', { name: 'Join now' })).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('uses a three-column grid with top dividers on row two when given more than four options', async () => {
     const { container } = render(
       <div className="theme-dark">
@@ -80,7 +107,7 @@ describe('Segmented', () => {
     const labels = Array.from(group.querySelectorAll('label'));
     expect(labels).toHaveLength(6);
     for (let i = 0; i < labels.length; i++) {
-      expect(labels[i]).toHaveClass('min-h-10', '[&:nth-child(3n+1)]:border-s-0');
+      expect(labels[i]).toHaveClass('min-h-10', 'min-w-6', '[&:nth-child(3n+1)]:border-s-0');
       if (i < 3) expect(labels[i]).not.toHaveClass('border-t');
       else expect(labels[i]).toHaveClass('border-t', 'border-hairline');
     }
