@@ -66,7 +66,6 @@ export async function getSponsors(c: Context<{ Bindings: Env }>): Promise<Respon
     return c.json(unconfigured, 200);
   }
 
-  // Keyed by request URL without query string.
   const reqUrl = new URL(c.req.url);
   reqUrl.search = '';
   const cacheKey = new Request(reqUrl.toString(), { method: 'GET' });
@@ -166,12 +165,7 @@ export async function getSponsors(c: Context<{ Bindings: Env }>): Promise<Respon
       }
     }
 
-    interface QualifiedSponsor {
-      name: string;
-      url: string | null;
-      logo: string | null;
-      totalCents: number;
-    }
+    interface QualifiedSponsor extends Sponsor { totalCents: number; }
 
     const qualified: QualifiedSponsor[] = [];
 
@@ -195,7 +189,7 @@ export async function getSponsors(c: Context<{ Bindings: Env }>): Promise<Respon
       });
     }
 
-    // Equal totals go by name: Polar's own order would show who paid last.
+    // Equal totals go by name: the newest-first order above would show who paid last.
     qualified.sort((a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name, 'en'));
 
     const sponsors: Sponsor[] = qualified.map(({ name, url, logo }) => ({ name, url, logo }));
