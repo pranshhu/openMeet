@@ -7,7 +7,7 @@ import { logoFrom, lookFrom, readLook, saveLook } from '@/lib/look';
 const LABEL = { blue: 'Blue', red: 'Red', green: 'Green', yellow: 'Yellow', purple: 'Purple', pink: 'Pink' };
 
 const BUTTON =
-  'flex min-h-11 cursor-pointer items-center rounded-lg border border-[#dadce0] px-3 py-2 text-base text-[#0b57d0] hover:bg-[#f6f8fc] focus-within:border-[#0b57d0] focus-within:ring-1 focus-within:ring-[#0b57d0] sm:text-sm';
+  'flex min-h-11 cursor-pointer items-center rounded-lg border border-edge px-3 py-2 text-base text-link hover:bg-hover focus-within:border-ring focus-within:ring-1 focus-within:ring-ring sm:text-sm';
 
 /**
  * The colour of the name tags and the logo, chosen in the host's lobby. Each is
@@ -37,13 +37,13 @@ export function ShowLook({ slug }: { slug: string }) {
 
   return (
     <div className="flex w-full flex-col gap-1.5 text-left">
-      <label className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-[#dadce0] px-3 py-2 text-base text-[#5f6368] focus-within:border-[#0b57d0] focus-within:ring-1 focus-within:ring-[#0b57d0] sm:text-sm">
+      <label className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-edge px-3 py-2 text-base text-fg-2 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring sm:text-sm">
         <select
           aria-label="Name tag colour"
           aria-describedby="show-look-hint"
           value={look.accent ?? ''}
           onChange={(e) => change({ accent: isLookAccent(e.target.value) ? e.target.value : undefined })}
-          className="w-full min-w-0 bg-transparent text-[#202124] outline-none"
+          className="w-full min-w-0 bg-transparent text-fg outline-none"
         >
           <option value="">Name tag colour: No colour</option>
           {LOOK_ACCENTS.map((a) => (
@@ -72,11 +72,11 @@ export function ShowLook({ slug }: { slug: string }) {
         )}
       </div>
       {refused && (
-        <p role="alert" className="px-1 text-xs leading-relaxed text-[#b3261e]">
+        <p role="alert" className="px-1 text-xs leading-relaxed text-rec">
           Could not use that picture. Try a PNG or a JPEG.
         </p>
       )}
-      <p id="show-look-hint" className="px-1 text-xs leading-relaxed text-[#5f6368]">
+      <p id="show-look-hint" className="px-1 text-xs leading-relaxed text-fg-2">
         Everyone in the call sees it. To change it, leave and join again.
       </p>
     </div>

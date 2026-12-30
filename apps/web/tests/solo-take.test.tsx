@@ -297,13 +297,22 @@ describe('the record-alone link', () => {
   });
 });
 
+/** The page's status lines about a take: its count, the recording or where it was kept. The preview has one of its own. */
+const takeLines = () =>
+  screen.queryAllByRole('status').filter((line) => /Recording|[Ss]aved in this browser/.test(line.textContent ?? ''));
+const takeLine = () => {
+  const lines = takeLines();
+  expect(lines).toHaveLength(1);
+  return lines[0]!;
+};
+
 describe('recording alone', () => {
   it('counts down, then records into two directories named for the room', async () => {
     await openSolo();
     await settle();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     press('Record');
-    expect(screen.getByRole('status')).toHaveTextContent(`Recording starts in ${RECORD_COUNTDOWN_S}`);
+    expect(takeLine()).toHaveTextContent(`Recording starts in ${RECORD_COUNTDOWN_S}`);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(dirNames()).toEqual([]);
     expect(FakeMediaRecorder.made).toHaveLength(0);
@@ -316,7 +325,7 @@ describe('recording alone', () => {
     expect(names[0]).toMatch(new RegExp(`^openmeet-backup-solo-\\d{13}-${SLUG}$`));
     expect(names[1]).toMatch(new RegExp(`^openmeet-backup-solo-audio-\\d{13}-${SLUG}$`));
     expect(FakeMediaRecorder.made).toHaveLength(1);
-    expect(screen.getByRole('status')).toHaveTextContent('Recording. Press Stop when you’re done.');
+    expect(takeLine()).toHaveTextContent('Recording. Press Stop when you’re done.');
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -372,7 +381,7 @@ describe('recording alone', () => {
     });
     press('Cancel');
     expect(screen.getByRole('button', { name: 'Record' })).toBeEnabled();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(takeLines()).toEqual([]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RECORD_COUNTDOWN_S * 1000);
     });
@@ -411,7 +420,7 @@ describe('recording alone', () => {
       `openmeet-solo-${SLUG}-take1.wav`
     );
     expect(screen.getByRole('link', { name: 'Download video' })).toHaveAttribute('href', expect.stringMatching(/^blob:take-/));
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(takeLine()).toHaveTextContent(
       'Saved in this browser. To send it to the host, go to the room while they’re there, press Send to host on it, and join.'
     );
     expect(screen.queryByRole('alert')).toBeNull();
@@ -433,7 +442,7 @@ describe('recording alone', () => {
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
     expect(screen.queryByRole('link', { name: 'Download video' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Download audio (WAV)' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Not saved in this browser.');
+    expect(takeLine()).toHaveTextContent('Not saved in this browser.');
     expect(screen.getByRole('button', { name: 'Record another take' })).toBeEnabled();
   });
 
@@ -452,7 +461,7 @@ describe('recording alone', () => {
     press('Stop');
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent('This browser isn’t keeping this recording.');
-    expect(screen.getByRole('status')).toHaveTextContent('Not saved in this browser.');
+    expect(takeLine()).toHaveTextContent('Not saved in this browser.');
     expect(screen.getByRole('link', { name: 'Download video' })).toBeInTheDocument();
   });
 
@@ -486,7 +495,7 @@ describe('recording alone', () => {
     await until(() => expect(dirNames()).toHaveLength(4));
     expect(new Set(dirNames()).size).toBe(4);
     // The line about the first take waits until this one is over.
-    expect(screen.getByRole('status')).toHaveTextContent('Recording. Press Stop when you’re done.');
+    expect(takeLine()).toHaveTextContent('Recording. Press Stop when you’re done.');
     press('Stop');
     await until(() => expect(screen.getByText('Take 2')).toBeInTheDocument());
     expect(screen.getByText('Take 1')).toBeInTheDocument();
@@ -524,7 +533,7 @@ describe('a take that cannot start or loses a device', () => {
     expect(FakeMediaRecorder.made).toHaveLength(1);
     expect(FakeMediaRecorder.made.every((r) => r.state === 'inactive')).toBe(true);
     expect(screen.getByRole('button', { name: 'Record' })).toBeEnabled();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(takeLines()).toEqual([]);
     expect(screen.queryByText('Take 1')).toBeNull();
     expect(screen.getByLabelText('Camera')).toBeEnabled();
     const leave = new Event('beforeunload', { cancelable: true });
@@ -573,7 +582,7 @@ describe('a take that cannot start or loses a device', () => {
     await startTake();
     await until(() => expect(screen.getByRole('alert')).toHaveTextContent(DEVICE_ALERT));
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Recording. Press Stop when you’re done.');
+    expect(takeLine()).toHaveTextContent('Recording. Press Stop when you’re done.');
     press('Stop');
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
   });
@@ -617,7 +626,7 @@ describe('a browser that cannot keep the recording', () => {
         'This browser isn’t keeping this recording. When you stop, download the files before you close this tab.'
       )
     );
-    expect(screen.getByRole('status')).toHaveTextContent('Recording. Press Stop when you’re done.');
+    expect(takeLine()).toHaveTextContent('Recording. Press Stop when you’re done.');
     const recording = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(recording);
     expect(recording.defaultPrevented).toBe(true);
@@ -625,7 +634,7 @@ describe('a browser that cannot keep the recording', () => {
     press('Stop');
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Download video' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(takeLine()).toHaveTextContent(
       'Not saved in this browser. Download the files now: they are lost when this tab closes.'
     );
     const after = new Event('beforeunload', { cancelable: true });
@@ -657,7 +666,7 @@ describe('a browser that cannot keep the recording', () => {
     await until(() => expect(screen.queryByRole('alert')).toBeNull());
     press('Stop');
     await until(() => expect(screen.getByText('Take 2')).toBeInTheDocument());
-    expect(screen.getByRole('status')).toHaveTextContent('Saved in this browser.');
+    expect(takeLine()).toHaveTextContent('Saved in this browser.');
   });
 });
 

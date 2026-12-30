@@ -620,6 +620,21 @@ describe('SwitchableMedia', () => {
       expect((getUserMedia.mock.calls[0]![0].video as MediaTrackConstraints).frameRate).toEqual({ ideal: 25 });
     });
 
+    it.each([false, true])('hands over the new camera as on or off as the old one was (%s)', async (enabled) => {
+      const oldCam = createMockTrack('video', 'cam-1');
+      oldCam.enabled = enabled;
+      const getUserMedia = vi.fn().mockResolvedValue(createMockStream(undefined, createMockTrack('video', 'cam-2')));
+      vi.stubGlobal('navigator', { userAgent: 'test-safari', mediaDevices: { getUserMedia } });
+      const handedOver: boolean[] = [];
+
+      const sm = new SwitchableMedia(createMockStream(createMockTrack('audio', 'mic-1'), oldCam), {
+        onTrackReplaced: (_kind, newTrack) => handedOver.push(newTrack.enabled),
+      });
+      await sm.switchCamera('cam-2');
+
+      expect(handedOver).toEqual([enabled]);
+    });
+
     it('uses replaceTrack on peer senders and refuses switching during a take', async () => {
       const initialCam = createMockTrack('video', 'cam-1');
       const initialMic = createMockTrack('audio', 'mic-1');
@@ -840,5 +855,107 @@ describe.each([
     const sm = new SwitchableMedia(media({}, { width: 1080, height: 1920 }));
     await sm.switchCamera('cam-2');
     expect(sizeAsked(getUserMedia.mock.calls[0]!)).toEqual([{ ideal: 3840 }, { ideal: 2160 }]);
+  });
+});
+
+describe.each([
+  ['the stable stream', true],
+  ['the raw tracks (no track generator)', false],
+])('SwitchableMedia, %s: a device that arrives after stop()', (_name, stable) => {
+  /** The lobby's devices, and a getUserMedia whose every answer waits for the test. */
+  const waiting = (userAgent = 'test-desktop') => {
+    const answers: { arrives: (...tracks: MediaStreamTrack[]) => void; fails: (e: Error) => void }[] = [];
+    const getUserMedia = vi.fn(
+      () =>
+        new Promise<MediaStream>((resolve, reject) =>
+          answers.push({ arrives: (...tracks) => resolve(new MediaStream(tracks)), fails: reject })
+        )
+    );
+    vi.stubGlobal('navigator', { userAgent, mediaDevices: { getUserMedia } });
+    const onTrackReplaced = vi.fn();
+    const lobby = new MediaStream([createMockTrack('audio', 'mic-1'), createMockTrack('video', 'cam-1')]);
+    const sm = new SwitchableMedia(lobby, { onTrackReplaced });
+    expect(sm.isFallback).toBe(!stable);
+    return { sm, answers, onTrackReplaced };
+  };
+
+  beforeEach(() => {
+    if (stable) installStableGraph();
+    else vi.stubGlobal('MediaStreamTrackGenerator', undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stops a camera and uses it for nothing', async () => {
+    const { sm, answers, onTrackReplaced } = waiting();
+    const late = createMockTrack('video', 'cam-2');
+    const pending = sm.switchCamera('cam-2');
+    sm.stop();
+    answers[0]!.arrives(late);
+    await pending;
+
+    expect(late.stop).toHaveBeenCalled();
+    expect(sm.currentCameraTrack?.id).toBe('cam-1');
+    expect(onTrackReplaced).not.toHaveBeenCalled();
+  });
+
+  it('stops a microphone and uses it for nothing', async () => {
+    const { sm, answers, onTrackReplaced } = waiting();
+    const late = createMockTrack('audio', 'mic-2');
+    const pending = sm.switchMic('mic-2');
+    sm.stop();
+    answers[0]!.arrives(late);
+    await pending;
+
+    expect(late.stop).toHaveBeenCalled();
+    expect(sm.currentMicTrack?.id).toBe('mic-1');
+    expect(onTrackReplaced).not.toHaveBeenCalled();
+  });
+
+  it.runIf(stable)('stops a camera when stop() runs while the old reader is being cancelled', async () => {
+    let cancelled!: () => void;
+    const cancel = vi.fn(() => new Promise<void>((resolve) => (cancelled = resolve)));
+    vi.stubGlobal(
+      'MediaStreamTrackProcessor',
+      vi.fn(() => ({ readable: { getReader: () => ({ read: vi.fn().mockResolvedValue({ done: true }), cancel }) } }))
+    );
+    const { sm, answers } = waiting();
+    const late = createMockTrack('video', 'cam-2');
+    const pending = sm.switchCamera('cam-2');
+    answers[0]!.arrives(late);
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+    sm.stop();
+    cancelled();
+    await pending;
+
+    expect(late.stop).toHaveBeenCalled();
+    expect(sm.currentCameraTrack?.id).toBe('cam-1');
+  });
+
+  it.runIf(stable)('asks for no camera again when a phone switch fails after stop()', async () => {
+    const { sm } = waiting('iPhone');
+    const getUserMedia = vi.fn().mockRejectedValue(new Error('no rear camera'));
+    vi.stubGlobal('navigator', { userAgent: 'iPhone', mediaDevices: { getUserMedia } });
+    const pending = sm.switchCamera('environment');
+    sm.stop();
+
+    await expect(pending).rejects.toThrow('no rear camera');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it.runIf(stable)('stops the old camera of a phone when it arrives after stop()', async () => {
+    const { sm, answers } = waiting('iPhone');
+    const again = createMockTrack('video', 'cam-1-again');
+    const failed = expect(sm.switchCamera('environment')).rejects.toThrow('no rear camera');
+    answers[0]!.fails(new Error('no rear camera'));
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    sm.stop();
+    answers[1]!.arrives(again);
+    await failed;
+
+    expect(again.stop).toHaveBeenCalled();
+    expect(sm.currentCameraTrack?.id).toBe('cam-1');
   });
 });

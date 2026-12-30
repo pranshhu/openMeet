@@ -4363,7 +4363,11 @@ describe('resuming a crashed take from inside the call', () => {
 
   // ---- one participant against another, and the two buttons against each other ----
 
-  const resumed = { recordingId: 'rec-1', take: 1, hostStartMs: 1_000 };
+  // New for every test: ending a take marks its handles.
+  let resumed: RecordingHandles;
+  beforeEach(() => {
+    resumed = { recordingId: 'rec-1', take: 1, hostStartMs: 1_000 };
+  });
   const vera = { peerId: 'p-vera', ordinal: 2, role: 'guest', displayName: 'Vera' };
   const walt = { peerId: 'p-walt', ordinal: 3, role: 'guest', displayName: 'Walt' };
   const other = { peerId: 'p-other', ordinal: 4, role: 'guest', displayName: 'Mallory' };
@@ -5750,6 +5754,200 @@ describe('a guest set as not recorded', () => {
   });
 });
 
+describe('a take whose host dropped out of the room', () => {
+  beforeEach(() => {
+    signalHandlers = {};
+    signalSent = [];
+    globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    globalThis.URL.revokeObjectURL = vi.fn();
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  const HOST = { peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Hana' };
+  const noMedia = { getTracks: () => [], getAudioTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream;
+  const camera = {
+    getTracks: () => [],
+    getAudioTracks: () => [{ kind: 'audio' }],
+    getVideoTracks: () => [{ kind: 'video' }],
+  } as unknown as MediaStream;
+
+  /** One page beside the host, and what every render of it said about the call being recorded. */
+  async function pageOf(who: 'recorded guest' | 'left-out guest' | 'producer' | 'present-only device') {
+    const said: boolean[] = [];
+    const { result } = renderHook(() => {
+      const room = useRoom('xyz-test-room');
+      said.push(room.state.peerRecording);
+      return room;
+    });
+    const producer = who === 'producer';
+    const companion = who === 'present-only device';
+    await act(async () => {
+      await result.current.join(producer || companion ? noMedia : camera, 'Me', producer, companion);
+    });
+    act(() =>
+      emitSignal('role-assigned', {
+        type: 'role-assigned',
+        role: producer ? 'producer' : 'guest',
+        peerId: 'p-me',
+        ordinal: 2,
+        peers: [HOST, { peerId: 'p-other', ordinal: 3, role: 'guest', displayName: 'Other' }],
+        recording: false,
+        ...(who === 'left-out guest' ? { notRecorded: true } : {}),
+      })
+    );
+    return { result, said };
+  }
+
+  const started = (recordingId: string) =>
+    act(async () => {
+      emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  const hostLeft = (extra: Record<string, unknown> = { recordingEnded: true }) =>
+    act(() => emitSignal('peer-left', { type: 'peer-left', role: 'host', reason: 'disconnect', peerId: 'p-host', ...extra }));
+  const hostBack = () =>
+    act(() =>
+      emitSignal('peer-joined', { type: 'peer-joined', userAgent: 'ua', ...HOST, peerId: 'p-host-2', ordinal: 4 })
+    );
+  const countdown = () => act(() => emitSignal('recording-countdown', { type: 'recording-countdown', seconds: 3 }));
+  const setRecorded = (recorded: boolean) =>
+    act(async () => emitSignal('peer-recorded', peerRecorded('p-me', recorded)));
+
+  const notRecording = ['left-out guest', 'producer', 'present-only device'] as const;
+
+  it.each(notRecording)('is over at once for a %s, and the next one is counted down and announced', async (who) => {
+    const { result } = await pageOf(who);
+    await started('take-1');
+    expect(result.current.state.peerRecording).toBe(true);
+
+    hostLeft();
+    expect(result.current.state.peerRecording).toBe(false);
+    expect(result.current.state.countdownEndsAt).toBeNull();
+
+    hostBack();
+    countdown();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    await started('take-2');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.countdownEndsAt).toBeNull();
+  });
+
+  it('takes the countdown down with it when the host drops out while it counts', async () => {
+    const { result } = await pageOf('left-out guest');
+    await started('take-1');
+    // The host is back before the server noticed the loss, and counts the next take down.
+    hostBack();
+    countdown();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    hostLeft();
+    expect(result.current.state.countdownEndsAt).toBeNull();
+  });
+
+  // An older server never sends the field, and one whose host replaced its own
+  // connection says nothing ended: the room still counts the call as recorded.
+  it.each(notRecording)('is over for a %s when the host counts down again, with no word from the server', async (who) => {
+    const { result } = await pageOf(who);
+    await started('take-1');
+    hostBack();
+    hostLeft({});
+    expect(result.current.state.peerRecording).toBe(true);
+
+    countdown();
+    expect(result.current.state.peerRecording).toBe(false);
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    // Off, then on: what makes the page say "Recording started."
+    await started('take-2');
+    expect(result.current.state.peerRecording).toBe(true);
+  });
+
+  it('goes on for a guest who is still recording it, badge and all', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    countdown();
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(vi.mocked(endGuestRecording)).not.toHaveBeenCalled();
+  });
+
+  it('is believed over by a recording guest once it is left out, who is told of the next take when ticked again', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await setRecorded(false);
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.peerRecording).toBe(false);
+
+    await setRecorded(true);
+    countdown();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    await started('take-2');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.phase).toBe('recording');
+    expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(2);
+  });
+
+  it('is believed over by a recording guest who leaves', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    await act(async () => {
+      await result.current.leave();
+    });
+    expect(result.current.state.phase).toBe('left');
+    expect(result.current.state.peerRecording).toBe(false);
+  });
+
+  it('never takes the badge of the new take from a guest whose old recording that take ends', async () => {
+    const { result, said } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    said.length = 0;
+    await started('take-2');
+    expect(vi.mocked(endGuestRecording)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(2);
+    expect(said).not.toContain(false);
+    expect(result.current.state.phase).toBe('recording');
+  });
+
+  it('is not believed over by a guest who comes back to a room where it runs again', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    act(() =>
+      emitSignal('role-assigned', {
+        type: 'role-assigned',
+        role: 'guest',
+        peerId: 'p-me',
+        ordinal: 5,
+        peers: [{ ...HOST, peerId: 'p-host-2', ordinal: 4 }],
+        recording: true,
+      })
+    );
+    await setRecorded(false);
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.peerRecording).toBe(true);
+  });
+
+  it('is not believed over by a guest once the host has resumed it', async () => {
+    const { result, said } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await started('take-1');
+    said.length = 0;
+    await act(async () => {
+      await result.current.leave();
+    });
+    // The call it left is still being recorded, as after any other leave.
+    expect(said).not.toContain(false);
+  });
+});
+
 describe('the host and a guest set as not recorded', () => {
   beforeEach(() => {
     signalHandlers = {};
@@ -6842,6 +7040,49 @@ describe('private messages in useRoom', () => {
     expect(chatContent).not.toContain('for the host only');
     expect(chatContent).not.toContain('from the host to Bob only');
   });
+
+  it('keeps a line written after the stop out of the take’s chat file, while the guests’ files are still awaited', async () => {
+    const { dir: fakeDir, writtenFiles } = fakeDirectory();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(10_000);
+    try {
+      vi.mocked(startHostRecording).mockImplementationOnce(async () => ({
+        recordingId: 'rec-chat-after',
+        take: 1,
+        dir: fakeDir as never,
+        hostStartMs: 10_000,
+        hostWriter: { fileName: 'host_rec-chat-after.mp4' },
+      } as never));
+      let arrived: (r: { backup: null }) => void = () => {};
+      vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { arrived = resolve; }) as never);
+      const result = await hostWithBob();
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      const say = (text: string, at: number) => {
+        nowSpy.mockReturnValue(at);
+        act(() => emitSignal('chat', { type: 'chat', from: 'guest', fromPeerId: 'p-bob', fromName: 'Bob', text }));
+      };
+
+      say('during', 12_000);
+      nowSpy.mockReturnValue(20_000);
+      let ending = Promise.resolve();
+      await act(async () => {
+        ending = result.current.endRecording();
+      });
+      expect(result.current.state.phase).toBe('finalizing');
+      say('after', 21_000);
+      nowSpy.mockReturnValue(22_000);
+      await act(async () => {
+        arrived({ backup: null });
+        await ending;
+      });
+
+      expect(result.current.state.messages.map((m) => m.text)).toEqual(['during', 'after']);
+      expect(new TextDecoder().decode(writtenFiles.get('chat_rec-chat-after.txt')?.data)).toBe('[0:02] guest Bob: during\n');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe('guest file names on a host page', () => {
@@ -6912,5 +7153,50 @@ describe('guest file names on a host page', () => {
 
     expect(opened).toEqual(['guest-bob_rec-names.mp4', 'guest2-ana_rec-names.mp4']);
     expect(result.current.state.recordingError).toBeNull();
+  });
+});
+
+describe('endGuestRecording: what counts as reached the host', () => {
+  const real = () =>
+    vi.importActual<typeof import('@/hooks/recording-controller')>('@/hooks/recording-controller');
+  const recorder = (blob: Blob | null) => ({ stop: vi.fn().mockResolvedValue(blob) });
+  const streamed = (drained: boolean) => ({
+    drain: vi.fn().mockResolvedValue(drained),
+    digestHex: vi.fn().mockResolvedValue(''),
+    isAbandoned: false,
+    hasQueuedChunks: false,
+    lastAckedIdx: 3,
+  });
+  const camera = new Blob(['camera-backup']);
+  const wav = new Blob(['wav-backup']);
+
+  it('is not drained when its WAV Backup never had a channel, though the camera file streamed', async () => {
+    const { endGuestRecording: end } = await real();
+    const ended = await end({
+      recordingId: 'r',
+      sender: streamed(true),
+      backup: recorder(camera),
+      wavBackup: recorder(wav),
+    } as never);
+    expect(ended.drained).toBe(false);
+    expect(ended.wavBackup).toBe(wav);
+  });
+
+  it('is drained when its take streamed to the host', async () => {
+    const { endGuestRecording: end } = await real();
+    const ended = await end({
+      recordingId: 'r',
+      sender: streamed(true),
+      wavSender: streamed(true),
+      backup: recorder(camera),
+      wavBackup: recorder(wav),
+    } as never);
+    expect(ended.drained).toBe(true);
+  });
+
+  it('is drained on a Present-only device, which records no Backup', async () => {
+    const { endGuestRecording: end } = await real();
+    const ended = await end({ recordingId: 'r' } as never);
+    expect(ended.drained).toBe(true);
   });
 });

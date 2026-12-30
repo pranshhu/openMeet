@@ -104,7 +104,9 @@ describe('endHostRecording — waits per FILE, not just the camera', () => {
       recordingId: 'r',
       receiver: camRecv,
       channelRef: { current: { readyState: 'open' } as RTCDataChannel },
-      guestReceivers: new Map([['p:wav', { receiver: wavRecv, ref: { current: null } }]]),
+      guestReceivers: new Map([
+        ['p:wav', { receiver: wavRecv, ref: { current: { readyState: 'open' } as RTCDataChannel } }],
+      ]),
       guestWavWriter: guestWav as never,
       wavReceiver: wavRecv,
     };
@@ -612,6 +614,118 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
     await expect(endGuestRecording(handles)).rejects.toThrow('backup stop failed');
     expect(channel.send).toHaveBeenCalledTimes(1);
     expect(JSON.parse(channel.send.mock.calls[0]![0]).type).toBe('recording-finalized');
+  });
+
+  /** A guest who shares a screen that cannot be sent yet. `stopped` lists what has ended, in order. */
+  function sharingGuest() {
+    const stopped: string[] = [];
+    const sent: string[] = [];
+    let release!: () => void;
+    const screenSent = new Promise<boolean>((resolve) => (release = () => resolve(true)));
+    const recorder = (name: string) => ({
+      stopAndFlush: async () => {
+        await Promise.resolve();
+        stopped.push(name);
+      },
+    });
+    const backup = (name: string) => ({
+      stop: async (): Promise<Blob | null> => {
+        stopped.push(`${name} Backup`);
+        return null;
+      },
+    });
+    const channel = (name: string) => ({
+      readyState: 'open',
+      send: (json: string) => sent.push(`${name} ${JSON.parse(json).type}`),
+      close: () => sent.push(`${name} closed`),
+    });
+    const sender = (drain: () => Promise<boolean>) => ({
+      drain,
+      digestHex: async () => 'abc',
+      isAbandoned: false,
+      hasQueuedChunks: false,
+      lastAckedIdx: 1,
+    });
+    const screenBackup = backup('screen');
+    const handles = {
+      recordingId: 'r',
+      guestRecorder: recorder('camera'),
+      guestPcm: recorder('WAV'),
+      screenRecorder: recorder('screen'),
+      backup: backup('camera'),
+      wavBackup: backup('WAV'),
+      screenBackup,
+      channel: channel('camera'),
+      sender: sender(async () => true),
+      wavChannel: channel('WAV'),
+      wavSender: sender(async () => true),
+      screenChannel: channel('screen'),
+      screenSender: sender(() => screenSent),
+    };
+    return { h: handles as unknown as RecordingHandles, handles, screenBackup, stopped, sent, release };
+  }
+  const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('stops every recorder and Backup at once, while the shared screen is still being sent', async () => {
+    const { h, screenBackup, stopped, sent, release } = sharingGuest();
+    const ended = endGuestRecording(h);
+    await nextTask();
+
+    expect([...stopped].sort()).toEqual(['WAV', 'WAV Backup', 'camera', 'camera Backup', 'screen', 'screen Backup']);
+    // The screen's Backup is fed by the screen's recorder, so it closes after the last piece.
+    expect(stopped.indexOf('screen Backup')).toBeGreaterThan(stopped.indexOf('screen'));
+    // The host gives a silent file up after 45 s, so the whole files do not wait for the screen.
+    expect([...sent].sort()).toEqual(['WAV recording-finalized', 'camera recording-finalized']);
+
+    release();
+    await ended;
+    expect(sent.slice(2)).toEqual(['screen recording-finalized', 'screen closed']);
+    expect(h.screenBackups).toEqual([screenBackup]);
+  });
+
+  it('drains the WAV only once its recorder has handed over the final header', async () => {
+    const { h, handles, release } = sharingGuest();
+    let header!: () => void;
+    const drained: string[] = [];
+    handles.guestPcm.stopAndFlush = () => new Promise<void>((resolve) => (header = resolve));
+    handles.wavSender.drain = async () => {
+      drained.push('WAV');
+      return true;
+    };
+    release();
+    const ended = endGuestRecording(h);
+    await nextTask();
+    expect(drained).toEqual([]);
+    header();
+    await ended;
+    expect(drained).toEqual(['WAV']);
+  });
+
+  it('stops the others when the camera recorder never reports its stop', async () => {
+    const { h, handles, stopped } = sharingGuest();
+    handles.guestRecorder.stopAndFlush = () => {
+      stopped.push('camera');
+      return new Promise<void>(() => {});
+    };
+    void endGuestRecording(h);
+    await nextTask();
+    expect([...stopped].sort()).toEqual(['WAV', 'WAV Backup', 'camera', 'camera Backup', 'screen', 'screen Backup']);
+  });
+
+  it('tells the host every file is final before a failed stop of the screen’s Backup is reported', async () => {
+    const { h, screenBackup, sent, release } = sharingGuest();
+    screenBackup.stop = async () => {
+      throw new Error('screen Backup stop failed');
+    };
+    release();
+    await expect(endGuestRecording(h)).rejects.toThrow('screen Backup stop failed');
+    expect([...sent].sort()).toEqual([
+      'WAV recording-finalized',
+      'camera recording-finalized',
+      'screen closed',
+      'screen recording-finalized',
+    ]);
+    expect(sent.indexOf('screen closed')).toBeGreaterThan(sent.indexOf('screen recording-finalized'));
   });
 });
 

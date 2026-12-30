@@ -81,7 +81,7 @@ export function Lobby({
   // Names, not rows: a backup deleted after being chosen no longer counts.
   const [toSend, setToSend] = useState<string[]>([]);
   const [journals, setJournals] = useState<TakeJournal[]>([]);
-  const [isHost, setIsHost] = useState(false);
+  const [isHost, setIsHost] = useState(() => getHostToken(slug, { promote: false }) !== null);
   // A press that is being answered, or that already handed the stream over.
   // The check below is awaited, so a second press could otherwise join twice.
   const joiningRef = useRef(false);

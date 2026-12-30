@@ -45,7 +45,7 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
   const [checkLevel, setCheckLevel] = useState<CheckLevel>('ok');
 
   return (
-    <main className="min-h-screen bg-white text-[#202124]">
+    <main className="theme-light min-h-screen bg-white text-[#202124]">
       <SiteHeader />
 
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-10 px-4 pb-16 pt-6 sm:px-6 lg:grid lg:grid-cols-[minmax(0,42rem)_minmax(0,24rem)] lg:justify-center lg:gap-x-16 lg:gap-y-0 lg:pb-8 lg:pt-10">
@@ -80,7 +80,7 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
             stream={stream}
             bitrateId={shownBitrate}
             isHost={isHost}
-            onLive={capture.setLive}
+            onLive={capture.markLive}
           />
           {/* The record-alone link has no way in: the name field, Join and Present only
               are hidden with the form. */}

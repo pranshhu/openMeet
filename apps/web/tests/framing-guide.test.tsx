@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { FramingGuide } from '@/components/FramingGuide';
 import { Lobby } from '@/components/Lobby';
+import { axe } from './helpers/axe';
 
 describe('FramingGuide', () => {
   it('lays four lines over the preview while its button is pressed, and none before or after', () => {
@@ -32,6 +33,16 @@ describe('FramingGuide', () => {
     expect(classes).toContain('left-2/3');
     expect(classes).toContain('top-1/3');
     expect(classes).toContain('top-2/3');
+  });
+
+  it('draws only the lines when its owner says so, with no button of its own', async () => {
+    const { container, rerender } = render(<FramingGuide on />);
+    expect(screen.getByTestId('framing-guide').children).toHaveLength(4);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<FramingGuide on={false} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('is not offered on a phone', () => {
