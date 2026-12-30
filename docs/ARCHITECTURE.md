@@ -1949,6 +1949,8 @@ minute (`readingMinutes`).
   cancel only when every gap is counted. A surplus is remembered for up to one second
   (`MAX_SURPLUS_FRAMES`). Silence added where nothing was missing is therefore bounded by the
   largest lateness the timestamps reach, so the WAV does not outgrow the take on a page that stalls.
+  Once `stopAndFlush` was called nothing is padded: a frame that comes after a gap is dropped, and
+  after the final header every frame is.
 - **Stable stream for mid-take device switching (`lib/switchable-media.ts`)**:
   Removing or adding a track on a `MediaStream` that a running `MediaRecorder` is recording throws
   `InvalidModificationError` and kills the take. Furthermore, Chrome's AAC MP4 muxer and our `PcmRecorder`

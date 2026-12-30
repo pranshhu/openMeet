@@ -135,7 +135,7 @@ describe('PcmRecorder', () => {
   });
 
   describe('waiting for the last frame', () => {
-    function mkRecorderWithHeldSecondFrame() {
+    function mkRecorderWithHeldSecondFrame(first = frame([0.1, 0.2])) {
       const chunks: RecordedChunk[] = [];
       let deliver!: (f: PcmFrame) => void;
       const late = new Promise<PcmFrame>((r) => { deliver = r; });
@@ -145,7 +145,7 @@ describe('PcmRecorder', () => {
         onChunk: (c) => chunks.push(c),
         frameSource: () =>
           new ReadableStream<PcmFrame>({
-            pull: async (c) => c.enqueue(pulls++ === 0 ? frame([0.1, 0.2]) : await late),
+            pull: async (c) => c.enqueue(pulls++ === 0 ? first : await late),
           }),
       });
       return { rec, chunks, deliver };
@@ -185,6 +185,102 @@ describe('PcmRecorder', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    const FRAME_BYTES = 480 * 3;
+    const tenMs = (timestamp: number, samples = 480) => {
+      const close = vi.fn();
+      return { ...frame(new Array(samples).fill(0.5), 48000, 1, timestamp), close };
+    };
+    const declaredSize = (chunks: RecordedChunk[]) => new DataView(chunks.at(-1)!.payload).getUint32(76, true);
+
+    it('adds no silence for the time the page was frozen after the stop', async () => {
+      vi.useFakeTimers();
+      try {
+        const { rec, chunks, deliver } = mkRecorderWithHeldSecondFrame(tenMs(0));
+        rec.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const p = rec.stopAndFlush();
+        await vi.advanceTimersToNextTimerAsync();
+        const late = tenMs(50_010_000);
+        deliver(late);
+        await p;
+        expect(rec.totalBytes).toBe(WAV_HEADER_BYTES + FRAME_BYTES);
+        expect(rec.droppedMs).toBe(0);
+        expect(declaredSize(chunks)).toBe(FRAME_BYTES);
+        expect(late.close).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the frame that follows on without a gap while it stops', async () => {
+      vi.useFakeTimers();
+      try {
+        const { rec, deliver } = mkRecorderWithHeldSecondFrame(tenMs(0));
+        rec.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const p = rec.stopAndFlush();
+        deliver(tenMs(10_000));
+        await p;
+        expect(rec.totalBytes).toBe(WAV_HEADER_BYTES + 2 * FRAME_BYTES);
+        expect(rec.droppedMs).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // A plain ReadableStream ends a pending read on cancel(); this reader leaves it open.
+    async function stoppedWithAReadStillOpen(ready: PcmFrame[]) {
+      vi.useFakeTimers();
+      try {
+        const chunks: RecordedChunk[] = [];
+        let deliver!: (f: PcmFrame) => void;
+        const late = new Promise<PcmFrame>((r) => { deliver = r; });
+        const reader = {
+          read: async () => ({ done: false, value: ready.shift() ?? (await late) }),
+          cancel: async () => {},
+        };
+        const rec = new PcmRecorder({
+          stream: { getAudioTracks: () => [{} as MediaStreamTrack] } as unknown as MediaStream,
+          onChunk: (c) => chunks.push(c),
+          frameSource: () => ({ getReader: () => reader }) as unknown as ReadableStream<PcmFrame>,
+        });
+        rec.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const p = rec.stopAndFlush();
+        await vi.advanceTimersByTimeAsync(600);
+        await p;
+        return { rec, chunks, deliver };
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it.each([
+      // Longer than one batch: a shorter frame would wait in memory and never reach the file.
+      ['follows on without a gap', () => tenMs(10_000, 48000 * 3)],
+      ['comes after a gap', () => tenMs(50_010_000)],
+    ])('writes nothing past the final header when a late frame %s', async (_name, mkLate) => {
+      const { rec, chunks, deliver } = await stoppedWithAReadStillOpen([tenMs(0)]);
+      const count = chunks.length;
+      expect(declaredSize(chunks)).toBe(FRAME_BYTES);
+      const late = mkLate();
+      deliver(late);
+      await rec.whenDrained();
+      expect(chunks).toHaveLength(count);
+      expect(rec.totalBytes).toBe(WAV_HEADER_BYTES + FRAME_BYTES);
+      expect(declaredSize(chunks)).toBe(FRAME_BYTES);
+      expect(rec.droppedMs).toBe(0);
+      expect(late.close).toHaveBeenCalled();
+    });
+
+    it('starts no file for a first frame that arrives after the stop', async () => {
+      const { rec, chunks, deliver } = await stoppedWithAReadStillOpen([]);
+      deliver(tenMs(0));
+      await rec.whenDrained();
+      expect(chunks).toEqual([]);
+      expect(rec.format).toBeNull();
     });
   });
 
