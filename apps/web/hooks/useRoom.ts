@@ -2126,8 +2126,8 @@ export function useRoom(slug: string) {
       });
 
       signal.on('marker', (m) => {
-        // A take that is being saved is over: a mark that arrives now is not part of it.
-        if (recordingRef.current?.ending) return;
+        // A host let in as a guest is still saving its old take, and this room's marks are not part of it.
+        if (roleRef.current !== 'host') return;
         // The same setting that closes this peer's recording channels keeps its
         // markers out of the take.
         if (isNotRecordedPeer(remotePeersRef.current, m.fromPeerId)) return;
