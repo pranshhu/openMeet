@@ -1483,7 +1483,7 @@ describe('which host camera file reaches further, the one in the folder or the b
   });
 
   describe('when one recorder wrote sound first and the other picture first', () => {
-    // 499,200 units of sound at 48,000 a second are 10.4 s; 480,000 of picture at 30,000 are 16 s, after sound that stopped at 8 s.
+    // 499,200 units of sound at 48,000 a second are 10.4 s; 480,000 of picture at 30,000 are 16 s, after sound that stopped at 9 s.
     const soundFirst = joined(
       header([[1, 48000], [2, 30000]]),
       moof([{ track: 1, start: 384000, sampleLength: 57600 }, { track: 2, start: 240000, sampleLength: 36000 }]),
