@@ -2644,6 +2644,7 @@ describe('BackupRecorder.whenFlushed', () => {
       stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
       mrFactory: () => new FakeMR() as unknown as MediaRecorder,
       opfsRoot: async () => ({
+        getFileHandle: root.getFileHandle.bind(root),
         getDirectoryHandle: async (name: string, opts?: { create?: boolean }) => {
           const dir = await origGetDir(name, opts);
           const origValues = dir.values.bind(dir);
