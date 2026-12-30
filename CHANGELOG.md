@@ -728,6 +728,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Security
 
+- `GET /api/sponsors` no longer sends `weight` or `available`, the numbers from which each
+  sponsor's amount could be worked out. The order stays: highest total first.
 - The room now limits how much one person can send, which slows a flood of messages down but
   does not end it: a person who joins again starts from zero. Each person can send at most 20
   chat messages in ten seconds to each person in the call, and your page tells you which ones
