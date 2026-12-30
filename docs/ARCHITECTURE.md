@@ -2064,6 +2064,9 @@ minute (`readingMinutes`).
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
+  - Camera changes run one at a time and so do microphone changes; the two do not wait for each
+    other. A change asked for after `stop()` opens nothing; while a permission question is
+    unanswered, the next change of the same kind waits.
   - **iOS Safari fallback**: where `MediaStreamTrackGenerator` is missing, raw tracks are kept directly,
     switching uses `PeerConnection.replaceCameraTrack` / `replaceAudioTrack` on senders (finding camera sender
     by current track to avoid colliding with screen share senders), and mid-take switching is refused with
