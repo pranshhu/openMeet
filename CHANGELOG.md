@@ -414,6 +414,18 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Pressing Leave while the page is still connecting no longer joins the call afterwards.
+- A guest the host removes during a take no longer reads that everyone in the call can see
+  their screen, and no longer counts the others. Nobody in the call goes on receiving their
+  camera, microphone or shared screen. If saving their recording then fails, all three are
+  turned off.
+- A guest who leaves during a take has their camera, microphone and shared screen turned off
+  as soon as the last piece is recorded, not only when everything has been sent.
+- A guest set as not recorded, after the host dropped out during a take, no longer keeps the
+  recording mark or starts the next take.
+- When the host comes back after a crash and starts a new take, a guest who was still
+  recording sees the countdown and "Recording started." again, and an open shortcuts list
+  closes.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.

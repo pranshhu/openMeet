@@ -542,6 +542,7 @@ export function RoomView({ slug }: { slug: string }) {
       screenSharing={state.screenSharing}
       canRecord={record.canRecord}
       roomRecording={state.peerRecording}
+      roomRecordingSeq={state.peerRecordingSeq}
       notRecorded={state.notRecorded}
       capabilities={state.capabilities}
       finalizingGuests={state.finalizingGuests}

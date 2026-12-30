@@ -60,6 +60,7 @@ export function CallStage({
   screenSharing,
   canRecord,
   roomRecording,
+  roomRecordingSeq = 0,
   recordBlocked,
   messages,
   peerPresence,
@@ -179,6 +180,7 @@ export function CallStage({
    * MP4 still has to be told the room is being recorded.
    */
   roomRecording: boolean;
+  roomRecordingSeq?: number | undefined;
   /** The reason below is a real problem, not just "you aren't the host". */
   recordBlocked: boolean;
   messages: ChatMessage[];
@@ -580,6 +582,7 @@ export function CallStage({
       role={role}
       recording={takeActive}
       counting={countdownEndsAt !== null}
+      takeSeq={roomRecordingSeq}
       {...(!companion && { open: shortcutsOpen, onOpenChange: setShortcutsOpen, actions: { T: togglePrompter } })}
     />
   );
@@ -944,6 +947,7 @@ export function CallStage({
               recordBlocked={recordBlocked}
               recordUnavailableReason={recordUnavailableReason}
               roomRecording={roomRecording}
+              roomRecordingSeq={roomRecordingSeq}
               notRecorded={notRecorded}
               notRecordedNames={notRecordedNames}
               unrecordable={unrecordable}
@@ -998,6 +1002,7 @@ export function CallStage({
               otherScreens={otherScreens}
               localScreen={localScreenStream}
               localPresenting={screenSharing}
+              hasViewers={remotePeers.length > 0}
               screenLabel={screenLabel}
               spotlight={spotlight}
               onSwapSpotlight={() => setSpotlight((s) => (s === 'remote' ? 'local' : 'remote'))}
