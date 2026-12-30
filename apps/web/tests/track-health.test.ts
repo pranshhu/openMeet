@@ -426,7 +426,7 @@ describe('collectTrackHealth', () => {
     } as unknown as NonNullable<RecordingHandles['dir']>;
     const h: RecordingHandles = { recordingId: 'rec', take: 1, dir, channelRef: { current: null } };
 
-    const channel = Object.assign(new EventTarget(), { label: 'recording-screen-1', readyState: 'open' });
+    const channel = Object.assign(new EventTarget(), { label: 'recording-screen-1', readyState: 'open', close: vi.fn() });
     const bound = bindHostScreenChannel(channel as unknown as RTCDataChannel, h, undefined, 'peer-a');
     channel.dispatchEvent(new Event('close'));
     (channel as unknown as { readyState: string }).readyState = 'closed';

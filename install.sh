@@ -157,6 +157,15 @@ in_repo() {
   [ -f package.json ] && node -e 'process.exit(require("./package.json").name==="openmeet"?0:1)' 2>/dev/null
 }
 
+# Windows allows 259 characters in a path, and the local database's files under
+# `wrangler dev` add up to 148 to this folder's. Node measures it, because `pwd`
+# in Git Bash can print a short name for a long path.
+if [ "$MODE" = local ]; then
+  if in_repo; then _root=.; else _root=$DIR; fi
+  node -e 'process.exit(process.platform==="win32"&&require("path").resolve(process.argv[1]).length>110?1:0)' -- "$_root" \
+    || die "The path of the openMeet folder is too long for Windows: the local database would not open. Put openMeet in a shorter place, for example C:/openMeet, and run the installer again there."
+fi
+
 if in_repo; then
   step "Already inside an openMeet checkout — using it"
 elif [ -d "$DIR/.git" ]; then

@@ -236,6 +236,117 @@ describe('ChatPanel: a line that was not handed to someone', () => {
   });
 });
 
+describe('ChatPanel: in the sheet of a phone', () => {
+  const HINT = 'Chat is saved with the recording while a take runs.';
+  const people = [
+    { peerId: 'p-host', name: 'Maya', role: 'host' },
+    { peerId: 'p-bob', name: 'Bob', role: 'guest' },
+  ];
+  const props = { messages: [], recipients: people, onTo: vi.fn(), onSend: vi.fn(), onClose: vi.fn() };
+
+  it('leaves the title, the close button and Escape to the sheet', async () => {
+    const onClose = vi.fn();
+    const { container } = render(<ChatPanel {...props} onClose={onClose} variant="sheet" />);
+    expect(screen.queryByRole('heading', { name: 'In-call messages' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close chat' })).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('names the list, and sends what is typed to everyone or to the person chosen', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatPanel {...props} onSend={onSend} variant="sheet" />);
+    expect(screen.getByRole('log', { name: 'Chat messages' })).toBeInTheDocument();
+    const say = (text: string) => {
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    };
+    say('hello');
+    rerender(<ChatPanel {...props} onSend={onSend} to="p-host" variant="sheet" />);
+    say('psst');
+    expect(onSend.mock.calls).toEqual([['hello'], ['psst', 'p-host']]);
+  });
+
+  it('says that chat is saved only to a recorded person who writes to everyone', async () => {
+    const { container, rerender } = render(<ChatPanel {...props} variant="sheet" />);
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<ChatPanel {...props} to="p-host" variant="sheet" />);
+    expect(screen.queryByText(HINT)).toBeNull();
+    // Chosen and gone: nothing is sent, so nothing is saved.
+    rerender(<ChatPanel {...props} to="p-left" variant="sheet" />);
+    expect(screen.queryByText(HINT)).toBeNull();
+    rerender(<ChatPanel {...props} notRecorded variant="sheet" />);
+    expect(screen.queryByText(HINT)).toBeNull();
+    rerender(<ChatPanel {...props} />);
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('asks for a message to everyone only while it goes to everyone', () => {
+    const { rerender } = render(<ChatPanel {...props} variant="sheet" />);
+    const field = screen.getByLabelText('Message');
+    expect(field).toHaveAttribute('placeholder', 'Message everyone');
+    rerender(<ChatPanel {...props} to="p-host" variant="sheet" />);
+    expect(field).toHaveAttribute('placeholder', 'Send a message');
+    rerender(<ChatPanel {...props} />);
+    expect(screen.getByLabelText('Message')).toHaveAttribute('placeholder', 'Send a message');
+  });
+
+  it.each([
+    ['who gets a private line', 'p-bob', /^Only Guest 1 \(Bob\) gets it\. It is left out of the recorded chat\.$/],
+    ['why nothing can be sent', 'p-left', /^That person left the call or reconnected\. Choose who to send to\.$/],
+  ])('keeps To, the line that says %s and the message box together at the end of the sheet', async (_what, to, says) => {
+    const { container } = render(<ChatPanel {...props} to={to} variant="sheet" />);
+    expect(document.getElementById('chat-to-note')).toHaveTextContent(says);
+    const block = screen.getByTestId('chat-form');
+    expect(block).toHaveClass('sticky', 'bottom-0');
+    const parts = block.querySelectorAll('#chat-to, #chat-to-note, [aria-label="Message"]');
+    expect(Array.from(parts, (el) => el.id || el.getAttribute('aria-label'))).toEqual(['chat-to', 'chat-to-note', 'Message']);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('keeps the newest message in view when the keyboard makes the list shorter, unless the reader went back', () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    try {
+      render(<ChatPanel {...props} messages={[{ from: 'guest', text: 'one', ts: 1 }]} variant="sheet" />);
+      const list = screen.getByTestId('chat-list');
+      Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
+      Object.defineProperty(list, 'clientHeight', { configurable: true, value: 50 });
+      resized();
+      expect(list.scrollTop).toBe(1000);
+      list.scrollTop = 100;
+      fireEvent.scroll(list);
+      resized();
+      expect(list.scrollTop).toBe(100);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leaves the focus with the sheet, also in a narrow window with a mouse', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      render(<ChatPanel {...props} variant="sheet" />);
+      expect(screen.getByLabelText('Message')).not.toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('numberPeers', () => {
   it('numbers people in the order they are listed, not the order one writes first', () => {
     const numbers = new Map<string, number>();

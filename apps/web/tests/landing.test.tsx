@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import Landing from '@/app/page';
+import { axe } from './helpers/axe';
+
+const HEADLINE = 'Studio-quality remote recording that never uploads your footage';
 
 class MockResizeObserver {
   observe() {}
@@ -35,7 +38,7 @@ describe('Landing page', () => {
     render(<Landing />);
 
     // Should render hero content
-    expect(await screen.findByRole('heading', { name: /Studio-quality remote recording/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New Room/i })).toBeInTheDocument();
 
     // No sponsor wall
@@ -48,7 +51,7 @@ describe('Landing page', () => {
 
     render(<Landing />);
 
-    expect(await screen.findByRole('heading', { name: /Studio-quality remote recording/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New Room/i })).toBeInTheDocument();
     expect(screen.queryByLabelText('Sponsors')).toBeNull();
   });
@@ -90,6 +93,7 @@ describe('Landing page', () => {
 
     const sponsorLinks = screen.getAllByRole('link', { name: /Sponsor openMeet/i });
     expect(sponsorLinks.some((l) => l.getAttribute('href') === 'https://buy.polar.sh/openmeet')).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('?sponsored=1 → thank-you line', async () => {
@@ -116,6 +120,91 @@ describe('Landing page', () => {
   });
 });
 
+describe('Landing page without sponsors', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [], available: 1 }), { status: 200 }))
+    );
+    delete (window as any).location;
+    (window as any).location = { href: '/', search: '' };
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function showPage() {
+    const { container } = render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    return container;
+  }
+
+  it('says what openMeet does: the headline, the lede and three chips, the third from 640 px up', async () => {
+    const container = await showPage();
+    expect(
+      screen.getByText(
+        'Each person is recorded in their own browser at full quality and saved straight to your computer. Free, no account.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText('Up to 4 people recorded')).not.toHaveClass('hidden');
+    expect(screen.getByText('Video + studio audio for each person')).not.toHaveClass('hidden');
+    expect(screen.getByText('Host from Chrome, Edge or Arc on a computer')).toHaveClass('hidden', 'sm:inline-flex');
+    expect(container).not.toHaveTextContent('Share the link');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows a picture of a recording in progress that nobody can reach', async () => {
+    const frame = (await showPage()).querySelector<HTMLElement>('.theme-dark')!;
+    expect(frame).toHaveAttribute('aria-hidden', 'true');
+    expect(frame).toHaveAttribute('inert');
+    expect(
+      frame.querySelectorAll('a, button, input, select, textarea, summary, video, audio, img, iframe, [tabindex]')
+    ).toHaveLength(0);
+    for (const name of ['End & save', 'Leave']) {
+      expect(within(frame).getAllByText(name).length).toBeGreaterThan(0);
+      expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(screen.queryByRole('link', { name })).toBeNull();
+    }
+  });
+
+  it('draws two people with their lane chips from 640 px up, and the host alone below it', async () => {
+    const frame = (await showPage()).querySelector('.theme-dark')!;
+    const [desktop, phone, ...rest] = [...frame.children] as HTMLElement[];
+    expect(rest).toEqual([]);
+    expect(desktop).toHaveClass('hidden', 'sm:block');
+    expect(phone).toHaveClass('sm:hidden');
+    for (const text of ['my-show', 'All tracks receiving', 'Sam Rivera', 'Maya Chen (you)', 'Share', 'People', 'Marker']) {
+      expect(within(desktop!).getByText(text)).toBeInTheDocument();
+      expect(within(phone!).queryByText(text)).toBeNull();
+    }
+    expect(within(desktop!).getAllByText('1.2 GB')).toHaveLength(2);
+    expect(within(phone!).queryByText('1.2 GB')).toBeNull();
+    expect(within(phone!).getByText('Maya Chen')).toBeInTheDocument();
+    for (const picture of [desktop!, phone!]) {
+      expect(within(picture).getByText('00:12:31')).toBeInTheDocument();
+      expect(within(picture).getByText('Take 2')).toBeInTheDocument();
+      expect(within(picture).getByText('Host')).toBeInTheDocument();
+    }
+  });
+
+  it('New Room says Creating… while the request runs, then why it failed', async () => {
+    let fail = (_: Error) => {};
+    await showPage();
+    vi.mocked(fetch).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    const busy = screen.getByRole('button', { name: 'Creating…' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    const calls = vi.mocked(fetch).mock.calls.length;
+    fireEvent.click(busy);
+    expect(fetch).toHaveBeenCalledTimes(calls);
+
+    fail(new Error('Failed to fetch'));
+    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Room' })).toBeInTheDocument();
+    expect(window.location.href).toBe('/');
+  });
+});
 
 describe.each([
   ['plain layout', null],
@@ -135,7 +224,7 @@ describe.each([
     );
     render(<Landing />);
     if (checkoutUrl) await screen.findByLabelText('Sponsors');
-    else await screen.findByRole('heading', { name: /Studio-quality remote recording/i });
+    else await screen.findByRole('heading', { level: 1, name: HEADLINE });
   }
 
   async function openForm(roomReply?: () => Response | Promise<Response>) {
@@ -259,7 +348,7 @@ describe.each([
   async function showPage() {
     render(<Landing />);
     if (checkoutUrl) await screen.findByLabelText('Sponsors');
-    else await screen.findByRole('heading', { name: /Studio-quality remote recording/i });
+    else await screen.findByRole('heading', { level: 1, name: HEADLINE });
   }
 
   it('says what is reported, with a link, when the build has a Sentry DSN', async () => {
