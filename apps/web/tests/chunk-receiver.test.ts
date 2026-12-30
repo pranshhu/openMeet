@@ -2058,6 +2058,116 @@ describe('ChunkReceiver — host-driven stop hard cap', () => {
     await waiting;
     expect(r.isTimedOut).toBe(false);
   });
+
+  const finalized = JSON.stringify({ type: 'recording-finalized', recordingId: 'r1', sha256: 'abc' });
+
+  it('takes the finish signal that waited while "Leave site?" held the page for 50 s', async () => {
+    const r = receiver();
+    const waiting = r.whenFinalized(45_000, 120_000);
+    // However long the page was frozen, one timer is due when it wakes.
+    vi.setSystemTime(Date.now() + 50_000);
+    await vi.advanceTimersToNextTimerAsync();
+    await deliver(r, 0);
+    await r.handleMessage(finalized);
+    await waiting;
+    expect(r.isTimedOut).toBe(false);
+  });
+
+  it('leaves no timer running once the finish signal arrived', async () => {
+    const r = receiver();
+    const waiting = r.whenFinalized(45_000, 120_000);
+    await deliver(r, 0);
+    await r.handleMessage(finalized);
+    await waiting;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each<[string, [number, number?]]>([
+    ['0', [0]],
+    ['a hard cap of 0', [50, 0]],
+    ['a hard cap below 0', [50, -100]],
+  ])('gives up at once with a limit of %s', async (_name, limits) => {
+    const r = receiver();
+    let settled = false;
+    void r.whenFinalized(...limits).then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(r.isTimedOut).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each<[string, (r: ChunkReceiver) => void | Promise<void>]>([
+    ['finalized', (r) => r.handleMessage(finalized)],
+    ['was abandoned', (r) => r.handleMessage(JSON.stringify({ type: 'stream-abandoned', recordingId: 'r1', lastIdx: 0 }))],
+    ['was released early', (r) => r.resolveEarly()],
+  ])('neither waits nor times out for a file that already %s', async (_name, end) => {
+    const r = receiver();
+    await end(r);
+    await r.whenFinalized(0);
+    await r.whenFinalized(50, 0);
+    expect(r.isTimedOut).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('ChunkReceiver — a final WAV header whose write has not finished', () => {
+  function heldWrites() {
+    const held: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
+    const onError = vi.fn();
+    const r = new ChunkReceiver({
+      recordingId: 'r1',
+      writer: {
+        write: () => new Promise<void>((resolve, reject) => held.push({ resolve, reject })),
+        fileName: 'guest.wav',
+      } as never,
+      sendControl: () => {},
+      onError,
+    });
+    const start = (idx: number, offset: number) => {
+      void r.handleMessage(encodeChunkHeader({ idx, offset, size: 4, ts: 1 }));
+      return r.handleMessage(new Uint8Array(4).buffer);
+    };
+    return { r, held, onError, start };
+  }
+
+  async function finalHeaderPending() {
+    const all = heldWrites();
+    for (const idx of [0, 1]) {
+      const taken = all.start(idx, idx * 4);
+      all.held[idx]!.resolve();
+      await taken;
+    }
+    expect(all.r.receivedFinalHeader).toBe(false);
+    return { ...all, last: all.start(2, 0) };
+  }
+
+  it('counts as received while it is being written and after', async () => {
+    const { r, held, last } = await finalHeaderPending();
+    expect(r.receivedFinalHeader).toBe(true);
+    held[2]!.resolve();
+    await last;
+    expect(r.receivedFinalHeader).toBe(true);
+  });
+
+  it('does not count once its write was refused', async () => {
+    const { r, held, last, onError } = await finalHeaderPending();
+    expect(r.receivedFinalHeader).toBe(true);
+    held[2]!.reject(new Error('refused'));
+    await last;
+    expect(r.receivedFinalHeader).toBe(false);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('is told from the placeholder header when both are being written', async () => {
+    const { r, held, start } = heldWrites();
+    const first = start(0, 0);
+    expect(r.receivedFinalHeader).toBe(false);
+    const second = start(1, 0);
+    expect(r.receivedFinalHeader).toBe(true);
+    for (const w of held) w.resolve();
+    await Promise.all([first, second]);
+    expect(r.receivedFinalHeader).toBe(true);
+  });
 });
 
 describe('ChunkReceiver — journal-backed acks', () => {
