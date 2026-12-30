@@ -93,7 +93,10 @@ describe('Landing page', () => {
     expect(strip.previousElementSibling).toBe(screen.getByRole('main'));
     expect(strip.nextElementSibling).toBe(footer);
     expect(within(strip).getByText('Sponsors')).toBeInTheDocument();
-    const items = within(within(strip).getByRole('list')).getAllByRole('listitem');
+    const list = within(strip).getByRole('list');
+    expect(list).toHaveClass('min-w-50');
+    expect(list.parentElement).toHaveClass('flex-wrap');
+    const items = within(list).getAllByRole('listitem');
     expect(items.map((li) => li.querySelector('img')?.alt ?? li.textContent)).toEqual(FIVE.map((s) => s.name));
     for (const li of items) expect(li.firstElementChild).toHaveClass('h-16', 'w-50');
 
@@ -108,7 +111,7 @@ describe('Landing page', () => {
     const { container, strip } = await showStrip(FIVE, '?sponsored=1');
     expect(strip).not.toHaveClass('hidden');
     const row = within(strip).getByRole('list').parentElement!;
-    expect(row).toHaveClass('hidden', 'sm:flex');
+    expect(row).toHaveClass('hidden', 'sm:flex', 'sm:flex-wrap');
     expect(row).toContainElement(within(strip).getByText('Sponsors'));
     expect(row).toContainElement(within(strip).getByRole('link', { name: 'Sponsor openMeet' }));
     const line = screen.getByText(THANKS).closest('p')!;

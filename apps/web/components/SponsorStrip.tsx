@@ -76,9 +76,9 @@ export function SponsorStrip({
       {sponsors.length > 0 ? (
         <>
           {thanks && <ThankYou />}
-          <div className={thanks ? 'hidden sm:mt-4 sm:flex sm:items-start sm:gap-6' : 'flex items-start gap-6'}>
+          <div className={thanks ? 'hidden sm:mt-4 sm:flex sm:flex-wrap sm:items-start sm:gap-6' : 'flex flex-wrap items-start gap-6'}>
             <span className="flex h-16 shrink-0 items-center text-sm/5 font-semibold text-fg-2">Sponsors</span>
-            <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-6">
+            <ul className="flex min-w-50 flex-1 flex-wrap items-center gap-6">
               {sponsors.map((sponsor, i) => (
                 <li key={`${sponsor.name}-${i}`}>
                   <SponsorTile sponsor={sponsor} />
