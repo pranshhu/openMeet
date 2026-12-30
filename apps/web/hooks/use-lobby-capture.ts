@@ -84,6 +84,9 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   const [error, setError] = useState<string | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  // What the buttons say now, for a capture that lands after one was pressed.
+  const micOnRef = useRef(true);
+  const camOnRef = useRef(true);
   const [devices, setDevices] = useState<DeviceList>(EMPTY_DEVICES);
   const [micId, setMicId] = useState('');
   const [camId, setCamId] = useState('');
@@ -96,7 +99,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   const [bitrateId, setBitrateId] = useState(DEFAULT_BITRATE_ID);
   const [frameRate, setFrameRate] = useState(RECORDING_FRAME_RATE);
   const [stereo, setStereo] = useState(false);
-  // The answer to "headphones or speakers", '' until one is given. 'speakers-ec'
+  // The speakers box: '' while it is unticked. 'speakers-ec'
   // is also how the microphone is opened, so it is set only once that worked.
   const [listening, setListening] = useState<Listening | ''>('');
   // What the camera ACTUALLY produced. Constraints are `ideal`, so this can
@@ -109,7 +112,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   const handedOffRef = useRef(false);
   // A capture that has been asked for and not yet answered. A second one asked
   // for beside it is never stopped by anyone, and whichever lands last decides
-  // the device and the headphones answer, so a change made meanwhile is not taken.
+  // the device and the speakers box, so a change made meanwhile is not taken.
   const reopeningRef = useRef(false);
   // The same fact for the page to draw from: Join is off while a capture change is under way.
   const [reopening, setReopening] = useState(false);
@@ -176,9 +179,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       setBitrateId(localStorage.getItem(BITRATE_KEY) ?? DEFAULT_BITRATE_ID);
       // Strictly '1': anything else, including a stored '0', is mono.
       setStereo(localStorage.getItem(STEREO_KEY) === '1');
-      const heard = localStorage.getItem(LISTENING_KEY);
-      // Anything but one of the three answers is "not said".
-      if (isListening(heard)) savedListening = heard;
+      // Only this answer: an old 'headphones' or 'speakers' must not process anybody's microphone.
+      if (localStorage.getItem(LISTENING_KEY) === 'speakers-ec') savedListening = 'speakers-ec';
       if (localStorage.getItem(micOnlyKey(slug)) === '1') micAlone = true;
       // Strictly '1', and not on a phone, which has no picker to change it.
       savedPortrait = localStorage.getItem(PORTRAIT_KEY) === '1' && !isPhone();
@@ -222,7 +224,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       micStoppedRef.current = true;
       old?.getAudioTracks().forEach((t) => t.stop());
       // A preview whose microphone is stopped must not be joined. Taking it
-      // down turns Join and the question off until the new one is open.
+      // down turns Join and the speakers box off until the new one is open.
       setStream(null);
     }
     try {
@@ -237,8 +239,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         return;
       }
       old?.getTracks().forEach((t) => t.stop());
-      mm.setAudioEnabled(micOn);
-      mm.setVideoEnabled(camOn);
+      mm.setAudioEnabled(micOnRef.current);
+      mm.setVideoEnabled(camOnRef.current);
       setStream(s);
       // A switch that works makes any earlier failed one moot.
       setError(null);
@@ -264,6 +266,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         // again opens both with their tracks on, so the two buttons are set
         // to say so.
         old?.getTracks().forEach((t) => t.stop());
+        micOnRef.current = true;
+        camOnRef.current = true;
         setMicOn(true);
         setCamOn(true);
         setPreviewError(previewProblem(e));
@@ -334,27 +338,18 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
 
   function changeListening(value: string) {
     const next: Listening | '' = isListening(value) ? value : '';
-    // Echo cancellation is a capture setting, so only that change opens the
-    // microphone again; the other answers change nothing that is captured.
-    if ((next === 'speakers-ec') !== (listening === 'speakers-ec')) {
-      void reacquire(micId, camId, qualityId, frameRate, next);
-      return;
-    }
-    setListening(next);
-    try {
-      localStorage.setItem(LISTENING_KEY, next);
-    } catch {
-      /* private mode — the choice just doesn't persist */
-    }
+    void reacquire(micId, camId, qualityId, frameRate, next);
   }
 
   function toggleMic() {
     const next = !micOn;
+    micOnRef.current = next;
     setMicOn(next);
     mmRef.current?.setAudioEnabled(next);
   }
   function toggleCam() {
     const next = !camOn;
+    camOnRef.current = next;
     setCamOn(next);
     mmRef.current?.setVideoEnabled(next);
   }
@@ -458,7 +453,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
     changeStereo,
     changeListening,
     setError,
-    setLive: markLive,
+    markLive,
   };
   return { capture, latches: { mmRef, handedOffRef, reopeningRef, micStoppedRef } };
 }

@@ -15,12 +15,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent. When either is on, the lobby and the home page footer say so, with a
-  link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
+  downloaded only on a site that uses them. When either is on, the lobby and the home page
+  footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
-  recording stays in their browser until they send it to the host from the lobby.
+  recording is only in their browser until they send it to the host from the lobby.
 - Present a PDF as slides: pick one PDF in the Present menu and turn its pages like a deck
   of pictures. It is read in your own browser and never sent.
 - A PDF or a set of files that cannot be presented as slides says why: too big, a password,
@@ -184,11 +185,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - A presented video is sent to the call as video, at its own frame rate, instead
   of at the few frames a second a shared screen gets. A presented photo and a
   shared screen are unchanged.
-- The lobby asks whether you are on headphones or speakers. On speakers you can
-  turn echo cancellation on for your own microphone; your recording is then
-  processed audio, not raw. The answer is remembered in that browser.
-- The host sees on each person's name tag whether they said headphones or
-  speakers in the lobby, and whether their echo cancellation is on.
+- The lobby has a box, **I’m on speakers (reduce echo)**. Ticking it turns echo
+  cancellation on for your own microphone; your recording is then processed
+  audio, not raw. The answer is remembered in that browser.
+- The host sees on a person's name tag that they ticked the speakers box in the
+  lobby, and whether their echo cancellation is on.
 - The session summary and `sync.json` say which files were recorded with echo
   cancellation on, and a microphone switched during the call keeps that choice.
 - **Test your mic** in the lobby's readiness panel: five seconds of your own
@@ -402,9 +403,53 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   only from the next take. The WAV master still holds the microphone alone.
   What a pad plays while your microphone is off is not recorded in that one
   take, and the board says so while it is off.
+- The host's lobby is a dark page headed "Get ready to record". A line on the preview says
+  whether your microphone is heard, **Copy invite message** and **Copy link only** stand under
+  **Join now**, and **Join now** no longer waits for a name: pressed without one, it asks for it.
 
 ### Fixed
 
+- A guest reads before joining that a screen they share is recorded too: in the lobby, in the
+  invite message and in the calendar entry. The texts named only the camera, the microphone
+  and the chat.
+- Ticking **I’m on speakers (reduce echo)** in the lobby with the keyboard keeps the focus on
+  the box. It went to the top of the page while the microphone was opened again.
+- When the browser refuses a copy in the host's lobby, a narrow page no longer scrolls
+  sideways: the button reads "Couldn’t copy" and what to do instead is on a line under it.
+- A **Test your mic** clip in the host's lobby does not play again after the microphone
+  changes.
+- Leaving a call ends your screen share and turns off your camera and microphone, also on a
+  phone that presents its rear camera. The same happens when the call page fails and when the
+  host removes you. If you are being recorded when the host removes you, they stay on until
+  you press **Stop and save my recording** or leave.
+- When a take ends, a guest's camera and microphone stop being recorded at once, also while
+  their shared screen is still being sent to the host. On a slow connection they were
+  recorded until the screen had been sent, which could take minutes.
+- A guest could be recorded without being told after the host's page crashed in a take. A
+  guest the host had left out of that take, and a producer, kept the REC mark after the
+  crash. When the host came back, included the guest and pressed Record, that guest was
+  recorded with no countdown and no message. The mark now goes when the host drops out, and the next take
+  is counted down and says "Recording started." A guest who was being recorded goes on, so
+  the host can still resume.
+- A take ended while a guest was still connecting to it stays ended for that guest. Their
+  page could start recording after End & save, showed the REC mark with nothing to stop it,
+  and sat out the next take. The host's save also no longer waits 45 seconds for a guest
+  whose recording never began.
+- After the host's page crashed and the take was resumed, a guest who never came back is
+  marked `endedEarly` in `sync_<id>.json`. Their files stop at the crash, and only the file
+  list said so. A guest who had finished before the crash is marked too, because the crash
+  copy does not keep that they had.
+- Reading "Leave site?" while a take was being saved could make the page say "Recording
+  failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
+  then missing from `sync_<id>.json`, and the tab kept asking before it closed. The page
+  now says that the take is saved, the copy is listed, and the tab closes without asking.
+  When the question stays open for 50 seconds, a guest's WAV can still stop some seconds
+  early in a player, although the page calls it complete.
+- On a phone, turning your camera off while you presented the rear camera put you back on
+  camera when you stopped presenting, while your own screen said that the camera was off.
+  It stays off now, and a camera turned on while presenting comes on when you stop. Your
+  Camera button also stays right when the other person reloads the page meanwhile: it said
+  that the camera was off, and after you stopped presenting they saw you.
 - A guest whose tab closed during a take is marked `endedEarly` in `sync_<id>.json`, as a
   guest whose recording gave up or timed out already was.
 - A producer or view link opened in the browser that made the room joins as a producer
@@ -421,7 +466,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   a guest whose backup is in memory only is told to download it, not to rejoin.
 - The lobby lets go of a camera or microphone that arrives after Join, Present
   only or leaving the page, and of one opened twice in development. After
-  Microphone only, answering "Headphones or speakers?" does not bring back the
+  Microphone only, ticking **I’m on speakers (reduce echo)** does not bring back the
   camera error from the first try, and Try again asks for the microphone alone.
   Join is off while any capture change is being opened, and a press of Join
   that came before the change waits: press it again once the preview is back.
@@ -603,9 +648,28 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - After the room's server restarted during a call of three or more, "Connection lost —
   retrying…" could stay on screen over a call that had come back. A connection closed
   before it connected no longer raises it.
+- When several people joined or came back in the same moment, as after a server restart,
+  two of them could start their connection twice and drop the first, which made the call
+  slow to come back. Each pair now starts it once.
+- A person who left in the moment of joining could stay on the others' screens as an empty
+  tile.
+- A person could stay on "Connecting…" while they took up a seat in the room. This happened
+  when the server's database could not save their join. They now join like everyone else.
+- A chapter marker reads the same in every file of a take: the sync file and the summary on
+  screen clean its label as the chapters file does, and the name on it too. A guest's label
+  with a line break, or a character that turns the reading direction, went into the sync
+  file as it came.
+- On Windows, a local install (`install.sh --local`) says at the start that the folder's
+  path is too long. It used to download everything and then fail at the database with
+  "internal error".
 
 ### Security
 
+- The server no longer stores people's display names, and its database no longer stores
+  browser descriptions (the user agent text). Both pass through it during a call; its own logs
+  can hold a browser description for up to 7 days. Rows written by an older version keep
+  both until the operator deletes them; `docs/privacy/data-map.md` gives the statement, and
+  now lists everything the server keeps, such as the room name, including one you chose.
 - A recording channel is accepted only when its label key is letters, digits and
   hyphens (at most 64), and one person's screen shares can use at most 12 of a
   take's 48 crash-copy entries, so one participant cannot use up the others'.

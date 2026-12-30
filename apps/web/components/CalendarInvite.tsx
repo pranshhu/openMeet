@@ -57,13 +57,14 @@ export function CalendarInvite({ slug }: { slug: string }) {
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className={`inline-flex min-h-11 items-center gap-1 rounded-full px-4 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focus}`}
+        className="inline-flex min-h-11 items-center gap-1 rounded-full px-4 text-sm font-medium text-link transition-colors hover:bg-hover"
       >
         Add to calendar
         <Icon name={open ? 'arrow_drop_up' : 'arrow_drop_down'} size={20} />
       </button>
       {open && (
-        <div className="flex w-full flex-col gap-3 rounded-3xl border border-[#e1e5ea] bg-[#f8fafd] px-5 py-4 text-left">
+        // The card stays light on the dark page: without this the date picker draws a white icon on white.
+        <div className="flex w-full flex-col gap-3 rounded-3xl border border-[#e1e5ea] bg-[#f8fafd] px-5 py-4 text-left scheme-light">
           <label className="flex flex-col gap-1.5 text-sm font-medium text-[#202124]">
             Session start
             <input

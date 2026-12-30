@@ -2,9 +2,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CalendarInvite } from '@/components/CalendarInvite';
 import { Lobby } from '@/components/Lobby';
-import { buildIcs, googleCalendarUrl, inviteText } from '@/lib/calendar-invite';
+import { buildIcs, googleCalendarUrl, inviteMessage, inviteText } from '@/lib/calendar-invite';
 import { ROOM_TTL_MS } from '@openmeet/protocol';
 import { getRoom } from '@/lib/api';
+import { axe } from './helpers/axe';
 
 // Only the room lookup is replaced: the lobby's own checks keep the rest of the module.
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -39,10 +40,20 @@ describe('calendar entry', () => {
       ])
     );
     expect(lines.at(-1)).toBe(
-      "The host can record this session. If they do, your camera, microphone and chat are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts."
+      "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts."
     );
     // One octet to a character is what lets the file's lines be cut by length.
     expect(inviteText(LINK)).toMatch(/^[\n\x20-\x7e]*$/);
+  });
+
+  it('keeps its own first line, and gives the message to paste now another over the same text', () => {
+    const [lead, ...rest] = inviteText(LINK).split('\n');
+    expect(lead).toBe('Join here at the start time:');
+    const [now, ...message] = inviteMessage(LINK).split('\n');
+    expect(now).toBe('Join here:');
+    expect(message[0]).toBe(LINK);
+    expect(message.at(-1)).toMatch(/^The host can record this session\. .* you are told on screen when recording starts\.$/);
+    expect(message).toEqual(rest);
   });
 
   it('writes one hour-long event in UTC, at the room link, with that text', () => {
@@ -84,7 +95,7 @@ describe('calendar entry', () => {
     const description = lines.find((l) => l.startsWith('DESCRIPTION:'))!;
     expect(description).toContain('start time:\\nhttps://meet.example.org/r/a\\,b\\;c\\\\d/\\n');
     // The fixed text has commas of its own.
-    expect(description).toContain('your camera\\, microphone and chat');
+    expect(description).toContain('your camera\\, microphone\\, chat and any screen you share');
   });
 
   it('fills in the Google Calendar form with the same hour, link and text', () => {
@@ -290,9 +301,11 @@ describe('Lobby: calendar entry', () => {
 
   it('offers it to the browser that holds the host token, at the end of the join panel', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const button = await screen.findByRole('button', { name: 'Add to calendar' });
-    const panel = screen.getByRole('heading', { name: 'Ready to join?' }).parentElement!;
+    expect(screen.getByRole('button', { name: 'Copy invite message' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    const panel = screen.getByRole('heading', { name: 'Get ready to record' }).parentElement!;
     // Last in the join panel: the backups and an unsaved recording stay above it.
     expect(panel.lastElementChild).toBe(button.parentElement);
 

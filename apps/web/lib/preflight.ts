@@ -108,10 +108,13 @@ export function folderCheck(preset: QualityPreset, peers = MAX_RECORDED_PEERS): 
   };
 }
 
+/** A mic whose loudest sample stays under this is giving no sound. */
+export const MIC_SILENT_PEAK = 0.005;
+
 /** Is the mic actually producing signal, or muted at the OS level? */
 export function micCheck(peakLevel: number, elapsedMs: number): Check {
   if (elapsedMs < 1500) return { id: 'mic', level: 'warn', message: 'Listening…' };
-  if (peakLevel < 0.005) {
+  if (peakLevel < MIC_SILENT_PEAK) {
     return { id: 'mic', level: 'fail', message: 'No sound detected. Check the mic is not muted in your OS or hardware.' };
   }
   if (peakLevel > MIC_CLIP_PEAK) {

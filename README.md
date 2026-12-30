@@ -38,9 +38,12 @@ curl -fsSL https://raw.githubusercontent.com/pranshhu/openMeet/main/install.sh |
 
 Try it at **<https://openmeet.pages.dev>** before you self-host. It is deployed from
 `main`. Recordings go straight to the host's own disk, as on any instance; nothing is
-uploaded, and the server keeps only room metadata. That includes display names and user
-agents, which are kept in the demo's database (see [SECURITY.md](SECURITY.md#trust-model)
-for retention).
+uploaded, and the server's database keeps only room metadata, such as the room name, including one
+you chose, and the times of each call, join and take, with no end date. The server's own logs
+can hold internet addresses and browser descriptions (the user agent text) for up to 7 days.
+Versions before 0.2.0 also store display names and browser descriptions in the database. The
+demo may still run one, and names it has stored stay until they are deleted (see the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server)).
 
 It's one shared public instance on Cloudflare's free-tier limits, so it can hit them.
 For real work, [run your own](#get-your-own-instance). The sponsor wall on its landing
@@ -58,8 +61,10 @@ openMeet has no such cost, because it has no storage. Bytes go from `MediaRecord
 over a WebRTC DataChannel, to the host's disk via the File System Access API. The
 server sees signalling messages and a few rows of metadata — never a frame of video.
 
-That also means the privacy story is structural rather than promised: there's no
-retention policy to trust, because there's nothing retained.
+That also means the privacy of your footage is structural rather than promised: no recording
+is kept on a server, so there is no retention policy for recordings to trust. The few rows of
+metadata are kept, with no end date, and the
+[data map](docs/privacy/data-map.md#kept-by-this-sites-server) lists them.
 
 ---
 
@@ -77,7 +82,8 @@ retention policy to trust, because there's nothing retained.
   30 fps, and 50 or 60 where the camera offers them, and on a computer a portrait
   (9:16) shape for vertical video
 - Raw audio — echo cancellation, noise suppression and AGC are all **off**, unless
-  someone on speakers turns echo cancellation on for their own microphone in the lobby
+  someone ticks **I’m on speakers (reduce echo)** in the lobby, which turns echo
+  cancellation on for their own microphone
   (see [Headphones](#headphones-really))
 - Host-driven: the host presses Record once and everyone in the room is captured,
   except anyone the host has set as not recorded
@@ -87,9 +93,9 @@ retention policy to trust, because there's nothing retained.
 - Record alone: a host with nobody else in the room presses **Continue alone** and
   records from the call screen; anyone who joins during the take is recorded from then on
 - Record alone as a guest: open the room link with `?solo=1`, press **Record** and record
-  your own camera and microphone, with the teleprompter, and nobody else present. The take stays
-  in your browser; later, from the room's ordinary link, press **Send to host** on it and join
-  while the host is there
+  your own camera and microphone, with the teleprompter, and nobody else present. The take is
+  then only in your browser, and the browser can delete it by itself. Send it soon: from the
+  room's ordinary link, press **Send to host** on it and join while the host is there
 
 **During the session**
 - Up to **4 recorded participants**, or **8** when everyone recorded, the host too,
@@ -444,8 +450,11 @@ Off by default: a build sends nothing to anyone unless you set a variable for it
 Both report on the web app only. Neither is given audio, video, chat or files, and
 recordings still go nowhere but the host's disk. Before anything leaves the browser the
 room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
-to join a room and carries no name from a view link. Sentry is told to keep no IP address
-or user identity, and the labels it uses to describe a clicked element (`aria-label`,
+to join a room and carries no name from a view link. A page address that does not exist
+reports nothing. The reporting code is downloaded only on a site built with a key, and an
+error or a call to the server's API in the first moments of a page, before that code has
+loaded, is not reported. Sentry
+is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
 with click capture, heatmaps, session replay and feature flags off, keeps its anonymous
 visitor id in the browser's local storage rather than a cookie, and records the visitor's IP
@@ -481,15 +490,15 @@ exactly what a studio recorder exists to avoid. The trade is that anyone listeni
 speakers is echoed into the other person's file. Every serious remote-recording tool
 makes the same trade.
 
-The lobby asks each person whether they are on headphones or speakers. Someone on
-speakers can pick **Speakers, echo cancellation on**: the browser then takes the other
-voices out of that one person's microphone, for the call and for every recording of
-it, so their files hold processed audio, not raw. Noise suppression and gain control
-stay off. The answer is given before joining and remembered in that browser; to change
-it, leave the call and join again.
+Someone on speakers can tick **I’m on speakers (reduce echo)** in the lobby: the
+browser then takes the other voices out of that one person's microphone, for the call
+and for every recording of it, so their files hold processed audio, not raw. Noise
+suppression and gain control stay off. The answer is given before joining and
+remembered in that browser; to change it, leave the call and join again.
 
-The host sees each person's answer on their name tag in the call: "headphones", "on
-speakers" or "on speakers, echo cancelled". Nobody else's screen shows it.
+The host sees a ticked box on that person's name tag in the call: "on speakers, echo
+cancelled", or "on speakers" when their browser did not turn echo cancellation on. An
+unticked box shows nothing. Nobody else's screen shows the answer.
 
 After a take, the session summary marks that person's camera and audio files with "echo
 cancellation on", and `sync.json` lists them under `echoCancellation`. A microphone
@@ -584,8 +593,8 @@ alone, gets the notice and the REC pill as they join and no countdown, and is re
 from that moment.
 Files (including in-call chat) land only on the
 host's disk, plus a backup in each participant's own browser storage and a crash copy of
-each take's guest recordings in the host's browser storage, removed when the take ends
-cleanly (see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
+each take's guest recordings in the host's browser storage, a copy which openMeet can remove
+after the host has ended the take (see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
 uploaded. During a take the host also records each recorded guest's live call audio
 into the host's folder, a copy that starts only after that guest's browser has begun
 its own recording. **The host is responsible for getting consent where the law requires
@@ -601,10 +610,10 @@ their own list; the host is not shown the participant's devices.
 
 The host can also remove a participant from **People**. That person is told the host
 removed them. What they recorded before the removal stays in the host's folder and
-ends there; the rest is in their own browser's backup, which is never deleted for
-them. If a take was running, their browser keeps recording into that backup until
-they press **Stop and save**; their page then offers the backup as a download, and
-the lobby in that browser lists it afterwards.
+ends there; the rest is in their own browser's backup. If a take was running, their
+browser can keep recording into that backup until they press **Stop and save**; their
+page then offers any camera and sound as a download. What that browser could store is
+also listed there, in the lobby of any ordinary room link.
 
 The host can also tick **Lock the room** in **People**. Nobody new can join until it is
 unticked; the people already in the call can reconnect. The lock ends with the session,
@@ -671,9 +680,10 @@ the screen that follows offers them too.
    `backup_<name>_<camera|audio|screen>_<UTC start>.<ext>` (`_2`, `_3` when that name is taken; a take a guest
    recorded alone is `solo_<name>_<camera|audio>_<UTC start>.<ext>`), with a `.json`
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
-   to align it. A returned backup with no `.json` beside it did not finish. A guest's backup is never deleted
-   automatically — their browser can't know the host's file was saved — so it stays until they delete it.
-   The host's own backup is cleared at their next lobby visit after a take that ended cleanly.
+   to align it. A returned backup with no `.json` beside it did not finish. A guest's backup is not
+   safe for good: the guest downloads it, or sends it to the host, soon after the take. The host's own
+   backup can be deleted when a lobby is opened after the take: check the files in the folder right after
+   the take, before you do anything else.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
@@ -699,9 +709,9 @@ after a crash the host's files are missing or empty. The lobby then lists the ta
 **Unsaved recording**: **Save to folder** rebuilds the guests' files from this browser's
 crash copy, copies in the host's own camera file and WAV master from its backups, and
 writes `sync_<id>.json` and the chapters beside them. If a file cannot be written in full
-(a full disk, a folder that lost permission), the lobby names it and keeps the recording
-listed, so it can be saved again; the browser's copy is removed only once everything it
-holds is in the folder. The last few seconds before
+(a full disk, a folder that lost permission), the lobby names it. After **Save to
+folder**, openMeet removes the browser's copy only once everything it holds is in the
+folder. Until then you can try again. The last few seconds before
 the crash may be missing (up to about eight when it comes in the first seconds of a
 take), and a guest's own backup still holds the rest — the participant
 copies are listed in the openMeet lobby with **Download**, or **Send to host** to return
@@ -725,17 +735,19 @@ runs, the guests' bytes are also kept in this browser every few seconds, so the 
 few seconds behind, usually three to four and up to about eight at the very start of a
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the
 take ends and records as usual. A take whose copy stopped part-way is not offered in the call after
-a reload; the lobby still lists what the copy holds. The copy is removed when the take
-ends cleanly, and kept for the lobby when a file could not be closed.
+a reload; the lobby still lists what the copy holds. openMeet can remove the
+copy after the host has ended the take, sometimes only when a lobby is next opened in that
+browser.
 
 An unsaved recording holds the guests' camera, microphone and screen recordings, their
-names and the chapter markers, in this browser on the host's computer and nowhere else. It
-stays there until it is saved or deleted in the lobby of the room it was recorded in, or
-until the site's data is cleared in the browser.
+names and the chapter markers, in this browser on the host's computer. It is not on
+the server. Save it soon: the browser can delete it by itself. It can also be deleted in the
+lobby of the room it was recorded in, or by clearing the site's data.
 
 A take recorded with nobody else in the room has no guest files to rebuild, so after a
-crash it is not listed as **Unsaved recording**. The host's own camera file and WAV master
-are in the lobby under **Backups on this device**, with **Download**.
+crash it is not listed as **Unsaved recording**. Look for the host's own camera file and
+WAV master in the lobby, under **Backups on this device**, and download them soon: the
+browser can delete them.
 
 ---
 

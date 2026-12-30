@@ -45,6 +45,7 @@ vi.mock('@/lib/peer', () => ({
       createControlChannel: vi.fn(),
       addTrack: vi.fn(),
       removeTrack: vi.fn(),
+      replaceCameraTrack: vi.fn(),
       addTransceiver: vi.fn(),
       restartIce: vi.fn(),
       connectionState: 'connected',
@@ -515,6 +516,110 @@ describe('present presentation lifecycle with useRoom', () => {
     );
   });
 
+  describe('pressing Camera while the rear camera is shared', () => {
+    const phoneUA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)';
+    let rearEnded: (() => void) | undefined;
+
+    beforeEach(() => {
+      rearEnded = undefined;
+      // As in a browser: every opened camera is a track of its own, and it starts enabled.
+      mockGetUserMedia.mockImplementation(async ({ video }: { video: MediaTrackConstraints }) => {
+        const rear = video.facingMode === 'environment';
+        const cam = {
+          kind: 'video',
+          id: rear ? 'rear-cam-track' : 'front-cam-track',
+          enabled: true,
+          stop: vi.fn(),
+          addEventListener: vi.fn((type: string, listener: () => void) => {
+            if (rear && type === 'ended') rearEnded = listener;
+          }),
+          getSettings: () => ({ deviceId: rear ? 'rear-cam-id' : 'face-cam-id' }),
+        };
+        return { getTracks: () => [cam], getVideoTracks: () => [cam], getAudioTracks: () => [] };
+      });
+    });
+
+    type Room = Awaited<ReturnType<typeof setupConnectedRoom>>['result'];
+    const share = (room: Room) => act(async () => void (await room.current.toggleScreenShare('rear-camera')));
+    const stop = (room: Room) => act(async () => void (await room.current.toggleScreenShare()));
+    const press = (room: Room, on: boolean) => act(async () => room.current.setCam(on));
+    const presences = (): any[] =>
+      mockSignalClient.send.mock.calls.map(([m]: [any]) => m).filter((m: any) => m.type === 'presence');
+    const frontTrackGivenToOthers = () => {
+      expect(mockPeers[0].replaceCameraTrack).toHaveBeenCalledTimes(1);
+      return mockPeers[0].replaceCameraTrack.mock.calls[0][0];
+    };
+
+    it('keeps the camera off after the stop when it was turned off during the share', async () => {
+      const { result } = await setupConnectedRoom(phoneUA);
+      mockSignalClient.send.mockClear();
+      await share(result);
+      await press(result, false);
+      await stop(result);
+
+      expect(presences().filter((m) => m.camOn)).toEqual([]);
+      expect(presences().at(-1)).toMatchObject({ camOn: false, screenSharing: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: false });
+    });
+
+    it('keeps the camera off when the rear camera ends by itself', async () => {
+      const { result } = await setupConnectedRoom(phoneUA);
+      mockSignalClient.send.mockClear();
+      await share(result);
+      await press(result, false);
+      await act(async () => rearEnded!());
+
+      expect(presences().filter((m) => m.camOn)).toEqual([]);
+      expect(presences().at(-1)).toMatchObject({ camOn: false, screenSharing: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: false });
+    });
+
+    it('turns the camera on after the stop, and not before, when it was turned on during the share', async () => {
+      const { result } = await setupConnectedRoom(phoneUA);
+      await press(result, false);
+      mockSignalClient.send.mockClear();
+      await share(result);
+      await press(result, true);
+      expect(presences().filter((m) => m.camOn)).toEqual([]);
+
+      await stop(result);
+      expect(presences().at(-1)).toMatchObject({ camOn: true, screenSharing: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: true });
+    });
+
+    it('sends every press at once in the next call after leaving during a share', async () => {
+      const { result } = await setupConnectedRoom(phoneUA);
+      await share(result);
+      await press(result, false);
+      await act(async () => result.current.leave());
+
+      const track = (kind: string) => ({ kind, enabled: true, stop: vi.fn(), getSettings: () => ({}) });
+      const again = new MediaStream([track('audio'), track('video')] as unknown as MediaStreamTrack[]);
+      await act(async () => result.current.join(again, 'Alice', false));
+
+      mockSignalClient.send.mockClear();
+      await press(result, false);
+      expect(presences()).toEqual([expect.objectContaining({ camOn: false })]);
+      await press(result, true);
+      expect(presences()).toEqual([
+        expect.objectContaining({ camOn: false }),
+        expect.objectContaining({ camOn: true }),
+      ]);
+    });
+
+    it('takes effect at once on a device that is not a phone', async () => {
+      const { result } = await setupConnectedRoom();
+      await share(result);
+      mockSignalClient.send.mockClear();
+      await press(result, false);
+      expect(presences()).toEqual([expect.objectContaining({ camOn: false, screenSharing: true })]);
+
+      await stop(result);
+      expect(presences().at(-1)).toMatchObject({ camOn: false, screenSharing: false });
+      expect(frontTrackGivenToOthers()).toMatchObject({ id: 'front-cam-track', enabled: false });
+    });
+  });
+
   it('with getDisplayMedia present and no custom source, behaviour is unchanged', async () => {
     const { result } = await setupConnectedRoom();
     const peer = mockPeers[0];
@@ -744,6 +849,114 @@ describe('present presentation lifecycle with useRoom', () => {
 
       expect(t.stop).toHaveBeenCalledTimes(1);
       expect(result.current.state.screenSharing).toBe(false);
+    });
+  });
+
+  describe('leaving while presenting', () => {
+    const phoneUA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)';
+    /** One fixed set of tracks, so a stop can be seen. */
+    const screenWith = (...kinds: string[]) => {
+      const tracks = kinds.map((kind) => ({ kind, id: `screen-${kind}`, stop: vi.fn(), addEventListener: vi.fn() }));
+      const stream = {
+        getTracks: () => tracks,
+        getVideoTracks: () => tracks.filter((t) => t.kind === 'video'),
+        getAudioTracks: () => tracks.filter((t) => t.kind === 'audio'),
+      } as unknown as MediaStream;
+      return { tracks, stream };
+    };
+    const stops = (tracks: { stop: ReturnType<typeof vi.fn> }[]) => tracks.map((t) => t.stop.mock.calls.length > 0);
+    type Room = Awaited<ReturnType<typeof setupConnectedRoom>>['result'];
+    const present = (room: Room, source?: 'rear-camera') =>
+      act(async () => void (await room.current.toggleScreenShare(source)));
+
+    it('stops the screen and its sound on leave', async () => {
+      const screen = screenWith('video', 'audio');
+      mockGetDisplayMedia.mockResolvedValue(screen.stream);
+      const { result } = await setupConnectedRoom();
+      await present(result);
+      await act(async () => result.current.leave());
+
+      expect(stops(screen.tracks)).toEqual([true, true]);
+    });
+
+    it('stops the screen and its sound when the call page goes away', async () => {
+      const screen = screenWith('video', 'audio');
+      mockGetDisplayMedia.mockResolvedValue(screen.stream);
+      const { result, unmount } = await setupConnectedRoom();
+      await present(result);
+      unmount();
+
+      expect(stops(screen.tracks)).toEqual([true, true]);
+    });
+
+    it('stops the screen a Present-only device joined with', async () => {
+      const screen = screenWith('video', 'audio');
+      const empty = { getTracks: () => [], getAudioTracks: () => [], getVideoTracks: () => [] } as any;
+      const { result } = renderHook(() => useRoom('test-room'));
+      await act(async () => result.current.join(empty, 'Alice', false, true, screen.stream));
+      await act(async () => result.current.leave());
+
+      expect(stops(screen.tracks)).toEqual([true, true]);
+    });
+
+    it('stops the rear camera of a phone, and opens no camera again', async () => {
+      const rear = screenWith('video');
+      mockGetUserMedia.mockResolvedValue(rear.stream);
+      const { result } = await setupConnectedRoom(phoneUA);
+      await present(result, 'rear-camera');
+      expect(mockGetUserMedia).toHaveBeenCalledTimes(1);
+      await act(async () => result.current.leave());
+
+      const camerasAsked = mockGetUserMedia.mock.calls.length;
+      expect({ rearStopped: stops(rear.tracks), camerasAsked }).toEqual({ rearStopped: [true], camerasAsked: 1 });
+    });
+
+    it('takes nothing of the old share into the next call, and presents again at the first press', async () => {
+      const old = screenWith('video');
+      const next = screenWith('video');
+      mockGetDisplayMedia.mockResolvedValueOnce(old.stream).mockResolvedValueOnce(next.stream);
+      const { result } = await setupConnectedRoom();
+      await present(result);
+      await act(async () => result.current.leave());
+
+      const track = (kind: string) => ({ kind, enabled: true, stop: vi.fn(), getSettings: () => ({}) });
+      const again = new MediaStream([track('audio'), track('video')] as unknown as MediaStreamTrack[]);
+      const peersBefore = mockPeers.length;
+      await act(async () => result.current.join(again, 'Alice', false));
+      await act(async () =>
+        signalHandlers['peer-joined']!.at(-1)!({
+          type: 'peer-joined',
+          peerId: 'peer-bob',
+          ordinal: 1,
+          role: 'host',
+          displayName: 'Bob',
+        })
+      );
+      expect(mockPeers).toHaveLength(peersBefore + 1);
+      const peer = mockPeers.at(-1);
+      expect(peer.setLocalStreamAfterFirstOffer.mock.calls.map(([, screen]: unknown[]) => screen)).toEqual([null]);
+      expect(mockSignalClient.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'presence', screenSharing: false })
+      );
+      expect(result.current.state.screenSharing).toBe(false);
+
+      await present(result);
+      expect(peer.addTrack).toHaveBeenCalledWith(next.tracks[0], next.stream);
+      expect(result.current.state.screenSharing).toBe(true);
+      expect(stops(next.tracks)).toEqual([false]);
+    });
+
+    it('brings the front camera back when the rear camera share stops and the person stays', async () => {
+      const rear = screenWith('video');
+      const front = screenWith('video');
+      mockGetUserMedia.mockResolvedValueOnce(rear.stream).mockResolvedValueOnce(front.stream);
+      const { result } = await setupConnectedRoom(phoneUA);
+      await present(result, 'rear-camera');
+      await present(result);
+
+      expect(stops(rear.tracks)).toEqual([true]);
+      expect(mockPeers[0].replaceCameraTrack).toHaveBeenCalledWith(front.tracks[0], expect.anything());
+      expect(stops(front.tracks)).toEqual([false]);
     });
   });
 

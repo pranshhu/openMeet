@@ -19,7 +19,8 @@ export function storeHostToken(slug: string, token: string): void {
   }
 }
 
-export function getHostToken(slug: string): string | null {
+/** With `promote: false` it looks in the same places and writes nothing, so a render can call it. */
+export function getHostToken(slug: string, options?: { promote?: boolean | undefined } | undefined): string | null {
   try {
     const found = localStorage.getItem(key(slug));
     if (found) return found;
@@ -27,7 +28,7 @@ export function getHostToken(slug: string): string | null {
     // sessionStorage. Promote rather than demoting an existing host to guest.
     const legacy = sessionStorage.getItem(key(slug));
     if (legacy) {
-      storeHostToken(slug, legacy);
+      if (options?.promote ?? true) storeHostToken(slug, legacy);
       return legacy;
     }
     return null;
