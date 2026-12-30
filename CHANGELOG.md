@@ -414,6 +414,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- People who join an empty room in the same moment are written to the database as one call, not
+  one each, and a person who closes the page while joining no longer leaves a call or a join
+  that never ends there.
 - A guest who joins in the moment the last person leaves can come back after the host has
   locked the room. The room forgot them while it was still closing the call before.
 - **Present only** in the host's own browser no longer takes the call away from the tab that

@@ -233,6 +233,8 @@ export class Room implements DurableObject {
   private passcodeHash: string | null = null;
   private hostToken: string | null = null;
   private nextOrdinal = 0;
+  // The `sessions` row being written, so joins that meet in an empty room share one.
+  private sessionStart: Promise<void> | null = null;
   // In memory only: the Room sleeps after ten seconds without a message at the
   // earliest, and by then every window here has passed.
   private readonly spent = new WeakMap<
@@ -717,23 +719,43 @@ export class Room implements DurableObject {
           // during a call just runs on until everyone happens to leave.
           await this.state.storage.setAlarm(expiresAt);
         }
+        if (this.peer(ws).left) return;
         if (!this.sessionId && this.slug) {
-          // `sessionId` is set only after the row exists, so the next join tries a refused row again.
-          const id = crypto.randomUUID();
-          try {
-            await insertSession(this.env.DB, {
-              id,
-              room_slug: this.slug,
-              started_at: Date.now(),
-            });
-            this.sessionId = id;
-            this.recordingCount = 0;
-            await this.saveSession();
-          } catch (e) {
-            console.error('room:insertSession', e);
+          const slug = this.slug;
+          let started = false;
+          if (!this.sessionStart) {
+            started = true;
+            this.sessionStart = (async () => {
+              // `sessionId` is set only after the row exists, so the next join tries a refused row again.
+              const id = crypto.randomUUID();
+              try {
+                await insertSession(this.env.DB, {
+                  id,
+                  room_slug: slug,
+                  started_at: Date.now(),
+                });
+                this.sessionId = id;
+                this.recordingCount = 0;
+                await this.saveSession();
+              } catch (e) {
+                console.error('room:insertSession', e);
+              } finally {
+                this.sessionStart = null;
+              }
+            })();
           }
-          await markRoomConsumed(this.env.DB, this.slug).catch((e) => console.error('room:markRoomConsumed', e));
+          await this.sessionStart;
+          // Everyone closed while the row was written: their closes found no session to end.
+          if (this.sessionId && this.joinedPeers().length === 0 && !this.anyHostPresent()) {
+            await this.endEmptySession(p.role);
+          }
+          // Outside `sessionStart`: the others who joined must not wait for it.
+          if (started) {
+            await markRoomConsumed(this.env.DB, slug).catch((e) => console.error('room:markRoomConsumed', e));
+          }
         }
+        // Read again, because `p` is from before the writes: nobody may be told of a person who closed during them.
+        if (this.peer(ws).left) return;
         if (this.sessionId) {
           const partId = crypto.randomUUID();
           p.participantId = partId;
@@ -748,9 +770,14 @@ export class Room implements DurableObject {
             left_at: null,
             user_agent: null,
           }).catch((e) => console.error('room:insertParticipant', e));
+          // The close came before the row, so it had nothing to write the time on.
+          if (this.peer(ws).left) {
+            await markParticipantLeft(this.env.DB, partId, Date.now()).catch((e) =>
+              console.error('room:markParticipantLeft', e)
+            );
+            return;
+          }
         }
-        // Read again, because `p` is from before the writes: nobody may be told of a person who closed during them.
-        if (this.peer(ws).left) return;
         // No `await` from here to the last `peer-joined`: that is what makes
         // each pair meet exactly once, whichever join finishes first.
         const others = this.joinedPeers().filter(({ ws: pws, p: pp }) => pws !== ws && pp.announced !== false);

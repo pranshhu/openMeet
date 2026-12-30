@@ -3621,6 +3621,179 @@ describe('Room DO — only a joined socket is in the room', () => {
     });
   });
 
+  describe('joins and closes while a call is being written', () => {
+    const sessionsOf = async (slug: string) =>
+      (
+        await env.DB.prepare('SELECT id, ended_at FROM sessions WHERE room_slug = ?')
+          .bind(slug)
+          .all<{ id: string; ended_at: number | null }>()
+      ).results;
+
+    const participantsOf = async (slug: string) =>
+      (
+        await env.DB.prepare(
+          'SELECT p.role, p.left_at FROM participants p JOIN sessions s ON s.id = p.session_id WHERE s.room_slug = ?'
+        )
+          .bind(slug)
+          .all<{ role: string; left_at: number | null }>()
+      ).results;
+
+    const seated = (w: SlowSocket) => ofType(w.heard, 'role-assigned').length > 0;
+
+    it('makes one call of four people who join an empty room together', async () => {
+      const slug = 'one-call-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const people: SlowSocket[] = [];
+        for (let i = 0; i < 4; i++) people.push(await slow.open());
+        const joins = people.map((w, i) => w.join(i === 0 ? { hostToken } : {}));
+        // Released only once all four are past it: earlier, they need not meet.
+        await until(() => slow.done('UPDATE rooms SET expires_at') === 4);
+        await settle();
+        slow.release();
+        await Promise.all(joins);
+        await until(() => people.every(seated));
+
+        expect(people.every(seated)).toBe(true);
+        expect(await sessionsOf(slug)).toHaveLength(1);
+        expect(await participantsOf(slug)).toHaveLength(4);
+      });
+    });
+
+    it('ends the call of a lone person who closes while its row is written', async () => {
+      const slug = 'one-gone-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('INSERT INTO sessions') > 0);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        expect(await sessionsOf(slug)).toEqual([{ id: expect.any(String), ended_at: expect.any(Number) }]);
+        expect((await slow.stored())?.sessionId).toBeNull();
+        expect(await participantsOf(slug)).toEqual([]);
+      });
+    });
+
+    it('keeps the call for a second person when the first closes while its row is written', async () => {
+      const slug = 'one-scnd-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const a = await slow.open();
+        const b = await slow.open();
+        const joins = [a.join(), b.join()];
+        await until(() => slow.done('UPDATE rooms SET expires_at') === 2);
+        await settle();
+        await a.drop();
+        slow.release();
+        await Promise.all(joins);
+        await until(() => seated(b));
+
+        expect(ofType(b.heard, 'role-assigned')).toEqual([expect.objectContaining({ peerCount: 1, peers: [] })]);
+        expect(await sessionsOf(slug)).toEqual([{ id: expect.any(String), ended_at: null }]);
+        expect(await participantsOf(slug)).toEqual([{ role: 'guest', left_at: null }]);
+      });
+    });
+
+    it('keeps the call for a host who has connected by cookie and not joined yet', async () => {
+      const slug = 'one-cook-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('INSERT INTO sessions') > 0);
+        const h = await slow.open(`host_token__${slug}=tok-${slug}`);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        const [session, ...more] = await sessionsOf(slug);
+        expect(more).toEqual([]);
+        expect(session?.ended_at).toBeNull();
+        expect((await slow.stored())?.sessionId).toBe(session?.id);
+        await h.drop();
+      });
+    });
+
+    it('ends the call of a lone person who closes while the room is marked as used', async () => {
+      const slug = 'one-mark-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'UPDATE rooms SET consumed', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('UPDATE rooms SET consumed') > 0);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        expect(await sessionsOf(slug)).toEqual([{ id: expect.any(String), ended_at: expect.any(Number) }]);
+        expect(await participantsOf(slug)).toEqual([]);
+      });
+    });
+
+    it('seats a second person when the first closes while the room is marked as used', async () => {
+      const slug = 'one-mark-bbb';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'UPDATE rooms SET consumed', async (slow) => {
+        const a = await slow.open();
+        const b = await slow.open();
+        const joins = [a.join(), b.join()];
+        await until(() => slow.begun('UPDATE rooms SET consumed') > 0);
+        await settle();
+        await a.drop();
+        slow.release();
+        await Promise.all(joins);
+        await until(() => seated(b));
+
+        expect(ofType(b.heard, 'role-assigned')).toHaveLength(1);
+        expect((await sessionsOf(slug)).filter((row) => row.ended_at === null)).toHaveLength(1);
+        expect((await participantsOf(slug)).filter((row) => row.left_at === null)).toHaveLength(1);
+      });
+    });
+
+    it('writes when a person left who closed while their own row was written, and announces them to nobody', async () => {
+      const slug = 'one-part-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      const h = await enter(slug, 'H', { hostToken });
+      await withSlowWrites(slug, 'INSERT INTO participants', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('INSERT INTO participants') > 0);
+        await a.drop();
+        expect(slow.done('UPDATE participants')).toBe(1);
+        slow.release();
+        await joining;
+      });
+      await settle();
+
+      expect((await participantsOf(slug)).find((row) => row.role === 'guest')).toEqual({
+        role: 'guest',
+        left_at: expect.any(Number),
+      });
+      expect(ofType(h.heard, 'peer-joined')).toEqual([]);
+      h.ws.close();
+    });
+
+    it('starts no call for a person who closes before there is one', async () => {
+      const slug = 'one-none-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'UPDATE rooms SET expires_at', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('UPDATE rooms SET expires_at') > 0);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        expect(await sessionsOf(slug)).toEqual([]);
+      });
+    });
+  });
+
   describe('a Present-only page in the host\'s own browser', () => {
     const present = { companion: true, clientId: 'tab-p' };
 

@@ -276,10 +276,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
 - `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
-  join lazily creates `sessionId`, with `insertSession` and `markRoomConsumed`. Then comes
+  join lazily creates `sessionId`, with `insertSession`. Joins that meet in an empty room share one
+  row: the first keeps its write in `sessionStart` (in memory only) and the others await that. Once it
+  is written, a session whose people have all closed meanwhile is ended at once, unless a host has
+  connected and not joined yet. `markRoomConsumed` runs after that, for the first join alone and
+  outside `sessionStart`, so nobody else waits for it. Then comes
   `insertParticipant`, per peer, with an empty `display_name` and no `user_agent`: neither is stored.
   A row that D1 refuses is logged and the join goes on. Without a `sessions` row `sessionId` stays
-  null, and the next join tries again.
+  null, and the next join tries again. A socket that closes on the way stops its own join: it is
+  looked at before `sessionStart` (no session is begun for it), before `insertParticipant` (no row is
+  written) and after it (`left_at` is written then, because the close ran before the row existed).
   Several joins can be under way at once, and each pair is announced once. `announced` is false from
   `joined` until the socket's own `role-assigned` has gone out. `role-assigned` lists only peers for
   whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
