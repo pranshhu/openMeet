@@ -423,6 +423,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   hosts it, also in a copy of that tab. It joins beside the host and shares its screen, also
   during a take, and no longer asks whether to take over. The lock, the passcode and the waiting
   room count for it as for any guest. When no other tab hosts the call, it is the host, as before.
+  A Present-only page that was the host itself still takes its place back when its connection
+  returns.
 - When the host's place is taken by a second connection that then does not get into the room,
   or joins as a producer, everyone is told that the take ended, and a guest who joins
   afterwards is not recorded. Until now the room went on saying that a take was running, and

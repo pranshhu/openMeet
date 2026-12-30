@@ -2192,11 +2192,14 @@ minute (`readingMinutes`).
   the new tab takes the host seat (4006 to the old one); the old tab keeps its phase and
   shows "Press End & save to keep this recording", but its files stop at the takeover, and
   the rest of each guest's part exists only in that guest's backup. The new tab records
-  only from its own new take. A **Present only** tab asks nothing and ends nothing: beside a host
-  the Room seats it as a guest. A Present-only page that was the only host and is reloaded while
-  the Room still holds its old, dead socket is seated as a guest too; opening the plain room link
-  in that browser makes it the host. The old tab opens no socket
-  again, so it does not take the seat back. After its End & save it still shows the
+  only from its own new take. A **Present only** tab asks nothing: beside a host the Room seats
+  it as a guest, and it ends nothing. The exception is a Present-only page that was the host
+  itself, lost its connection and comes back after another tab took the seat: it takes the seat
+  back like any host tab, and a take the other tab runs by then stops. A Present-only page that
+  was the only host and is reloaded while the Room still holds its old, dead socket, or while a
+  copy of it is in the call, is seated as a guest; opening the plain room link in that browser
+  makes it the host. The first tab, the one the seat was taken from, opens no socket again, so
+  it does not take the seat back. After its End & save it still shows the
   summary and offers **Record another take**, which would record that tab alone: nothing
   it sends reaches the room, and Leave call is the way on.
 - **A guest whose tab the room closed during a take waits after Stop and save.** When a
