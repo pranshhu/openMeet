@@ -245,6 +245,49 @@ describe('post-session report', () => {
     expect(parsed.integrity).toBe(rollUp);
   });
 
+  describe('a guest of whom a file is not in the folder at all', () => {
+    const LATE = (names: string) =>
+      `The folder did not open every file for ${names} in time, so a file is missing or incomplete here. They may still have it in their own backup.`;
+    const FLAGGED = "Not every file is complete and verified (1 of 1). Each file's verdict says why.";
+    /** A take of the host's own camera, whole or empty, with these guests' files missing. */
+    const taken = (missingFor: string[] | undefined, bytes = 10) => {
+      const r = buildSyncReport({
+        ...base,
+        guests: [],
+        checks: new Map<string, FileCheck>([['host_r.mp4', { bytes }]]),
+        missingFor,
+      });
+      const { integrity, warnings } = JSON.parse(r.json) as { integrity: string; warnings: string[] };
+      return { data: r.data, integrity, warnings };
+    };
+
+    it('names them although every file that is there is complete', () => {
+      const { data, integrity, warnings } = taken(['Gita', 'Ben', 'Gita']);
+      expect(data.integrity).toEqual({ ok: false, text: LATE('Gita, Ben') });
+      expect(data.warnings).toEqual([LATE('Gita, Ben')]);
+      expect(integrity).toBe(LATE('Gita, Ben'));
+      expect(warnings).toEqual([LATE('Gita, Ben')]);
+    });
+
+    it('names them behind the count of the files that are not complete', () => {
+      const { data, integrity } = taken(['Gita'], 0);
+      expect(data.integrity).toEqual({ ok: false, text: `${FLAGGED} ${LATE('Gita')}` });
+      expect(integrity).toBe(`${FLAGGED} ${LATE('Gita')}`);
+    });
+
+    it('calls one whose name holds nothing to read "a guest"', () => {
+      expect(taken(['\u202E\u200F']).data.integrity.text).toBe(LATE('a guest'));
+    });
+
+    it('changes nothing when nobody is missing', () => {
+      const whole = { ok: true, text: 'Every file is complete.' };
+      expect(taken(undefined).data.integrity).toEqual(whole);
+      expect(taken([]).data.integrity).toEqual(whole);
+      expect(taken([]).warnings).toEqual([]);
+      expect(taken([], 0).data.integrity).toEqual({ ok: false, text: FLAGGED });
+    });
+  });
+
   it('writes the camera file’s verdict as the guest’s integrity', () => {
     const camera = (received: NonNullable<FileCheck['received']>) =>
       buildSyncReport({

@@ -239,6 +239,8 @@ describe('guest fatal close hold and stop-and-save action', () => {
     // Must not be a no-op: finalizes the local recording and backup
     expect(endGuestRecordingCalled).toBe(true);
     expect(result.current.state.phase).toBe('done');
+    // Removal that must fail this test: clearing, in the guest's part of endTake, what asks to keep the take.
+    expect(result.current.state.recordingError).toBeNull();
     expect(result.current.state.backupBlobUrl).toBeTruthy();
   });
 

@@ -1383,12 +1383,28 @@ folder forgotten before the undo, which can wait seconds for a recorder (`onFail
 over. No step of it can fail the page or replace that reason, and nothing the failed start's recorders,
 files and spare copies report later is shown or counts against the next take. A page the room has closed
 for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
+`startRecording` also undoes the start when the page left, was closed for good by the room (`onFatalClose`
+writes `phaseRef` at once for this) or was unmounted during `estimate()`, `startHostRecording` or
+`startScreenRecording`: it sends no `recording-started`, removes the host's own files of that start (camera, WAV
+and shared screen) with the few seconds they hold, and the page keeps the screen it was on. One check,
+`hasLeft`, answers whether the page has left. `startHostRecording` is handed it as `left`, because leaving ends
+the camera's tracks and the recorder then refuses them inside that function; both callers pass the answer to
+`undoHostStart` as `removeOwn`. A start that fails for any other reason removes no file. `handles.ending` still wins: a take that Leave
+ended and saved stays saved. A take that ends before it was announced sends no `recording-stop` either.
 `closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
 `filesClosed`: the channel of a guest's screen file that is still opening, or that comes later, is closed,
-and the file is closed and removed when it opens. `ending` is no such sign, because a take that is being
-saved still waits for its guests. A share that starts
+and the file is let go with `FileWriter.discard` when it opens: its stream is dropped, not closed, because a
+close would put an empty file over one saved under that name since, and the file is removed only if it is
+empty. A guest's camera or WAV file that opens after `filesClosed` is let go the same way, with no journal
+note and no binding; its channel is left open, because closing it would hold the guest's page for 30 s over
+what is still queued. `ending` is no such
+sign, because a take that is being saved still waits for its guests. A share that starts
 during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
-later share of that take records, and the folder is kept. The two sentences
+later share of that take records, and the folder is kept. When the host presents another share by then, or none
+(`screenStreamRef.current !== screen`), or the take is over, the page shows `EARLIER_SCREEN_NOT_SAVED`
+("One of your screen shares wasn’t saved in this take."), which a later share that records does not clear;
+once another take runs, nothing is said. A guest's file that is refused or fails after its take is over puts no
+message on the page. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only
 `startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
@@ -1929,10 +1945,26 @@ minute (`readingMinutes`).
    channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
    whose connection was rebuilt sends the share again without waiting for the file. All openings together
    may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
-   is not answered before. Just before it closes the files, `endHostRecording` waits up to
-   10 s in all for files that are still opening, and for the rest of a share whose file opened late. A share
+   is not answered before. Once the host's own recorders have stopped, `endHostRecording` waits up to
+   10 s in all (`SCREEN_OPENING_TIMEOUT_MS`) for the call copies (`callCopies`) and for guests' camera and WAV
+   files that are still opening (`guestOpenings`). A late call copy is let go with `discard` and nothing is said
+   about it. `undoHostStart` does not wait for `guestOpenings` at all: a file that opens after `filesClosed` is
+   let go the same way. The screen files that are still opening get their own 10 s after that:
+   just before it closes the files, `endHostRecording` waits up to 10 s in all for them, and for the rest of a
+   share whose file opened late. A share
    whose file is not open by then is lost here: the host's page says so, and closes the channel, as it does
-   for every share it does not take. A channel that closes during the wait ends the wait for its file. A screen
+   for every share it does not take. A channel that closes during the wait ends the wait for its file. The side
+   files (`sync`, `chapters`, `chat`) get 10 s in all as well; when they are not written by then the page keeps
+   offering `sync.json` and `chapters.txt`, and the tab says it holds them.
+   After the wait for the shares `endHostRecording` says once, through `h.onWarn`, whose camera or WAV file is
+   missing (`lateFilesText`): "The folder did not open every file for <names> in time, so a file is missing or
+   incomplete here. They may still have it in their own backup." It names the guests whose file was not open when
+   the first 10 s ran out or is still opening now, by the name they have now, and leaves out a file whose finish
+   message has come. When a share was lost too, that sentence stands in front, because the page shows one message
+   at a time. The report has its own list: `guestFilesUnopened` holds every camera and WAV file that was asked for
+   since this page was loaded and is not in the folder, also one the folder refused, and `guestsMissingFiles`
+   turns it into the names that `buildSyncReport` gets as `missingFor`. A resumed take starts the set
+   empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
