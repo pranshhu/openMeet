@@ -124,7 +124,7 @@ export function CameraSettings({
         <Switch
           label="Framing guide (only you see it)"
           checked={framingGuide.on}
-          onChange={(on) => framingGuide.onChange(on)}
+          onChange={framingGuide.onChange}
         />
       )}
       {refused && (

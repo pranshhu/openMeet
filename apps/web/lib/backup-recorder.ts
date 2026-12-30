@@ -487,9 +487,10 @@ export class BackupRecorder {
   }
 
   /**
-   * Record that this take finalized normally, so the next lobby deletes the
-   * backup instead of listing it. Call ONLY when the take's file is known to be
-   * complete: the backup may otherwise be the only whole copy.
+   * Mark the backup as not needed, so the next lobby deletes it instead of
+   * listing it. Call ONLY when the take's file is known to be complete, or when
+   * the start was undone and there is no take: the backup may otherwise be the
+   * only whole copy.
    */
   async markFinalized(): Promise<void> {
     await this.backupDir?.getFileHandle(FINALIZED_MARK, { create: true }).catch(() => {});

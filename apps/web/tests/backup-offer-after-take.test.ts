@@ -553,4 +553,58 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.backupQueued).toBe(false);
     expect(result.current.state.recordingError ?? '').not.toContain('finish');
   });
+
+  // backupUnsent: while it is true the page never says that the backup may be deleted.
+  it('remembers that a backup could not be offered, also after a take whose backups all were', async () => {
+    ended = { drained: false, backup: backupFile(CAMERA), wavBackup: new Blob(['only in memory']) };
+    const result = await recordingGuest();
+    expect(result.current.state.backupUnsent).toBe(false);
+    await hostStops('rec-host-1');
+    expect(result.current.state.backupTransfers.map((t) => t.id)).toEqual([CAMERA]);
+    expect(result.current.state.backupUnsent).toBe(true);
+
+    await hostStarts('rec-host-2');
+    ended = { drained: false, backup: backupFile(CAMERA.replace('1700000000000', '1700000000005')) };
+    await hostStops('rec-host-2');
+    expect(result.current.state.backupUnsent).toBe(true);
+  });
+
+  it('remembers that a take of nine files offered eight', async () => {
+    ended = { drained: false, backup: backupFile(CAMERA), wavBackup: backupFile(WAV) };
+    screens = Array.from({ length: 7 }, (_, n) => ({
+      stop: async () => backupFile(`openmeet-backup-screen-170000000001${n}-${ROOM}.mp4`),
+    }));
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+    expect(result.current.state.backupTransfers).toHaveLength(8);
+    expect(result.current.state.backupUnsent).toBe(true);
+  });
+
+  it.each([
+    ['a new take, not the host’s stop, ended it', () => hostStarts('rec-host-2')],
+    [
+      'it did not end cleanly',
+      () => {
+        held = backupFile(CAMERA);
+        ended = new Error('storage');
+        return hostStops('rec-host-1');
+      },
+    ],
+  ])('remembers that a take’s backup was not offered because %s', async (_why, end) => {
+    ended = { drained: false, backup: backupFile(CAMERA) };
+    const result = await recordingGuest();
+    await end();
+    expect(result.current.state.backupTransfers).toEqual([]);
+    expect(result.current.state.backupUnsent).toBe(true);
+  });
+
+  it.each([
+    ['every backup was offered', false],
+    ['the whole take reached the host', true],
+  ])('has nothing unsent when %s', async (_why, drained) => {
+    ended = { drained, backup: backupFile(CAMERA), wavBackup: backupFile(WAV) };
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+    expect(result.current.state.backupUnsent).toBe(false);
+  });
 });

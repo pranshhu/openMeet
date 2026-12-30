@@ -383,10 +383,11 @@ describe('a host tab taking over an empty room', () => {
 });
 
 describe('branding', () => {
-  it('the landing page uses the same Logo as the room screens', async () => {
+  it('the landing page uses the same Logo as the room screens, beside the Source and Self-host links', async () => {
     const { container } = render(<Landing />);
     expect(container.querySelector('header img')).toBeNull();
-    expect(container.querySelector('header')?.textContent).toBe('openMeet');
+    expect(container.querySelector('header')?.textContent).toBe('openMeetSourceSelf-host');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

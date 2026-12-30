@@ -29,7 +29,7 @@ const PATHS = {
     <path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-2 11H7v-2h11v2zm0-3H7V8h11v2z" />
   ),
   record: <circle cx="12" cy="12" r="8" />,
-  stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
+  stop: <path d="M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />,
   pause: <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />,
   script: (
     <path d="M4 3h13a2 2 0 0 1 2 2v13a3 3 0 0 0 3 3H7a3 3 0 0 1-3-3V3zm3 4v2h9V7H7zm0 4v2h9v-2H7zm0 4v2h6v-2H7z" />

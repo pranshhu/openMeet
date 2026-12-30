@@ -107,6 +107,38 @@ describe('chapter markers', () => {
     expect(parsed.markers).toEqual([{ at: '1:30', atMs: 90_000, label: 'Topic two', from: 'guest' }]);
     expect(r.chapters).toContain('1:30 Topic two');
   });
+
+  const reportOf = (markers: Parameters<typeof buildChapters>[0]) => {
+    const r = buildSyncReport({ recordingId: 'r1', hostStartMs: 0, guests: [], markers });
+    return { ...r, saved: (JSON.parse(r.json) as { markers: unknown }).markers };
+  };
+
+  it('cleans a marker label in the sync file and the summary as in the chapters', () => {
+    const r = reportOf([m(0, 'a\nb\u202ec', 'guest')]);
+    const cleaned = [{ at: '0:00', atMs: 0, label: 'a b c', from: 'guest' }];
+    expect(r.saved).toEqual(cleaned);
+    expect(r.data.markers).toEqual(cleaned);
+    expect(r.chapters).toBe('0:00 a b c\n');
+  });
+
+  it('keeps the label empty when nothing is left of it, or nothing was typed', () => {
+    const r = reportOf([m(0, '\n\u202e'), m(1_000, '')]);
+    expect(r.data.markers.map((x) => x.label)).toEqual(['', '']);
+    expect(r.chapters).toBe('0:00 Marker\n0:01 Marker\n');
+  });
+
+  it('cleans the name on a marker, and leaves out one with nothing left', () => {
+    const r = reportOf([
+      { ...m(0, 'One', 'guest'), name: 'a\nb\u202ec' },
+      { ...m(1_000, 'Two', 'guest'), name: '\n\u202e' },
+    ]);
+    const cleaned = [
+      { at: '0:00', atMs: 0, label: 'One', from: 'guest', name: 'a b c' },
+      { at: '0:01', atMs: 1_000, label: 'Two', from: 'guest' },
+    ];
+    expect(r.saved).toEqual(cleaned);
+    expect(r.data.markers).toEqual(cleaned);
+  });
 });
 
 describe('post-session report', () => {

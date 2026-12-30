@@ -5,7 +5,7 @@ import { chooseListening, listeningField } from '@/lib/listening';
 import { axe } from './helpers/axe';
 
 const BOX = 'I’m on speakers (reduce echo)';
-const RAW_HINT = 'Your microphone is processed to take the others out, so your recording is not raw audio.';
+const PROCESSED_HINT = 'Your microphone is processed to take the others out, so your recording is not raw audio.';
 const DOWNGRADE_HINT = 'Your microphone will pick up the others from your speakers.';
 
 /** A lobby stream whose microphone reports the echo cancellation it was opened with. */
@@ -61,7 +61,7 @@ function stubMedia(deliver: (asked: boolean) => boolean = (asked) => asked) {
 /** The box, once the preview is up and it can be ticked. */
 async function ready(): Promise<HTMLElement> {
   const box = await screen.findByRole('checkbox', { name: BOX });
-  await waitFor(() => expect(box).not.toBeDisabled());
+  await waitFor(() => expect(box).toHaveAttribute('aria-disabled', 'false'));
   // The pickers' ids and the "Capturing" line arrive together, a tick later.
   await screen.findByText(/Capturing 1280x720/);
   return box;
@@ -84,7 +84,7 @@ describe('Lobby: the speakers box', () => {
     const { getUserMedia } = stubMedia();
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     // Nothing to answer about until a microphone is open.
-    expect(screen.getByRole('checkbox', { name: BOX })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: BOX })).toHaveAttribute('aria-disabled', 'true');
     const box = await ready();
 
     expect(box).not.toBeChecked();
@@ -125,7 +125,7 @@ describe('Lobby: the speakers box', () => {
       getUserMedia.mock.invocationCallOrder[1]!
     );
     expect(capturing()).toMatch(/· echo cancellation on$/);
-    expect(box).toHaveAccessibleDescription(`The host sees your answer. ${RAW_HINT}`);
+    expect(box).toHaveAccessibleDescription(`The host sees your answer. ${PROCESSED_HINT}`);
     expect(localStorage.getItem('om_listening')).toBe('speakers-ec');
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -196,7 +196,7 @@ describe('Lobby: the speakers box', () => {
 
     expect(await screen.findByText('Camera or mic is busy')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
-    expect(box).toBeDisabled();
+    expect(box).toHaveAttribute('aria-disabled', 'true');
     expect(box).not.toBeChecked();
     expect(localStorage.getItem('om_listening')).toBeNull();
 
@@ -219,11 +219,61 @@ describe('Lobby: the speakers box', () => {
     getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (opened = resolve)));
     fireEvent.click(box);
     expect(join).toBeDisabled();
-    expect(box).toBeDisabled();
+    expect(box).toHaveAttribute('aria-disabled', 'true');
 
     opened(streamWith(true).stream);
     await waitFor(() => expect(join).not.toBeDisabled());
     expect(box).toBeChecked();
+  });
+
+  // A disabled box loses the focus, and the keyboard starts again at the top of the page.
+  it('keeps the keyboard on the box while the microphone is being opened again, and takes no second press', async () => {
+    const { getUserMedia } = stubMedia();
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const box = await ready();
+    box.focus();
+
+    let opened!: (s: MediaStream) => void;
+    getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (opened = resolve)));
+    fireEvent.click(box);
+    expect(box).toHaveFocus();
+    expect(box).not.toBeDisabled();
+    fireEvent.click(box);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(box).not.toBeChecked();
+
+    opened(streamWith(true).stream);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(box).toHaveFocus();
+    expect(box).not.toBeDisabled();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes no press while the first preview is still being asked for', async () => {
+    const { getUserMedia } = stubMedia();
+    let open!: (s: MediaStream) => void;
+    getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: BOX }));
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('checkbox', { name: BOX })).not.toBeChecked();
+
+    open(streamWith(false).stream);
+    const box = await ready();
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+  });
+
+  it('takes no press after the first preview was refused', async () => {
+    const { getUserMedia } = stubMedia();
+    getUserMedia.mockRejectedValueOnce(busy());
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    await screen.findByText('Camera or mic is busy');
+    const box = screen.getByRole('checkbox', { name: BOX });
+    fireEvent.click(box);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(box).not.toBeChecked();
   });
 
   it('does not tell a host that the host sees the answer', async () => {
@@ -233,7 +283,7 @@ describe('Lobby: the speakers box', () => {
     const box = await ready();
     expect(box).toHaveAccessibleDescription('');
     fireEvent.click(box);
-    await waitFor(() => expect(box).toHaveAccessibleDescription(RAW_HINT));
+    await waitFor(() => expect(box).toHaveAccessibleDescription(PROCESSED_HINT));
   });
 
   it('opens the microphone again without echo cancellation when the box is unticked', async () => {
@@ -292,7 +342,7 @@ describe('Lobby: the speakers box', () => {
     fireEvent.click(box);
     await waitFor(() => expect(box).toBeChecked());
     expect(capturing()).toMatch(/· echo cancellation on$/);
-    expect(box).toHaveAccessibleDescription(`The host sees your answer. ${RAW_HINT}`);
+    expect(box).toHaveAccessibleDescription(`The host sees your answer. ${PROCESSED_HINT}`);
   });
 
   // Try again opens both tracks on, so the change after it must not bring back what was pressed before.
@@ -357,7 +407,7 @@ describe('Lobby: the speakers box', () => {
     getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
     fireEvent.change(microphone, { target: { value: 'mic2' } });
     // The preview is still up, so the box can be pressed meanwhile.
-    expect(box).not.toBeDisabled();
+    expect(box).toHaveAttribute('aria-disabled', 'false');
     fireEvent.click(box);
 
     expect(getUserMedia).toHaveBeenCalledTimes(2);

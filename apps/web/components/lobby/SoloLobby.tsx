@@ -80,7 +80,7 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
             stream={stream}
             bitrateId={shownBitrate}
             isHost={isHost}
-            onLive={capture.setLive}
+            onLive={capture.markLive}
           />
           {/* The record-alone link has no way in: the name field, Join and Present only
               are hidden with the form. */}

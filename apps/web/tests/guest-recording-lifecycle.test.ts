@@ -8,6 +8,8 @@ import { findTakeJournals, type TakeJournal } from '@/lib/take-journal';
 import { isTakeLockHeld } from '@/lib/take-lock';
 import { saveRecoveredTake } from '@/lib/take-recovery';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
+import { pickRecordingMime } from '@/lib/recorder';
+import { SignalClient } from '@/lib/signal';
 import { patchRecording } from '@/lib/api';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
@@ -4321,6 +4323,31 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state.resumeOffer).toEqual({ take: 1, canResume: false });
   });
 
+  it.each(['NotAllowedError', 'NotFoundError'])(
+    'does not say to press Record, which drops the offer, when a folder is refused (%s)',
+    async (name) => {
+      const { result } = await hostAfterReload();
+      vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+      await assignHost();
+      const refusal = Object.assign(new Error('the reason'), { name });
+
+      vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(refusal);
+      await act(async () => {
+        await result.current.saveRecordingFromCall();
+      });
+      expect(result.current.state.recordingError).toBe('Recording failed: the reason');
+
+      guestChannel('recording#R1');
+      vi.mocked(resumeHostRecording).mockRejectedValueOnce(refusal);
+      await act(async () => {
+        await result.current.resumeRecording();
+      });
+      expect(vi.mocked(resumeHostRecording)).toHaveBeenCalledTimes(1);
+      expect(result.current.state.recordingError).toBe('Recording failed: the reason');
+      expect(result.current.state.resumeOffer).toEqual({ take: 1, canResume: true });
+    }
+  );
+
   it('clears the offer and the saved notice when a new take starts', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
@@ -7040,6 +7067,49 @@ describe('private messages in useRoom', () => {
     expect(chatContent).not.toContain('for the host only');
     expect(chatContent).not.toContain('from the host to Bob only');
   });
+
+  it('keeps a line written after the stop out of the take’s chat file, while the guests’ files are still awaited', async () => {
+    const { dir: fakeDir, writtenFiles } = fakeDirectory();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(10_000);
+    try {
+      vi.mocked(startHostRecording).mockImplementationOnce(async () => ({
+        recordingId: 'rec-chat-after',
+        take: 1,
+        dir: fakeDir as never,
+        hostStartMs: 10_000,
+        hostWriter: { fileName: 'host_rec-chat-after.mp4' },
+      } as never));
+      let arrived: (r: { backup: null }) => void = () => {};
+      vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { arrived = resolve; }) as never);
+      const result = await hostWithBob();
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      const say = (text: string, at: number) => {
+        nowSpy.mockReturnValue(at);
+        act(() => emitSignal('chat', { type: 'chat', from: 'guest', fromPeerId: 'p-bob', fromName: 'Bob', text }));
+      };
+
+      say('during', 12_000);
+      nowSpy.mockReturnValue(20_000);
+      let ending = Promise.resolve();
+      await act(async () => {
+        ending = result.current.endRecording();
+      });
+      expect(result.current.state.phase).toBe('finalizing');
+      say('after', 21_000);
+      nowSpy.mockReturnValue(22_000);
+      await act(async () => {
+        arrived({ backup: null });
+        await ending;
+      });
+
+      expect(result.current.state.messages.map((m) => m.text)).toEqual(['during', 'after']);
+      expect(new TextDecoder().decode(writtenFiles.get('chat_rec-chat-after.txt')?.data)).toBe('[0:02] guest Bob: during\n');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe('guest file names on a host page', () => {
@@ -7155,5 +7225,80 @@ describe('endGuestRecording: what counts as reached the host', () => {
     const { endGuestRecording: end } = await real();
     const ended = await end({ recordingId: 'r' } as never);
     expect(ended.drained).toBe(true);
+  });
+});
+
+describe('what a page says about a folder, a codec and a door it does not have', () => {
+  const named = (name: string) => Object.assign(new Error('the reason'), { name });
+  beforeEach(() => {
+    signalHandlers = {};
+    signalSent = [];
+    globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    globalThis.URL.revokeObjectURL = vi.fn();
+    vi.mocked(findTakeJournals).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(['InvalidStateError', 'NotFoundError', 'NotAllowedError'])(
+    'names no folder to a guest whose recording could not be sent (%s)',
+    async (name) => {
+      vi.mocked(startGuestRecording).mockImplementationOnce(() => {
+        throw named(name);
+      });
+      const result = await joinGuest();
+      await hostStartsTake();
+      expect(result.current.state.recordingError).toBe('Recording failed: the reason');
+    }
+  );
+
+  it('leaves the codec warning to the page when a guest’s browser records no MP4', async () => {
+    const result = await joinGuest();
+    // Its page has read the codec for itself by now; this answer is the take's.
+    vi.mocked(pickRecordingMime).mockReturnValueOnce(null);
+    await hostStartsTake();
+    expect(vi.mocked(startGuestRecording)).not.toHaveBeenCalled();
+    expect(result.current.state.phase).not.toBe('recording');
+    expect(result.current.state.recordingError).toBeNull();
+  });
+
+  it('says so when the recorder itself refuses the codec', async () => {
+    vi.mocked(startGuestRecording).mockImplementationOnce(() => {
+      throw named('UnsupportedCodecError');
+    });
+    const result = await joinGuest();
+    await hostStartsTake();
+    expect(result.current.state.recordingError).toMatch(/^This browser cannot record MP4/);
+  });
+
+  const HOST = { role: 'host', peerId: 'p-host', ordinal: 1, peers: [] };
+
+  it('shows nobody waiting once the room closed a recording host’s tab, also after End & save', async () => {
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    const result = await joinGuest(HOST);
+    await act(async () => {
+      emitSignal('room-access', {
+        type: 'room-access',
+        locked: false,
+        waitingRoom: true,
+        passcode: false,
+        waiting: [{ peerId: 'p-wes', displayName: 'Wes', role: 'guest' }],
+      });
+      await result.current.startRecording();
+    });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.access?.waiting).toHaveLength(1);
+
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    act(() => onFatalClose?.(4006, 'signal_lost'));
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.access).toBeNull();
+
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.access).toBeNull();
   });
 });

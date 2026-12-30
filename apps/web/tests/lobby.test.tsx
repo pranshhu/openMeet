@@ -1,6 +1,7 @@
 import { useLayoutEffect } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { DATA_MAP_URL } from '@/components/TelemetryNotice';
@@ -20,6 +21,7 @@ import { formatBytes } from '@/lib/sync-report';
 import { chooseTitle, titleField } from '@/lib/name-tag';
 import type { TakeJournal } from '@/lib/take-journal';
 import type { FsDirectoryHandle } from '@/lib/fs-writer';
+import { liveRegion } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 const JOURNAL_A = 'openmeet-take-1759824000000-xyz-abcd-pqr';
@@ -1031,7 +1033,7 @@ describe('Lobby', () => {
   it('shows guest recording disclosure when viewer is not host', async () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     expect(screen.getByText(/The host can record this call/i)).toBeInTheDocument();
-    expect(screen.getByText(/camera, mic and chat are/i)).toBeInTheDocument();
+    expect(screen.getByText(/your camera, mic, chat and any screen you share are written/)).toBeInTheDocument();
     expect(screen.queryByText(/You can record this call/i)).not.toBeInTheDocument();
     // Let the in-flight getUserMedia/enumerateDevices chain settle so it
     // doesn't update state after the test (and its act() scope) has returned.
@@ -1150,9 +1152,8 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Copy check link' }));
 
-      expect(
-        await screen.findByRole('button', { name: 'Couldn’t copy. Add ?check=1 to this page’s address.' })
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
+      expect(screen.getByText('Add ?check=1 to this page’s address.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
       // The copy buttons keep a state each.
       expect(screen.getByRole('button', { name: 'Copy link only' })).toBeInTheDocument();
@@ -3116,7 +3117,6 @@ describe('Lobby: the host’s page', () => {
     nameField().blur();
 
     fireEvent.click(join());
-    // The quiet line went: the words are on the page once, as the field's error.
     expect(screen.getAllByText(LINE)).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent(LINE);
     expect(screen.getByRole('alert').querySelector('svg')).not.toBeNull();
@@ -3147,6 +3147,45 @@ describe('Lobby: the host’s page', () => {
     fireEvent.submit(nameField().closest('form')!);
     await act(async () => {});
     expect(onJoin).not.toHaveBeenCalled();
+  });
+
+  it('keeps Join off while another camera is being opened, with the preview still up', async () => {
+    (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockResolvedValue([
+      ...DEVICES,
+      { kind: 'videoinput', deviceId: 'cam2', label: 'Other webcam' },
+    ]);
+    const onJoin = vi.fn();
+    render(<Lobby slug={SLUG} onJoin={onJoin} />);
+    const camera = await screen.findByLabelText('Camera');
+    fireEvent.change(nameField(), { target: { value: 'Alice' } });
+    expect(join()).not.toHaveAttribute('aria-disabled');
+
+    let open!: (s: MediaStream) => void;
+    gum().mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
+    fireEvent.change(camera, { target: { value: 'cam2' } });
+    expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
+    expect(join()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(join());
+    expect(onJoin).not.toHaveBeenCalled();
+
+    await act(async () => open(fakeStream()));
+    expect(join()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('is a dark page', async () => {
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await ready();
+    expect(screen.getByRole('main')).toHaveClass('theme-dark');
+  });
+
+  it('remembers the name typed in this tab', async () => {
+    const { unmount } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await ready();
+    fireEvent.change(nameField(), { target: { value: 'Alice' } });
+    unmount();
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await ready();
+    expect(nameField()).toHaveValue('Alice');
   });
 
   it('says Ready to record in the header of a browser that can record and save', async () => {
@@ -3190,16 +3229,28 @@ describe('Lobby: the host’s page', () => {
     expect(message).toContain('The host can record this session.');
   });
 
-  it('says to use the address bar when the browser refuses a copy', async () => {
-    (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('denied'));
-    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy invite message' }));
-    expect(
-      await screen.findByRole('button', { name: 'Couldn’t copy. Use the address bar.' })
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Message copied' })).toBeNull();
-  });
+  it.each(['Copy room link', 'Copy invite message', 'Copy link only'])(
+    'keeps %s short when the browser refuses the copy, with what to do on a line of its own',
+    async (name) => {
+      (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('denied'));
+      render(
+        <>
+          <Announcer />
+          <Lobby slug={SLUG} onJoin={vi.fn()} />
+        </>
+      );
+      await ready();
+      const button = screen.getByRole('button', { name });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveAccessibleName('Couldn’t copy'));
+      const help = screen.getByText('Use the address bar.');
+      expect(button.nextElementSibling).toBe(help);
+      expect(help).toHaveClass('basis-full');
+      expect(help.parentElement).toHaveClass('flex-wrap');
+      expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Use the address bar\.$/);
+      expect(help.closest('[role], [aria-live]')).toBeNull();
+    }
+  );
 
   it('keeps Present only off while the name is blank', async () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
@@ -3222,7 +3273,6 @@ describe('Lobby: the host’s page', () => {
   });
 
   it.each([
-    ['a host in the lobby', true, {}],
     ['a host on the check page', true, { checkOnly: true }],
     ['a host on the record-alone page', true, { checkOnly: true, solo: true }],
     ['a guest', false, {}],
@@ -3282,7 +3332,6 @@ describe('Lobby: the host’s page', () => {
       })
     );
     const { container } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    // One button of that name, and it is the one in words.
     const settings = await screen.findByRole('button', { name: 'Camera settings' });
     expect(settings).toHaveTextContent('Camera settings');
     expect(screen.getByRole('button', { name: 'Framing guide' })).toBeInTheDocument();
@@ -3412,6 +3461,23 @@ describe('PreviewTile: the line about the microphone', () => {
     run(30_000);
     expect(line()).toHaveTextContent(SPEAK);
     audioState = 'running';
+    run(7500);
+    expect(line()).toHaveTextContent(SPEAK);
+    run(1000);
+    expect(line()).toHaveTextContent(SILENT);
+  });
+
+  it.each([
+    ['switched off', { enabled: false }, { enabled: true }],
+    ['muted', { muted: true }, { muted: false }],
+  ])('does not count the time the microphone is %s', (_how, off, on) => {
+    const mic = Object.assign(micTrack(), off);
+    const stream = streamOf(mic);
+    const { rerender } = render(tile({ stream, micOn: mic.enabled }));
+    run(30_000);
+    Object.assign(mic, on);
+    rerender(tile({ stream }));
+    expect(line()).toHaveTextContent(SPEAK);
     run(7500);
     expect(line()).toHaveTextContent(SPEAK);
     run(1000);

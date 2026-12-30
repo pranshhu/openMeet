@@ -896,16 +896,22 @@ export async function attachBackupSends(
  * screen stretch's. Only a backup that has a backup's name can travel: one
  * whose directory opened in browser storage. One that got no directory has
  * no name. Bounded by what
- * one sender may have waiting. Never rejects: a screen backup that fails to
- * stop is left out, and it stays listed in the lobby.
+ * one sender may have waiting. `onUnsent` is called when one of these files is
+ * left out. Never rejects: a screen backup that fails to stop is left out too,
+ * without that call, and stays listed in the lobby. The caller passes only
+ * backups that have already stopped.
  */
 export async function takeBackupFiles(
   camera: Blob | null | undefined,
   wav: Blob | null | undefined,
-  screens: readonly { stop(): Promise<Blob | null> }[] = []
+  screens: readonly { stop(): Promise<Blob | null> }[] = [],
+  onUnsent?: () => void
 ): Promise<File[]> {
   const stopped = await Promise.all(screens.map((s) => s.stop().catch(() => null)));
-  return [camera, wav, ...stopped]
-    .filter((b): b is File => b instanceof File && b.size > 0 && parseBackupName(b.name) !== null)
+  const made = [camera, wav, ...stopped].filter((b) => b && b.size > 0);
+  const offered = made
+    .filter((b): b is File => b instanceof File && parseBackupName(b.name) !== null)
     .slice(0, MAX_BACKUP_OFFERS_PER_PEER);
+  if (offered.length < made.length) onUnsent?.();
+  return offered;
 }

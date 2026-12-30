@@ -4,7 +4,8 @@ import type { LobbyCapture } from './types';
 
 // Asked above Join, where a phone still shows it. Off until the preview is up:
 // echo cancellation is a property of the open microphone, and before that there
-// is none to open again.
+// is none to open again. Off is `aria-disabled`, as in Button: ticking the box takes
+// the preview down, and a `disabled` box would lose the keyboard's focus.
 export function ListeningField({ isHost, capture }: { isHost: boolean; capture: LobbyCapture }): ReactNode {
   const { shownListening, stream, changeListening } = capture;
   return (
@@ -15,8 +16,8 @@ export function ListeningField({ isHost, capture }: { isHost: boolean; capture: 
           className="ds-check"
           aria-describedby="listening-hint"
           checked={shownListening !== ''}
-          disabled={!stream}
-          onChange={(e) => changeListening(e.target.checked ? 'speakers-ec' : '')}
+          aria-disabled={!stream}
+          onChange={(e) => stream && changeListening(e.target.checked ? 'speakers-ec' : '')}
         />
         I’m on speakers (reduce echo)
       </label>

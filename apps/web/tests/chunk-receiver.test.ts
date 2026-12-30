@@ -1362,7 +1362,56 @@ describe('ChunkReceiver', () => {
     expect(r.bytesWritten).toBe(10);
     r.flushAck();
     const ack = sent.map((m) => JSON.parse(m)).find((m) => m.type === 'ack');
-    expect(ack).toMatchObject({ uptoIdx: 1, uptoOffset: 20 });
+    expect(ack).toMatchObject({ uptoIdx: 0, uptoOffset: 20 });
+  });
+
+  describe('after the folder refused a piece of a live file', () => {
+    /** Delivers pieces 0 to `last`; the folder refuses the ones in `refused`, once each. */
+    async function take(last: number, refused: number[]) {
+      const sent: string[] = [];
+      const onError = vi.fn();
+      const r = new ChunkReceiver({
+        recordingId: 'r1',
+        writer: {
+          write: async (offset: number) => {
+            if (refused.includes(offset / 4)) throw Object.assign(new Error('full'), { name: 'DiskFullError' });
+          },
+          fileName: 'guest.mp4',
+        } as never,
+        sendControl: (m) => sent.push(m),
+        onError,
+      });
+      for (let idx = 0; idx <= last; idx++) {
+        await r.handleMessage(encodeChunkHeader({ idx, offset: idx * 4, size: 4, ts: 1 }));
+        await r.handleMessage(new Uint8Array(4).buffer);
+      }
+      r.flushAck();
+      return { r, onError, upto: acks(sent).map((a) => a.uptoIdx as number) };
+    }
+
+    it('never confirms the last piece', async () => {
+      const { r, onError, upto } = await take(2, [1]);
+      expect(r.bytesWritten).toBe(8);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(Math.max(...upto)).toBe(1);
+    });
+
+    it('goes on confirming the pieces before the last, so the guest can let go of them', async () => {
+      const { upto } = await take(40, [1]);
+      expect(upto.length).toBeGreaterThan(5);
+      expect(upto).toEqual([...upto].sort((a, b) => a - b));
+      expect(upto.at(-1)).toBe(39);
+    });
+
+    it('sends nothing when no piece is left to confirm', async () => {
+      const { upto } = await take(1, [1]);
+      expect(upto).toEqual([]);
+    });
+
+    it('confirms the last piece when nothing was refused', async () => {
+      const { upto } = await take(2, []);
+      expect(upto.at(-1)).toBe(2);
+    });
   });
 });
 
@@ -1969,6 +2018,23 @@ describe('ChunkReceiver — host-driven stop', () => {
     });
     await expect(r.whenFinalized(10)).resolves.toBeUndefined();
   });
+
+  // Real timers catch an unguarded Infinity interval, which Node coerces to 1 ms.
+  it('whenFinalized without a cap does not time out early on real timers', async () => {
+    const r = new ChunkReceiver({
+      recordingId: 'r1',
+      writer: fakeWriter() as never,
+      sendControl: () => {},
+    });
+    const waiting = r.whenFinalized(5000);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(r.isTimedOut).toBe(false);
+    } finally {
+      r.resolveEarly();
+      await waiting;
+    }
+  });
 });
 
 describe('ChunkReceiver — host-driven stop hard cap', () => {
@@ -2057,6 +2123,116 @@ describe('ChunkReceiver — host-driven stop hard cap', () => {
     );
     await waiting;
     expect(r.isTimedOut).toBe(false);
+  });
+
+  const finalized = JSON.stringify({ type: 'recording-finalized', recordingId: 'r1', sha256: 'abc' });
+
+  it('takes the finish signal that waited while "Leave site?" held the page for 50 s', async () => {
+    const r = receiver();
+    const waiting = r.whenFinalized(45_000, 120_000);
+    // However long the page was frozen, one timer is due when it wakes.
+    vi.setSystemTime(Date.now() + 50_000);
+    await vi.advanceTimersToNextTimerAsync();
+    await deliver(r, 0);
+    await r.handleMessage(finalized);
+    await waiting;
+    expect(r.isTimedOut).toBe(false);
+  });
+
+  it('leaves no timer running once the finish signal arrived', async () => {
+    const r = receiver();
+    const waiting = r.whenFinalized(45_000, 120_000);
+    await deliver(r, 0);
+    await r.handleMessage(finalized);
+    await waiting;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each<[string, [number, number?]]>([
+    ['0', [0]],
+    ['a hard cap of 0', [50, 0]],
+    ['a hard cap below 0', [50, -100]],
+  ])('gives up at once with a limit of %s', async (_name, limits) => {
+    const r = receiver();
+    let settled = false;
+    void r.whenFinalized(...limits).then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(r.isTimedOut).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each<[string, (r: ChunkReceiver) => void | Promise<void>]>([
+    ['finalized', (r) => r.handleMessage(finalized)],
+    ['was abandoned', (r) => r.handleMessage(JSON.stringify({ type: 'stream-abandoned', recordingId: 'r1', lastIdx: 0 }))],
+    ['was released early', (r) => r.resolveEarly()],
+  ])('neither waits nor times out for a file that already %s', async (_name, end) => {
+    const r = receiver();
+    await end(r);
+    await r.whenFinalized(0);
+    await r.whenFinalized(50, 0);
+    expect(r.isTimedOut).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('ChunkReceiver — a final WAV header whose write has not finished', () => {
+  function heldWrites() {
+    const held: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
+    const onError = vi.fn();
+    const r = new ChunkReceiver({
+      recordingId: 'r1',
+      writer: {
+        write: () => new Promise<void>((resolve, reject) => held.push({ resolve, reject })),
+        fileName: 'guest.wav',
+      } as never,
+      sendControl: () => {},
+      onError,
+    });
+    const start = (idx: number, offset: number) => {
+      void r.handleMessage(encodeChunkHeader({ idx, offset, size: 4, ts: 1 }));
+      return r.handleMessage(new Uint8Array(4).buffer);
+    };
+    return { r, held, onError, start };
+  }
+
+  async function finalHeaderPending() {
+    const all = heldWrites();
+    for (const idx of [0, 1]) {
+      const taken = all.start(idx, idx * 4);
+      all.held[idx]!.resolve();
+      await taken;
+    }
+    expect(all.r.receivedFinalHeader).toBe(false);
+    return { ...all, last: all.start(2, 0) };
+  }
+
+  it('counts as received while it is being written and after', async () => {
+    const { r, held, last } = await finalHeaderPending();
+    expect(r.receivedFinalHeader).toBe(true);
+    held[2]!.resolve();
+    await last;
+    expect(r.receivedFinalHeader).toBe(true);
+  });
+
+  it('does not count once its write was refused', async () => {
+    const { r, held, last, onError } = await finalHeaderPending();
+    expect(r.receivedFinalHeader).toBe(true);
+    held[2]!.reject(new Error('refused'));
+    await last;
+    expect(r.receivedFinalHeader).toBe(false);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('is told from the placeholder header when both are being written', async () => {
+    const { r, held, start } = heldWrites();
+    const first = start(0, 0);
+    expect(r.receivedFinalHeader).toBe(false);
+    const second = start(1, 0);
+    expect(r.receivedFinalHeader).toBe(true);
+    for (const w of held) w.resolve();
+    await Promise.all([first, second]);
+    expect(r.receivedFinalHeader).toBe(true);
   });
 });
 
@@ -2308,6 +2484,29 @@ describe('ChunkReceiver — journal-backed acks', () => {
     ]);
   });
 
+  it.each([
+    ['commits', false],
+    ['stops', true],
+  ])('never confirms the last piece after a refused one when the crash copy %s', async (_name, dies) => {
+    const journal = fakeJournalFile();
+    const sent: string[] = [];
+    const write = vi.fn().mockResolvedValue(undefined);
+    const r = new ChunkReceiver({
+      recordingId: 'r1',
+      writer: { write, fileName: 'guest.mp4' } as never,
+      sendControl: (m) => sent.push(m),
+      journalFile: journal,
+    });
+    await deliver(r, 0, 0);
+    write.mockRejectedValueOnce(new Error('refused'));
+    await deliver(r, 1, 4);
+    await deliver(r, 2, 8);
+    journal.dead = dies;
+    r.flushAck();
+    await settle();
+    expect(acks(sent).map((a) => a.uptoIdx)).toEqual([1]);
+  });
+
   it('flushAck queues the tail commit and still returns nothing', async () => {
     const journal = fakeJournalFile();
     const sent: string[] = [];
@@ -2394,7 +2593,7 @@ describe('ChunkReceiver — journal-backed acks', () => {
     ]);
   });
 
-  it('journals and acks only what the receiver took and the folder wrote', async () => {
+  it('journals only what the receiver took and the folder wrote, and confirms nothing when only the piece before a refused one is left', async () => {
     const journal = fakeJournalFile();
     const write = vi
       .fn()
@@ -2422,9 +2621,10 @@ describe('ChunkReceiver — journal-backed acks', () => {
     vi.advanceTimersByTime(CHUNK_TIMESLICE_MS);
     r.flushAck();
     await settle();
-    expect(acks(sent)).toEqual([
-      { type: 'ack', recordingId: 'r1', uptoIdx: 0, uptoOffset: 4 },
-    ]);
+    expect(journal.commit).toHaveBeenCalledTimes(1);
+    expect(journal.commit).toHaveBeenCalledWith(1, expect.any(Object));
+    // Piece 0 is the last one written, and after a refused piece the last is not confirmed.
+    expect(acks(sent)).toEqual([]);
   });
 
   it('commits when the host clock steps backwards', async () => {
