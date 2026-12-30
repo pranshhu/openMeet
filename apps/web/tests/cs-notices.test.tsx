@@ -1172,39 +1172,39 @@ describe('countdown before a take', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('counts the seconds down over the stage, and takes itself down when they run out', () => {
+  it('counts the seconds down in the overlay and status bar, and leaves no timer at 0', () => {
     vi.useFakeTimers();
     try {
       render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
-      const pill = screen.getByText('Recording starts in 3');
-      expect(pill).toHaveAttribute('role', 'status');
-      expect(screen.getByTestId('stage-main').contains(pill)).toBe(true);
+      const stage = screen.getByTestId('stage-main');
+      const bar = screen.getByTestId('status-bar');
+      const overlay = within(stage).getByRole('status');
+      expect(overlay).toHaveTextContent('Recording starts');
+      expect(within(overlay).getByText('3')).toHaveAttribute('aria-hidden', 'true');
+      expect(bar).toHaveTextContent(/Recording starts in 3/);
       // Not yet: the pill that says a recording is running comes with the take.
       expect(screen.queryByText('Recording')).toBeNull();
 
       act(() => {
         vi.advanceTimersByTime(1000);
       });
-      expect(screen.getByText('Recording starts in 2')).toBeInTheDocument();
+      expect(within(overlay).getByText('2')).toBeInTheDocument();
+      expect(bar).toHaveTextContent(/Recording starts in 2/);
       act(() => {
         vi.advanceTimersByTime(1750);
       });
-      expect(screen.getByText('Recording starts in 1')).toBeInTheDocument();
+      expect(within(overlay).getByText('1')).toBeInTheDocument();
+      expect(bar).toHaveTextContent(/Recording starts in 1/);
       act(() => {
         vi.advanceTimersByTime(250);
       });
-      expect(screen.queryByText(/Recording starts in/)).toBeNull();
+      expect(within(stage).queryByText('Recording starts')).toBeNull();
+      expect(bar).not.toHaveTextContent(/Recording starts in \d/);
       // And its timer went with it: nothing is left ticking through the take.
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('sits where the recording notice sits when the teleprompter is open', () => {
-    render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
-    pressMore('Teleprompter');
-    expect(screen.getByText('Recording starts in 3').parentElement!.className).toContain('sm:bottom-3');
   });
 
   it('leaves no timer behind when the call screen goes while it counts', () => {
@@ -1218,21 +1218,137 @@ describe('countdown before a take', () => {
     }
   });
 
-  it('shows it whoever is looking, and nothing when no countdown runs', () => {
-    const { rerender } = render(
-      <CallStage {...baseProps} role="guest" canRecord={false} countdownEndsAt={Date.now() + 3000} />
+  it('shows Cancel for the host only when onCancelCountdown is given, and calls it once', async () => {
+    const onCancelCountdown = vi.fn();
+    const { container, rerender } = render(
+      <CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />
     );
-    expect(screen.getByText('Recording starts in 3')).toBeInTheDocument();
-    rerender(<CallStage {...baseProps} role="guest" canRecord={false} />);
-    expect(screen.queryByText(/Recording starts in/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    rerender(
+      <CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} onCancelCountdown={onCancelCountdown} />
+    );
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).not.toHaveFocus();
+    fireEvent.click(cancel);
+    expect(onCancelCountdown).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('draws a grey floating pill, and no recording notice yet', () => {
-    render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
-    const pill = screen.getByText('Recording starts in 3');
-    expect(pill.className).toContain('bg-[#3c4043]');
-    expect(pill.parentElement!.className).toContain('absolute');
-    expect(notices()).toEqual([]);
+  it('returns focus to Start recording after Cancel, and lets a second press record', () => {
+    vi.useFakeTimers();
+    try {
+      const onRecord = vi.fn();
+      const onCancelCountdown = vi.fn();
+      const { rerender } = render(
+        <CallStage
+          {...baseProps}
+          onRecord={onRecord}
+          onCancelCountdown={onCancelCountdown}
+          countdownEndsAt={Date.now() + 3000}
+        />
+      );
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      cancel.focus();
+      fireEvent.click(cancel);
+      rerender(
+        <CallStage
+          {...baseProps}
+          onRecord={onRecord}
+          onCancelCountdown={onCancelCountdown}
+          countdownEndsAt={null}
+        />
+      );
+      act(() => {
+        vi.runAllTimers();
+      });
+      const record = screen.getByRole('button', { name: 'Start recording' });
+      expect(record).toHaveFocus();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(record).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(record);
+      expect(onRecord).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a repeated Enter key on Start recording so a held key on Cancel starts no new count', async () => {
+    const { container } = render(<CallStage {...baseProps} onRecord={vi.fn()} />);
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    expect(fireEvent.keyDown(record, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(record, { key: 'Enter' })).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows the guest an alert naming the host, or "The host", with no Cancel, and nothing at 0', async () => {
+    const onCancelCountdown = vi.fn();
+    const { container, rerender } = render(
+      <CallStage
+        {...baseProps}
+        role="guest"
+        canRecord={false}
+        remotePeers={[maya]}
+        countdownEndsAt={Date.now() + 3000}
+        onCancelCountdown={onCancelCountdown}
+      />
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Maya is starting the recording');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3/);
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(
+      <CallStage
+        {...baseProps}
+        role="guest"
+        canRecord={false}
+        remotePeers={[]}
+        countdownEndsAt={Date.now() + 3000}
+        onCancelCountdown={onCancelCountdown}
+      />
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('The host is starting the recording');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    rerender(
+      <CallStage
+        {...baseProps}
+        role="guest"
+        canRecord={false}
+        remotePeers={[]}
+        countdownEndsAt={Date.now()}
+        onCancelCountdown={onCancelCountdown}
+      />
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/is starting the recording/)).toBeNull();
+
+    rerender(<CallStage {...baseProps} role="guest" canRecord={false} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Recording starts in/);
+  });
+
+  it('covers only stage-main at z-20, after the logo, and under ordinary and alert notices', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        look={{ logo: LOGO }}
+        micWarning="clipping"
+        recordingError="Something broke"
+        countdownEndsAt={Date.now() + 3000}
+      />
+    );
+    const stage = screen.getByTestId('stage-main');
+    const overlay = within(stage).getByRole('status');
+    const logo = logoImgs()[0]!;
+    expect(overlay).toHaveClass('absolute', 'inset-0', 'z-20');
+    expect(stage.lastElementChild).toBe(overlay);
+    expect(logo.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice('warn')).toHaveClass('z-30');
+    expect(notice('alert')).toHaveClass('z-50');
+    expect(notices()).toHaveLength(2);
   });
 });
 

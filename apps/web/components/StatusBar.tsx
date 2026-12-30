@@ -7,6 +7,7 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { RecordingHealth } from './RecordingHealth';
+import { CountdownLeft } from './RecordingNotice';
 import { RecBadge, type RecBadgeState } from './ui/RecBadge';
 
 function clock(ms: number): string {
@@ -36,6 +37,7 @@ export function StatusBar({
   slug,
   phase,
   roomRecording,
+  countdownEndsAt = null,
   canRecord,
   companion,
   hint,
@@ -54,6 +56,7 @@ export function StatusBar({
   slug: string;
   phase: CallPhase;
   roomRecording: boolean;
+  countdownEndsAt?: number | null | undefined;
   canRecord: boolean;
   companion?: boolean | undefined;
   hint: string | null;
@@ -71,13 +74,15 @@ export function StatusBar({
   const badge: RecBadgeState | null =
     phase === 'recording' || roomRecording
       ? 'recording'
-      : companion || role === 'guest'
-        ? phase === 'in-call' || phase === 'done'
-          ? 'guest-idle'
-          : null
-        : role === 'host' && canRecord && phase === 'in-call'
-          ? 'idle'
-          : null;
+      : countdownEndsAt !== null
+        ? 'countdown'
+        : companion || role === 'guest'
+          ? phase === 'in-call' || phase === 'done'
+            ? 'guest-idle'
+            : null
+          : role === 'host' && canRecord && phase === 'in-call'
+            ? 'idle'
+            : null;
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     <div
@@ -104,8 +109,16 @@ export function StatusBar({
         {badge && (
           <RecBadge
             state={badge}
-            time={phase === 'recording' ? <Elapsed /> : undefined}
-            take={take}
+            time={
+              phase === 'recording' ? (
+                <Elapsed />
+              ) : badge === 'countdown' && countdownEndsAt !== null ? (
+                <span aria-live="off">
+                  <CountdownLeft endsAt={countdownEndsAt} />
+                </span>
+              ) : undefined
+            }
+            take={badge === 'countdown' ? (role === 'host' ? (take ?? 0) + 1 : undefined) : take}
             afterTake={afterTake}
           />
         )}

@@ -189,7 +189,7 @@ export function SoloTake({
       {intro}
       {phase === 'counting' && (
         <div className="relative h-12">
-          <RecordingCountdown endsAt={endsAt} className="top-0" />
+          <RecordingCountdown endsAt={endsAt} />
         </div>
       )}
       {phase === 'recording' && (
