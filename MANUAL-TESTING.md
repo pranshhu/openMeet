@@ -633,8 +633,7 @@ Also not covered automatically. Needs 3 browser profiles.
   start when the host is back.
 - **After a Save or Delete from the lobby, the guests stop recording only when the host
   joins.**
-- **A crash copy is reached only from its own room's lobby,** and stays in browser
-  storage after the room expires. A lobby opened in another tab right after Record can
+- **A crash copy is reached only from its own room's lobby,** and is not removed when the room expires; it remains until deleted, site data is cleared, or the browser deletes it. A lobby opened in another tab right after Record can
   remove the take's empty crash copy; the take then says its crash protection stopped. A
   file whose crash copy stopped on a storage write that never answered still offers
   Resume, which cannot go past where the copy stopped.
@@ -719,8 +718,7 @@ Also not covered automatically. Needs 3 browser profiles.
   camera file with no sound and no WAV, and on a file with no picture that is not marked
   audio only; the sync file's note says how to take that file out.
 - **A backup is offered by itself only after the host's stop.** A guest who left, whose
-  tab the room closed or whose take a later take ended keeps it in the lobby with
-  **Send to host**. A backup held in memory only is not in the lobby (the done line has
+  tab the room closed or whose take a later take ended has it listed in the lobby with **Send to host**, unless the browser clears it. A backup held in memory only is not in the lobby (the done line has
   the download link), and no page offers one of a screen. A screen recording that fell
   behind and a Present-only device's are not offered; a guest set as not recorded
   offers nothing.

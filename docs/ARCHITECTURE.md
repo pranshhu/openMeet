@@ -1553,8 +1553,8 @@ minute (`readingMinutes`).
   labels it "(WAV)") → **writes committed per-chunk files** (`NNNNNN.part`) to an OPFS directory
   (`openmeet-backup-<ts>-<slug>`, host `openmeet-backup-host-<ts>-<slug>`; disk-backed, no picker) so
   backups survive tab crashes. Every WAV master starts with an 80-byte header that keeps a
-  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB. Missing OPFS or `createWritable` is detected up front (RAM + warning).
-  backups survive tab crashes. A take a guest records alone (`SoloTake`) uses
+  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB.
+  A take a guest records alone (`SoloTake`) uses
   `openmeet-backup-solo-<ts>-<slug>` (MP4) and `openmeet-backup-solo-audio-<ts>-<slug>` (WAV);
   `parseBackupName` reads both, with `solo: true` (a key present only when true) and the same
   `kind`, `startedMs`, `room` and `ext`, and a `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM + warning).
@@ -1702,23 +1702,20 @@ minute (`readingMinutes`).
   is not open. A take that is ended because the host started another one takes none:
   `handleGuestRecordingStarted` (`useRoom`) stops its clock sync first, so the new capture
   does not wait for an answer that cannot come.
-  any file is not complete. Clock-sync needs the host to be
-  recording within ~8s of the guest, else it degrades (offset null → "align by waveform").
   The report's `flac` section and the summary's Editor commands give two `ffmpeg` commands
   for each WAV master the report lists (the `fileList` rows of kind `audio`: the host's, each
   guest's, and the host's file from before a reload): `encode` writes a FLAC beside the WAV
   (`flacCmd`) and `check` decodes both and prints one MD5 line for each, hashed as PCM at
   `WAV_BIT_DEPTH` (`flacCheckCmd`); equal lines mean the FLAC holds every sample. No page
   encodes or decodes FLAC: the masters, their backups and the crash copy stay WAV.
-  any file is not complete. A file recorded with no camera carries `audioOnly` in its file check
+  A file recorded with no camera carries `audioOnly` in its file check
   (`collectFileChecks`: the host's own from `RecordingHandles.audioOnly`, set when its
   recorder is built with a microphone and no video track; a guest's from `audioOnly: true`
   in that guest's `recording-finalized` on the camera channel, which the receiver keeps as
   `senderAudioOnly` and takes only as the boolean `true`). `buildSyncReport` lists it as
   kind `audio-only` ("Audio only, no camera" in the summary), names it under `audioOnly`
   in the sync file, and leaves it out of `combine` and `frameRate`; its remux and aligned
-  commands stay, since both copy streams as they are. Clock-sync needs the host to be
-  recording within ~8s of the guest, else it degrades (offset null → "align by waveform").
+  commands stay, since both copy streams as they are.
 - `notice-log.ts` `NoticeLog`: the host's record of who was told that a take was being
   recorded, written into `sync_<id>.json` as `recordingNotice` (`buildSyncReport` passes
   it through). `useRoom` makes one as `startRecording` announces the take, with everyone
@@ -2361,15 +2358,11 @@ minute (`readingMinutes`).
   and the notice returns with the call.
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
-- **The producer, Present-only, microphone-only and view links are offered only to the host, in
-  the waiting room and in the call's top bar before a take.** The lobby and the take summary offer
-  the plain invite link alone, and during a take and after one the top bar has none of them.
-  Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host` or
-  `?view=stage`. A guest's view link is also in People, during a take as well.
-- **The producer, Present-only, microphone-only and record-alone links are offered only to the
-  host, in the waiting room and in the call's top bar before a take.** The lobby and the take
+- **The producer, Present-only, microphone-only, view and record-alone links are offered only to
+  the host, in the waiting room and in the call's top bar before a take.** The lobby and the take
   summary offer the plain invite link alone, and during a take and after one the top bar has none
-  of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1` or `?solo=1`.
+  of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host`,
+  `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well.
 - **A speaker that goes away, or that the browser refuses, is forgotten.** The call goes
   back to the system default at once, and plugging the device in again does not bring the
   choice back. A producer joins without microphone permission; a browser that refuses a
@@ -2533,14 +2526,12 @@ minute (`readingMinutes`).
   the call".** The take is saved the same way and that screen offers the backup, but its
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
-- **A backup a removed participant was sending back stays stalled on the host.** The
-  removed person still has it, listed in the lobby of any ordinary room link.
+- **A backup a removed participant was sending back stays stalled on the host.** It is listed in that person's lobby of any ordinary room link, unless the browser clears it.
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
 - **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting stays in that browser, and the
-  lobby of an ordinary room link lists it.
+  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2800,8 +2791,7 @@ minute (`readingMinutes`).
   the guest's own word: a guest that says it for a file with a picture gets that one file
   listed as audio only.
 - **A backup is offered by itself only after the host's stop.** A guest who leaves during a
-  take, whose tab the room closed, or whose take a new take ended, keeps the backup in its
-  lobby, with **Send to host**. A backup of which no chunk reached the disk (browser
+  take, whose tab the room closed, or whose take a new take ended, has the backup listed in its lobby with **Send to host**, unless the browser clears it. A backup of which no chunk reached the disk (browser
   storage unavailable, or a directory that took none) is in memory only and is not in the
   lobby: the done line sends the guest to the download link and does not say to rejoin. The
   end of a take says only whether the camera and the WAV arrived: a screen recording that
@@ -2812,7 +2802,7 @@ minute (`readingMinutes`).
   the whole take again, also when only its last seconds were missing on the host.
 - **A guest with more than eight offers waiting is turned away.** After several takes the
   host has not answered, the next take's backups are refused and the guest reads that the
-  backup was not saved on the host's computer; they stay listed in that guest's lobby.
+  backup was not saved on the host's computer; the lobby lists them until they are deleted or the browser clears them.
 - **A take sent later leaves the host with nothing of that guest until the backup is
   saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty (or end
   where the switch was turned on) and read Empty or Incomplete in the summary and the sync
