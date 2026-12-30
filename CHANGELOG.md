@@ -12,6 +12,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- **Add to Outlook** in the host lobby's calendar entry (under **Room options**); pressing
+  **Add to Google Calendar** or **Add to Outlook** sends the room link and session times to
+  that company.
 - The home page shows the newest room you made in this browser, with **Back to your room**,
   until that room expires. Anyone who uses the same browser profile sees its name there.
 - Optional error reporting to your own Sentry project and page-view analytics to your own

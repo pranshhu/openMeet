@@ -17,10 +17,12 @@ export function DevicePickers({
   solo,
   capture,
   micTest,
+  recordingSelects = true,
 }: {
   solo: boolean;
   capture: LobbyCapture;
   micTest?: ReactNode;
+  recordingSelects?: boolean | undefined;
 }): ReactNode {
   const {
     devices,
@@ -113,83 +115,87 @@ export function DevicePickers({
         )}
       </div>
       {micTest && <div className="min-w-0 sm:col-span-2">{micTest}</div>}
-      {canStereo && !solo && (
-        <label className={`${picker} sm:col-span-2`}>
-          <Icon name="mic" size={18} className="shrink-0" />
-          <select
-            aria-label="Audio channels"
-            value={stereo ? 'stereo' : 'mono'}
-            onChange={(e) => changeStereo(e.target.value === 'stereo')}
-            className={select}
-          >
-            <option value="mono">Audio: Mono · for speech</option>
-            <option value="stereo">Audio: Stereo · for music</option>
-          </select>
-        </label>
+      {recordingSelects && (
+        <>
+          {canStereo && !solo && (
+            <label className={`${picker} sm:col-span-2`}>
+              <Icon name="mic" size={18} className="shrink-0" />
+              <select
+                aria-label="Audio channels"
+                value={stereo ? 'stereo' : 'mono'}
+                onChange={(e) => changeStereo(e.target.value === 'stereo')}
+                className={select}
+              >
+                <option value="mono">Audio: Mono · for speech</option>
+                <option value="stereo">Audio: Stereo · for music</option>
+              </select>
+            </label>
+          )}
+          <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
+            <Icon name="settings" size={18} className="shrink-0" />
+            <select
+              aria-label="Recording quality"
+              value={shownQuality}
+              disabled={!stream || live}
+              onChange={(e) => void changeQuality(e.target.value)}
+              className={select}
+            >
+              {presets.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {`Quality: ${q.label} · ${formatPerHour(presetAt(atBitrate(q, bitrateId), deliveredFps), channels)} per person`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!isPhone() && (
+            <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
+              <Icon name="settings" size={18} className="shrink-0" />
+              <select
+                aria-label="Picture shape"
+                value={portrait ? 'portrait' : 'landscape'}
+                disabled={!stream || live}
+                onChange={(e) => void changePortrait(e.target.value === 'portrait')}
+                className={select}
+              >
+                <option value="landscape">Shape: Landscape · 16:9</option>
+                <option value="portrait">Shape: Portrait · 9:16 vertical</option>
+              </select>
+            </label>
+          )}
+          <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
+            <Icon name="settings" size={18} className="shrink-0" />
+            <select
+              aria-label="Recording bitrate"
+              value={shownBitrate}
+              disabled={live}
+              onChange={(e) => changeBitrate(e.target.value)}
+              className={select}
+            >
+              {levels.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {`Bitrate: ${l.label} · up to ${presetAt(atBitrate(shownPreset, l.id), deliveredFps).videoBps / 1e6} Mbps`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
+            <Icon name="settings" size={18} className="shrink-0" />
+            <select
+              aria-label="Frame rate"
+              value={shownFrameRate}
+              disabled={!stream || live}
+              onChange={(e) => void changeFrameRate(Number(e.target.value))}
+              className={select}
+            >
+              {rates.map((r) => (
+                <option key={r} value={r}>
+                  {`Frame rate: ${r} fps`}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
       )}
-      <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
-        <Icon name="settings" size={18} className="shrink-0" />
-        <select
-          aria-label="Recording quality"
-          value={shownQuality}
-          disabled={!stream || live}
-          onChange={(e) => void changeQuality(e.target.value)}
-          className={select}
-        >
-          {presets.map((q) => (
-            <option key={q.id} value={q.id}>
-              {`Quality: ${q.label} · ${formatPerHour(presetAt(atBitrate(q, bitrateId), deliveredFps), channels)} per person`}
-            </option>
-          ))}
-        </select>
-      </label>
-      {!isPhone() && (
-        <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
-          <Icon name="settings" size={18} className="shrink-0" />
-          <select
-            aria-label="Picture shape"
-            value={portrait ? 'portrait' : 'landscape'}
-            disabled={!stream || live}
-            onChange={(e) => void changePortrait(e.target.value === 'portrait')}
-            className={select}
-          >
-            <option value="landscape">Shape: Landscape · 16:9</option>
-            <option value="portrait">Shape: Portrait · 9:16 vertical</option>
-          </select>
-        </label>
-      )}
-      <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
-        <Icon name="settings" size={18} className="shrink-0" />
-        <select
-          aria-label="Recording bitrate"
-          value={shownBitrate}
-          disabled={live}
-          onChange={(e) => changeBitrate(e.target.value)}
-          className={select}
-        >
-          {levels.map((l) => (
-            <option key={l.id} value={l.id}>
-              {`Bitrate: ${l.label} · up to ${presetAt(atBitrate(shownPreset, l.id), deliveredFps).videoBps / 1e6} Mbps`}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label hidden={micOnly} className={`${picker} sm:col-span-2`}>
-        <Icon name="settings" size={18} className="shrink-0" />
-        <select
-          aria-label="Frame rate"
-          value={shownFrameRate}
-          disabled={!stream || live}
-          onChange={(e) => void changeFrameRate(Number(e.target.value))}
-          className={select}
-        >
-          {rates.map((r) => (
-            <option key={r} value={r}>
-              {`Frame rate: ${r} fps`}
-            </option>
-          ))}
-        </select>
-      </label>
     </div>
   );
 }

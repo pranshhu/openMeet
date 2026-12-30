@@ -664,8 +664,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", recording
   sentence included).
-  `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** in the
-  lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
+  `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** inside
+  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
   panel, with the join form hidden and the backup and unsaved-recording lists left out, so a
   guest can test a device ahead of the call. It never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
@@ -983,7 +983,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the
   waiting room.
 - **Show look** — the colour of the name tags and a logo. `ShowLook`, a **Name tag colour**
-  select in the host's lobby (not on the check page), saves the choice at once with `saveLook`
+  group of seven round radio swatches inside **Room options** in the host's lobby (not on the
+  check page), saves the choice at once with `saveLook`
   (`lib/look.ts`) under `om_look_<slug>` in `localStorage` and in a module value, for a
   browser that blocks storage. The host's call page reads it with `readLook` and sends it as
   `look` from its `role-assigned` and `peer-joined` handlers beside `sendPresence()`, also
@@ -993,7 +994,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `ACCENT_HEX` (the colour is the page's own constant, never the sender's text), and
   `VideoTile`'s name tag draws a left bar from it. No file holds the look.
   The logo is picked with **Add a logo** (**Change logo** and **Remove logo** once there is
-  one) under the select, in the same `ShowLook`. `logoFrom` decodes the picked file with
+  one) under the swatches, in the same `ShowLook` inside **Room options**. `logoFrom` decodes the picked file with
   `createImageBitmap`, redraws it on a canvas so that neither side is over `LOGO_MAX_PX`
   (never scaled up) and keeps `toDataURL('image/png')` only when `isLogo` accepts it; the
   file's own bytes are never stored or sent, and a picture that cannot be used shows a line
@@ -1107,9 +1108,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `singleKeysOn()` as a key arrives, so a change is in force for the next key. Escape, the focus
   trap and handing focus back are the native dialog's: focus returns to what held it before the list
   opened, which is the More key when its row opened it. The list holds the switch (`useSingleKeys`,
-  `setSingleKeys`) with a hint that says what it does on and off, and `Lobby` has its own box last
-  in the panel of each of its three screens, so the keys can be off before the call starts (the
-  check page, `checkOnly`, joins no call and leaves the box out). While the keys are off,
+  `setSingleKeys`) with a hint that says what it does on and off, and `Lobby` mounts
+  `SingleKeysSwitch` (`components/ui/Switch.tsx`, with the hint "A, V, C, T, M, N and ? work on
+  their own. Turn this off if you use voice control or dictation.") in each of its screens (inside
+  **Room options** for the host), so the keys can be off before the call starts (the check page,
+  `checkOnly`, joins no call and leaves the switch out). While the keys are off,
   `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the tooltip,
   the two marker buttons drop the key from their names, and the list's hint says they are off. Alt+R
   and Alt+S are chords and stay on. The four slide keys (**Right** and **Page Down**, **Left** and
@@ -1192,19 +1195,26 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   them reaches a recording or another participant. Not rendered on a phone (`isPhone()`),
   where the preview draws a tall picture whole inside the wide box, so thirds of the box are
   not thirds of the picture.
-- **`components/CalendarInvite.tsx`** — **Add to calendar**, the last thing in the lobby's join
-  panel, in the browser that holds the room's host token (`Lobby`'s `isHost`), and not on the
-  check page (`checkOnly`), which joins no call. The host picks a
-  start (`<input type="datetime-local">`, read on that computer's clock) and gets two links,
-  both built in the page by `lib/calendar-invite.ts`: a `data:` address that downloads
-  `openmeet-<slug>.ics` (`buildIcs`: one event of `SESSION_MS`, one hour, in UTC, its lines
-  folded at 75 octets) and Google Calendar's form filled in (`googleCalendarUrl`). Both hold
+- **`components/CalendarInvite.tsx`** — sits inside the closed **Room options** row in the host's
+  lobby (`Lobby`'s `isHost`), and not on the check page (`checkOnly`), which joins no call. It has
+  no inner toggle: when **Session start** (`<input type="datetime-local">`, read on that computer's
+  clock) gets focus, it asks `getRoom` for the room's `expires_at` (and asks again on date change
+  after a failure), taking it as no later than `ROOM_TTL_MS` from now, and says it in an
+  always-mounted `role="status"` line. With a valid time it builds three links in the page from
+  `lib/calendar-invite.ts`: **Add to Google Calendar** (`googleCalendarUrl`), **Add to Outlook**
+  (`outlookCalendarUrl`), and **Download .ics** (a `data:` address for `openmeet-<slug>.ics`,
+  `buildIcs`: one event of `SESSION_MS`, one hour, in UTC, its lines folded at 75 octets). All hold
   the plain invite link and `inviteText`: a short checklist for the guest and a line about
   recording. Nothing is stored and nothing about the entry is sent to the Worker: the room
-  knows no date.
-  At each opening the panel asks `getRoom` for the room's `expires_at`, takes it as no later
-  than `ROOM_TTL_MS` from now, and says it. A session whose hour would end after it gets a
-  line saying so and no link, and so does an answer that is not a time.
+  knows no date. A session whose hour would end after `expires_at` gets a line saying so and no
+  links, and so does an answer that is not a time.
+  In the host's lobby, **Recording settings** (`components/lobby/RecordingSettings.tsx`, built on
+  `ui/Disclosure` and `ui/Segmented`) folds Quality, Frame rate, Shape, Audio and a flat **Advanced**
+  row (Recording bitrate) behind one closed row whose summary reflects the delivered rate and size
+  per hour; `DevicePickers` receives `recordingSelects={false}` there. `HostLobby`'s **Title or
+  company** field also sits inside **Room options** and stays tied to `form="join"` (`form="join"`),
+  with no constraint validation. **Present only** and **Copy check link** sit inside the closed
+  **More ways to join** row (`components/MoreWaysToJoin.tsx`).
 - **The recording keys** (`components/bar/RecordKeys.tsx`) — between takes the host has the **Record**
   pill, and its arrow while there is a guest to choose. The arrow's menu, "Who is recorded", ticks the
   guests, names the folder with **Change** or **Choose folder** (`chooseFolder`), and says that the
@@ -2618,15 +2628,16 @@ minute (`readingMinutes`).
 - **A long exposure time can lower the frame rate the camera delivers, and the file follows.** The
   self-view is mirrored, so Pan moves the other way on screen than in the recording. While a slider
   has the keyboard, **M** and **N** mark nothing.
-- **A calendar entry is offered only in the host's lobby.** The waiting room and the call have
-  no **Add to calendar**, and a host in a browser without the room's host token is a guest
+- **A calendar entry is offered only in the host's lobby (inside Room options).** The waiting room
+  and the call have none, and a host in a browser without the room's host token is a guest
   there. The entry is one hour long with a fixed title and text; the calendar that opens it
   can change them. A start in the past is accepted.
 - **The room knows nothing of a calendar entry.** It shows no countdown and sends no reminder.
-  The entry holds the invite link, so whoever can read the calendar can join the room, and
-  **Open in Google Calendar** hands that link to Google. Opened from a calendar in another
-  browser on the day, the link makes the host a guest with no Record button: the host token
-  is only in the browser that made the room, which the panel says.
+  The entry holds the invite link, so whoever can read the calendar can join the room;
+  **Add to Google Calendar** hands that link to Google and **Add to Outlook** hands it to
+  Microsoft. Opened from a calendar in another browser on the day, the link makes the host a
+  guest with no Record button: the host token is only in the browser that made the room, which
+  the note says.
 - **A session more than 30 days ahead cannot be put in a calendar from the lobby.** The entry
   is refused by the room's closing time as it stands, and a join only moves that to 30 days
   from the join. The host makes the entry within 30 days of the session, after joining the

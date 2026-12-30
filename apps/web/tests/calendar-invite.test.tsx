@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CalendarInvite } from '@/components/CalendarInvite';
 import { Lobby } from '@/components/Lobby';
-import { buildIcs, googleCalendarUrl, inviteMessage, inviteText } from '@/lib/calendar-invite';
+import { buildIcs, googleCalendarUrl, inviteMessage, inviteText, outlookCalendarUrl } from '@/lib/calendar-invite';
 import { ROOM_TTL_MS } from '@openmeet/protocol';
 import { getRoom } from '@/lib/api';
 import { axe } from './helpers/axe';
@@ -109,6 +109,20 @@ describe('calendar entry', () => {
       location: LINK,
     });
   });
+
+  it('fills in the Outlook compose deeplink with the same hour, link and text', () => {
+    const url = new URL(outlookCalendarUrl(LINK, START));
+    expect(url.origin + url.pathname).toBe('https://outlook.live.com/calendar/0/deeplink/compose');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      path: '/calendar/action/compose',
+      rru: 'addevent',
+      subject: 'Recording session',
+      startdt: '2026-10-20T15:00:00.000Z',
+      enddt: '2026-10-20T16:00:00.000Z',
+      location: LINK,
+      body: inviteText(LINK),
+    });
+  });
 });
 
 describe('CalendarInvite', () => {
@@ -131,69 +145,83 @@ describe('CalendarInvite', () => {
     window.history.pushState({}, '', '/');
   });
 
-  const toggle = () => screen.getByRole('button', { name: 'Add to calendar' });
-  const pick = (value: string) =>
-    fireEvent.change(screen.getByLabelText('Session start'), { target: { value } });
+  const input = () => screen.getByLabelText('Session start');
+  const pick = (value: string) => fireEvent.change(input(), { target: { value } });
   const says = (text: string) => waitFor(() => expect(screen.getByRole('status').textContent).toBe(text));
   const openUntil = (ms: number) =>
     says(`This room is open until ${shown(ms)}. A room closes 30 days after its last call.`);
 
-  it('asks when the room closes at each opening, not before, and says the date', async () => {
-    render(<CalendarInvite slug="xyz-abcd-pqr" />);
-    // A lobby in which nobody opens this asks the server nothing.
+  it('asks when the room closes on focus of Session start, not before, and says the date', async () => {
+    const { container } = render(
+      <div className="theme-dark">
+        <CalendarInvite slug="xyz-abcd-pqr" />
+      </div>
+    );
+    // Rendering without focusing Session start asks the server nothing.
     expect(getRoom).not.toHaveBeenCalled();
-    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
-    // 44px to tap on a phone.
-    expect(toggle()).toHaveClass('min-h-11');
-    expect(screen.queryByLabelText('Session start')).toBeNull();
-    // The status line is mounted with the panel, so a screen reader sees it appear.
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull();
+    expect(input()).toHaveAttribute('type', 'datetime-local');
+    // Always mounted, empty while idle, so a screen reader announces the answer.
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(await axe(container)).toHaveNoViolations();
 
-    fireEvent.click(toggle());
-    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.focus(input());
     expect(getRoom).toHaveBeenCalledWith('xyz-abcd-pqr');
-    expect(screen.getByLabelText('Session start')).toHaveAttribute('type', 'datetime-local');
-    expect(screen.getByLabelText('Session start')).toHaveClass('min-h-11');
     expect(screen.getByRole('status').textContent).toBe('Checking how long this room stays open…');
     await openUntil(CLOSES);
     // No time, no entry.
     expect(screen.queryByRole('link')).toBeNull();
 
-    fireEvent.click(toggle());
-    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Session start')).toBeNull();
-    // Closing asks nothing.
-    expect(getRoom).toHaveBeenCalledTimes(1);
-
     // Until the server answers again, the last answer stays on screen.
     vi.mocked(getRoom).mockReturnValueOnce(new Promise<never>(() => {}));
-    fireEvent.click(toggle());
+    fireEvent.focus(input());
     expect(getRoom).toHaveBeenCalledTimes(2);
     await openUntil(CLOSES);
 
-    // A call in the room since the last opening has moved the date.
-    fireEvent.click(toggle());
+    // A call in the room since the last focus has moved the date.
     vi.mocked(getRoom).mockResolvedValue(room(CLOSES + 60_000));
-    fireEvent.click(toggle());
+    fireEvent.focus(input());
     await openUntil(CLOSES + 60_000);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('offers the calendar file and the Google Calendar link for a session that ends by then', async () => {
+  it('offers Google Calendar, Outlook, and the calendar file for a session that ends by then', async () => {
     // A query on the host's own page must not get into the entry.
     window.history.pushState({}, '', '/r/xyz-abcd-pqr/?present=1');
-    render(<CalendarInvite slug="xyz-abcd-pqr" />);
-    fireEvent.click(toggle());
+    const { container } = render(
+      <div className="theme-dark">
+        <CalendarInvite slug="xyz-abcd-pqr" />
+      </div>
+    );
     // Its hour ends at the minute the room closes.
     pick('2026-10-20T14:30');
     // Nothing is offered before the server has said when the room closes.
     expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.focus(input());
     await openUntil(CLOSES);
 
     const link = `${location.origin}/r/xyz-abcd-pqr/`;
     // The picker's value names no zone: it is 14:30 on this computer's clock.
     const startMs = new Date('2026-10-20T14:30').getTime();
 
-    const file = await screen.findByRole('link', { name: 'Download calendar file (.ics)' });
+    const links = await screen.findAllByRole('link');
+    expect(links.map((l) => l.textContent)).toEqual([
+      'Add to Google Calendar',
+      'Add to Outlook',
+      'Download .ics',
+    ]);
+
+    const google = links[0]!;
+    expect(google).toHaveAttribute('href', googleCalendarUrl(link, startMs));
+    expect(google).toHaveAttribute('target', '_blank');
+    expect(google).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const outlook = links[1]!;
+    expect(outlook).toHaveAttribute('href', outlookCalendarUrl(link, startMs));
+    expect(outlook).toHaveAttribute('target', '_blank');
+    expect(outlook).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const file = links[2]!;
     expect(file).toHaveAttribute('download', 'openmeet-xyz-abcd-pqr.ics');
     const prefix = 'data:text/calendar;charset=utf-8,';
     const href = file.getAttribute('href')!;
@@ -204,25 +232,19 @@ describe('CalendarInvite', () => {
     // The clock is held still, so the file says it was made at this moment.
     expect(decodeURIComponent(href.slice(prefix.length))).toBe(buildIcs(link, startMs, Date.now()));
 
-    const google = screen.getByRole('link', { name: 'Open in Google Calendar' });
-    expect(google).toHaveAttribute('href', googleCalendarUrl(link, startMs));
-    expect(google).toHaveAttribute('target', '_blank');
-    expect(google).toHaveAttribute('rel', 'noopener noreferrer');
-
-    // 44px tall and as wide as the panel, so they sit one above the other on a phone.
-    expect(file).toHaveClass('min-h-11', 'w-full');
-    expect(google).toHaveClass('min-h-11', 'w-full');
+    for (const l of links) expect(l).toHaveClass('w-full');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(
       screen.getByText(
-        /Anyone who can read the entry can join the room\. On the day, open the room in this browser: you are its host only here\./
+        'The calendar entry lasts one hour and holds the room link. Anyone who can read it has the link. On the day, open the room in this browser: you are its host only here.'
       )
     ).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('makes no entry for a session that would end after the room closes', async () => {
     render(<CalendarInvite slug="xyz-abcd-pqr" />);
-    fireEvent.click(toggle());
+    fireEvent.focus(input());
     await openUntil(CLOSES);
 
     // Starts half an hour before the room closes, ends half an hour after.
@@ -234,10 +256,10 @@ describe('CalendarInvite', () => {
 
     pick('2026-10-20T14:30');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(screen.getAllByRole('link')).toHaveLength(3);
   });
 
-  it('makes no entry when the server gives no closing time', async () => {
+  it('makes no entry when the server gives no closing time, and retries on date change', async () => {
     const answers = [
       () => Promise.reject(new Error('offline')),
       () => Promise.resolve(null),
@@ -246,11 +268,12 @@ describe('CalendarInvite', () => {
     for (const answer of answers) {
       vi.mocked(getRoom).mockImplementationOnce(answer);
       const { unmount } = render(<CalendarInvite slug="xyz-abcd-pqr" />);
-      fireEvent.click(toggle());
-      await says('Couldn’t check how long this room stays open. Reload the page and try again.');
+      fireEvent.focus(input());
+      await says('Couldn’t check how long this room stays open. Change the time to try again.');
+      vi.mocked(getRoom).mockResolvedValueOnce(room(CLOSES));
       pick('2026-10-20T14:30');
-      expect(screen.queryByRole('link')).toBeNull();
-      expect(screen.queryByRole('alert')).toBeNull();
+      await openUntil(CLOSES);
+      expect(screen.getAllByRole('link')).toHaveLength(3);
       unmount();
     }
   });
@@ -259,7 +282,7 @@ describe('CalendarInvite', () => {
     // A year away; a room closes at most 30 days after it was last joined.
     vi.mocked(getRoom).mockResolvedValue(room(new Date('2027-10-01T12:00').getTime()));
     render(<CalendarInvite slug="xyz-abcd-pqr" />);
-    fireEvent.click(toggle());
+    fireEvent.focus(input());
     await openUntil(Date.now() + ROOM_TTL_MS);
 
     // 45 days after "now".
@@ -299,37 +322,54 @@ describe('Lobby: calendar entry', () => {
     vi.unstubAllGlobals();
   });
 
-  it('offers it to the browser that holds the host token, at the end of the join panel', async () => {
+  it('offers it to the browser that holds the host token inside closed Room options, loading on focus', async () => {
+    // Renders as Host.
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const button = await screen.findByRole('button', { name: 'Add to calendar' });
+    await screen.findByRole('heading', { name: 'Get ready to record' });
+    const sessionStart = screen.getByLabelText('Session start');
+    const roomOptions = sessionStart.closest('details')!;
+    expect(roomOptions.open).toBe(false);
+    expect(roomOptions.querySelector('summary')).toHaveTextContent('Room options');
     expect(screen.getByRole('button', { name: 'Copy invite message' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
-    const panel = screen.getByRole('heading', { name: 'Get ready to record' }).parentElement!;
-    // Last in the join panel: the backups and an unsaved recording stay above it.
-    expect(panel.lastElementChild).toBe(button.parentElement);
 
-    // The panel asks about the room this lobby is for.
-    vi.mocked(getRoom).mockResolvedValue(null);
-    fireEvent.click(button);
+    // Opening Room options makes no request until Session start gets focus.
+    fireEvent.click(roomOptions.querySelector('summary')!);
+    expect(roomOptions.open).toBe(true);
+    expect(getRoom).not.toHaveBeenCalled();
+
+    // Focusing Session start asks about the room this lobby is for; changing date after failure retries.
+    vi.mocked(getRoom).mockResolvedValueOnce(null);
+    fireEvent.focus(sessionStart);
     expect(getRoom).toHaveBeenCalledWith('xyz-abcd-pqr');
-    await screen.findByText(/Couldn’t check how long this room stays open/);
+    await screen.findByText(/Couldn’t check how long this room stays open\. Change the time to try again\./);
+
+    vi.mocked(getRoom).mockResolvedValueOnce({
+      slug: 'xyz-abcd-pqr',
+      expires_at: Date.now() + ROOM_TTL_MS,
+      consumed: 1,
+    });
+    fireEvent.change(sessionStart, { target: { value: '2026-10-20T14:30' } });
+    await waitFor(() => expect(getRoom).toHaveBeenCalledTimes(2));
   });
 
   it('does not offer it on the check page, which joins no call', async () => {
+    // Renders as Host on the check page.
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
     await screen.findByRole('heading', { name: 'Check your setup' });
     // The host check runs in an effect; let it and the preview settle.
     await act(async () => {});
-    expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull();
+    expect(screen.queryByLabelText('Session start')).toBeNull();
   });
 
   it('does not offer it to a guest', async () => {
+    // Renders as Guest.
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('button', { name: 'Copy invite link' });
     // The host check runs in an effect; let it and the preview settle.
     await act(async () => {});
-    expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull();
+    expect(screen.queryByLabelText('Session start')).toBeNull();
   });
 });

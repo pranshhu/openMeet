@@ -79,3 +79,17 @@ export function googleCalendarUrl(link: string, startMs: number): string {
   });
   return `https://calendar.google.com/calendar/render?${query.toString()}`;
 }
+
+/** Outlook on the web's new-event form, filled in with the same entry. */
+export function outlookCalendarUrl(link: string, startMs: number): string {
+  const query = new URLSearchParams({
+    path: '/calendar/action/compose',
+    rru: 'addevent',
+    subject: TITLE,
+    startdt: new Date(startMs).toISOString(),
+    enddt: new Date(startMs + SESSION_MS).toISOString(),
+    location: link,
+    body: inviteText(link),
+  });
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${query.toString()}`;
+}
