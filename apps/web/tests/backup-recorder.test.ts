@@ -209,6 +209,7 @@ describe('BackupRecorder — RAM fallback', () => {
   it('does not construct MediaRecorder for a WAV backup', () => {
     const mrFactory = vi.fn(() => new FakeMR() as unknown as MediaRecorder);
     const rec = new BackupRecorder({
+      stream: { getAudioTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream,
       mimeType: 'audio/wav',
       mrFactory,
     });

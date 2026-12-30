@@ -413,6 +413,7 @@ export class BackupRecorder {
       // two match.
       videoBitsPerSecond: cameraVideoBps(this.opts.stream.getVideoTracks?.()[0]),
       audioBitsPerSecond: this.opts.audioBitsPerSecond ?? RECORDING_AUDIO_BPS,
+      // Chrome hands over MP4 video only in whole groups between key frames, so a crash loses the open group.
       ...(hasVideo ? { videoKeyFrameIntervalDuration: CHUNK_TIMESLICE_MS } : {}),
     };
     const mr = factory(this.opts.stream, mrOpts);
