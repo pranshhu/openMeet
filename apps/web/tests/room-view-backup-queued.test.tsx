@@ -54,7 +54,7 @@ describe('a take whose backup was offered to the host', () => {
 });
 
 describe('a take whose backup is held in memory only', () => {
-  it('hands the call the flag', () => {
+  it('sends the guest to the download', () => {
     state = { ...state, backupQueued: false, backupInMemory: true };
     render(<RoomView slug="abc-defg-hij" />);
     expect(

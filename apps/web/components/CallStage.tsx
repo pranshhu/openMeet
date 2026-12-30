@@ -75,7 +75,6 @@ export function CallStage({
   sidecarsSaved,
   drained = true,
   backupQueued = false,
-  backupInMemory = false,
   lastTakeBackups,
   earlierTakeBackups,
   onBackupDownloaded,
@@ -198,8 +197,6 @@ export function CallStage({
   drained?: boolean;
   /** Guest: the last take's backups were offered to the host, because not all of it arrived while it recorded. */
   backupQueued?: boolean;
-  /** Guest: the last take's camera backup is held in memory only, so no lobby lists it. */
-  backupInMemory?: boolean;
   /** Guest: the last take's backups on offer in this tab. */
   lastTakeBackups?: GuestBackupFile[] | undefined;
   /** Guest: the backups of earlier takes that this tab still holds. */
@@ -721,6 +718,12 @@ export function CallStage({
 
   const summaryFiles = summary?.fileList ?? [];
   const fileCount = summaryFiles.length;
+  const hasBackupDownload = Boolean(
+    backupUrl || wavBackupUrl || lastTakeBackups?.some((f) => f.kind === 'screen')
+  );
+  const tabOnlyIds = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].flatMap((f) =>
+    f.tabOnly && f.transferId !== null ? [f.transferId] : []
+  );
   const savedWithWarnings = !!summary?.warnings.length;
 
   const downloadNames = downloadNamesFor({
@@ -907,9 +910,10 @@ export function CallStage({
               </span>
             ) : (
               // The drain hit its cap or the sender gave up: the host's copy may
-              // be short, and only this guest's backup has the rest.
+              // be short, and only this guest's backup has the rest. Never "rejoin":
+              // that reloads the page, and a backup only in this tab goes with it.
               <span className="text-[#fdd663]">
-                {`Some of your recording may not have reached the host${backupUrl ? (backupInMemory ? ' — download your backup.' : ' — rejoin and press Send to host on your backup, or download it.') : '.'}`}
+                {`Some of your recording may not have reached the host${hasBackupDownload ? ' — download your backup.' : '.'}`}
               </span>
             )}
             {!(isHost && summary) && backupUrl && (
@@ -1014,6 +1018,7 @@ export function CallStage({
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
               backupUnsent={backupUnsent}
+              tabOnlyIds={tabOnlyIds}
               isTakeActive={isTakeActive}
               onAcceptBackups={onAcceptBackups}
               onDeclineBackups={onDeclineBackups}

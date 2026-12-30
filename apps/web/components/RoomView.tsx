@@ -604,7 +604,6 @@ export function RoomView({ slug }: { slug: string }) {
       sidecarsSaved={state.sidecarsSaved}
       drained={state.drained}
       backupQueued={state.backupQueued}
-      backupInMemory={state.backupInMemory}
       lastTakeBackups={state.lastTakeBackups}
       earlierTakeBackups={state.earlierTakeBackups}
       onBackupDownloaded={markBackupDownloaded}

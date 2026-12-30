@@ -432,6 +432,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest is no longer told to rejoin when a backup that did not reach the host is only in the
+  tab. Rejoining reloads the page and loses it. The page says to download it, and when.
 - A host who opens their own room no longer sees the guest's badge, "The host may record this
   call", while the page connects.
 - Closing the tab asks first while a guest's backup waits for the host or is being sent. The

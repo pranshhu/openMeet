@@ -909,7 +909,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen. A guest reads that the backup may be
   deleted only when the latest send of every backup is saved, dismissed rows included, and
-  `state.backupUnsent` is false.
+  `state.backupUnsent` is false. A guest whose send failed or was turned down is told to rejoin and
+  send it again only while every such file is whole in browser storage; one that is only in this tab
+  (`tabOnlyIds`) is to be downloaded, or, while the bar shows no links (`downloadsHidden`: a take runs
+  or is being saved), after the take.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
   the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
@@ -1358,7 +1361,8 @@ stretch's, only those whose directory opened in browser storage, eight at most),
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of the advice to rejoin. `state.backupUnsent` turns true when a take
+the host." in place of "Some of your recording may not have reached the host", which points to the
+download links below it and never to a rejoin. `state.backupUnsent` turns true when a take
 that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
 or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
