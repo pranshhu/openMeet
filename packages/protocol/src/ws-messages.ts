@@ -384,7 +384,18 @@ export type ServerMarker = {
   fromPeerId?: string;
   fromName?: string;
 };
-export type ServerPeerLeft = { type: 'peer-left'; role: Role; reason: string; peerId: string };
+export type ServerPeerLeft = {
+  type: 'peer-left';
+  role: Role;
+  reason: string;
+  peerId: string;
+  /**
+   * The last host dropped out of a running take, so the Room no longer counts
+   * the call as recorded. Present only when true. No stop: a guest that is
+   * recording goes on, so that the host can resume the take.
+   */
+  recordingEnded?: true;
+};
 export type ServerWebrtcOffer = { type: 'webrtc-offer'; sdp: string; from: Role; fromPeerId: string };
 export type ServerWebrtcAnswer = { type: 'webrtc-answer'; sdp: string; from: Role; fromPeerId: string };
 export type ServerIceCandidate = {

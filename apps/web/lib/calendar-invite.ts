@@ -13,9 +13,9 @@ const TITLE = 'Recording session';
  * What the guest reads in the entry. ASCII only: a line of the file holds at
  * most 75 octets, and with one octet to a character it can be cut by length.
  */
-export function inviteText(link: string): string {
+export function inviteText(link: string, lead = 'Join here at the start time:'): string {
   return [
-    'Join here at the start time:',
+    lead,
     link,
     '',
     'Before you join:',
@@ -23,8 +23,13 @@ export function inviteText(link: string): string {
     '- Wear headphones.',
     '- Sit in a quiet room.',
     '',
-    "The host can record this session. If they do, your camera, microphone and chat are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts.",
+    "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts.",
   ].join('\n');
+}
+
+/** The same text for a message the host pastes to a guest who can join now. */
+export function inviteMessage(link: string): string {
+  return inviteText(link, 'Join here:');
 }
 
 // 2026-10-20T15:00:00.000Z becomes 20261020T150000Z, the UTC form both calendars read.
