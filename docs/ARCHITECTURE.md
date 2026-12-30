@@ -1904,8 +1904,16 @@ minute (`readingMinutes`).
    channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
    whose connection was rebuilt sends the share again without waiting for the file. All openings together
    may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
-   is not answered before. Just before it closes the files, `endHostRecording` waits up to
-   10 s in all for files that are still opening, and for the rest of a share whose file opened late. A share
+   is not answered before. Once the host's own recorders have stopped, `endHostRecording` waits up to
+   10 s in all (`SCREEN_OPENING_TIMEOUT_MS`) for the call copies (`callCopies`) and for guests' camera and WAV
+   files that are still opening (`guestOpenings`). When a guest's file is not open by then it says so once,
+   through `h.onWarn` and by name: "The folder did not open every file for <names> in time, so a file is missing or
+   incomplete here. They may still have it in their own backup." A late call copy closes and removes itself and
+   nothing is said about it. `undoHostStart` does not wait for `guestOpenings` at all: a file that opens after
+   `filesClosed` closes and removes itself. The screen files that are still opening get their own 10 s after that:
+   just before it closes the files, `endHostRecording` waits up to 10 s in all for them, and for the rest of a
+   share whose file opened late. The side files (`sync`, `chapters`, `chat`) get 10 s in all as well; when they are
+   not written by then the page keeps offering `sync.json` and `chapters.txt`, and the tab says it holds them. A share
    whose file is not open by then is lost here: the host's page says so, and closes the channel, as it does
    for every share it does not take. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is

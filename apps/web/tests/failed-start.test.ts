@@ -17,6 +17,7 @@ import { BackupRecorder, findBackups } from '@/lib/backup-recorder';
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
+import { wavHeader } from '@/lib/wav';
 import { fakeChannel, fakeFolder, flush, framesFor } from './backup-fakes';
 import { FakeDirectoryHandle } from './fake-opfs';
 
@@ -590,6 +591,8 @@ describe('a take that cannot start', () => {
     // Late enough for an undo that did not wait for it to have closed the other files by then.
     void vi.waitFor(() => expect(folder.closes).not.toEqual([]), 1500).then(cameraOpens, cameraOpens);
     await fileAnswers();
+    // The undo does not wait for the guest's file: it closes and removes itself.
+    await vi.waitFor(() => expect(folder.dir.removed.filter((n) => CAMERA.test(n))).toHaveLength(1));
     expect(folder.closes.filter((n) => CAMERA.test(n))).toHaveLength(1);
     expect(openFiles()).toEqual([]);
   });
@@ -692,12 +695,12 @@ describe('a shared screen that cannot be saved while a take runs', () => {
 
 describe('a guest’s camera or uncompressed audio whose file is slow to open', () => {
   const GUEST_FILE = /^guest-gita_/;
-  const arrives = async (label: string) => {
+  /** The faked raw audio takes half a second to stop, which would count beside the limits here. */
+  const withoutRawAudio = () => Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const channelOf = (label: string) => {
     const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
-    await act(async () => {
-      channelArrives(channel);
-      await flush();
-    });
+    act(() => channelArrives(channel));
     return channel;
   };
   it.each([
@@ -708,7 +711,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
     const room = await hostWithFolder({ presenting: true, guest: true });
     await record(room);
     const guestOpens = holdBack(GUEST_FILE);
-    const channel = await arrives(label);
+    const channel = channelOf(label);
     // The shared screen's file does not close, so nothing waits for the guest's.
     folder.mode.gone = true;
     await end(room);
@@ -729,7 +732,110 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   it.each([
     { file: 'camera', label: 'recording#g-0', bind: bindHostGuestChannel },
     { file: 'uncompressed audio', label: 'recording-audio#g-0', bind: bindHostAudioChannel },
-  ])('gives it no note in the crash copy and no receiver then ($file)', async ({ label, bind }) => {
+  ])('holds up no undo of a failed start, and is closed and removed when it opens later ($file)', async ({ label }) => {
+    // Removal that must fail this test: waiting in undoHostStart for the guests' files that are opening.
+    const room = await hostWithFolder({ presenting: true, guest: true });
+    const guestOpens = holdBack(GUEST_FILE);
+    const screenAnswers = holdBack(SCREEN);
+    Object.assign(folder.mode, { refuse: SCREEN, error: named('NotFoundError') });
+    withoutRawAudio();
+    vi.useFakeTimers();
+    const undone = vi.fn();
+    act(() => void room.current.startRecording().then(undone));
+    await wait(100);
+    const channel = channelOf(label);
+    await act(async () => screenAnswers());
+    await wait(100);
+    expect(undone).toHaveBeenCalled();
+    expect(room.current.state.recordingError).toBe(GONE);
+
+    await act(async () => guestOpens());
+    await wait(0);
+    expect(folder.closes.filter((n) => GUEST_FILE.test(n))).toHaveLength(1);
+    expect([...folder.files.keys()].filter((n) => GUEST_FILE.test(n))).toEqual([]);
+    expect(channel.readyState).toBe('open');
+    expect(room.current.state.recordingError).toBe(GONE);
+  });
+
+  describe('when the take is saved', () => {
+    const NOT_IN_TIME =
+      'The folder did not open every file for Gita in time, so a file is missing or incomplete here. They may still have it in their own backup.';
+    /** A take with a guest that runs on fake timers. */
+    const running = async () => {
+      const room = await hostWithFolder({ guest: true });
+      withoutRawAudio();
+      vi.useFakeTimers();
+      act(() => void room.current.startRecording());
+      await wait(100);
+      expect(room.current.state.phase).toBe('recording');
+      return room;
+    };
+
+    it('waits 10 s for it, then says once whose file is missing', async () => {
+      // Removal that must fail this test: the limit on the wait for guests' files that are opening.
+      const room = await running();
+      const guestOpens = holdBack(GUEST_FILE);
+      channelOf('recording#g-0');
+      channelOf('recording-audio#g-0');
+      act(() => void room.current.endRecording());
+      await wait(9_900);
+      expect(room.current.state.phase).toBe('finalizing');
+      await wait(200);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.recordingError).toBe(NOT_IN_TIME);
+
+      await act(async () => guestOpens());
+      await wait(0);
+      expect([...folder.files.keys()].filter((n) => GUEST_FILE.test(n))).toEqual([]);
+    });
+
+    it('keeps the sound that still came, with a header that declares it, and the last word is about that guest', async () => {
+      // Removals that must fail this test: mending the header, or saying whose file is missing, before the wait for the shared screens.
+      const room = await running();
+      const audioOpens = holdBack(/^guest-gita_[^_]+\.wav$/);
+      holdBack(/^guest-gita_screen_/);
+      const audio = channelOf('recording-audio#g-0');
+      channelOf('recording-screen#g-1');
+      act(() => void room.current.endRecording());
+      await wait(12_000);
+      expect(room.current.state.phase).toBe('finalizing');
+      await act(async () => audioOpens());
+      await wait(0);
+      const head = wavHeader({ sampleRate: 48_000, channels: 1, bitDepth: 24 }, 0);
+      const sound = new Uint8Array(300).fill(7).buffer;
+      for (const [idx, offset, data] of [[0, 0, head], [1, head.byteLength, sound]] as const) {
+        audio.deliver(JSON.stringify({ idx, offset, size: data.byteLength, ts: 1 }));
+        audio.deliver(data);
+        await wait(0);
+      }
+      await wait(8_200);
+      expect(room.current.state.phase).toBe('done');
+      const wav = [...folder.files].find(([name]) => /^guest-gita_.*\.wav$/.test(name))![1];
+      expect(wav.closed).toBe(true);
+      expect(wav.bytes).toHaveLength(head.byteLength + 300);
+      expect(new DataView(wav.bytes.buffer).getUint32(head.byteLength - 4, true)).toBe(300);
+      expect(room.current.state.recordingError).toBe(NOT_IN_TIME);
+    });
+
+    it('waits 10 s in all for the side files, then keeps them in this tab', async () => {
+      // Removal that must fail this test: the limit on writing the side files.
+      const room = await running();
+      holdBack(/./);
+      act(() => void room.current.endRecording());
+      await wait(9_900);
+      expect(room.current.state.phase).toBe('finalizing');
+      await wait(200);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.sidecarsSaved).toBe(false);
+      expect(room.current.state.heldInTab).toBe(true);
+      expect(room.current.state.syncReportUrl).toBe('blob:x');
+    });
+  });
+
+  it.each([
+    { file: 'camera', label: 'recording#g-0', bind: bindHostGuestChannel },
+    { file: 'uncompressed audio', label: 'recording-audio#g-0', bind: bindHostAudioChannel },
+  ])('gives it no note in the crash copy and no receiver when it opens after the files were closed ($file)', async ({ label, bind }) => {
     // Removal that must fail this test: making that check before the note is written.
     const opens = holdBack(GUEST_FILE);
     const channel = fakeChannel(label);

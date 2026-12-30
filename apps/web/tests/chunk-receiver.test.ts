@@ -2162,6 +2162,24 @@ describe('ChunkReceiver — host-driven stop hard cap', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    { end: 'comes', late: false },
+    { end: 'does not come', late: true },
+  ])('after the time limit, with the file still open, calls the file cut short only when the finish message $end', async ({ late }) => {
+    // Removal that must fail this test: forgetting the time limit when the finish message arrives.
+    const r = receiver();
+    await deliver(r, 0);
+    const waiting = r.whenFinalized(50);
+    await vi.advanceTimersByTimeAsync(60);
+    await waiting;
+    expect(r.isTimedOut).toBe(true);
+
+    await deliver(r, 1);
+    if (!late) await r.handleMessage(finalized);
+    expect(r.isTimedOut).toBe(late);
+    expect(r.endedEarly).toBe(late);
+  });
+
   it.each<[string, (r: ChunkReceiver) => void | Promise<void>]>([
     ['finalized', (r) => r.handleMessage(finalized)],
     ['was abandoned', (r) => r.handleMessage(JSON.stringify({ type: 'stream-abandoned', recordingId: 'r1', lastIdx: 0 }))],

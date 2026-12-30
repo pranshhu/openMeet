@@ -419,6 +419,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   recording could go on after the take had ended.
 - When saving a take fails while the file for a guest's camera or audio is still opening, no
   empty file stays behind in the folder.
+- **End & save** no longer waits forever for a folder that does not answer. After 10 seconds for a
+  guest's camera or audio file, and 10 more for `sync.json` and the files beside it, the save goes on. The
+  page names the guest whose file is missing or incomplete, and says that they may still have it in
+  their own backup.
+- When you stop presenting before the file for your screen has opened and present again, a later share
+  no longer writes over a screen file that was already saved.
+- A guest's file that arrives whole after a long silence, while the take is still being saved, is no
+  longer called cut short.
 - Pressing Leave while the page is still connecting no longer joins the call afterwards.
 - A guest the host removes during a take no longer reads that everyone in the call can see
   their screen, and no longer counts the others. Nobody in the call goes on receiving their

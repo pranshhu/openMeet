@@ -277,6 +277,35 @@ describe('screen recording', () => {
     await stopScreenRecording(h);
   });
 
+  it('never opens the file of a saved share again when an earlier share gives up late', async () => {
+    // Removal that must fail this test: leaving the number alone in rollback when a later share has claimed a higher one.
+    installMediaRecorder();
+    files.length = 0;
+    const base = fakeDir();
+    let answer!: () => void;
+    const waiting = new Promise<void>((r) => (answer = r));
+    const dir = {
+      getFileHandle: async (name: string) => {
+        if (name === 'host_screen_rec-late.mp4') await waiting;
+        return base.getFileHandle(name);
+      },
+    } as unknown as NonNullable<RecordingHandles['dir']>;
+    const h: RecordingHandles = { recordingId: 'rec-late', dir };
+    const stopped = fakeScreen();
+    const first = startScreenRecording(h, stopped, 'host', null);
+    stopped.getVideoTracks()[0]!.stop();
+    await stopScreenRecording(h);
+    await startScreenRecording(h, fakeScreen(), 'host', null);
+    await stopScreenRecording(h);
+    answer();
+    await first;
+    expect(h.screenSegment).toBe(2);
+
+    await startScreenRecording(h, fakeScreen(), 'host', null);
+    await stopScreenRecording(h);
+    expect(files).toEqual(['host_screen_rec-late_2.mp4', 'host_screen_rec-late.mp4', 'host_screen_rec-late_3.mp4']);
+  });
+
   it('a take that ends while the host’s own screen file opens records no screen, and closes the file', async () => {
     installMediaRecorder();
     const close = vi.fn(async () => {});
@@ -1255,6 +1284,32 @@ describe('a screen share after a resume', () => {
     await stopScreenRecording(h);
   });
 
+  it('gives two shares that start together a number each', async () => {
+    // Removal that must fail this test: claiming each number before the folder is asked about it.
+    installMediaRecorder();
+    const opened: string[] = [];
+    const base = seededDir(opened, [], ['host_screen_rec.mp4']);
+    let answer!: () => void;
+    const waiting = new Promise<void>((r) => (answer = r));
+    const dir = {
+      getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+        await waiting;
+        return base.getFileHandle(name, opts);
+      },
+    } as NonNullable<RecordingHandles['dir']>;
+    const h: RecordingHandles = { recordingId: 'rec', resumed: true, dir };
+    const stopped = fakeScreen();
+    const first = startScreenRecording(h, stopped, 'host', null);
+    stopped.getVideoTracks()[0]!.stop();
+    const second = startScreenRecording(h, fakeScreen(), 'host', null);
+    answer();
+    await Promise.all([first, second]);
+
+    expect([...opened].sort()).toEqual(['host_screen_rec_2.mp4', 'host_screen_rec_3.mp4']);
+    expect(h.screenRecorder).toBeDefined();
+    await stopScreenRecording(h);
+  });
+
   it('records no host screen file when the folder has no free name for it', async () => {
     installMediaRecorder();
     const opened: string[] = [];
@@ -1275,7 +1330,8 @@ describe('a screen share after a resume', () => {
     expect(lookups).toHaveLength(50);
     expect(opened).toEqual([]);
     expect(h.screenRecorder).toBeUndefined();
-    expect(h.screenSegment).toBeUndefined();
+    // Every number asked about stays claimed, so another share that starts meanwhile is never given one of them.
+    expect(h.screenSegment).toBe(51);
     expect(errors.map((e) => (e as Error).message)).toEqual([
       'Your screen is not being recorded: the folder has no free file name left for it.',
     ]);

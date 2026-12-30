@@ -38,6 +38,7 @@ import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } f
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
 import { journalSpaceCheck } from '@/lib/preflight';
+import { afterRunningTime } from '@/lib/running-time';
 import { presetForTrack } from '@/lib/quality';
 import { getOrCreateClientId } from '@/lib/client-id';
 import { readRoomAccess, type RoomAccess } from '@/lib/room-access';
@@ -82,6 +83,7 @@ import {
   takeName,
   resumedName,
   writeTakeSidecars,
+  SCREEN_OPENING_TIMEOUT_MS,
   syncCallCopies,
   resumeHostRecording,
   type PendingRecordingChannel,
@@ -3569,11 +3571,20 @@ export function useRoom(slug: string) {
             } catch (e) {
               console.warn('openMeet: building chat log failed', e);
             }
-            sidecarsSaved = await writeTakeSidecars(h.dir, [
-              { name: takeName('sync', h.recordingId, take, 'json'), content: report.json },
-              { name: takeName('chapters', h.recordingId, take, 'txt'), content: report.chapters },
-              { name: takeName('chat', h.recordingId, take, 'txt'), content: chatLog },
+            // A folder that does not answer must not hold the save: the page keeps offering the files.
+            let cancel = () => {};
+            const limit = new Promise<boolean>((resolve) => {
+              cancel = afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => resolve(false));
+            });
+            sidecarsSaved = await Promise.race([
+              writeTakeSidecars(h.dir, [
+                { name: takeName('sync', h.recordingId, take, 'json'), content: report.json },
+                { name: takeName('chapters', h.recordingId, take, 'txt'), content: report.chapters },
+                { name: takeName('chat', h.recordingId, take, 'txt'), content: chatLog },
+              ]),
+              limit,
             ]);
+            cancel();
           }
 
           await patchPromise;

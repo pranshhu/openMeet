@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  bindHostGuestChannel,
   syncCallCopies,
   CALL_COPY_MAX_FILES,
   CALL_COPY_MAX_PER_PEER,
@@ -459,6 +460,64 @@ describe('syncCallCopies', () => {
 
     expect(FakeMediaRecorder.instances.length).toBe(0);
     expect(removeEntry).toHaveBeenCalledWith('call1_rec.m4a');
+  });
+
+  describe('when the folder does not open a file by the end of the take', () => {
+    /** Files like `match` open only once `opens` is called. */
+    function slowDir(match: RegExp) {
+      const base = fakeDir();
+      let opens!: () => void;
+      const waiting = new Promise<void>((r) => (opens = r));
+      const getFileHandle = async (name: string) => {
+        if (match.test(name)) await waiting;
+        return base.dir.getFileHandle(name);
+      };
+      return { ...base, dir: { ...base.dir, getFileHandle }, opens };
+    }
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('waits 10 s for a call copy, says nothing, and removes the empty file when it opens after all', async () => {
+      // Removal that must fail this test: the limit on the wait for call copies.
+      const { dir, files, removeEntry, opens } = slowDir(/^call1_/);
+      const onWarn = vi.fn();
+      const h = { ...handles(dir), onWarn };
+      syncCallCopies(h, [peer('p1')]);
+      const ended = vi.fn();
+      void endHostRecording(h).then(ended);
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(ended).toHaveBeenCalled();
+      expect(onWarn).not.toHaveBeenCalled();
+
+      opens();
+      await finished(h);
+      expect(FakeMediaRecorder.instances).toHaveLength(0);
+      expect(files.get('call1_rec.m4a')!.close).toHaveBeenCalledTimes(1);
+      expect(removeEntry.mock.calls).toEqual([['call1_rec.m4a']]);
+    });
+
+    it('waits those 10 s once for a call copy and a guest’s camera file together, and names only the guest', async () => {
+      // Removal that must fail this test: one limit for both waits.
+      const { dir } = slowDir(/^(call1|guest-gita)_/);
+      const onWarn = vi.fn();
+      const h = { ...handles(dir), onWarn };
+      syncCallCopies(h, [peer('p1', track(), 'Gita')]);
+      const channel = { label: 'recording#g-0', readyState: 'open', send: vi.fn() } as unknown as RTCDataChannel;
+      void bindHostGuestChannel(channel, h, 'p1', undefined, 'Gita');
+      const ended = vi.fn();
+      void endHostRecording(h).then(ended);
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(ended).toHaveBeenCalled();
+      expect(onWarn.mock.calls).toEqual([
+        [
+          'The folder did not open every file for Gita in time, so a file is missing or incomplete here. They may still have it in their own backup.',
+        ],
+      ]);
+    });
   });
 
   it('a track that ended while its file was opening gets no recorder', async () => {
