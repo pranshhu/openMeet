@@ -370,4 +370,38 @@ describe('scrub', () => {
       `${origin}/_next/static/a,${origin}/r/[slug]`,
     );
   });
+
+  it.each([
+    [`Failed to load ${origin}/r/abc-defg-hij.`, `Failed to load ${origin}/r/[slug].`],
+    [`${origin}/api/rooms: 500`, `${origin}/api/rooms: 500`],
+    [`${origin}/api/health.abc-defg-hij`, `${origin}/[page]`],
+    [`${origin}/api/rooms,,abc-defg-hij`, `${origin}/[page]`],
+    [`${origin}/api/health).abc-defg-hij`, `${origin}/[page]`],
+  ])('scrubs %s to %s and is idempotent', (input, expected) => {
+    const once = scrub(input);
+    expect(once).toBe(expected);
+    expect(scrub(once)).toBe(once);
+  });
+
+  it.each([
+    `${origin}/r/room',abc-defg-hij`,
+    `${origin}/r/room'.abc-defg-hij`,
+    '/r/[slug],abc-defg-hij',
+    '/r/[slug](abc-defg-hij)',
+    'https://api.example/r/%5Bslug%5D,abc-defg-hij',
+  ])('leaves no part of the room code in %s and is idempotent', (input) => {
+    const once = scrub(input);
+    expect(once).not.toContain('abc-defg-hij');
+    expect(scrub(once)).toBe(once);
+  });
+
+  it('scrubs a long run of closing parentheses linearly', () => {
+    const input = `/r/${')'.repeat(40_000)}a`;
+    const start = performance.now();
+    const once = scrub(input);
+    const elapsed = performance.now() - start;
+    expect(once).toBe('/r/[slug]');
+    expect(scrub(once)).toBe(once);
+    expect(elapsed).toBeLessThan(200);
+  });
 });
