@@ -320,6 +320,51 @@ describe('SignalClient', () => {
     vi.advanceTimersByTime(1000);
     expect(FakeWS.instances[1]!.url).toBe('ws://localhost:8787/ws/r/xyz-abcd-pqr?producer=1');
   });
+
+  it.each([
+    ['present=1 on the address of a Present-only page', {}, '?present=1'],
+    ['producer=1 when it is a producer too', { producer: true }, '?producer=1'],
+  ])('puts %s, on every reconnect', (_, extra, query) => {
+    const c = new SignalClient({
+      slug: 'xyz-abcd-pqr',
+      wsBase: 'ws://localhost:8787',
+      displayName: 'Screen',
+      userAgent: 'test-ua',
+      companion: true,
+      ...extra,
+      wsFactory: (url) => new FakeWS(url) as unknown as WebSocket,
+    });
+    c.connect();
+    expect(FakeWS.instances[0]!.url).toBe(`ws://localhost:8787/ws/r/xyz-abcd-pqr${query}`);
+
+    FakeWS.instances[0]!.fireClose(1006);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWS.instances[1]!.url).toBe(`ws://localhost:8787/ws/r/xyz-abcd-pqr${query}`);
+  });
+
+  it.each([
+    ['keeps present=1 when the Room has seated the Present-only page as a guest', 'guest', '?present=1'],
+    ['leaves present=1 out once the Room has made the Present-only page the host', 'host', ''],
+  ] as const)('%s', (_, role, query) => {
+    const c = new SignalClient({
+      slug: 'xyz-abcd-pqr',
+      wsBase: 'ws://localhost:8787',
+      displayName: 'Screen',
+      userAgent: 'test-ua',
+      companion: true,
+      wsFactory: (url) => new FakeWS(url) as unknown as WebSocket,
+    });
+    c.connect();
+    expect(FakeWS.instances[0]!.url).toBe('ws://localhost:8787/ws/r/xyz-abcd-pqr?present=1');
+    FakeWS.instances[0]!.fireOpen();
+    FakeWS.instances[0]!.fireMessage({ type: 'role-assigned', role, peerCount: 1, peerId: 'p1', ordinal: 0, peers: [] });
+
+    FakeWS.instances[0]!.fireClose(1006);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWS.instances[1]!.url).toBe(`ws://localhost:8787/ws/r/xyz-abcd-pqr${query}`);
+    FakeWS.instances[1]!.fireOpen();
+    expect(JSON.parse(FakeWS.instances[1]!.sent[0]!)).toMatchObject({ type: 'join', companion: true });
+  });
 });
 
 describe('SignalClient: removed by the host', () => {

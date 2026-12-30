@@ -60,6 +60,8 @@ export class SignalClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private closed = false;
+  /** The Room made this page the host, so it comes back for that seat. */
+  private hosting = false;
   /** What the person typed for the room's passcode; sent with every join until the Room says it is not right. */
   private passcode: string | undefined;
 
@@ -70,9 +72,9 @@ export class SignalClient {
 
   connect(): void {
     this.closed = false;
-    // The Room does not read the host cookie on this address, so a producer
-    // link opened in the host's own browser leaves the host's tab alone.
-    const url = `${this.opts.wsBase}/ws/r/${this.opts.slug}${this.opts.producer ? '?producer=1' : ''}`;
+    // The Room does not read the host cookie on an address with one of these, so neither takes the seat from the host's tab.
+    const query = this.opts.producer ? '?producer=1' : this.opts.companion && !this.hosting ? '?present=1' : '';
+    const url = `${this.opts.wsBase}/ws/r/${this.opts.slug}${query}`;
     const ws = this.factory(url);
     this.ws = ws;
     ws.onopen = () => {
@@ -97,6 +99,7 @@ export class SignalClient {
       // The Room asks again: what was sent was missing or wrong, and a
       // reconnect must not send it a second time.
       if (msg.type === 'door' && msg.state === 'passcode') this.passcode = undefined;
+      if (msg.type === 'role-assigned') this.hosting = msg.role === 'host';
       this.anyHandlers.forEach((h) => h(msg));
       this.handlers.get(msg.type)?.forEach((h) => h(msg));
     };

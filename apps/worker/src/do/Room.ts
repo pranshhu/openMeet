@@ -81,6 +81,8 @@ interface PeerAttachment {
   waiting?: boolean;
   /** The host let this socket in, so neither the lock nor the waiting room holds it again. */
   admitted?: boolean;
+  /** It held the host's place until its `join` asked to be a producer. Kept until it is seated. */
+  wasHost?: boolean;
   /** Wrong passcodes this socket has given, so one socket cannot guess without end. */
   passFails?: number;
 }
@@ -233,6 +235,8 @@ export class Room implements DurableObject {
   private passcodeHash: string | null = null;
   private hostToken: string | null = null;
   private nextOrdinal = 0;
+  // The `sessions` row being written, so joins that meet in an empty room share one.
+  private sessionStart: Promise<void> | null = null;
   // In memory only: the Room sleeps after ten seconds without a message at the
   // earliest, and by then every window here has passed.
   private readonly spent = new WeakMap<
@@ -293,9 +297,10 @@ export class Room implements DurableObject {
   /**
    * Close a socket the Room refuses to seat. It is flagged left first: the
    * close takes effect later, and what the socket has sent by then must not be
-   * acted on as from a live one.
+   * acted on as from a live one. The flag also makes `onClose` skip it, so
+   * what a close settles is settled here.
    */
-  private refuse(ws: WebSocket, p: PeerAttachment, code: number, reason: string): void {
+  private async refuse(ws: WebSocket, p: PeerAttachment, code: number, reason: string): Promise<void> {
     p.left = true;
     this.save(ws, p);
     try {
@@ -303,6 +308,7 @@ export class Room implements DurableObject {
     } catch {
       // already gone
     }
+    await this.settleClose(ws, p, reason);
   }
 
   private allPeers(): Array<{ ws: WebSocket; p: PeerAttachment }> {
@@ -452,9 +458,10 @@ export class Room implements DurableObject {
     // A producer's address carries `producer=1` and is never read for the
     // cookie: a producer or view link opened in the host's own browser would
     // otherwise replace the host's tab before its `join` could say producer.
-    // The parameter can only give up the host seat, so it needs no check.
+    // A Present-only page's carries `present=1` until the Room has made it the
+    // host, for the same reason. Each can only give up the host seat, so it needs no check.
     const cookie =
-      url.searchParams.get('producer') === '1'
+      url.searchParams.get('producer') === '1' || url.searchParams.get('present') === '1'
         ? null
         : parseHostTokenCookie(req.headers.get('Cookie'), room.slug);
     const isHost = !!cookie && timingSafeEqualHex(cookie, room.host_token);
@@ -473,6 +480,7 @@ export class Room implements DurableObject {
       joined: false,
       peerId: crypto.randomUUID(),
       ordinal: this.nextOrdinal++,
+      companion: url.searchParams.get('present') === '1',
     };
     await this.state.storage.put('nextOrdinal', this.nextOrdinal);
     // acceptWebSocket registers the socket for hibernatable delivery
@@ -534,7 +542,7 @@ export class Room implements DurableObject {
             message: 'join requires string displayName and userAgent',
           });
           console.error('room:invalid_join');
-          this.refuse(ws, p, WS_CLOSE_INVALID_MESSAGE, 'invalid_join');
+          await this.refuse(ws, p, WS_CLOSE_INVALID_MESSAGE, 'invalid_join');
           return;
         }
         parsed.displayName = truncate(parsed.displayName, MAX_DISPLAY_NAME_LENGTH);
@@ -544,13 +552,17 @@ export class Room implements DurableObject {
         // Capped: it is stored in the socket attachment, which has a size limit.
         if (typeof parsed.clientId === 'string' && parsed.clientId.length > 0 && parsed.clientId.length <= 64) {
           p.clientId = parsed.clientId;
-          this.closeExistingClient(ws, parsed.clientId);
         }
+        const seatedBefore = !!p.clientId && this.admitted.includes(p.clientId);
+        // Read before `companion` is set from this `join`: only the address says that a page gives up the seat.
+        const staysGuest = p.companion === true && (this.anyHostPresent() || seatedBefore);
         // Promote to host when the join carries a matching host_token (timing-safe).
         // This is the cross-origin path; the cookie path may already have set host.
         if (parsed.producer === true) {
+          if (p.role === 'host') p.wasHost = true;
           p.role = 'producer';
         } else if (
+          !staysGuest &&
           typeof parsed.hostToken === 'string' &&
           this.hostToken &&
           timingSafeEqualHex(parsed.hostToken, this.hostToken)
@@ -559,6 +571,7 @@ export class Room implements DurableObject {
           this.save(ws, p);
           this.closeExistingHosts(ws);
         }
+        if (p.role !== 'host' && p.clientId) this.closeExistingClient(ws, p.clientId);
         if (parsed.companion === true) {
           p.companion = true;
         }
@@ -567,17 +580,31 @@ export class Room implements DurableObject {
           p.audioOnly = true;
         }
         this.save(ws, p);
+        // It replaced the host at connect and is no host itself, so the take has
+        // none left. Told before the checks below, which may refuse or hold it.
+        if (p.wasHost && !this.anyHostPresent() && this.recording) {
+          this.broadcastExcept(ws, {
+            type: 'peer-left',
+            role: 'host',
+            reason: 'disconnect',
+            peerId: p.peerId,
+            recordingEnded: true,
+          });
+          this.recording = false;
+          await this.saveSession();
+          const now = this.peer(ws);
+          if (now.left || now.joined || now.waiting) return;
+        }
         // A tab the host removed stays out until the session ends. A host is
         // never refused: the token outranks whatever id its tab presents.
         if (p.role !== 'host' && p.clientId && this.removed.includes(p.clientId)) {
-          this.refuse(ws, p, WS_CLOSE_REMOVED, 'removed');
+          await this.refuse(ws, p, WS_CLOSE_REMOVED, 'removed');
           return;
         }
         // A locked room seats nobody it has not seated already in this session.
         // A host is never refused, and the link is the same for every role.
-        const seatedBefore = !!p.clientId && this.admitted.includes(p.clientId);
         if (this.locked && p.role !== 'host' && !p.admitted && !seatedBefore) {
-          this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'locked');
+          await this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'locked');
           return;
         }
         // A room with a passcode seats nobody who has not given it, on the same
@@ -585,7 +612,7 @@ export class Room implements DurableObject {
         // `join` again with another try.
         if (this.passcodeHash && p.role !== 'host' && !p.admitted && !seatedBefore) {
           if ((this.peer(ws).passFails ?? 0) >= MAX_PASSCODE_TRIES_PER_SOCKET) {
-            this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'passcode');
+            await this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'passcode');
             return;
           }
           const given = parsed.passcode;
@@ -595,7 +622,7 @@ export class Room implements DurableObject {
           }
           const spent = await this.passcodeFails();
           if (spent && spent.count >= MAX_PASSCODE_TRIES_PER_ROOM) {
-            this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'passcode');
+            await this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'passcode');
             return;
           }
           const digest = await this.passcodeDigest(given);
@@ -609,7 +636,7 @@ export class Room implements DurableObject {
             p.passFails = (now.passFails ?? 0) + 1;
             this.save(ws, p);
             if (p.passFails >= MAX_PASSCODE_TRIES_PER_SOCKET) {
-              this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'passcode');
+              await this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'passcode');
               return;
             }
             this.send(ws, { type: 'door', state: 'passcode', wrong: true });
@@ -621,7 +648,7 @@ export class Room implements DurableObject {
         // reached by nothing that goes to the room.
         if (this.waitingRoom && p.role !== 'host' && !p.admitted && !seatedBefore) {
           if (this.waitingPeers().length >= MAX_WAITING) {
-            this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'busy');
+            await this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'busy');
             return;
           }
           p.waiting = true;
@@ -638,8 +665,9 @@ export class Room implements DurableObject {
           const unrecorded = this.allPeers().filter(
             ({ ws: pws, p: pp }) => pws !== ws && pp.joined && (pp.role === 'producer' || pp.companion === true)
           ).length;
-          if (unrecorded >= MAX_PRODUCERS) {
-            this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
+          // A host is never turned away here: by now it has already closed the host before it.
+          if (p.role !== 'host' && unrecorded >= MAX_PRODUCERS) {
+            await this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
             return;
           }
         } else {
@@ -649,7 +677,7 @@ export class Room implements DurableObject {
           // Past four seats only when nobody in the room has a camera.
           const audioOnlyRoom = p.audioOnly === true && others.every(({ p: pp }) => pp.audioOnly === true);
           if (others.length >= (audioOnlyRoom ? MAX_AUDIO_ONLY_PEERS : MAX_RECORDED_PEERS)) {
-            this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
+            await this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
             return;
           }
         }
@@ -657,6 +685,7 @@ export class Room implements DurableObject {
         // this seat: a socket refused above never becomes part of the room.
         p.joined = true;
         p.announced = false;
+        p.wasHost = false;
         this.save(ws, p);
         if (p.role !== 'host' && p.clientId && !this.admitted.includes(p.clientId)) {
           const next = [...this.admitted, p.clientId];
@@ -676,23 +705,43 @@ export class Room implements DurableObject {
           // during a call just runs on until everyone happens to leave.
           await this.state.storage.setAlarm(expiresAt);
         }
+        if (this.peer(ws).left) return;
         if (!this.sessionId && this.slug) {
-          // `sessionId` is set only after the row exists, so the next join tries a refused row again.
-          const id = crypto.randomUUID();
-          try {
-            await insertSession(this.env.DB, {
-              id,
-              room_slug: this.slug,
-              started_at: Date.now(),
-            });
-            this.sessionId = id;
-            this.recordingCount = 0;
-            await this.saveSession();
-          } catch (e) {
-            console.error('room:insertSession', e);
+          const slug = this.slug;
+          let started = false;
+          if (!this.sessionStart) {
+            started = true;
+            this.sessionStart = (async () => {
+              // `sessionId` is set only after the row exists, so the next join tries a refused row again.
+              const id = crypto.randomUUID();
+              try {
+                await insertSession(this.env.DB, {
+                  id,
+                  room_slug: slug,
+                  started_at: Date.now(),
+                });
+                this.sessionId = id;
+                this.recordingCount = 0;
+                await this.saveSession();
+              } catch (e) {
+                console.error('room:insertSession', e);
+              } finally {
+                this.sessionStart = null;
+              }
+            })();
           }
-          await markRoomConsumed(this.env.DB, this.slug).catch((e) => console.error('room:markRoomConsumed', e));
+          await this.sessionStart;
+          // Everyone closed while the row was written: their closes found no session to end.
+          if (this.sessionId && this.joinedPeers().length === 0 && !this.anyHostPresent()) {
+            await this.endEmptySession(p.role);
+          }
+          // Outside `sessionStart`: the others who joined must not wait for it.
+          if (started) {
+            await markRoomConsumed(this.env.DB, slug).catch((e) => console.error('room:markRoomConsumed', e));
+          }
         }
+        // Read again, because `p` is from before the writes: nobody may be told of a person who closed during them.
+        if (this.peer(ws).left) return;
         if (this.sessionId) {
           const partId = crypto.randomUUID();
           p.participantId = partId;
@@ -707,9 +756,14 @@ export class Room implements DurableObject {
             left_at: null,
             user_agent: null,
           }).catch((e) => console.error('room:insertParticipant', e));
+          // The close came before the row, so it had nothing to write the time on.
+          if (this.peer(ws).left) {
+            await markParticipantLeft(this.env.DB, partId, Date.now()).catch((e) =>
+              console.error('room:markParticipantLeft', e)
+            );
+            return;
+          }
         }
-        // Read again, because `p` is from before the writes: nobody may be told of a person who closed during them.
-        if (this.peer(ws).left) return;
         // No `await` from here to the last `peer-joined`: that is what makes
         // each pair meet exactly once, whichever join finishes first.
         const others = this.joinedPeers().filter(({ ws: pws, p: pp }) => pws !== ws && pp.announced !== false);
@@ -1168,14 +1222,24 @@ export class Room implements DurableObject {
     // seated in that moment, so what follows does not take it for gone.
     await (p.participantId &&
       markParticipantLeft(this.env.DB, p.participantId, Date.now()).catch((e) => console.error('room:markParticipantLeft', e)));
-    const lastHostGone = p.role === 'host' && !this.anyHostPresent();
-    if (p.joined) {
+    await this.settleClose(ws, p, reason);
+  }
+
+  /**
+   * What the room is told and what ends once a socket is flagged left, however
+   * it went. One that was never seated and never held the host's place ends nothing.
+   */
+  private async settleClose(ws: WebSocket, p: PeerAttachment, reason: string): Promise<void> {
+    const lastHostGone = (p.role === 'host' || p.wasHost === true) && !this.anyHostPresent();
+    // A host that never joined still had the take: it replaced the socket that ran it.
+    const ended = lastHostGone && this.recording;
+    if (p.joined || ended) {
       this.broadcastExcept(ws, {
         type: 'peer-left',
-        role: p.role,
+        role: ended && !p.joined ? 'host' : p.role,
         reason,
         peerId: p.peerId,
-        ...(lastHostGone && this.recording ? { recordingEnded: true as const } : {}),
+        ...(ended ? { recordingEnded: true as const } : {}),
       });
     }
     if (p.waiting) this.tellHosts();
@@ -1192,27 +1256,33 @@ export class Room implements DurableObject {
     // reconnecting, and it replaces its old socket before it has joined.
     // Ending here would clear `recording` under a take that is still running;
     // if it never joins, its own close lands here and ends the session.
-    if (this.joinedPeers().length === 0 && !this.anyHostPresent()) {
-      // Null when the database refused the row or the alarm ended the call.
-      if (this.sessionId) {
-        await endSession(
-          this.env.DB,
-          this.sessionId,
-          Date.now(),
-          p.role === 'host' ? 'host-left' : 'guest-left'
-        ).catch((e) => console.error('room:endSession', e));
-      }
-      // Rooms are reusable, so the next gathering is a NEW session. Without
-      // this, rejoining a still-warm DO would append participants to the
-      // session that just ended.
-      this.sessionId = null;
-      this.recording = false;
-      this.recordingCount = 0;
-      this.notRecorded = [];
-      this.removed = [];
-      this.locked = false;
-      this.admitted = [];
-      await this.saveSession();
+    if ((p.joined || lastHostGone) && this.joinedPeers().length === 0 && !this.anyHostPresent()) {
+      await this.endEmptySession(lastHostGone ? 'host' : p.role);
+    }
+  }
+
+  private async endEmptySession(role: Role): Promise<void> {
+    const endingId = this.sessionId;
+    // Rooms are reusable, so the next gathering is a NEW session. Without
+    // this, rejoining a still-warm DO would append participants to the
+    // session that just ended. Cleared before anything is awaited: a person
+    // who joins while the row is written must not be wiped out with the rest.
+    this.sessionId = null;
+    this.recording = false;
+    this.recordingCount = 0;
+    this.notRecorded = [];
+    this.removed = [];
+    this.locked = false;
+    this.admitted = [];
+    await this.saveSession();
+    // Null when the database refused the row or the alarm ended the call.
+    if (endingId) {
+      await endSession(
+        this.env.DB,
+        endingId,
+        Date.now(),
+        role === 'host' ? 'host-left' : 'guest-left'
+      ).catch((e) => console.error('room:endSession', e));
     }
   }
 
@@ -1236,11 +1306,12 @@ export class Room implements DurableObject {
   /**
    * Enforce per-tab client uniqueness: when a reconnecting tab presents a
    * clientId it already used, close the previous socket so a participant never
-   * finds its own stale socket holding its seat.
+   * finds its own stale socket holding its seat. Never a host's socket: a
+   * copied tab has the same clientId.
    */
   private closeExistingClient(exceptWs: WebSocket, clientId: string): void {
     for (const { ws, p } of this.allPeers()) {
-      if (ws !== exceptWs && p.clientId === clientId) {
+      if (ws !== exceptWs && p.role !== 'host' && p.clientId === clientId) {
         try {
           ws.close(WS_CLOSE_REPLACED, 'replaced');
         } catch {

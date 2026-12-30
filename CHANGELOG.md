@@ -445,6 +445,21 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - When the host comes back after a crash and starts a new take, a guest who was still
   recording sees the countdown and "Recording started." again, and an open shortcuts list
   closes.
+- People who join an empty room in the same moment are written to the database as one call, not
+  one each, and a person who closes the page while joining no longer leaves a call or a join
+  that never ends there.
+- A guest who joins in the moment the last person leaves can come back after the host has
+  locked the room. The room forgot them while it was still closing the call before.
+- **Present only** in the host's own browser no longer takes the call away from the tab that
+  hosts it, also in a copy of that tab. It joins beside the host and shares its screen, also
+  during a take, and no longer asks whether to take over. The lock, the passcode and the waiting
+  room count for it as for any guest. When no other tab hosts the call, it is the host, as before.
+  A Present-only page that was the host itself still takes its place back when its connection
+  returns.
+- When the host's place is taken by a second connection that then does not get into the room,
+  or joins as a producer, everyone is told that the take ended, and a guest who joins
+  afterwards is not recorded. Until now the room went on saying that a take was running, and
+  that guest recorded for nobody.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.
