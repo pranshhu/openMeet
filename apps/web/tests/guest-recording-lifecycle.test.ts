@@ -7067,6 +7067,49 @@ describe('private messages in useRoom', () => {
     expect(chatContent).not.toContain('for the host only');
     expect(chatContent).not.toContain('from the host to Bob only');
   });
+
+  it('keeps a line written after the stop out of the take’s chat file, while the guests’ files are still awaited', async () => {
+    const { dir: fakeDir, writtenFiles } = fakeDirectory();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(10_000);
+    try {
+      vi.mocked(startHostRecording).mockImplementationOnce(async () => ({
+        recordingId: 'rec-chat-after',
+        take: 1,
+        dir: fakeDir as never,
+        hostStartMs: 10_000,
+        hostWriter: { fileName: 'host_rec-chat-after.mp4' },
+      } as never));
+      let arrived: (r: { backup: null }) => void = () => {};
+      vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => { arrived = resolve; }) as never);
+      const result = await hostWithBob();
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      const say = (text: string, at: number) => {
+        nowSpy.mockReturnValue(at);
+        act(() => emitSignal('chat', { type: 'chat', from: 'guest', fromPeerId: 'p-bob', fromName: 'Bob', text }));
+      };
+
+      say('during', 12_000);
+      nowSpy.mockReturnValue(20_000);
+      let ending = Promise.resolve();
+      await act(async () => {
+        ending = result.current.endRecording();
+      });
+      expect(result.current.state.phase).toBe('finalizing');
+      say('after', 21_000);
+      nowSpy.mockReturnValue(22_000);
+      await act(async () => {
+        arrived({ backup: null });
+        await ending;
+      });
+
+      expect(result.current.state.messages.map((m) => m.text)).toEqual(['during', 'after']);
+      expect(new TextDecoder().decode(writtenFiles.get('chat_rec-chat-after.txt')?.data)).toBe('[0:02] guest Bob: during\n');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe('guest file names on a host page', () => {

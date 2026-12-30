@@ -15,12 +15,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent. When either is on, the lobby and the home page footer say so, with a
-  link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
+  downloaded only on a site that uses them. When either is on, the lobby and the home page
+  footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
-  recording stays in their browser until they send it to the host from the lobby.
+  recording is only in their browser until they send it to the host from the lobby.
 - Present a PDF as slides: pick one PDF in the Present menu and turn its pages like a deck
   of pictures. It is read in your own browser and never sent.
 - A PDF or a set of files that cannot be presented as slides says why: too big, a password,
@@ -351,6 +352,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Record** and **End & save** are pills with their words on them at every width, and the
+  marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
+  folder the take is saved to, with **Change**, and says that a countdown comes first.
+  Record stays off for a second after a save, so a double press on End & save starts nothing.
+- **Pause** is gone: it ended and saved the take, as End & save does. For a break press
+  **End & save**, then **Record another take**; the next part is a new take in the same folder.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.
@@ -396,9 +403,21 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   only from the next take. The WAV master still holds the microphone alone.
   What a pad plays while your microphone is off is not recorded in that one
   take, and the board says so while it is off.
+- The host's lobby is a dark page headed "Get ready to record". A line on the preview says
+  whether your microphone is heard, **Copy invite message** and **Copy link only** stand under
+  **Join now**, and **Join now** no longer waits for a name: pressed without one, it asks for it.
 
 ### Fixed
 
+- A guest reads before joining that a screen they share is recorded too: in the lobby, in the
+  invite message and in the calendar entry. The texts named only the camera, the microphone
+  and the chat.
+- Ticking **I’m on speakers (reduce echo)** in the lobby with the keyboard keeps the focus on
+  the box. It went to the top of the page while the microphone was opened again.
+- When the browser refuses a copy in the host's lobby, a narrow page no longer scrolls
+  sideways: the button reads "Couldn’t copy" and what to do instead is on a line under it.
+- A **Test your mic** clip in the host's lobby does not play again after the microphone
+  changes.
 - When a take cannot start, nothing goes on recording. If the file for your shared screen
   could not be opened, the page said so, but your camera and microphone went on being
   written to your folder, with no REC mark and no button to stop them. The page now says why
@@ -661,9 +680,28 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - After the room's server restarted during a call of three or more, "Connection lost —
   retrying…" could stay on screen over a call that had come back. A connection closed
   before it connected no longer raises it.
+- When several people joined or came back in the same moment, as after a server restart,
+  two of them could start their connection twice and drop the first, which made the call
+  slow to come back. Each pair now starts it once.
+- A person who left in the moment of joining could stay on the others' screens as an empty
+  tile.
+- A person could stay on "Connecting…" while they took up a seat in the room. This happened
+  when the server's database could not save their join. They now join like everyone else.
+- A chapter marker reads the same in every file of a take: the sync file and the summary on
+  screen clean its label as the chapters file does, and the name on it too. A guest's label
+  with a line break, or a character that turns the reading direction, went into the sync
+  file as it came.
+- On Windows, a local install (`install.sh --local`) says at the start that the folder's
+  path is too long. It used to download everything and then fail at the database with
+  "internal error".
 
 ### Security
 
+- The server no longer stores people's display names, and its database no longer stores
+  browser descriptions (the user agent text). Both pass through it during a call; its own logs
+  can hold a browser description for up to 7 days. Rows written by an older version keep
+  both until the operator deletes them; `docs/privacy/data-map.md` gives the statement, and
+  now lists everything the server keeps, such as the room name, including one you chose.
 - A recording channel is accepted only when its label key is letters, digits and
   hyphens (at most 64), and one person's screen shares can use at most 12 of a
   take's 48 crash-copy entries, so one participant cannot use up the others'.

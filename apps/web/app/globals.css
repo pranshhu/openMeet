@@ -141,7 +141,7 @@
 
   /* A dark screen darkens the page behind it, so overscroll never flashes white. A dialog (a Dialog, or the
      Camera settings popover) carries its own .theme-dark and must not flip a light page. */
-  html:has(.theme-dark:not(dialog, [role="dialog"])) {
+  html:has(.theme-dark:not(dialog, [role="dialog"], .theme-light .theme-dark)) {
     background-color: var(--stage-0);
   }
 
@@ -328,6 +328,7 @@
   .ds-range:disabled,
   .ds-switch:disabled,
   .ds-check:disabled,
+  .ds-check[aria-disabled='true'],
   .ds-select:disabled {
     cursor: not-allowed;
     opacity: 0.4;
