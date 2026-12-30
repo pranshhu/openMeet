@@ -1092,10 +1092,9 @@ describe('countdown before a take', () => {
     expect(screen.getByRole('button', { name: 'Start recording' })).not.toHaveAttribute('aria-disabled');
   });
 
-  // Who is recorded is still a decision until the take starts, so the countdown
-  // greys out Record alone; the arrow beside it stays usable.
-  it('leaves the who-is-recorded arrow usable while it counts', () => {
-    render(
+  // The arrow's menu also moves the folder, which must not change under a take that is about to be written.
+  it('switches the who-is-recorded arrow off while it counts', async () => {
+    const { container } = render(
       <CallStage
         {...baseProps}
         remoteStream={new EventTarget() as MediaStream}
@@ -1105,9 +1104,12 @@ describe('countdown before a take', () => {
       />
     );
     const arrow = screen.getByRole('button', { name: 'Choose who is recorded' });
+    expect(arrow).toHaveAttribute('aria-disabled', 'true');
     expect(arrow).toBeEnabled();
     fireEvent.click(arrow);
-    expect(screen.getByRole('menu', { name: 'Who is recorded' })).toBeInTheDocument();
+    arrow.click();
+    expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('counts the seconds down over the stage, and takes itself down when they run out', () => {
@@ -1327,6 +1329,26 @@ describe('CallStage: what the notices are drawn over', () => {
     expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
     fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
     expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+  });
+
+  it('starts the notices at the top over the chat sheet of a phone, and under the header of the summary that takes its place', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
+    try {
+      const { container, rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
+      fireEvent.click(screen.getByLabelText('Chat'));
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      // The take ends with chat open: the summary waits behind its button.
+      rerender(<CallStage {...doneProps} />);
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
+      fireEvent.click(screen.getByLabelText('Chat'));
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('puts the chat pop-up before the notices in the page, so it never covers one', () => {

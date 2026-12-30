@@ -1769,6 +1769,54 @@ describe('Room DO — only a joined socket is in the room', () => {
   const started = (recordingId: string, over: Record<string, unknown> = {}) =>
     JSON.stringify({ type: 'recording-started', recordingId, kind: 'camera', filename: `guest_${recordingId}.mp4`, ...over });
 
+  async function whileRefused<T>(
+    table: 'sessions' | 'participants' | 'rooms',
+    slug: string,
+    run: () => Promise<T>
+  ): Promise<T> {
+    const write = {
+      sessions: `INSERT ON sessions WHEN NEW.room_slug = '${slug}'`,
+      participants: `INSERT ON participants WHEN NEW.session_id IN (SELECT id FROM sessions WHERE room_slug = '${slug}')`,
+      rooms: `UPDATE OF consumed ON rooms WHEN NEW.slug = '${slug}'`,
+    }[table];
+    await env.DB.prepare(
+      `CREATE TRIGGER refuse_row BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    ).run();
+    try {
+      return await run();
+    } finally {
+      await env.DB.prepare('DROP TRIGGER refuse_row').run();
+    }
+  }
+
+  type Seat = { role: string; joined: boolean; left?: boolean };
+
+  /** Over the wire, a message that makes the Room throw would end the test run. */
+  const handle = (slug: string, which: (p: Seat) => boolean, message: string) =>
+    runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (instance, state) =>
+      (instance as Room)
+        .webSocketMessage(
+          state.getWebSockets().find((ws) => {
+            const p = ws.deserializeAttachment() as Seat;
+            return !p.left && which(p);
+          })!,
+          message
+        )
+        .then(
+          () => null,
+          (e: Error) => e.message
+        )
+    );
+
+  async function enterDirectly(slug: string, displayName: string, extra: Record<string, unknown> = {}) {
+    const ws = await openWs(slug);
+    const heard = collect(ws);
+    const threw = await handle(slug, (p) => !p.joined, JSON.stringify({ type: 'join', displayName, userAgent: 'ua', ...extra }));
+    await settle();
+    expect({ threw, seated: ofType(heard, 'role-assigned').length }).toEqual({ threw: null, seated: 1 });
+    return { ws, heard, me: ofType(heard, 'role-assigned')[0]! };
+  }
+
   it('delivers nothing to a socket that never sent join', async () => {
     const slug = 'unj-hear-aaa';
     await seedRoom(slug, 'tok-unj-hear');
@@ -2149,7 +2197,31 @@ describe('Room DO — only a joined socket is in the room', () => {
     host.ws.close();
   });
 
-  it('truncates an over-long displayName and userAgent in D1 and in peer-joined', async () => {
+  it('stores neither a name nor a browser description, and still passes both to the others', async () => {
+    const slug = 'nam-notk-ept';
+    await seedRoom(slug, 'tok-names-not-kept');
+    const host = await enter(slug, 'Hana', { hostToken: 'tok-names-not-kept', userAgent: 'Hana-UA/1.0' });
+    const guest = await enter(slug, 'Asha', { userAgent: 'Asha-UA/1.0' });
+    await until(() => ofType(host.heard, 'peer-joined').length > 0);
+
+    expect(ofType(host.heard, 'peer-joined')).toMatchObject([
+      { peerId: guest.me.peerId, displayName: 'Asha', userAgent: 'Asha-UA/1.0' },
+    ]);
+    expect(guest.me.peers.map((p) => p.displayName)).toEqual(['Hana']);
+    const session = await sessionOf(slug);
+    const rows = await env.DB.prepare(
+      'SELECT role, display_name, user_agent FROM participants WHERE session_id = ? ORDER BY role'
+    )
+      .bind(session!.id)
+      .all();
+    expect(rows.results).toEqual([
+      { role: 'guest', display_name: '', user_agent: null },
+      { role: 'host', display_name: '', user_agent: null },
+    ]);
+    [host.ws, guest.ws].forEach((w) => w.close());
+  });
+
+  it('truncates an over-long displayName and userAgent in what the others are sent', async () => {
     const slug = 'trn-cate-aaa';
     await seedRoom(slug, 'tok-truncate');
     const a = await enter(slug, 'A');
@@ -2160,14 +2232,6 @@ describe('Room DO — only a joined socket is in the room', () => {
       displayName: 'n'.repeat(64),
       userAgent: 'u'.repeat(512),
     });
-    const session = await sessionOf(slug);
-    const row = await env.DB.prepare(
-      "SELECT display_name, user_agent FROM participants WHERE session_id = ? AND display_name LIKE 'n%'"
-    )
-      .bind(session!.id)
-      .first<{ display_name: string; user_agent: string }>();
-    expect(row).toEqual({ display_name: 'n'.repeat(64), user_agent: 'u'.repeat(512) });
-
     b.ws.send(JSON.stringify({ type: 'chat', text: 'hi', ts: 1 }));
     await until(() => ofType(a.heard, 'chat').length > 0);
     expect(ofType(a.heard, 'chat')[0]!.fromName).toBe('n'.repeat(64));
@@ -2175,7 +2239,7 @@ describe('Room DO — only a joined socket is in the room', () => {
     const c = await enter(slug, 'C');
     expect(c.me.peers.map((p) => p.displayName).sort()).toEqual(['A', 'n'.repeat(64)]);
     // A cut that lands inside a surrogate pair drops the pair, rather than
-    // storing and relaying half of one.
+    // relaying half of one.
     await enter(slug, 'e'.repeat(63) + '\u{1F600}');
     await until(() => ofType(c.heard, 'peer-joined').length > 0);
     expect(ofType(c.heard, 'peer-joined')[0]!.displayName).toBe('e'.repeat(63));
@@ -2196,6 +2260,219 @@ describe('Room DO — only a joined socket is in the room', () => {
     });
     expect(wide.me.role).toBe('producer');
     wide.ws.close();
+  });
+
+  describe('each pair of people is announced once', () => {
+    type Person = { ws: WebSocket; heard: ServerMessage[] };
+
+    async function joinTogether(slug: string, joins: Array<Record<string, unknown>>): Promise<Person[]> {
+      const people: Person[] = [];
+      for (const _ of joins) {
+        const ws = await openWs(slug);
+        people.push({ ws, heard: collect(ws) });
+      }
+      joins.forEach((join, i) => people[i]!.ws.send(JSON.stringify({ type: 'join', userAgent: 'ua', ...join })));
+      await until(() => people.every((p) => ofType(p.heard, 'role-assigned').length > 0));
+      await settle();
+      return people;
+    }
+
+    const me = (p: Person) => ofType(p.heard, 'role-assigned')[0]!;
+
+    const toldOf = (p: Person) =>
+      [...me(p).peers, ...ofType(p.heard, 'peer-joined')].map((other) => other.peerId).sort();
+
+    it('when two guests join a room with a host in the same moment', async () => {
+      const slug = 'pai-once-two';
+      await seedRoom(slug, 'tok-pair-two');
+      const host = await enter(slug, 'H', { hostToken: 'tok-pair-two' });
+      const [a, b] = (await joinTogether(slug, [{ displayName: 'A' }, { displayName: 'B' }])) as [Person, Person];
+
+      expect(toldOf(a)).toEqual([host.me.peerId, me(b).peerId].sort());
+      expect(toldOf(b)).toEqual([host.me.peerId, me(a).peerId].sort());
+      expect(toldOf(host)).toEqual([me(a).peerId, me(b).peerId].sort());
+      expect([a, b].map((p) => p.heard[0]!.type)).toEqual(['role-assigned', 'role-assigned']);
+      [host, a, b].forEach((p) => p.ws.close());
+    });
+
+    it('when four people all come back at once', async () => {
+      const slug = 'pai-once-fou';
+      await seedRoom(slug, 'tok-pair-four');
+      const joins = [
+        { displayName: 'H', clientId: 'tab-h', hostToken: 'tok-pair-four' },
+        { displayName: 'A', clientId: 'tab-a' },
+        { displayName: 'B', clientId: 'tab-b' },
+        { displayName: 'C', clientId: 'tab-c' },
+      ];
+      const before: Person[] = [];
+      for (const { displayName, ...extra } of joins) before.push(await enter(slug, displayName, extra));
+      before.forEach((p) => p.ws.close());
+      await settle();
+
+      const back = await joinTogether(slug, joins);
+      const ids = back.map((p) => me(p).peerId);
+      for (const p of back) {
+        expect(toldOf(p)).toEqual(ids.filter((id) => id !== me(p).peerId).sort());
+        expect(p.heard[0]!.type).toBe('role-assigned');
+      }
+      back.forEach((p) => p.ws.close());
+    });
+
+    it('and a person who leaves before the join is written is announced to nobody', async () => {
+      const slug = 'pai-gone-aaa';
+      await seedRoom(slug, 'tok-pair-gone');
+      const host = await enter(slug, 'H', { hostToken: 'tok-pair-gone' });
+      const ws = await openWs(slug);
+      ws.send(JSON.stringify({ type: 'join', displayName: 'Gone', userAgent: 'ua' }));
+      ws.send(JSON.stringify({ type: 'leave', reason: 'user-exit' }));
+      await until(() => ofType(host.heard, 'peer-left').length > 0);
+      await settle();
+
+      expect(ofType(host.heard, 'peer-joined')).toEqual([]);
+      const late = await enter(slug, 'L');
+      expect(late.me.peers.map((p) => p.peerId)).toEqual([host.me.peerId]);
+      [host.ws, ws, late.ws].forEach((w) => w.close());
+    });
+
+    // A room that hibernates across a deploy wakes under the new code with its
+    // sockets still open, and their attachments are the older server's.
+    it('and a person seated by a server without the flag still meets a newcomer', async () => {
+      const slug = 'pai-olda-ttt';
+      await seedRoom(slug, 'tok-pair-old');
+      const host = await enter(slug, 'H', { hostToken: 'tok-pair-old' });
+      await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) => {
+        const ws = state.getWebSockets()[0]!;
+        const { announced: _announced, ...older } = ws.deserializeAttachment() as Record<string, unknown>;
+        ws.serializeAttachment(older);
+      });
+
+      const guest = await enter(slug, 'G');
+      await settle();
+      expect(guest.me.peers.map((p) => p.peerId)).toEqual([host.me.peerId]);
+      expect(ofType(host.heard, 'peer-joined').map((m) => m.peerId)).toEqual([guest.me.peerId]);
+      [host.ws, guest.ws].forEach((w) => w.close());
+    });
+
+    it.each(['sessions', 'participants', 'rooms'] as const)('a person who joins while the database refuses writes to %s is announced once too', async (table) => {
+      const slug = `pai-fail-${table.slice(0, 3)}`;
+      await seedRoom(slug, 'tok-pair-fail');
+      const guest = await whileRefused(table, slug, () => enterDirectly(slug, 'G'));
+      const host = await enter(slug, 'H', { hostToken: 'tok-pair-fail' });
+      await settle();
+
+      expect(toldOf(host)).toEqual([me(guest).peerId]);
+      expect(toldOf(guest)).toEqual([host.me.peerId]);
+      const removed = waitForClose(guest.ws);
+      host.ws.send(JSON.stringify({ type: 'peer-remove', peerId: me(guest).peerId }));
+      expect((await removed).code).toBe(4007);
+      [host.ws, guest.ws].forEach((w) => w.close());
+    });
+  });
+
+  const storedSession = (slug: string) =>
+    runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) =>
+      state.storage.get<{ sessionId: string | null; locked: boolean; admitted: string[]; removed: string[] }>('session')
+    );
+
+  describe('a row the database refuses', () => {
+    const lock = JSON.stringify({ type: 'room-access', locked: true });
+
+    it('is written for the next person, once the database takes rows again', async () => {
+      const slug = 'ref-next-aaa';
+      await seedRoom(slug, 'tok-ref-next');
+      const first = await whileRefused('sessions', slug, () => enterDirectly(slug, 'First'));
+      const second = await enter(slug, 'Second', { hostToken: 'tok-ref-next' });
+
+      const rows = await env.DB.prepare(
+        'SELECT p.role FROM sessions s LEFT JOIN participants p ON p.session_id = s.id WHERE s.room_slug = ?'
+      )
+        .bind(slug)
+        .all();
+      expect(rows.results).toEqual([{ role: 'host' }]);
+      [first.ws, second.ws].forEach((w) => w.close());
+    });
+
+    it.each(['sessions', 'participants'] as const)('in %s does not stop the host from starting a take', async (table) => {
+      const slug = `ref-take-${table.slice(0, 3)}`;
+      await seedRoom(slug, 'tok-ref-take');
+      const host = await whileRefused(table, slug, () => enterDirectly(slug, 'H', { hostToken: 'tok-ref-take' }));
+      const guest = await enter(slug, 'G');
+      expect(await handle(slug, (p) => p.role === 'host', started(`r-ref-${table}`))).toBeNull();
+
+      await until(() => ofType(guest.heard, 'recording-started').length > 0);
+      expect(ofType(guest.heard, 'recording-started')).toHaveLength(1);
+      [host.ws, guest.ws].forEach((w) => w.close());
+    });
+
+    it('does not leave the room locked for the next meeting', async () => {
+      const slug = 'ref-lock-aaa';
+      await seedRoom(slug, 'tok-ref-lock');
+      const host = await whileRefused('sessions', slug, () => enterDirectly(slug, 'H', { hostToken: 'tok-ref-lock' }));
+      host.ws.send(lock);
+      await until(() => ofType(host.heard, 'room-access').some((m) => m.locked));
+      host.ws.close();
+      await settle();
+
+      const next = await openWs(slug);
+      const answer = waitForRoleOrClose(next);
+      next.send(JSON.stringify({ type: 'join', displayName: 'G', userAgent: 'ua' }));
+      expect(await answer).toMatchObject({ kind: 'role-assigned' });
+      next.close();
+    });
+
+    it('does not leave the room locked when the host comes back by cookie and closes before joining', async () => {
+      const slug = 'ref-cook-aaa';
+      await seedRoom(slug, 'tok-ref-cook');
+      const host = await whileRefused('sessions', slug, () => enterDirectly(slug, 'H', { hostToken: 'tok-ref-cook' }));
+      host.ws.send(lock);
+      await until(() => ofType(host.heard, 'room-access').some((m) => m.locked));
+      const back = await openWs(slug, `host_token__${slug}=tok-ref-cook`);
+      await settle();
+      expect((await storedSession(slug))?.locked).toBe(true);
+      back.close();
+      await settle();
+
+      expect((await storedSession(slug))?.locked).toBe(false);
+      host.ws.close();
+    });
+
+    it("does not end the take when the host's tab comes back over its own old socket", async () => {
+      const slug = 'ref-back-aaa';
+      await seedRoom(slug, 'tok-ref-back');
+      const tab = { hostToken: 'tok-ref-back', clientId: 'tab-h' };
+      await whileRefused('sessions', slug, async () => {
+        const host = await enterDirectly(slug, 'H', tab);
+        const guest = await enterDirectly(slug, 'G');
+        host.ws.send(started('r-ref-back'));
+        await until(() => ofType(guest.heard, 'recording-started').length > 0);
+        const back = await enterDirectly(slug, 'H', tab);
+
+        expect(ofType(back.heard, 'role-assigned')[0]!.recording).toBe(true);
+        expect(ofType(guest.heard, 'peer-left')).toEqual([
+          { type: 'peer-left', role: 'host', reason: 'disconnect', peerId: host.me.peerId },
+        ]);
+        [host.ws, guest.ws, back.ws].forEach((w) => w.close());
+      });
+    });
+  });
+
+  it('forgets the tab ids of a room that expires during a call, once every socket has closed', async () => {
+    const slug = 'alm-tabi-dss';
+    await seedRoom(slug, 'tok-alarm-tabs');
+    const host = await enter(slug, 'H', { hostToken: 'tok-alarm-tabs', clientId: 'tab-h' });
+    const kept = await enter(slug, 'A', { clientId: 'tab-a' });
+    const gone = await enter(slug, 'B', { clientId: 'tab-b' });
+    host.ws.send(JSON.stringify({ type: 'peer-remove', peerId: gone.me.peerId }));
+    await until(() => ofType(kept.heard, 'peer-left').length > 0);
+    expect(await storedSession(slug)).toMatchObject({ admitted: ['tab-a', 'tab-b'], removed: ['tab-b'] });
+
+    const closes = [host.ws, kept.ws].map(waitForClose);
+    await env.DB.prepare('UPDATE rooms SET expires_at = ? WHERE slug = ?').bind(Date.now() - 1000, slug).run();
+    await runDurableObjectAlarm(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)));
+    expect((await Promise.all(closes)).map((c) => c.code)).toEqual([4003, 4003]);
+    [host.ws, kept.ws, gone.ws].forEach((w) => w.close());
+    await settle();
+    expect(await storedSession(slug)).toMatchObject({ sessionId: null, admitted: [], removed: [] });
   });
 
   it('announces a graceful leave exactly once, with the reason the leaver gave', async () => {

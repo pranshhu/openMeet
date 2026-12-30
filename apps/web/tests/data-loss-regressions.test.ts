@@ -680,6 +680,7 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
       digestHex: async () => 'abc',
       isAbandoned: false,
       hasQueuedChunks: false,
+      lastSentIdx: 1,
       lastAckedIdx: 1,
     });
     const screenBackup = backup('screen');

@@ -29,6 +29,7 @@ function show(props: {
   role?: 'host' | 'guest' | null;
   transfers: BackupTransfer[];
   takeActive?: boolean;
+  unsent?: boolean;
   onAccept?: () => void;
   onDecline?: () => void;
   onDismiss?: (id: string) => void;
@@ -39,6 +40,7 @@ function show(props: {
       role={props.role === undefined ? 'host' : props.role}
       transfers={props.transfers}
       takeActive={props.takeActive ?? false}
+      unsent={props.unsent ?? false}
       onAccept={props.onAccept}
       onDecline={props.onDecline}
       onDismiss={props.onDismiss}
@@ -299,6 +301,7 @@ describe('BackupNotice', () => {
         role="host"
         transfers={[item({ id: saved.id, status: 'saved', percent: 100 })]}
         takeActive={false}
+        unsent={false}
       />
     );
     expect(notice('toast').textContent).toContain(line);
@@ -310,7 +313,7 @@ describe('BackupNotice', () => {
     expect(notice('toast').textContent).toContain('1 backup file saved');
 
     view.rerender(
-      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} />
+      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} />
     );
     expect(screen.queryByText(/backup file saved/)).toBeNull();
     expect(screen.getByText(/wants to send you 1 backup file/)).toBeTruthy();
@@ -321,8 +324,8 @@ describe('BackupNotice', () => {
     const view = show({ role: 'guest', transfers: [saved] });
     expect(notice('toast').textContent).toContain('The host saved your backup');
 
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} />);
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} />);
+    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} />);
+    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} />);
     expect(notices()).toEqual([]);
   });
 
@@ -337,6 +340,7 @@ describe('BackupNotice', () => {
         role="host"
         transfers={[item({ status: 'failed', percent: 10, diskFull: true })]}
         takeActive={false}
+        unsent={false}
       />
     );
     expect(notice('alert').textContent).toContain(
@@ -358,6 +362,7 @@ describe('BackupNotice', () => {
         role="guest"
         transfers={[item({ status: 'active', percent: 60 })]}
         takeActive={false}
+        unsent={false}
       />
     );
     expect(notice('toast').textContent).toBe(
@@ -365,19 +370,19 @@ describe('BackupNotice', () => {
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive />
+      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} />
     );
     expect(screen.getByText('Sending your backup is paused while this take records.')).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} />
     );
     expect(notice('warn').textContent).toContain(
       'Lost the connection to the host at 15%. Sending continues when it’s back.'
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} />
     );
     expect(
       screen.getByText(
@@ -386,7 +391,7 @@ describe('BackupNotice', () => {
     ).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} />
     );
     expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
@@ -423,6 +428,7 @@ describe('BackupNotice', () => {
           item({ id: 'd', status: 'saved', percent: 100 }),
         ]}
         takeActive={false}
+        unsent={false}
       />
     );
     expect(notice('toast').textContent).toBe(
@@ -479,6 +485,7 @@ describe('BackupNotice', () => {
         role="host"
         transfers={[nameless({ status: 'stalled', percent: 30 })]}
         takeActive={false}
+        unsent={false}
       />
     );
     expect(notice('warn').textContent).toContain(
@@ -574,5 +581,41 @@ describe('BackupNotice offering a take recorded alone', () => {
     expect(
       screen.getByText('Asha wants to send you 2 backup files (3.0 GB) from a recording in this room.')
     ).toBeTruthy();
+  });
+});
+
+describe('the guest may delete the backup', () => {
+  const SAVED = 'The host saved your backup and verified it. You can delete it from this device in the lobby.';
+  const done = item({ id: 'a', status: 'saved', percent: 100 });
+  const lost = item({ id: 'b', status: 'failed', percent: 15 });
+
+  it('only when every one was saved, and Dismiss on a failed one does not change that', () => {
+    show({ role: 'guest', transfers: [done, lost] });
+    expect(notice('alert').textContent).toContain('It’s still on this device');
+    expect(screen.queryByText(SAVED)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notices()).toEqual([]);
+  });
+
+  it('when the one that failed was sent again and saved', () => {
+    const again = item({ id: 'b', status: 'saved', percent: 100 });
+    show({ role: 'guest', transfers: [done, lost, again] });
+    expect(screen.getByText(SAVED)).toBeTruthy();
+  });
+
+  it('not when the one that was saved failed when it was sent again', () => {
+    show({ role: 'guest', transfers: [item({ id: 'b', status: 'saved', percent: 100 }), lost] });
+    expect(screen.queryByText(SAVED)).toBeNull();
+  });
+
+  it('whatever became of a file that is no backup', () => {
+    show({ role: 'guest', transfers: [done, item({ id: 'c', kind: 'file', status: 'failed' })] });
+    expect(screen.getByText(SAVED)).toBeTruthy();
+  });
+
+  it('not while one could not be offered at all', () => {
+    show({ role: 'guest', transfers: [done], unsent: true });
+    expect(notices()).toEqual([]);
   });
 });

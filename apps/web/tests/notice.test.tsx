@@ -279,4 +279,18 @@ describe('NoticeTray', () => {
     );
     expect(room()).toHaveClass('hidden', 'sm:block');
   });
+
+  it('leaves the top free for the close button of what covers a phone, but not for the chat sheet', async () => {
+    const tray = (chatSheet?: boolean) => (
+      <NoticeTray covered chatSheet={chatSheet}>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    const { container, rerender } = render(tray());
+    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
+    rerender(tray(true));
+    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+    expect(screen.getByTestId('notice-tray').querySelector(':scope > :not([data-kind])')).toHaveClass('hidden');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });
