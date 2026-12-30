@@ -52,6 +52,30 @@ describe('CameraSettings', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('has the framing guide’s switch only for a caller that owns the guide, and not on a phone', async () => {
+    const name = 'Framing guide (only you see it)';
+    const track = fakeTrack({}, {});
+    const onChange = vi.fn();
+    const { container, rerender } = render(<CameraSettings track={track} onClose={vi.fn()} />);
+    expect(screen.queryByRole('switch')).toBeNull();
+
+    rerender(<CameraSettings track={track} onClose={vi.fn()} framingGuide={{ on: false, onChange }} />);
+    expect(screen.getByRole('switch', { name })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('switch', { name }));
+    expect(onChange).toHaveBeenCalledWith(true);
+    rerender(<CameraSettings track={track} onClose={vi.fn()} framingGuide={{ on: true, onChange }} />);
+    expect(screen.getByRole('switch', { name })).toBeChecked();
+    expect(await axe(container)).toHaveNoViolations();
+
+    const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8)');
+    try {
+      rerender(<CameraSettings track={track} onClose={vi.fn()} framingGuide={{ on: true, onChange }} />);
+      expect(screen.queryByRole('switch')).toBeNull();
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+
   it('shows each value beside its slider and says the same in aria-valuetext: Brightness signed, Zoom with ×', async () => {
     const track = fakeTrack(
       { exposureCompensation: { min: -2, max: 2, step: 0.5 }, zoom: { min: 1, max: 3, step: 0.1 }, exposureTime: caps.exposureTime },

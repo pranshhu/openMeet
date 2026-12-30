@@ -156,6 +156,32 @@ describe('MicTest', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
+  it('forgets the clip and its line when the microphone goes, so the next one starts clean', async () => {
+    const { container, rerender } = render(<MicTest stream={streamOf(mic())} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    await fiveSeconds();
+    expect(container.querySelector('audio')).not.toBeNull();
+
+    rerender(<MicTest stream={null} />);
+    rerender(<MicTest stream={streamOf(mic())} />);
+    expect(container.querySelector('audio')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:clip');
+  });
+
+  it('ends a test whose microphone changes while it records', async () => {
+    const { container, rerender } = render(<MicTest stream={streamOf(mic())} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+
+    rerender(<MicTest stream={streamOf(mic())} />);
+    expect(FakeRecorder.made[0]!.state).toBe('inactive');
+    await fiveSeconds();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(container.querySelector('audio')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test your mic' })).not.toBeDisabled();
+  });
+
   it('drops the clip that is playing when a new test starts', async () => {
     const { container } = render(<MicTest stream={streamOf(mic())} />);
     const button = screen.getByRole('button', { name: 'Test your mic' });

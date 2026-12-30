@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Menu, menuKeyDown, toolbarKeyDown } from '@/components/ui/Menu';
 import { ReactionMenu } from '@/components/ReactionMenu';
+import { MenuRow, MenuSection } from '@/components/bar/MenuRow';
 import { axe } from './helpers/axe';
 
 // A trigger and its menu in one [data-picker-container], as the control bar draws them.
@@ -15,7 +16,7 @@ function Picker({
   initialOpen?: boolean;
   onClose?: () => void;
   haspopup?: boolean;
-  children?: React.ReactNode;
+  children?: React.ReactNode | ((close: () => void) => React.ReactNode);
 }) {
   const [open, setOpen] = useState(initialOpen);
   return (
@@ -39,7 +40,7 @@ function Picker({
           label="Devices"
           className="absolute bottom-full"
         >
-          {children ?? (
+          {(typeof children === 'function' ? children(() => setOpen(false)) : children) ?? (
             <>
               <button type="button" role="menuitemradio" aria-checked="true">
                 Default Microphone
@@ -75,11 +76,8 @@ function pointerFocused(el: HTMLElement) {
   el.focus();
 }
 
-// The typeahead buffer outlives a test, so each test starts well after the last letter typed.
-let clock = Date.now();
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime((clock += 60_000));
 });
 
 afterEach(() => {
@@ -149,12 +147,26 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
-  it('hands focus to the first button of the container when no button has aria-haspopup', () => {
-    render(<Picker initialOpen haspopup={false} />);
-    item('Studio Mic').focus();
+  it('hands focus to no other button of the container when none has aria-haspopup', () => {
+    render(
+      <Picker initialOpen haspopup={false}>
+        {(close) => (
+          <button type="button" role="menuitem" onClick={close}>
+            Camera settings
+          </button>
+        )}
+      </Picker>
+    );
+    item('Camera settings').focus();
+    fireEvent.click(item('Camera settings'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.click(trigger());
+    item('Camera settings').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mute' }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('closes on Escape with focus outside its container and leaves focus there', () => {
@@ -178,26 +190,89 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
-  it('leaves Tab from another control in the panel to the browser', () => {
-    const onClose = vi.fn();
-    render(
-      <Picker initialOpen onClose={onClose}>
-        <label>
-          Speaker
-          <select aria-label="Speaker">
-            <option value="">System default</option>
-          </select>
-        </label>
-        <button type="button" role="menuitemradio" aria-checked="true">
-          Default Microphone
-        </button>
+  it('hands focus to the trigger when choosing an item closes it, by pointer or by keyboard', async () => {
+    const onChoose = vi.fn();
+    const { container } = render(
+      <Picker>
+        {(close) => (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onChoose();
+              close();
+            }}
+          >
+            Camera settings
+          </button>
+        )}
       </Picker>
     );
-    const select = screen.getByRole('combobox', { name: 'Speaker' });
-    select.focus();
-    expect(fireEvent.keyDown(select, { key: 'Tab' })).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(select);
+    trigger().focus();
+    fireEvent.click(trigger());
+    // Enter on the focused item is a click on it.
+    fireEvent.click(item('Camera settings'));
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(await axe(container)).toHaveNoViolations();
+
+    trigger().blur();
+    fireEvent.click(trigger());
+    fireEvent.click(item('Camera settings'));
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('leaves focus where a chosen item put it', () => {
+    render(
+      <Picker>
+        {(close) => (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              screen.getByRole('button', { name: 'Mute' }).focus();
+            }}
+          >
+            Share your screen
+          </button>
+        )}
+      </Picker>
+    );
+    fireEvent.click(trigger());
+    fireEvent.click(item('Share your screen'));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mute' }));
+  });
+
+  it('takes no focus when a click outside closes it, also after an item that kept it open', () => {
+    render(<Picker />);
+    fireEvent.click(trigger());
+    fireEvent.click(item('USB Podcast Mic'));
+    fireEvent.click(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('is entered with ArrowDown from the trigger that a pointer opened it with', () => {
+    render(<Picker />);
+    pointerFocused(trigger());
+    // Closed, the key is the browser's.
+    expect(fireEvent.keyDown(trigger(), { key: 'ArrowDown' })).toBe(true);
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(trigger());
+    expect(fireEvent.keyDown(trigger(), { key: 'ArrowDown', altKey: true })).toBe(true);
+    expect(document.activeElement).toBe(trigger());
+    expect(fireEvent.keyDown(trigger(), { key: 'ArrowDown' })).toBe(false);
+    expect(document.activeElement).toBe(item('Default Microphone'));
+  });
+
+  it('leaves ArrowDown on any other button alone while it is open', () => {
+    render(<Picker initialOpen />);
+    const mute = screen.getByRole('button', { name: 'Mute' });
+    mute.focus();
+    expect(fireEvent.keyDown(mute, { key: 'ArrowDown' })).toBe(true);
+    expect(document.activeElement).toBe(mute);
   });
 
   it('opened from its focused trigger, moves focus to the first enabled item', () => {
@@ -293,6 +368,36 @@ describe('menuKeyDown', () => {
     expect(document.activeElement).toBe(item('Fourth'));
   });
 
+  // A row that a narrow window hides takes no focus, so the arrows would stop at it.
+  it('skips an item that is not shown, also as the first of a menu opened from the keyboard', () => {
+    render(
+      <Picker>
+        <button
+          type="button"
+          role="menuitem"
+          ref={(el) => {
+            if (el) el.checkVisibility = () => false;
+          }}
+        >
+          Hidden
+        </button>
+        <button type="button" role="menuitem">
+          Second
+        </button>
+        <button type="button" role="menuitem">
+          Third
+        </button>
+      </Picker>
+    );
+    trigger().focus();
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(item('Second'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item('Third'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('Second'));
+  });
+
   it('jumps to the next item whose name starts with the typed letters, after the current one', () => {
     render(
       <Picker initialOpen>
@@ -328,6 +433,37 @@ describe('menuKeyDown', () => {
     expect(document.activeElement).toBe(item('Studio Mic'));
   });
 
+  it('keeps the letters typed in each menu apart', () => {
+    render(
+      <>
+        <Menu open onClose={() => {}} label="Microphones">
+          <button type="button" role="menuitem">
+            Default Microphone
+          </button>
+          <button type="button" role="menuitem">
+            Studio Mic
+          </button>
+        </Menu>
+        <Menu open onClose={() => {}} label="Cameras">
+          <button type="button" role="menuitem">
+            Default Camera
+          </button>
+          <button type="button" role="menuitem">
+            Rear camera
+          </button>
+        </Menu>
+      </>
+    );
+    item('Default Microphone').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 's' });
+    expect(document.activeElement).toBe(item('Studio Mic'));
+
+    vi.advanceTimersByTime(100);
+    item('Default Camera').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'r' });
+    expect(document.activeElement).toBe(item('Rear camera'));
+  });
+
   it('leaves Space to the item, and stops every printable key at the menu', () => {
     const onWindowKey = vi.fn();
     window.addEventListener('keydown', onWindowKey);
@@ -348,6 +484,17 @@ describe('menuKeyDown', () => {
     }
   });
 
+  // Firefox opens Quick Find on / and ', which would take the keyboard out of the menu.
+  it('takes every printable key, one that matches no item too, and leaves focus where it was', () => {
+    render(<Picker initialOpen />);
+    item('USB Podcast Mic').focus();
+    for (const key of ['/', "'", 'z']) {
+      expect(fireEvent.keyDown(document.activeElement!, { key })).toBe(false);
+      expect(document.activeElement).toBe(item('USB Podcast Mic'));
+      vi.advanceTimersByTime(600);
+    }
+  });
+
   it('leaves a key with Ctrl, Meta or Alt alone', () => {
     const onWindowKey = vi.fn();
     window.addEventListener('keydown', onWindowKey);
@@ -365,83 +512,6 @@ describe('menuKeyDown', () => {
     }
   });
 
-  it('focuses a label item through its input, and reaches it by arrow and by letter', () => {
-    render(
-      <Picker initialOpen>
-        <label role="menuitem">
-          <span>A photo or video</span>
-          <input type="file" className="sr-only" />
-        </label>
-        <label role="menuitem">
-          <span>Slides (PDF or pictures)</span>
-          <input type="file" className="sr-only" multiple />
-        </label>
-        <button type="button" role="menuitem">
-          Rear camera
-        </button>
-      </Picker>
-    );
-    const [photo, slides] = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
-    photo!.focus();
-    fireEvent.keyDown(photo!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(slides);
-    fireEvent.keyDown(slides!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(item('Rear camera'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(photo);
-    fireEvent.keyDown(photo!, { key: 's' });
-    expect(document.activeElement).toBe(slides);
-  });
-
-  it('opened from its trigger, focuses a first label item through its input', () => {
-    render(
-      <Picker>
-        <label role="menuitem">
-          <span>A photo or video</span>
-          <input type="file" className="sr-only" />
-        </label>
-      </Picker>
-    );
-    trigger().focus();
-    fireEvent.click(trigger());
-    expect(document.activeElement).toBe(document.querySelector('input[type="file"]'));
-  });
-
-  it('goes up from the first item to a select in the panel, and leaves the select its keys', () => {
-    render(
-      <Picker initialOpen>
-        <label>
-          Speaker
-          <select aria-label="Speaker">
-            <option value="">System default</option>
-            <option value="h">Headphones</option>
-          </select>
-        </label>
-        <button type="button" role="menuitemradio" aria-checked="true">
-          Default Microphone
-        </button>
-        <button type="button" role="menuitemradio" aria-checked="false">
-          Headset Mic
-        </button>
-      </Picker>
-    );
-    const select = screen.getByRole('combobox', { name: 'Speaker' });
-    item('Default Microphone').focus();
-    expect(fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })).toBe(false);
-    expect(document.activeElement).toBe(select);
-
-    expect(fireEvent.keyDown(select, { key: 'ArrowDown' })).toBe(true);
-    expect(fireEvent.keyDown(select, { key: 'h' })).toBe(true);
-    expect(fireEvent.keyDown(select, { key: 'End' })).toBe(true);
-    expect(document.activeElement).toBe(select);
-  });
-
-  it('with no select in the panel, wraps up from the first item to the last', () => {
-    render(<Picker initialOpen />);
-    item('Default Microphone').focus();
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(item('Studio Mic'));
-  });
 });
 
 describe('toolbarKeyDown', () => {
@@ -538,58 +608,116 @@ describe('toolbarKeyDown', () => {
   });
 });
 
-describe('ReactionMenu keys', () => {
-  const arrow = () => screen.getByRole('button', { name: 'Reactions' });
-  const reaction = (name: string) => screen.getByRole('menuitem', { name });
+describe('MenuRow', () => {
+  const row = () => screen.getByRole('menuitemcheckbox', { name: 'Volume' });
+  const menu = (rows: React.ReactNode) => (
+    <Menu open onClose={() => {}} label="More">
+      {rows}
+    </Menu>
+  );
 
-  it('opened from the keyboard, focuses the first reaction, and the arrows, Home, End and letters move', async () => {
+  it('reads a note as the description, never as part of the name', async () => {
+    const onClick = vi.fn();
     const { container } = render(
-      <div className="relative">
-        <ReactionMenu onReact={vi.fn()} />
-      </div>
+      menu(
+        <MenuRow role="menuitemcheckbox" checked={false} icon="volume_up" note="Only changes what you hear" onClick={onClick}>
+          Volume
+        </MenuRow>
+      )
     );
-    arrow().focus();
-    fireEvent.click(arrow());
-    expect(document.activeElement).toBe(reaction('Thumbs up'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(reaction('Applause'));
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(reaction('Heart'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(reaction('Thumbs up'));
-    fireEvent.keyDown(document.activeElement!, { key: 'l' });
-    expect(document.activeElement).toBe(reaction('Laugh'));
-    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
-    expect(document.activeElement).toBe(reaction('Thumbs up'));
+    expect(row()).toHaveAccessibleDescription('Only changes what you hear');
+    expect(screen.getByText('Only changes what you hear')).toBeInTheDocument();
+    expect(row()).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(row());
+    expect(onClick).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
-
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: 'Reactions' })).toBeNull();
-    expect(document.activeElement).toBe(arrow());
   });
 
-  it('opened by a pointer that focuses the arrow, leaves focus on the arrow', () => {
-    render(<ReactionMenu onReact={vi.fn()} />);
-    pointerFocused(arrow());
-    fireEvent.click(arrow());
-    expect(screen.getByRole('menu', { name: 'Reactions' })).toBeInTheDocument();
-    expect(document.activeElement).toBe(arrow());
+  it('draws a tick beside its icon only while it is on', () => {
+    const draw = (checked: boolean) =>
+      menu(
+        <MenuRow role="menuitemcheckbox" checked={checked} icon="volume_up" onClick={vi.fn()}>
+          Volume
+        </MenuRow>
+      );
+    const { rerender } = render(draw(false));
+    expect(row().querySelectorAll('svg')).toHaveLength(1);
+    rerender(draw(true));
+    expect(row().querySelectorAll('svg')).toHaveLength(2);
   });
 
-  it('opened by a pointer that does not focus the arrow, leaves focus alone', () => {
-    render(<ReactionMenu onReact={vi.fn()} />);
-    fireEvent.click(arrow());
-    expect(screen.getByRole('menu', { name: 'Reactions' })).toBeInTheDocument();
-    expect(document.activeElement).toBe(document.body);
+  it('draws no heading over a section that has no rows', () => {
+    const { rerender } = render(
+      menu(
+        <MenuSection title="View">
+          {null}
+          {[]}
+        </MenuSection>
+      )
+    );
+    expect(screen.queryByText('View')).toBeNull();
+    rerender(
+      menu(
+        <MenuSection title="View">
+          {null}
+          <MenuRow onClick={vi.fn()}>Use in OBS</MenuRow>
+        </MenuSection>
+      )
+    );
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
+  });
+});
+
+describe('ReactionMenu in a menu', () => {
+  const page = (onReact = vi.fn()) => (
+    <Picker>
+      <MenuRow role="menuitemcheckbox" checked={false} icon="pan_tool" onClick={vi.fn()}>
+        Raise hand
+      </MenuRow>
+      <ReactionMenu onReact={onReact} />
+    </Picker>
+  );
+  const open = () => {
+    trigger().focus();
+    fireEvent.click(trigger());
+  };
+
+  it('is four items of the menu it sits in, reached with its arrows, Home, End and letters', async () => {
+    const { container } = render(page());
+    open();
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    for (const name of ['Thumbs up', 'Clap', 'Laugh', 'Heart']) {
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name }));
+    }
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(item('Raise hand'));
+    fireEvent.keyDown(document.activeElement!, { key: 'l' });
+    expect(document.activeElement).toBe(item('Laugh'));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('on Tab from a reaction closes the menu and puts focus on its trigger, and Escape finds nothing left open', () => {
+    render(page());
+    open();
+    item('Clap').focus();
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab' })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    expect(document.activeElement).toBe(outside);
   });
 
   it('stops a letter at the row, so no shortcut fires', () => {
     const onWindowKey = vi.fn();
     window.addEventListener('keydown', onWindowKey);
     try {
-      render(<ReactionMenu onReact={vi.fn()} />);
-      arrow().focus();
-      fireEvent.click(arrow());
+      render(page());
+      open();
+      item('Clap').focus();
       fireEvent.keyDown(document.activeElement!, { key: 'a' });
       expect(onWindowKey).not.toHaveBeenCalled();
     } finally {

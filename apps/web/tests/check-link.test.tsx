@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { RoomView } from '@/components/RoomView';
 import type { TakeJournal } from '@/lib/take-journal';
+import { liveRegion } from './helpers/announce';
+import { axe } from './helpers/axe';
 
 const SLUG = 'xyz-abcd-pqr';
 
@@ -156,15 +159,17 @@ describe('check link', () => {
     unmount();
 
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
-    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    const { container } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await settle();
+    expect(screen.getByRole('heading', { name: 'Get ready to record' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     const copy = screen.getByRole('button', { name: 'Copy check link' });
     expect(copy).toHaveAccessibleDescription(/to test their camera and mic before the call, without joining/);
     expect(copy.className).toMatch(/(^|\s)min-h-11(\s|$)/);
     fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/${SLUG}/?check=1`);
     expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy link only' })).toBeInTheDocument();
   });
 
   // No clipboard at all (a plain-http self-host) and a refused write read the same.
@@ -174,15 +179,22 @@ describe('check link', () => {
   ])('says how to build the check link by hand when it cannot be copied: %s', async (_why, clipboard) => {
     Object.assign(navigator, clipboard);
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
-    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    render(
+      <>
+        <Announcer />
+        <Lobby slug={SLUG} onJoin={vi.fn()} />
+      </>
+    );
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Copy check link' }));
 
-    expect(
-      await screen.findByRole('button', { name: 'Couldn’t copy. Add ?check=1 to this page’s address.' })
-    ).toBeInTheDocument();
+    const button = await screen.findByRole('button', { name: 'Couldn’t copy' });
+    const help = screen.getByText('Add ?check=1 to this page’s address.');
+    expect(button.nextElementSibling).toBe(help);
+    expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Add \?check=1 to this page’s address\.$/);
+    expect(help.closest('[role], [aria-live]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy link only' })).toBeInTheDocument();
   });
 
   it('opens the check page from ?check=1 on the room link, and the lobby without it', async () => {

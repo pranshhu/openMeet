@@ -62,6 +62,7 @@ import {
   endHostRecording,
   endGuestRecording,
   deferGuestStreams,
+  giveUpGuestChannel,
   requestResume,
   allWriters,
   bindHostGuestChannel,
@@ -813,6 +814,12 @@ export function useRoom(slug: string) {
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
+  // The Room said that the host dropped out of the take this page is still recording.
+  const hostLeftTakeRef = useRef(false);
+  // A take the host has started and this guest has not, because it is still closing an earlier one.
+  // Emptied by its start, the host's stop, a Room with no take running, being left out, leaving and a terminal close.
+  const nextTakeRef = useRef<object | null>(null);
+  const endingRef = useRef<Promise<void>>(Promise.resolve());
   const phaseRef = useRef<RoomPhase>('checking');
   // endRecording is memoised per room, so it reads peer names through this
   // rather than a stale `state` closure.
@@ -891,6 +898,8 @@ export function useRoom(slug: string) {
   const startingRef = useRef(false);
   // The countdown's timer, so a page that goes away takes it along.
   const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
+  const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
@@ -904,6 +913,13 @@ export function useRoom(slug: string) {
 
   /** By the phase: a start that failed after its files opened leaves recordingRef set with no take running. */
   const takeRuns = useCallback(() => phaseRef.current === 'recording' || phaseRef.current === 'finalizing', []);
+
+  /** This page records a take itself, or is about to. A Present-only device does so only while its screen is being recorded. */
+  const capturing = useCallback(() => {
+    if (nextTakeRef.current) return true;
+    const h = recordingRef.current;
+    return h !== null && !h.ending && (!companionRef.current || Boolean(h.screenRecorder));
+  }, []);
 
   /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError`. */
   const chooseFolder = useCallback(async () => {
@@ -1105,6 +1121,7 @@ export function useRoom(slug: string) {
           localNameRef.current
         );
       }
+      if (handles.ending) return;
       setState((s) => ({ ...s, phase: 'recording' }));
       return;
     }
@@ -1137,7 +1154,10 @@ export function useRoom(slug: string) {
       });
       wavBackup.start();
     }
-    recordingRef.current = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
+    // One object from here to the end of the take: what startGuestRecording
+    // makes is added to it, so whoever holds it sees `ending`.
+    const handles: RecordingHandles = { recordingId, backup, ...(wavBackup ? { wavBackup } : {}) };
+    recordingRef.current = handles;
     // The local Backup may be the take's only copy until End & save.
     setState((s) => ({ ...s, heldInTab: true }));
 
@@ -1151,7 +1171,7 @@ export function useRoom(slug: string) {
       // is pressed, keep local backup and start streaming to host when ready.
       // Always wait on the CURRENT connection to the host: a reconnect can
       // replace it while we wait, and the old one never connects or opens.
-      const thisTake = () => recordingRef.current?.recordingId === recordingId;
+      const thisTake = () => recordingRef.current === handles && !handles.ending;
       const canCapturePcm = isPcmCaptureSupported() && localStream.getAudioTracks().length > 0;
       let peer: PeerConnection;
       let channel: RTCDataChannel;
@@ -1189,7 +1209,6 @@ export function useRoom(slug: string) {
           if (h) requestResume(h);
         });
         const opened = await waitForOpen(ch, Infinity).then(() => true, () => false);
-        if (!thisTake()) return;
         if (opened) {
           peer = p;
           channel = ch;
@@ -1200,13 +1219,17 @@ export function useRoom(slug: string) {
       // The WAV channel is OPTIONAL — StartGuestArgs says so. Awaiting it as a
       // hard prerequisite meant its 15s timeout aborted ALL capture: no camera
       // MP4, no backup recorder, no clock sync, for want of a companion file.
-      const audioReady = audioChannel
+      const audioReady = audioChannel && thisTake()
         ? await waitForOpen(audioChannel).then(
             () => true,
             () => false
           )
         : false;
-      const handles = startGuestRecording({
+      if (!thisTake()) {
+        for (const c of [channel, audioChannel]) if (c) giveUpGuestChannel(recordingId, c);
+        return;
+      }
+      Object.assign(handles, startGuestRecording({
         recordingId,
         localStream,
         micStream: micOnly,
@@ -1220,8 +1243,7 @@ export function useRoom(slug: string) {
         onHostTakeId: (id) => {
           hostTakeIdRef.current = id;
         },
-      });
-      recordingRef.current = handles;
+      }));
       // Chosen before this take, so none of it is streamed. Only a backup
       // kept on disk can be sent afterwards, so the camera's and the WAV's
       // storage are asked first; without the camera's the take is streamed
@@ -1229,7 +1251,7 @@ export function useRoom(slug: string) {
       if (sendLaterRef.current) {
         await Promise.all([backup.whenOpen(), wavBackup?.whenOpen()]);
         // A take that ended while storage answered must start nothing more.
-        if (recordingRef.current !== handles) return;
+        if (!thisTake()) return;
         if (sendLaterRef.current && !deferGuestStreams(handles)) {
           sendLaterRef.current = false;
           setState((s) => ({ ...s, sendLater: false, recordingError: SEND_LATER_REFUSED }));
@@ -1253,6 +1275,7 @@ export function useRoom(slug: string) {
           (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
           localNameRef.current
         );
+        if (!thisTake()) return;
       }
       setState((s) => ({ ...s, phase: 'recording' }));
     } catch (e) {
@@ -1424,6 +1447,7 @@ export function useRoom(slug: string) {
         // both guard against with phaseOnPeerLeft. This path had no guard, so a
         // 4001/4002/4003 mid-recording left every file at 0 bytes.
         onFatalClose: (code, reason) => {
+          nextTakeRef.current = null;
           if (code === WS_CLOSE_REMOVED) {
             removedRef.current = true;
             // Every other page closes its side of the connection to a removed
@@ -1790,6 +1814,9 @@ export function useRoom(slug: string) {
 
       signal.on('role-assigned', (m) => {
         roleRef.current = m.role;
+        hostLeftTakeRef.current = false;
+        // The end of the take that waits to start here was missed.
+        if (!m.recording) nextTakeRef.current = null;
         myPeerIdRef.current = m.peerId;
         myOrdinalRef.current = m.ordinal;
         notRecordedRef.current = m.notRecorded === true;
@@ -1996,26 +2023,37 @@ export function useRoom(slug: string) {
       // nothing here reacts to a message that is not from the host.
       signal.on('recording-started', (m) => {
         if (m.from !== 'host') return;
+        hostLeftTakeRef.current = false;
+        clearTimeout(countdownExpiryRef.current);
         setState((s) => ({ ...s, peerRecording: true, countdownEndsAt: null }));
         if (roleRef.current !== 'guest' || asProducer) return;
         const id =
           typeof m.recordingId === 'string' && m.recordingId.length <= 64 ? m.recordingId : null;
         // A resumed host announces the same take again. Ending the file here and
-        // starting another would split one guest into two files with a gap.
-        if (id && recordingRef.current && hostTakeIdRef.current === id) return;
+        // starting another would split one guest into two files with a gap. One
+        // that is ending is no reason to ignore it: the guest starts behind it.
+        const following = nextTakeRef.current || (recordingRef.current && !recordingRef.current.ending);
+        if (id && hostTakeIdRef.current === id && following) return;
         if (id) hostTakeIdRef.current = id;
+        // A guest who is left out has no next take; the earlier one still ends.
+        const next = (nextTakeRef.current = notRecordedRef.current ? null : {});
         void handleGuestRecordingStarted({
           recordingRef,
           // Internal: a guest may not end a take on its own, but a new host's
           // take must end the old one before the guest starts again.
           endRecording: () => endRecordingRef.current({ internal: true }),
-          beginGuestRecording,
+          beginGuestRecording: async () => {
+            if (!next || nextTakeRef.current !== next) return;
+            nextTakeRef.current = null;
+            await beginGuestRecording();
+          },
         }).catch((e: unknown) => {
           console.error('openMeet: handleGuestRecordingStarted failed', e);
         });
       });
       signal.on('recording-stop', (m) => {
         if (m.from !== 'host') return;
+        nextTakeRef.current = null;
         setState((s) => ({ ...s, peerRecording: false }));
         if (roleRef.current !== 'guest' || !recordingRef.current) return;
         // Unhandled, a failed finalize leaves the guest on 'finalizing' with a
@@ -2025,15 +2063,24 @@ export function useRoom(slug: string) {
         );
       });
       // A cue for the screen and nothing else: the take starts with
-      // recording-started, with or without it. Counted from its arrival on
-      // this tab's own clock, never for longer than this build's own
-      // countdown, never on the host (its Record button follows its own
-      // count) and never over a take that is already running.
+      // recording-started, with or without it. Counted from its arrival, on
+      // this tab's own clock. The host counts only while no take runs, so the
+      // cue proves that the old one is over.
       signal.on('recording-countdown', (m) => {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;
         const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : null;
-        setState((s) => (s.peerRecording ? s : { ...s, countdownEndsAt: endsAt }));
+        clearTimeout(countdownExpiryRef.current);
+        if (endsAt !== null) {
+          countdownExpiryRef.current = setTimeout(
+            () => setState((s) => (s.countdownEndsAt === endsAt ? { ...s, countdownEndsAt: null } : s)),
+            seconds * 1000
+          );
+        }
+        const recording = capturing();
+        setState((s) =>
+          recording && s.peerRecording ? s : { ...s, peerRecording: false, countdownEndsAt: endsAt }
+        );
       });
 
       // The host's teleprompter script, offered to this person. Only the
@@ -2091,6 +2138,7 @@ export function useRoom(slug: string) {
         const notRecorded = !m.recorded;
         if (m.peerId === myPeerIdRef.current) {
           notRecordedRef.current = notRecorded;
+          if (notRecorded) nextTakeRef.current = null;
           setState((s) => ({ ...s, notRecorded }));
           // The Room lets the setting through after a host reload, while this
           // browser may still be capturing the interrupted take. This screen
@@ -2231,6 +2279,10 @@ export function useRoom(slug: string) {
           // The room got smaller, so everyone left can spend more again.
           syncSendQuality();
         }
+        if (m.recordingEnded === true) {
+          if (capturing()) hostLeftTakeRef.current = true;
+          else setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
+        }
         setState((s) => {
           // A peer this tab never knew changes nothing. When a new tab takes
           // over the host seat, the DO announces the replaced socket's close,
@@ -2279,7 +2331,7 @@ export function useRoom(slug: string) {
 
       signal.connect();
     },
-    [slug, beginGuestRecording, recordMarker, sendPresence, offerResume, stopLeftoverTake]
+    [slug, beginGuestRecording, capturing, recordMarker, sendPresence, offerResume, stopLeftoverTake]
   );
 
   const setMic = useCallback(
@@ -2980,7 +3032,7 @@ export function useRoom(slug: string) {
               keepCamAfterShare(null);
               setCam(camOn);
             }
-            void switchCamera(target).catch(() => {});
+            if (!releasedRef.current) void switchCamera(target).catch(() => {});
           };
         }
         customStopRef.current = customStop;
@@ -3186,7 +3238,7 @@ export function useRoom(slug: string) {
     }
   }, [startRecording, takeRuns]);
 
-  const endRecording = useCallback(
+  const endTake = useCallback(
     async (opts?: { from?: 'recording-stop' | 'leave'; internal?: boolean } | boolean) => {
       const isInternal =
         typeof opts === 'boolean'
@@ -3195,6 +3247,7 @@ export function useRoom(slug: string) {
       if (roleRef.current === 'guest' && !isInternal && !fatalCloseRef.current) return;
       const h = recordingRef.current;
       if (!h) return;
+      h.ending = true;
       // The record of who was told is the ending take's and no other's. It
       // leaves the ref here, before anything below can throw, so a take this
       // page does not announce cannot inherit it after a save that failed.
@@ -3215,6 +3268,10 @@ export function useRoom(slug: string) {
         }
         if (roleRef.current === 'guest') {
           fatalCloseRef.current = false;
+          if (hostLeftTakeRef.current) {
+            hostLeftTakeRef.current = false;
+            setState((s) => ({ ...s, peerRecording: false }));
+          }
           const { drained, backup, wavBackup } = await endGuestRecording(h);
           // Never marked finalized: a guest can't know the host's file was
           // committed (a host tab that dies before End & save loses its copy), so
@@ -3474,12 +3531,40 @@ export function useRoom(slug: string) {
     [slug, sendBackups]
   );
 
+  /** Ends the running take, once: a second end would finish after the first and let go of the take that follows. */
+  const endRecording = useCallback(
+    (opts?: Parameters<typeof endTake>[0]): Promise<void> => {
+      if (!recordingRef.current?.ending) endingRef.current = endTake(opts);
+      return endingRef.current;
+    },
+    [endTake]
+  );
+
   // Close the seam the signal handlers registered in join() reach through.
   useEffect(() => {
     endRecordingRef.current = endRecording;
   }, [endRecording]);
 
-  /** Let go of the room, every connection, the camera and the mic. */
+  /** Not stopScreenShare, which also ends the take's screen file and sends presence. */
+  const stopCaptures = useCallback(() => {
+    // Before customStop: the end of a rear camera share reads it.
+    releasedRef.current = true;
+    if (customStopRef.current) {
+      try {
+        customStopRef.current();
+      } catch {}
+      customStopRef.current = null;
+    }
+    screenStreamRef.current?.getTracks().forEach((tk) => tk.stop());
+    screenStreamRef.current = null;
+    // A page that joins again is not sharing.
+    screenTrackRef.current = null;
+    screenSharingRef.current = false;
+    switchableMediaRef.current?.stop();
+    mediaRef.current?.stop();
+  }, []);
+
+  /** Let go of the room, every connection, the shared screen, the camera and the mic. */
   const release = useCallback(() => {
     for (const b of backupSendsRef.current) b.cancel();
     void backupIntakeRef.current?.close();
@@ -3493,16 +3578,8 @@ export function useRoom(slug: string) {
     // The tracks are stopped below. startRecording reads this ref, so a
     // countdown that is still running when the host leaves starts nothing.
     localStreamRef.current = null;
-    releasedRef.current = true;
-    if (customStopRef.current) {
-      try {
-        customStopRef.current();
-      } catch {}
-      customStopRef.current = null;
-    }
-    switchableMediaRef.current?.stop();
-    mediaRef.current?.stop();
-  }, []);
+    stopCaptures();
+  }, [stopCaptures]);
 
   // A terminal screen has nothing left to send, so the camera light goes off.
   // Not 'peer-left': that tab is still in the room, showing its own camera,
@@ -3517,6 +3594,7 @@ export function useRoom(slug: string) {
 
   const leave = useCallback(async () => {
     fatalCloseRef.current = false;
+    nextTakeRef.current = null;
     // "Leave call" sits directly beside "End & save" during a recording. It used
     // to tear everything down without closing the writers, so clicking the wrong
     // one of two adjacent buttons cost the whole recording.
@@ -3572,6 +3650,7 @@ export function useRoom(slug: string) {
   useEffect(() => {
     return () => {
       if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
+      clearTimeout(countdownExpiryRef.current);
       // Same reason as pagehide: never unmount holding an open writer.
       for (const b of backupSendsRef.current) b.cancel();
       void backupIntakeRef.current?.close();
@@ -3581,20 +3660,12 @@ export function useRoom(slug: string) {
       for (const p of peersRef.current.values()) p.close();
       peersRef.current.clear();
       peerRef.current?.close();
-      releasedRef.current = true;
-      if (customStopRef.current) {
-        try {
-          customStopRef.current();
-        } catch {}
-        customStopRef.current = null;
-      }
-      switchableMediaRef.current?.stop();
-      mediaRef.current?.stop();
+      stopCaptures();
       if (backupUrlRef.current) URL.revokeObjectURL(backupUrlRef.current);
       if (wavBackupUrlRef.current) URL.revokeObjectURL(wavBackupUrlRef.current);
       if (syncReportUrlRef.current) URL.revokeObjectURL(syncReportUrlRef.current);
     };
-  }, []);
+  }, [stopCaptures]);
 
   return {
     state,

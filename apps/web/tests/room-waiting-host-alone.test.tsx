@@ -192,7 +192,7 @@ describe('CallStage with nobody else in the call', () => {
     expect(screen.queryByRole('button', { name: 'People' })).toBeNull();
   });
 
-  it('says how many wait on the People button, and keeps Hide people while open', () => {
+  it('says how many wait on the People button, and offers to hide the panel while open', () => {
     render(
       <CallStage
         {...baseProps}
@@ -200,9 +200,9 @@ describe('CallStage with nobody else in the call', () => {
       />
     );
     const button = screen.getByRole('button', { name: 'People, 2 waiting to join' });
-    expect(within(button).getByTestId('badge')).toBeInTheDocument();
+    expect(within(button).getByTestId('badge')).toHaveTextContent('2');
     fireEvent.click(button);
-    expect(screen.getByRole('button', { name: 'Hide people' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'People, hide' })).toBeInTheDocument();
   });
 
   it('names the button People, with no dot, while nobody waits', () => {

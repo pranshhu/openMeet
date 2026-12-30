@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 import { NO_CAMERA, cameraConstraints, deviceConstraints } from '@/lib/media';
+import { axe } from './helpers/axe';
 
 type Track = {
   kind: 'audio' | 'video';
@@ -45,6 +46,12 @@ function stubMedia(getUserMedia: ReturnType<typeof vi.fn>, getDisplayMedia?: Ret
 }
 
 const micOnlyButton = () => screen.getByRole('button', { name: 'Microphone only' });
+/** The button can read pressed before a preview opens, and it is disabled until then. */
+const pressMicOnlyOnceEnabled = async () => {
+  await waitFor(() => expect(micOnlyButton()).toBeEnabled());
+  fireEvent.click(micOnlyButton());
+};
+const speakersBox = () => screen.getByRole('checkbox', { name: 'I’m on speakers (reduce echo)' });
 const joinNow = () => screen.getByRole('button', { name: /join now/i });
 const submitJoin = () => fireEvent.submit(screen.getByPlaceholderText(/your name/i).closest('form')!);
 
@@ -138,7 +145,7 @@ describe('Lobby: microphone only', () => {
       )
     ).toBeInTheDocument();
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
     expect((getUserMedia.mock.calls.at(-1)![0].video as MediaTrackConstraints).deviceId).toEqual({
       exact: 'cam1',
@@ -192,7 +199,8 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await screen.findByRole('alert');
     expect(micOnlyButton()).toHaveAttribute('type', 'button');
     expect(micOnlyButton()).toHaveAccessibleDescription('No camera, or a slow computer? Join with sound only.');
-    expect(micOnlyButton()).toHaveClass('min-h-11', 'focus-visible:outline-[#0b57d0]');
+    expect(micOnlyButton()).toHaveClass('min-h-11');
+    expect(micOnlyButton().className).not.toMatch(/outline-(none|hidden)/);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -229,10 +237,10 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
 
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    expect(micOnlyButton()).toHaveClass('bg-[#0b57d0]/10');
+    expect(micOnlyButton()).toHaveClass('bg-hover');
     expect(screen.queryByText(/^Capturing /)).toBeNull();
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
     expect(getUserMedia.mock.calls.at(-1)![0]).toMatchObject({
       audio: { deviceId: { exact: 'mic1' } },
@@ -280,7 +288,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Turn off camera' }));
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
 
     expect(cam!.enabled).toBe(false);
@@ -335,7 +343,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
   });
 
-  it('stays microphone only when another microphone is picked and when the headphones question is answered', async () => {
+  it('stays microphone only when another microphone is picked and when the speakers box is ticked', async () => {
     const getUserMedia = vi.fn().mockImplementation(async (c: MediaStreamConstraints) =>
       c.video === false ? streamOf(micTrack()) : streamOf(micTrack(), camTrack())
     );
@@ -348,7 +356,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
           .mockResolvedValue([...DEVICES, { kind: 'audioinput', deviceId: 'mic2', label: 'Second mic' }]),
       },
     });
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByLabelText('Camera');
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
@@ -362,13 +370,15 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     });
     await waitFor(() => expect(screen.getByLabelText('Microphone')).toHaveValue('mic2'));
 
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(speakersBox());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(before + 2));
     expect(getUserMedia.mock.calls.at(-1)![0]).toMatchObject({
       audio: { echoCancellation: true },
       video: false,
     });
-    await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(speakersBox()).toBeChecked());
+    expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('asks for any camera on the second press when none is listed', async () => {
@@ -386,7 +396,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
     const before = getUserMedia.mock.calls.length;
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(before + 1));
     const video = getUserMedia.mock.calls.at(-1)![0].video as MediaTrackConstraints;
     expect(video).not.toBe(false);
@@ -403,7 +413,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     });
     expect(micOnlyButton()).toBeDisabled();
     expect(micOnlyButton()).toHaveClass(
-      'enabled:hover:bg-[#0b57d0]/10',
+      'enabled:hover:bg-hover',
       'disabled:cursor-not-allowed',
       'disabled:opacity-50'
     );
@@ -422,7 +432,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByLabelText('Camera');
 
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(speakersBox());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     expect(micOnlyButton()).toBeDisabled();
 
@@ -489,7 +499,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
     await waitFor(() => expect(joinNow()).toBeEnabled());
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
     expect(joinNow()).toBeDisabled();
     submitJoin();
@@ -612,7 +622,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     expect(screen.queryByLabelText('Camera')).toBeNull();
     expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
   });
@@ -643,7 +655,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     expect(screen.queryByLabelText('Camera')).toBeNull();
   });
 
@@ -671,7 +685,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false');
   });
 
@@ -701,7 +717,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       opens[0]!(cleanedUp);
     });
 
-    for (const t of cleanedUp.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of cleanedUp.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
     for (const t of kept.getTracks()) expect(t.stop).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /turn off camera/i })).toBeInTheDocument();
   });
@@ -726,7 +744,9 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('shows no old alert, and keeps Microphone only off, while the echo answer reopens the microphone', async () => {
@@ -746,7 +766,7 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
 
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(speakersBox());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
 
     expect(screen.queryByRole('alert')).toBeNull();
@@ -772,7 +792,7 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
 
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(speakersBox());
     expect(await screen.findByText('Join opens once your microphone is on.')).toBeInTheDocument();
     expect(screen.queryByText('Join opens once your camera and mic are on.')).toBeNull();
 
@@ -794,7 +814,7 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
 
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(speakersBox());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
 
     expect(screen.getByText('Allow microphone')).toBeInTheDocument();
@@ -860,7 +880,7 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Ana' } });
 
     fireEvent.click(screen.getByRole('button', { name: /join now/i }));
-    fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+    fireEvent.click(speakersBox());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     await act(async () => {
       answerSeat(false);
@@ -897,7 +917,9 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
       open(late);
     });
 
-    for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('Try again after Microphone only', () => {
@@ -912,7 +934,7 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
     }
 
     async function refuseTheEchoAnswer() {
-      fireEvent.change(screen.getByLabelText('Headphones or speakers'), { target: { value: 'speakers-ec' } });
+      fireEvent.click(speakersBox());
       await screen.findByRole('alert');
     }
 
@@ -941,7 +963,7 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
       await refuseTheEchoAnswer();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-      await waitFor(() => expect(screen.getByLabelText('Headphones or speakers')).toBeEnabled());
+      await waitFor(() => expect(speakersBox()).toHaveAttribute('aria-disabled', 'false'));
 
       await refuseTheEchoAnswer();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -1146,7 +1168,7 @@ describe('Lobby: a microphone-only link, and the choice kept per room', () => {
     const onJoin = vi.fn();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
     await screen.findByLabelText('Camera');
     expect(localStorage.getItem(KEY)).toBe('1');
@@ -1183,7 +1205,7 @@ describe('Lobby: a microphone-only link, and the choice kept per room', () => {
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
     expect(getUserMedia.mock.calls[0]![0].video).toBe(false);
 
-    fireEvent.click(micOnlyButton());
+    await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false'));
 
     expect(removeItem).not.toHaveBeenCalled();
