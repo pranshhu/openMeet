@@ -632,6 +632,7 @@ export function RoomView({ slug }: { slug: string }) {
       activeMicId={state.activeMicId}
       activeCamId={state.activeCamId}
       backupTransfers={state.backupTransfers}
+      backupUnsent={state.backupUnsent}
       onAcceptBackups={() => void acceptBackups()}
       onDeclineBackups={declineBackups}
       onDismissBackup={dismissBackup}

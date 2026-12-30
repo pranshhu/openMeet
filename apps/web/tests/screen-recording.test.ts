@@ -13,6 +13,7 @@ import {
   type RecordingHandles,
 } from '@/hooks/recording-controller';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { FileWriter } from '@/lib/fs-writer';
 import { fileVerdict } from '@/lib/sync-report';
 import { findTakeJournals, openTakeJournal, type TakeJournal, type TakeNotes } from '@/lib/take-journal';
 import { FakeDirectoryHandle } from './fake-opfs';
@@ -299,7 +300,7 @@ describe('screen recording', () => {
     expect(fakeChannel.close).toHaveBeenCalled();
   });
 
-  it('start error leaves screenRecorder unset, closes writer, and notifies onError', async () => {
+  it('a recorder that does not start leaves screenRecorder unset, closes the writer, and rejects', async () => {
     installMediaRecorder();
     const origMR = (globalThis as unknown as { MediaRecorder: { prototype: { start: () => void } } }).MediaRecorder;
     const origStart = origMR.prototype.start;
@@ -309,14 +310,15 @@ describe('screen recording', () => {
 
     const h: RecordingHandles = { recordingId: 'rec-err', dir: fakeDir() };
     const screen = fakeScreen();
-    const onError = vi.fn();
+    const close = vi.spyOn(FileWriter.prototype, 'close');
 
-    await startScreenRecording(h, screen, 'host', null, onError);
+    await expect(startScreenRecording(h, screen, 'host', null)).rejects.toThrow('MediaRecorder start failed');
 
     expect(h.screenRecorder).toBeUndefined();
     expect(h.screenSegment).toBeUndefined();
-    expect(onError).toHaveBeenCalledWith(expect.any(Error));
+    expect(close).toHaveBeenCalledTimes(1);
 
+    close.mockRestore();
     origMR.prototype.start = origStart;
   });
 

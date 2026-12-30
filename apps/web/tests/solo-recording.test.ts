@@ -90,7 +90,7 @@ vi.mock('@/hooks/recording-controller', async () => {
   );
   return {
     ...actual,
-    startHostRecording: vi.fn().mockResolvedValue({ recordingId: 'rec-host', hostStartMs: 0 }),
+    startHostRecording: vi.fn(async () => ({ recordingId: 'rec-host', hostStartMs: 0 })),
     startScreenRecording: vi.fn().mockResolvedValue(undefined),
   };
 });
@@ -230,8 +230,8 @@ describe('a host presents with nobody else in the room', () => {
     expect(vi.mocked(startScreenRecording).mock.calls[0]![1]).toBe(screenStream);
   });
 
-  // Its camera file is open by then, so the next take must not carry its number.
-  it('keeps the number of a take whose screen file could not be opened', async () => {
+  // The next one still has files of its own: a take's id is new each time.
+  it('gives back the number of a take whose screen file could not be opened', async () => {
     const { result } = await joinAs('host', []);
     await act(async () => {
       await result.current.toggleScreenShare();
@@ -242,11 +242,10 @@ describe('a host presents with nobody else in the room', () => {
         await result.current.startRecording();
       });
     }
-    expect(vi.mocked(startHostRecording).mock.calls.map(([o]) => o.take)).toEqual([1, 2]);
-    expect(result.current.state.take).toBe(2);
+    expect(vi.mocked(startHostRecording).mock.calls.map(([o]) => o.take)).toEqual([1, 1]);
+    expect(result.current.state.take).toBe(1);
   });
 
-  // The refused start leaves its handles behind, and they are not a take that runs.
   it('asks for a folder and records after a start whose screen file was refused', async () => {
     vi.mocked(pickRecordingDirectory).mockResolvedValue({ name: 'Podcast' } as never);
     const { result } = await joinAs('host', []);
