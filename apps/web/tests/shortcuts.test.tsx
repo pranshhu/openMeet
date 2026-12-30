@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { ControlButton } from '@/components/ControlButton';
 import { Shortcuts } from '@/components/Shortcuts';
 import { Dialog } from '@/components/ui/Dialog';
 import { setSingleKeys, singleKeysOn } from '@/hooks/use-single-keys';
+import { spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
 import { moreKey, moreRow, pressMore } from './helpers/call-stage';
 
@@ -738,6 +740,38 @@ describe('CallStage: Alt+R starts a take and Alt+S ends it', () => {
     expect(onRecord).not.toHaveBeenCalled();
   });
 
+  it('Alt+R presses nothing and says nothing in the second after a save', () => {
+    vi.useFakeTimers();
+    try {
+      const onRecord = vi.fn();
+      const onNewTake = vi.fn();
+      const draw = (phase: 'finalizing' | 'done') => (
+        <>
+          <CallStage {...callProps} phase={phase} onRecord={onRecord} onNewTake={onNewTake} />
+          <Announcer />
+        </>
+      );
+      const { rerender } = render(draw('finalizing'));
+      rerender(draw('done'));
+      const polite = spoken();
+      const urgent = spoken('assertive');
+      alt('r');
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(onRecord).not.toHaveBeenCalled();
+      expect(onNewTake).not.toHaveBeenCalled();
+      expect([...polite(), ...urgent()]).toEqual([]);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      alt('r');
+      expect(onRecord).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does nothing for a guest, and nothing while the take is being saved', () => {
     const onRecord = vi.fn();
     const onEnd = vi.fn();
@@ -891,7 +925,7 @@ describe('Shortcuts: the switch for the single keys', () => {
     expect(note()).toBeNull();
 
     // Only the keys are off.
-    fireEvent.click(screen.getByRole('button', { name: /^Mark this moment/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Marker, mark this moment/ }));
     expect(onMark).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /^Mark with a note/ }));
     expect(note()).not.toBeNull();
@@ -961,7 +995,7 @@ describe('Shortcuts: the switch for the single keys', () => {
       'Alt+S'
     );
     // The whole name is matched: neither holds a key.
-    expect(screen.getByRole('button', { name: 'Mark this moment — 2 so far' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marker, mark this moment — 2 so far' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark with a note' })).toBeInTheDocument();
 
     // Switched on, each button names its key again without being mounted again.
@@ -969,7 +1003,7 @@ describe('Shortcuts: the switch for the single keys', () => {
     const mic = screen.getByRole('button', { name: 'Mic, turn off microphone' });
     expect(mic).toHaveAttribute('aria-keyshortcuts', 'A');
     expect(mic).toHaveAttribute('title', 'Mic, turn off microphone (A)');
-    expect(screen.getByRole('button', { name: 'Mark this moment (M) — 2 so far' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M) — 2 so far' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark with a note (N)' })).toBeInTheDocument();
   });
 

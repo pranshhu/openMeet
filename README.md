@@ -121,9 +121,8 @@ metadata are kept, with no end date, and the
 - Three ready sounds on the media board (a chime, a rimshot and a soft looping bed),
   made in your browser: nothing to bring and nothing downloaded
 - Multiple takes in one session, without a second folder prompt
-- **Pause** during a take: the part so far is saved and closed, nothing is recorded
-  during the break, and **Continue** records the next part as a new take in the same
-  folder
+- Take a break with **End & save**: the take so far is saved and closed, nothing is recorded
+  during the break, and **Record another take** records the next part in the same folder
 - A **check link** for each room (**Copy check link** in the host's lobby): a guest
   tests camera, microphone and connection days ahead, on the green room's own checks,
   without joining
@@ -560,8 +559,8 @@ files carry it too (`host-ana-maría_screen_<id>.mp4`), and a guest's screen fil
 shared it (`guest-bob_screen_<id>.mp4`). A name with no letter or digit in it leaves
 the bare role. The MP4's audio track is the convenience copy; the WAV is the master.
 
-**Pause** ends a take and **Continue** starts the next one, so a paused session is one
-take per part. Each part's sync file (`sync_<id>.json`, then `sync_<id>_take<n>.json`)
+For a break, end the take with **End & save** and start the next one with **Record another
+take**: a session with a break is one take per part. Each part's sync file (`sync_<id>.json`, then `sync_<id>_take<n>.json`)
 holds its start on the host's clock (`timeline.hostStartUnixMs`), which places the parts
 on one timeline with the real breaks between them.
 A person who joined with **Microphone only** has the same two files under the same

@@ -1092,10 +1092,9 @@ describe('countdown before a take', () => {
     expect(screen.getByRole('button', { name: 'Start recording' })).not.toHaveAttribute('aria-disabled');
   });
 
-  // Who is recorded is still a decision until the take starts, so the countdown
-  // greys out Record alone; the arrow beside it stays usable.
-  it('leaves the who-is-recorded arrow usable while it counts', () => {
-    render(
+  // The arrow's menu also moves the folder, which must not change under a take that is about to be written.
+  it('switches the who-is-recorded arrow off while it counts', async () => {
+    const { container } = render(
       <CallStage
         {...baseProps}
         remoteStream={new EventTarget() as MediaStream}
@@ -1105,9 +1104,12 @@ describe('countdown before a take', () => {
       />
     );
     const arrow = screen.getByRole('button', { name: 'Choose who is recorded' });
+    expect(arrow).toHaveAttribute('aria-disabled', 'true');
     expect(arrow).toBeEnabled();
     fireEvent.click(arrow);
-    expect(screen.getByRole('menu', { name: 'Who is recorded' })).toBeInTheDocument();
+    arrow.click();
+    expect(screen.queryByRole('menu', { name: 'Who is recorded' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('counts the seconds down over the stage, and takes itself down when they run out', () => {

@@ -27,9 +27,11 @@ describe('Icon', () => {
     expect(markup(alias)).toBe(markup(name));
   });
 
-  it('keeps record a circle and stop a rect', () => {
+  it('keeps record a circle and draws stop as a path', () => {
     expect(render(<Icon name="record" />).container.querySelector('svg > circle')).not.toBeNull();
-    expect(render(<Icon name="stop" />).container.querySelector('svg > rect')).not.toBeNull();
+    const stop = render(<Icon name="stop" />).container;
+    expect(stop.querySelector('svg > path')).not.toBeNull();
+    expect(stop.querySelector('rect, circle')).toBeNull();
   });
 
   it('adds the 47 names the screens draw, each hidden from assistive technology', async () => {
