@@ -56,10 +56,13 @@ if (isPage && posthogToken) {
         save_campaign_params: false,
         // The page's Content-Security-Policy runs scripts from this site only.
         disable_external_dependency_loading: true,
-        // A page view carries the tab title, which names the room.
+        // A page view carries the tab title, which names the room. posthog-js also takes the search
+        // engine and the search words from the referring page, whatever its options say.
         before_send: (event) => {
           if (!event) return event;
           delete event.properties.title;
+          delete event.properties.$search_engine;
+          delete event.properties.ph_keyword;
           return scrub(event);
         },
       });
