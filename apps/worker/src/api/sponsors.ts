@@ -33,13 +33,11 @@ export interface Sponsor {
   name: string;
   url: string | null;
   logo: string | null;
-  weight: number;
 }
 
 export interface SponsorsResponse {
   checkoutUrl: string | null;
   sponsors: Sponsor[];
-  available: number;
 }
 
 function parseHttpsUrl(value: unknown): string | null {
@@ -59,12 +57,11 @@ export async function getSponsors(c: Context<{ Bindings: Env }>): Promise<Respon
   const productId = c.env.POLAR_PRODUCT_ID?.trim();
   const checkoutUrl = c.env.SPONSOR_CHECKOUT_URL?.trim();
 
-  // If token, product id or checkout URL is missing, wall is unconfigured.
+  // If token, product id or checkout URL is missing, strip is unconfigured.
   if (!token || !productId || !checkoutUrl) {
     const unconfigured: SponsorsResponse = {
       checkoutUrl: null,
       sponsors: [],
-      available: 1,
     };
     return c.json(unconfigured, 200);
   }
@@ -198,27 +195,14 @@ export async function getSponsors(c: Context<{ Bindings: Env }>): Promise<Respon
       });
     }
 
-    const sumOfShownTotals = qualified.reduce((acc, s) => acc + s.totalCents, 0);
-    // Capacity = max(sumOfShownTotals * 1.25, 100_000 cents)
-    const capacity = Math.max(sumOfShownTotals * 1.25, 100_000);
+    // Equal totals go by name: Polar's own order would show who paid last.
+    qualified.sort((a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name, 'en'));
 
-    const sponsors: Sponsor[] = qualified.map((s) => ({
-      name: s.name,
-      url: s.url,
-      logo: s.logo,
-      weight: s.totalCents / capacity,
-    }));
-
-    // Sponsors sorted by weight, descending.
-    sponsors.sort((a, b) => b.weight - a.weight);
-
-    const sumWeights = sponsors.reduce((acc, s) => acc + s.weight, 0);
-    const available = Math.max(0, Math.round((1 - sumWeights) * 1e6) / 1e6);
+    const sponsors: Sponsor[] = qualified.map(({ name, url, logo }) => ({ name, url, logo }));
 
     const responseBody: SponsorsResponse = {
       checkoutUrl,
       sponsors,
-      available,
     };
 
     const res = new Response(JSON.stringify(responseBody), {
@@ -244,7 +228,6 @@ export async function getSponsors(c: Context<{ Bindings: Env }>): Promise<Respon
     const fallbackBody: SponsorsResponse = {
       checkoutUrl,
       sponsors: [],
-      available: 1,
     };
 
     const fallbackRes = new Response(JSON.stringify(fallbackBody), {

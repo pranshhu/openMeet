@@ -38,13 +38,11 @@ export interface Sponsor {
   name: string;
   url: string | null;
   logo: string | null;
-  weight: number;
 }
 
 export interface SponsorsResponse {
   checkoutUrl: string | null;
   sponsors: Sponsor[];
-  available: number;
 }
 
 export async function getSponsors(): Promise<SponsorsResponse> {
