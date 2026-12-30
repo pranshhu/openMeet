@@ -317,7 +317,7 @@ export function PreviewTile({
         </div>
         <span id="mic-only-hint" className="text-center text-xs text-fg-2">
           {micOnly
-            ? 'You’ll join with sound only: your audio is recorded, with no video. Press again to use your camera.'
+            ? 'You’ll join with sound only: your audio (and any screen you share) can be recorded, with no camera picture. Press again to use your camera.'
             : 'No camera, or a slow computer? Join with sound only.'}
         </span>
       </div>

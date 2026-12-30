@@ -141,7 +141,7 @@ describe('Lobby: microphone only', () => {
     expect(container.querySelector('video')).toHaveClass('opacity-0');
     expect(
       screen.getByText(
-        'You’ll join with sound only: your audio is recorded, with no video. Press again to use your camera.'
+        'You’ll join with sound only: your audio (and any screen you share) can be recorded, with no camera picture. Press again to use your camera.'
       )
     ).toBeInTheDocument();
 
