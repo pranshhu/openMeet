@@ -3180,7 +3180,8 @@ export function useRoom(slug: string) {
     // Null while the take is still starting: the warning callback tells that from a take that has ended.
     let handles: RecordingHandles | null = null;
     let failed = false;
-    let left = false;
+    /** The page can have left, been closed by the room or gone away during any wait of the start. */
+    const hasLeft = () => releasedRef.current || FINAL_PHASES.includes(phaseRef.current);
     // What the recorders and files of a failed start still report is about no take, and must not replace the reason.
     const onError = (e: unknown) => {
       if (!failed) setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
@@ -3191,14 +3192,11 @@ export function useRoom(slug: string) {
       // A direct call with no folder opens the picker inside startHostRecording, and dismissing it is no failure.
       if (name === 'AbortError' && !dirRef.current) return;
       if (name && LOST_FOLDER.includes(name)) setFolder(null);
+      if (hasLeft()) return;
       setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
     };
-    /** Asked after each wait: the page can have left, been closed by the room or gone away meanwhile. */
     const stopIfLeft = () => {
-      if (releasedRef.current || FINAL_PHASES.includes(phaseRef.current)) {
-        failed = left = true;
-        throw new Error('left');
-      }
+      if (hasLeft()) throw new Error('left');
     };
     takeTroubleRef.current = false;
     setState((s) => ({ ...s, recordingError: null, resumeOffer: null, takeNotice: null }));
@@ -3257,6 +3255,7 @@ export function useRoom(slug: string) {
         // used to destroy the whole recording.
         onError,
         onFail: fail,
+        left: hasLeft,
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files; a warning for a take that has ended must
@@ -3315,14 +3314,12 @@ export function useRoom(slug: string) {
         hostStartRef.current = null;
       }
       if (!failed) fail(e);
+      // Read before `release`, which counts as leaving, and before any wait.
+      const gone = hasLeft();
       // The room closed this tab during the start, and the effect that lets go then kept what the start still used.
       // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
       if (FINAL_PHASES.includes(phaseRef.current)) release();
-      // Read before the undo, which clears the screen's field.
-      const own = left && handles ? [handles.hostWriter, handles.hostWavWriter, handles.screenWriter] : [];
-      if (handles) await undoHostStart(handles);
-      // Nobody was told of this take: what the host's own recorders wrote is thrown away.
-      await Promise.allSettled(own.map((w) => w?.fileName && handles?.dir?.removeEntry?.(w.fileName)));
+      if (handles) await undoHostStart(handles, gone);
     }
   }, [beginGuestRecording, setFolder, slug]);
 

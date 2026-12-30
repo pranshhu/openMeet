@@ -306,7 +306,7 @@ describe('screen recording', () => {
     expect(files).toEqual(['host_screen_rec-late_2.mp4', 'host_screen_rec-late.mp4', 'host_screen_rec-late_3.mp4']);
   });
 
-  it('a take that ends while the host’s own screen file opens records no screen, and closes the file', async () => {
+  it('a take that ends while the host’s own screen file opens records no screen, and drops the file', async () => {
     installMediaRecorder();
     const close = vi.fn(async () => {});
     let opened!: () => void;
@@ -325,7 +325,7 @@ describe('screen recording', () => {
 
     expect(h.screenRecorder).toBeUndefined();
     expect(h.screenWriters).toBeUndefined();
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('a share that starts while the take is ending opens no file and asks for no channel', async () => {

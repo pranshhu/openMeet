@@ -16,7 +16,7 @@ import {
 import { BackupRecorder, findBackups } from '@/lib/backup-recorder';
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
-import { pickRecordingDirectory } from '@/lib/fs-writer';
+import { FileWriter, pickRecordingDirectory } from '@/lib/fs-writer';
 import { wavHeader } from '@/lib/wav';
 import { fakeChannel, fakeFolder, flush, framesFor } from './backup-fakes';
 import { FakeDirectoryHandle } from './fake-opfs';
@@ -109,6 +109,9 @@ class FakeMediaRecorder {
   }
   start() {
     if (FakeMediaRecorder.all.length > FakeMediaRecorder.allowed) throw named('NotSupportedError');
+    // As the browser does with a stream that is dead.
+    const tracks: { readyState: string }[] = this.stream.getTracks();
+    if (tracks.length && tracks.every((t) => t.readyState === 'ended')) throw named('NotSupportedError');
     this.state = 'recording';
     this.emit();
   }
@@ -142,14 +145,16 @@ class FakeStream {
   getAudioTracks = () => this.tracks.filter((t) => t.kind === 'audio');
   getVideoTracks = () => this.tracks.filter((t) => t.kind === 'video');
 }
-const track = (kind: string) =>
-  Object.assign(new EventTarget(), {
+const track = (kind: string) => {
+  const own: any = Object.assign(new EventTarget(), {
     kind,
     enabled: true,
     readyState: 'live',
-    stop: vi.fn(),
+    stop: vi.fn(() => void (own.readyState = 'ended')),
     getSettings: () => ({ width: 1280, height: 720, frameRate: 30 }),
-  }) as any;
+  });
+  return own;
+};
 
 const named = (name: string) => Object.assign(new Error(`${name} says no`), { name });
 const SCREEN = /^host-hana_screen_/;
@@ -167,10 +172,14 @@ function folderThatRefuses() {
       const handle = await base.getFileHandle(name, o);
       return {
         ...handle,
+        getFile: async () => ({ size: base.files.get(name)?.bytes.length ?? 0 }),
+        // As in the browser, the bytes of a file stay as they are until `close()`.
         async createWritable() {
+          const held = base.files.get(name)!.bytes;
           const w = await handle.createWritable();
           return {
             write: w.write,
+            abort: async () => void base.files.set(name, { bytes: held, closed: true }),
             close: async () => {
               closes.push(name);
               if (mode.gone) throw named('NotFoundError');
@@ -323,7 +332,10 @@ beforeEach(async () => {
     value: { getDirectory: async () => storage, estimate: async () => ({ quota: 1e12, usage: 0 }) },
   });
   vi.mocked(pickRecordingDirectory).mockResolvedValue(folder.dir as never);
-  vi.mocked(getScreenStream).mockResolvedValue(new FakeStream([track('video')]) as unknown as MediaStream);
+  // A browser never hands out a share again that has ended.
+  vi.mocked(getScreenStream).mockImplementation(
+    async () => new FakeStream([track('video')]) as unknown as MediaStream
+  );
   globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
   globalThis.URL.revokeObjectURL = vi.fn();
 });
@@ -581,12 +593,13 @@ describe('a take that cannot start', () => {
 
     await fileAnswers();
     expect(room.current.state.phase).toBe('replaced');
+    expect(room.current.state.recordingError).toBe(saysBefore);
     expect(new Set(released)).toEqual(new Set(['signal', 'connection', 'camera and microphone']));
     expect(screen.stop).toHaveBeenCalled();
     expect(recording()).toBe(0);
   });
 
-  it('closes a guest’s camera file that opens while the failed start is undone', async () => {
+  it('removes a guest’s camera file that opens while the failed start is undone', async () => {
     const room = await hostWithFolder({ presenting: true, guest: true });
     const CAMERA = /^guest-gita_/;
     const cameraOpens = holdBack(CAMERA);
@@ -599,9 +612,9 @@ describe('a take that cannot start', () => {
     // Late enough for an undo that did not wait for it to have closed the other files by then.
     void vi.waitFor(() => expect(folder.closes).not.toEqual([]), 1500).then(cameraOpens, cameraOpens);
     await fileAnswers();
-    // The undo does not wait for the guest's file: it closes and removes itself.
+    // The undo does not wait for the guest's file: it removes itself.
     await vi.waitFor(() => expect(folder.dir.removed.filter((n) => CAMERA.test(n))).toHaveLength(1));
-    expect(folder.closes.filter((n) => CAMERA.test(n))).toHaveLength(1);
+    expect(folder.closes.filter((n) => CAMERA.test(n))).toHaveLength(0);
     expect(openFiles()).toEqual([]);
   });
 
@@ -680,6 +693,18 @@ describe('a take that ends or is left before anybody was told of it', () => {
     await expectNextTakeIsTheFirst(room, 0);
   });
 
+  it('stays closed, and leaves nothing behind, when the room closes this tab while the camera’s file opens', async () => {
+    const room = await hostWithFolder({ guest: true });
+    const fileAnswers = await pressedRecord(room, holdBack(HOST_CAMERA));
+    // In a step of its own, so that the page has let go of the camera when the file opens.
+    await act(async () => fatalClose(4006, 'replaced'));
+    await fileAnswers();
+    expectNoTrace();
+    expect(hostFiles()).toEqual([]);
+    expect(room.current.state.phase).toBe('replaced');
+    expect(room.current.state.recordingError).toBeNull();
+  });
+
   it('opens no file when Leave comes while the browser still counts its free space', async () => {
     // Removal that must fail this test: asking whether the page left, before startHostRecording.
     const room = await hostWithFolder();
@@ -748,6 +773,7 @@ describe('a take that ends or is left before anybody was told of it', () => {
     unmount();
     await fileAnswers();
     expectNoTrace();
+    expect(hostFiles()).toEqual([]);
   });
 
   it('records nothing on a page that is gone when the shared screen’s file opens', async () => {
@@ -756,12 +782,16 @@ describe('a take that ends or is left before anybody was told of it', () => {
     unmount();
     await fileAnswers();
     expectNoTrace();
+    expect(hostFiles()).toEqual([]);
   });
 
-  it('removes no file from the folder when the start failed for another reason', async () => {
+  it.each([
+    { reason: 'the shared screen’s file', set: () => void Object.assign(folder.mode, { refuse: SCREEN, error: named('TimeoutError') }) },
+    { reason: 'the camera’s recorder', set: () => void (FakeMediaRecorder.allowed = 0) },
+  ])('removes no file from the folder when the start failed for another reason ($reason)', async ({ set }) => {
     // Removal that must fail this test: removing the host's files only when the page left.
     const room = await hostWithFolder({ presenting: true });
-    Object.assign(folder.mode, { refuse: SCREEN, error: named('TimeoutError') });
+    set();
     await record(room);
     expect(folder.dir.removed).toEqual([]);
     expect(hostFiles()).toHaveLength(2);
@@ -804,9 +834,6 @@ describe('a shared screen that cannot be saved while a take runs', () => {
     const EARLIER_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
     /** A take whose first share waits for its file; the returned function refuses that file. */
     async function firstShareWaits() {
-      vi.mocked(getScreenStream).mockImplementation(
-        async () => new FakeStream([track('video')]) as unknown as MediaStream
-      );
       const room = await hostWithFolder();
       await record(room);
       const answer = holdBack(FIRST);
@@ -924,7 +951,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   it.each([
     { file: 'camera', label: 'recording#g-0' },
     { file: 'uncompressed audio', label: 'recording-audio#g-0' },
-  ])('closes and removes it when it opens after a save that failed has closed the files ($file)', async ({ label }) => {
+  ])('drops and removes it when it opens after a save that failed has closed the files ($file)', async ({ label }) => {
     // Removal that must fail this test: the check, once the file is open, that the take's files are closed.
     const room = await hostWithFolder({ presenting: true, guest: true });
     await record(room);
@@ -940,7 +967,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       guestOpens();
       await flush();
     });
-    expect(folder.closes.filter((n) => GUEST_FILE.test(n))).toHaveLength(1);
+    expect(folder.closes.filter((n) => GUEST_FILE.test(n))).toHaveLength(0);
     expect([...folder.files.keys()].filter((n) => GUEST_FILE.test(n))).toEqual([]);
     // Closed, it would keep the guest's page waiting for bytes it can no longer send.
     expect(channel.readyState).toBe('open');
@@ -950,7 +977,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   it.each([
     { file: 'camera', label: 'recording#g-0', bind: bindHostGuestChannel },
     { file: 'uncompressed audio', label: 'recording-audio#g-0', bind: bindHostAudioChannel },
-  ])('holds up no undo of a failed start, and is closed and removed when it opens later ($file)', async ({ label }) => {
+  ])('holds up no undo of a failed start, and is dropped and removed when it opens later ($file)', async ({ label }) => {
     // Removal that must fail this test: waiting in undoHostStart for the guests' files that are opening.
     const room = await hostWithFolder({ presenting: true, guest: true });
     const guestOpens = holdBack(GUEST_FILE);
@@ -969,7 +996,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
 
     await act(async () => guestOpens());
     await wait(0);
-    expect(folder.closes.filter((n) => GUEST_FILE.test(n))).toHaveLength(1);
+    expect(folder.closes.filter((n) => GUEST_FILE.test(n))).toHaveLength(0);
     expect([...folder.files.keys()].filter((n) => GUEST_FILE.test(n))).toEqual([]);
     expect(channel.readyState).toBe('open');
     expect(room.current.state.recordingError).toBe(GONE);
@@ -1085,6 +1112,24 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   });
 });
 
+describe('a guest’s camera file that opens after another writer has saved one under its name', () => {
+  it('leaves the saved one as it is', async () => {
+    // Removals that must fail this test: dropping the stream instead of closing it, and asking whether the file is empty.
+    const open = folder.dir.getFileHandle;
+    const opens = holdBack(/^guest-gita_/);
+    const h: RecordingHandles = { recordingId: 'rec-1', dir: folder.dir };
+    const bound = bindHostGuestChannel(fakeChannel('recording#g-0'), h, 'p-guest', undefined, 'Gita');
+    await closeAllWriters(h);
+    const saved = new FileWriter();
+    await saved.openIn({ getFileHandle: open }, 'guest-gita_rec-1.mp4');
+    await saved.write(0, new Uint8Array(1000).fill(7));
+    await saved.close();
+    opens();
+    await bound;
+    expect(folder.files.get('guest-gita_rec-1.mp4')).toEqual({ bytes: new Uint8Array(1000).fill(7), closed: true });
+  });
+});
+
 describe('what a guest’s file still reports about a take that is over', () => {
   const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
   const arrives = (label: string) => {
@@ -1134,7 +1179,7 @@ describe('what a guest’s file still reports about a take that is over', () => 
       folder.dir.getFileHandle = async (name, o) => {
         if (!/^guest-gita_/.test(name)) return open(name, o);
         if (refused) return failing;
-        return { ...(await open(name, o)), createWritable: async () => ({ write: () => failing, close: async () => {} }) };
+        return { ...(await open(name, o)), createWritable: async () => ({ write: () => failing, abort: async () => {}, close: async () => {} }) };
       };
       const channel = arrives('recording#g-0');
       await act(flush);
@@ -1183,7 +1228,7 @@ describe('a guest’s shared screen whose file is slow to open', () => {
     });
   };
 
-  it('closes and removes it, and takes no byte, when it opens after a failed start was undone', async () => {
+  it('drops and removes it, and takes no byte, when it opens after a failed start was undone', async () => {
     const room = await hostWithFolder({ presenting: true, guest: true });
     const guestOpens = holdBack(GUEST_SCREEN);
     Object.assign(folder.mode, { refuse: SCREEN, error: named('NotFoundError') });
@@ -1197,12 +1242,12 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       await flush();
     });
     await sends(channel, new Uint8Array([1, 2, 3]));
-    expect(folder.closes.filter((n) => GUEST_SCREEN.test(n))).toHaveLength(1);
+    expect(folder.closes.filter((n) => GUEST_SCREEN.test(n))).toHaveLength(0);
     expect(guestFile()).toBeUndefined();
     expect(room.current.state.recordingError).toBe(GONE);
   });
 
-  it('closes and removes it, and takes no byte, when it opens after a save that failed has closed the files', async () => {
+  it('drops and removes it, and takes no byte, when it opens after a save that failed has closed the files', async () => {
     const room = await hostWithFolder({ guest: true });
     await record(room);
     const guestOpens = holdBack(GUEST_SCREEN);
@@ -1217,7 +1262,7 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       await flush();
     });
     await sends(channel, new Uint8Array([1, 2, 3]));
-    expect(folder.closes.filter((n) => GUEST_SCREEN.test(n))).toHaveLength(1);
+    expect(folder.closes.filter((n) => GUEST_SCREEN.test(n))).toHaveLength(0);
     expect(guestFile()).toBeUndefined();
   });
 

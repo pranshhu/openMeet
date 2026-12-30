@@ -436,7 +436,7 @@ describe('collectTrackHealth', () => {
     expect(collectTrackHealth(h, [peer('peer-a', 'Asha', false)])).toEqual([]);
     expect(h.screenWriters ?? []).toEqual([]);
     expect(removed).toEqual(['guest_screen_rec.mp4']);
-    expect(closed).toBe(1);
+    expect(closed).toBe(0);
   });
 
   it('marks a track whose sender gave up with stopped: true', async () => {

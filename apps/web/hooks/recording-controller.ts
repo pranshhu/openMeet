@@ -610,6 +610,8 @@ export interface StartHostArgs {
   onError?: (err: unknown) => void;
   /** Called with the reason as a start fails; undoing it, which the rejection waits for, can take seconds. */
   onFail?: (err: unknown) => void;
+  /** True once the page has left: the files of a start that fails then are removed. */
+  left?: () => boolean;
   // Test seam for the folder prompt.
   directoryPicker?: DirectoryPicker;
   /** Room slug, so the host's backup can say which room it came from. */
@@ -673,7 +675,7 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
     await startHostTracks(h, args, dir, mimeType);
   } catch (e) {
     args.onFail?.(e);
-    await undoHostStart(h);
+    await undoHostStart(h, args.left?.());
     throw e;
   }
   return h;
@@ -789,8 +791,14 @@ async function startHostTracks(
  * and the take's crash copy and spare copies are removed, so the lobby offers
  * no take that never ran. It touches only what these handles opened. Never
  * rejects: a step that fails holds up no other one and hides no reason.
+ * `removeOwn` is set when nobody was told of this take and the page has left:
+ * the host's own files of it then go from the folder too.
  */
-export async function undoHostStart(h: RecordingHandles): Promise<void> {
+export async function undoHostStart(h: RecordingHandles, removeOwn = false): Promise<void> {
+  // Read before anything is awaited. `screenWriters` also holds a share that was stopped during the start, and guests' files.
+  const own = removeOwn
+    ? [h.hostWriter, h.hostWavWriter, ...(h.screenWriters ?? []).filter((w) => w.fileName.startsWith('host'))]
+    : [];
   h.ending = true;
   const { screenBackup, journal } = h;
   const remove = async (copy?: BackupRecorder) => {
@@ -822,6 +830,7 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
     journal?.notes.recordingId === h.recordingId ? journal.finish() : null,
   ]);
   await copiesRemoved;
+  await Promise.allSettled(own.map((w) => w?.fileName && h.dir?.removeEntry?.(w.fileName)));
 }
 
 /**
@@ -836,7 +845,7 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
  *
  * Returns null when the host has no directory yet — i.e. isn't recording —
  * and when the take's files are closed (`h.filesClosed`): a file that opens
- * after that is closed and removed.
+ * after that is let go of.
  */
 async function ingestFor(
   h: RecordingHandles,
@@ -869,8 +878,7 @@ async function ingestFor(
     await writer.openIn(dir, guestName(slot, h.recordingId, h.take ?? 1, ext, h.slotNames?.get(slot)));
     // The channel stays open: closed, it would hold the guest's page for 30 s over what is still queued.
     if (h.filesClosed) {
-      await writer.close();
-      await dir.removeEntry?.(writer.fileName);
+      await writer.discard(dir);
       return null;
     }
     const name = writer.fileName;
@@ -1623,10 +1631,15 @@ function finishCallCopy(h: RecordingHandles, c: CallCopy): Promise<void> {
   return (c.finished ??= (async () => {
     clearInterval(c.checkpointer);
     await c.opened;
+    // No recorder was ever made, so nothing was written.
+    if (!c.recorder) {
+      if (h.dir) await c.writer.discard(h.dir);
+      return;
+    }
     // Separate: a stop that throws must not leave the file uncommitted, and a
     // file only reaches disk on close.
     try {
-      await c.recorder?.stopAndFlush();
+      await c.recorder.stopAndFlush();
     } finally {
       await c.writer.close();
     }
@@ -1923,7 +1936,7 @@ export async function endHostRecording(
   // settles; collecting before that would leave it unclosed and unwaited. A
   // folder that does not answer must not hold the save, so the call copies and
   // these files get one limit. The guests whose files are not open by then are
-  // named at the end; a call copy that is late closes and removes itself.
+  // named at the end; a call copy that is late removes itself.
   let timeUp = false;
   let cancel = () => {};
   const limit = new Promise<void>((resolve) => {
@@ -2257,7 +2270,8 @@ export async function startScreenRecording(
     const writer = new FileWriter();
     await writer.openIn(h.dir, screenFileName('host', h.recordingId, segment, h.take ?? 1, h.hostName));
     if (h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
-      await writer.close();
+      // A removal that fails must not hide that the start ended.
+      await writer.discard(h.dir).catch(() => {});
       rollback();
       return;
     }
@@ -2571,8 +2585,7 @@ async function openScreenSegment(
   const nothingToSave = (opening.missed || isGone(channel)) && !opening.kept?.length;
   if (nothingToSave) {
     if (!opening.kept && h.screenOpenings?.has(opening)) tellNotInTime(opening);
-    await writer.close();
-    await dir.removeEntry?.(writer.fileName);
+    await writer.discard(dir);
     return false;
   }
   // Its sharer's page rebuilt the connection and sends all of it on a newer

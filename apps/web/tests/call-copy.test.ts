@@ -494,7 +494,7 @@ describe('syncCallCopies', () => {
       opens();
       await finished(h);
       expect(FakeMediaRecorder.instances).toHaveLength(0);
-      expect(files.get('call1_rec.m4a')!.close).toHaveBeenCalledTimes(1);
+      expect(files.get('call1_rec.m4a')!.close).not.toHaveBeenCalled();
       expect(removeEntry.mock.calls).toEqual([['call1_rec.m4a']]);
     });
 
@@ -970,7 +970,7 @@ describe('call-audio copies at the end of a take', () => {
     expect(allWriters(h)).toEqual([hostWriter, extraWriter, h.callCopies![1]!.writer]);
   });
 
-  it('a copy whose file is still opening when the take ends starts no recorder and is closed', async () => {
+  it('a copy whose file is still opening when the take ends starts no recorder and is dropped', async () => {
     const { dir, files, removeEntry } = fakeDir();
     const h = handles(dir);
     syncCallCopies(h, [peer('p1')]);
@@ -980,7 +980,7 @@ describe('call-audio copies at the end of a take', () => {
     await finished(h);
     expect(FakeMediaRecorder.instances.length).toBe(0);
     expect(allWriters(h)).toEqual([]);
-    expect(files.get('call1_rec.m4a')!.close).toHaveBeenCalledTimes(1);
+    expect(files.get('call1_rec.m4a')!.close).not.toHaveBeenCalled();
     expect(removeEntry).toHaveBeenCalledWith('call1_rec.m4a');
   });
 
