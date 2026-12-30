@@ -641,7 +641,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   chat messages in ten seconds to each person in the call, and your page tells you which ones
   did not arrive. The server also limits how many other messages, and how much text, it passes
   on from one person. Chat, markers, the logo and the script cannot use up what two people need
-  to connect, and the host's start, stop and room controls are never dropped.
+  to connect, and the people who join cannot use up the host's room controls. The host's start
+  and stop are not limited.
 - The server no longer stores people's display names, and its database no longer stores
   browser descriptions (the user agent text). Both pass through it during a call; its own logs
   can hold a browser description for up to 7 days. Rows written by an older version keep

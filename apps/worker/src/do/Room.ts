@@ -141,7 +141,7 @@ const MAX_PASSCODE_TRIES_PER_SOCKET = 5;
 const MAX_PASSCODE_TRIES_PER_ROOM = 20;
 const PASSCODE_WINDOW_MS = 10 * 60_000;
 const MAX_LEAVE_REASON_LENGTH = 64;
-// A longer message is dropped unread: an offer after many ended screen shares approaches this; the longest script is far below.
+// A longer message is dropped unread; an offer after many ended screen shares approaches this.
 const MAX_MESSAGE_LENGTH = 1_000_000;
 
 /**
@@ -155,6 +155,7 @@ const ALLOWANCES = {
   connecting: { messages: 3_000, characters: 8_000_000 },
   lookAndScript: { messages: 30, characters: 4_000_000 },
   chat: { messages: 20, characters: 200_000 },
+  hostControls: { messages: 200, characters: 200_000 },
   rest: { messages: 200, characters: 200_000 },
 };
 type Allowance = keyof typeof ALLOWANCES;
@@ -169,13 +170,14 @@ function allowanceOf(type: ClientMessage['type'], role: Role): Allowance | null 
     case 'recording-started':
     case 'recording-stop':
     case 'recording-countdown':
+      return role === 'host' ? null : 'rest';
     case 'peer-remove':
     case 'room-access':
     case 'admit':
     case 'peer-mute':
     case 'peer-help':
     case 'peer-recorded':
-      return role === 'host' ? null : 'rest';
+      return role === 'host' ? 'hostControls' : 'rest';
     case 'webrtc-offer':
     case 'webrtc-answer':
     case 'ice-candidate':

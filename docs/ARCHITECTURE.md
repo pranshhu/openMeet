@@ -282,7 +282,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
   socket an older version seated, and such a socket counts as announced. Nothing is awaited between
   the two messages. A socket that closed while its join was being written is announced to nobody.
-- **One person can send only so much.** Every message of a joined socket counts in one of four
+- **One person can send only so much.** Every message of a joined socket counts in one of five
   allowances, by its `type`, and one that no longer fits is dropped: no answer, no close, no log
   line. A dropped message uses up nothing. Each allowance covers ten seconds from the first message
   counted in it, and using up one takes nothing from another. Characters are the length of the whole
@@ -293,14 +293,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   | Connecting | `webrtc-offer`, `webrtc-answer`, `ice-candidate` | 3,000 | 8,000,000 |
   | Look and script | `look`, `script` | 30 | 4,000,000 |
   | Chat | `chat` and `private-message` together | 20 | 200,000 |
+  | Host's room controls | the host's `peer-remove`, `room-access`, `admit`, `peer-mute`, `peer-help`, `peer-recorded` | 200 | 200,000 |
   | Everything else | every other type, also one the Room does not know | 200 | 200,000 |
 
-  Never counted and so never dropped: the host's `recording-started`, `recording-stop`,
-  `recording-countdown`, `peer-remove`, `room-access`, `admit`, `peer-mute`, `peer-help` and
-  `peer-recorded` (from anyone else they count in "Everything else"), and `leave`, `join` and
-  `ping` from anyone. Before any of this, a message longer than 1,000,000 characters
+  Never counted: the host's `recording-started`, `recording-stop` and `recording-countdown` (from
+  anyone else they count in "Everything else", as do the six room controls above), and `leave`,
+  `join` and `ping` from anyone. Before any of this, a message longer than 1,000,000 characters
   (`MAX_MESSAGE_LENGTH`) is dropped unread, whatever its type; an openMeet page reaches that only
-  after about 120 screen shares with sound on one unbroken connection. The
+  after about 125 screen shares with sound on one unbroken connection. The
   counters live in the memory of the object, one record for each socket (`spent`, a `WeakMap`), not
   in the attachment and not in storage: the object sleeps after ten seconds without a message at the
   earliest, and by then every window has passed.
@@ -2550,10 +2550,10 @@ minute (`readingMinutes`).
   person's markers and reactions are lost; and a screen that person starts to share, or the
   connection to somebody who joins just then, may not come about until one of the two joins again.
 - **Ended screen shares stay in later offers.** An offer reaches the 1,000,000-character limit
-  (`MAX_MESSAGE_LENGTH`) after about 120 screen shares with sound on one unbroken connection. In a
-  call of ten, the 8,000,000-character allowance for connecting is reached after about 50 shares
+  (`MAX_MESSAGE_LENGTH`) after about 125 screen shares with sound on one unbroken connection. In a
+  call of ten, the 8,000,000-character allowance for connecting is reached after about 55 shares
   when one is stopped and the next started within ten seconds. In either case the offer is dropped
-  and that viewer does not see the share until one of the two joins again.
+  and that viewer sees neither that share nor a later one until one of the two joins again.
 - **On a direct connection only chat lines are counted,** not other frames.
 - **After an interruption the record of who was told keeps no times from before it.** The
   log is held in memory. A resumed take's `recordingNotice` starts at the resume and

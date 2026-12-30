@@ -120,8 +120,8 @@ describe('Room DO: what one person can send in ten seconds', () => {
     times(9, () => guest.send({ type: 'webrtc-answer', to: host.peerId, sdp: 'a' }));
     guest.send({ type: 'webrtc-offer', to: host.peerId, sdp: 'o-last' });
     guest.send({ type: 'webrtc-answer', to: host.peerId, sdp: 'a-last' });
-    guest.send({ type: 'marker', label: 'done' });
-    await until(() => host.of('marker').length > 0);
+    guest.send({ type: 'recording-stop', recordingId: 'done' });
+    await until(() => host.of('recording-stop').length > 0);
     expect([host.of('webrtc-offer').length, host.of('webrtc-answer').length]).toEqual([10, 10]);
     [host.ws, guest.ws].forEach((w) => w.close());
   });
@@ -235,21 +235,54 @@ describe('Room DO: what one person can send in ten seconds', () => {
     [host.ws, guest.ws, second.ws].forEach((w) => w.close());
   });
 
-  it("never drops the host's mute, lock or remove after everything else is used up", async () => {
-    const { host, guest } = await hostAndGuest('fld-ctrl-aaa');
-    let closed = false;
-    guest.ws.addEventListener('close', () => {
-      closed = true;
+  it("keeps the host's six room controls working after everything else is used up", async () => {
+    const slug = 'fld-ctrl-aaa';
+    await seedRoom(slug, `tok-${slug}`);
+    const host = await enter(slug, 'H', { hostToken: `tok-${slug}` });
+    const guest = await enter(slug, 'G', { clientId: 'tab-g' });
+    let closeCode: number | undefined;
+    guest.ws.addEventListener('close', (e) => {
+      closeCode = e.code;
     });
+    host.send({ type: 'room-access', waitingRoom: true });
+    await until(() => host.of('room-access').at(-1)?.waitingRoom === true);
+    const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
+    expect(res.status).toBe(101);
+    const waiterWs = res.webSocket! as unknown as WebSocket & { accept(): void };
+    waiterWs.accept();
+    const waiterHeard: Heard[] = [];
+    waiterWs.addEventListener('message', (e) => waiterHeard.push(JSON.parse(e.data as string) as Heard));
+    waiterWs.send(JSON.stringify({ type: 'join', displayName: 'W', userAgent: 'ua' }));
+    await until(
+      () => ((host.of('room-access').at(-1)?.waiting as Array<{ peerId: string }> | undefined)?.length ?? 0) === 1
+    );
+    const waitingId = (host.of('room-access').at(-1)!.waiting as Array<{ peerId: string }>)[0]!.peerId;
+
     times(201, () => host.send({ type: 'presence', micOn: true, camOn: true, screenSharing: false }));
     host.send({ type: 'peer-mute', peerId: guest.peerId });
+    host.send({ type: 'peer-help', peerId: guest.peerId, ask: 'reconnect' });
+    host.send({ type: 'peer-recorded', peerId: guest.peerId, recorded: false });
     host.send({ type: 'room-access', locked: true });
-    await afterEverything(host, guest);
-    expect(guest.of('peer-mute')).toHaveLength(1);
-    expect(host.of('room-access').some((m) => m.locked === true)).toBe(true);
+    host.send({ type: 'admit', peerId: waitingId, admit: true });
     host.send({ type: 'peer-remove', peerId: guest.peerId });
-    await until(() => closed);
-    host.ws.close();
+    await until(() => closeCode !== undefined);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(guest.of('peer-mute')).toHaveLength(1);
+    expect(guest.of('peer-help')).toEqual([{ type: 'peer-help', ask: 'reconnect' }]);
+    expect(guest.of('peer-recorded')).toEqual([{ type: 'peer-recorded', peerId: guest.peerId, recorded: false }]);
+    expect(host.of('peer-recorded')).toEqual([{ type: 'peer-recorded', peerId: guest.peerId, recorded: false }]);
+    expect(host.of('room-access').some((m) => m.locked === true)).toBe(true);
+    expect(waiterHeard.some((m) => m.type === 'role-assigned')).toBe(true);
+    expect(closeCode).toBe(4007);
+    [host.ws, waiterWs].forEach((w) => w.close());
+  });
+
+  it('passes on 200 of 201 peer-mute messages from the host', async () => {
+    const { host, guest } = await hostAndGuest('fld-hctl-aaa');
+    times(201, () => host.send({ type: 'peer-mute', peerId: guest.peerId }));
+    await afterEverything(host, guest);
+    expect(guest.of('peer-mute')).toHaveLength(200);
+    [host.ws, guest.ws].forEach((w) => w.close());
   });
 
   it('drops nothing of a full room that comes back at once, with the largest logo and the longest script', async () => {
