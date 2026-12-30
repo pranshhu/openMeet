@@ -440,6 +440,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest set as not recorded stays left out when everybody's connection to the room drops during a take.
+  The room forgot the choice as soon as nobody was connected, and that guest was recorded into the host's
+  folder when everyone came back. If the host never ends the take, the room remembers the choice until it
+  expires, 30 days after the last join.
 - The lobby's line for joining with sound only now also names a screen you share.
 - A guest's shared screen is recorded once when their connection is rebuilt twice in quick
   succession. A second recording could go on after the take had ended.

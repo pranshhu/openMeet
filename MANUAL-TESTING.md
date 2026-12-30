@@ -301,6 +301,7 @@ Also not covered automatically. Needs 3 browser profiles.
 | 7.19 | Server unreachable | Stop `wrangler dev`. Open an existing room's link in another tab. Start `wrangler dev` again and press **Try again** | Not a spinner: "Can’t reach openMeet" and "We couldn’t reach the openMeet server. Check your internet connection, then try again.", with **Try again**. After the Worker is back, **Try again** reloads into the lobby | ☐ | |
 | 7.20 | Take the host seat back | After 7.6, press **Use this tab instead** in the first tab and then **Join now** | The first tab reloads into the lobby and, after **Join now**, is the host again with **Record**; the second tab reads "You joined from another tab or device" with "The call continues in the other tab or device. Using this tab instead disconnects that one — if it’s recording, press End & save there first." | ☐ | |
 | 7.21 | Rejoin after leaving | Host and guest record a take, **End & save**. The host presses **Leave call**, then **Rejoin**. Then the guest presses **Leave call** and **Rejoin** | After a clean save the host's browser asks nothing before it leaves the page (it asks only while something is held in the tab, as row 3.55 says); the lobby opens and **Join now** brings the host back with **Record**. The guest's **Rejoin** opens the lobby, and **Join now** puts the guest back in the call | ☐ | |
+| 7.22 | Everybody drops during a take with a guest left out | In both lobbies, before joining, wrap `WebSocket` so `window.__down` sends `/ws/r/` to `ws://localhost:1/` and saves the socket on `window.__ws`. Host unticks the guest under **Who is recorded**, records 5 s. On both pages run `window.__down = true; __ws.close()` (once host first, once guest first); after 10 s run `window.__down = false` on both. Record 10 s more, **End & save** | After coming back the guest still reads "… set you as not recorded. Your camera, microphone, screen and chat are left out." and the host reads "… is not being recorded." The folder holds 0 files of the guest, and the guest's lobby lists no backup of this take | ☐ | |
 
 ## 8 — Extras
 
@@ -651,8 +652,13 @@ Also not covered automatically. Needs 3 browser profiles.
   copies are in the lobby under **Backups on this device**. The folder's own `host…wav`
   keeps the placeholder header a closing page leaves, so the 2.8 snippet shows a
   mismatch for it, and nothing repairs it.
-- **A host recording alone whose connection to the room drops ends the session:** guests
-  set as not recorded are forgotten and arrive as recorded. **Continue alone** is not
+- **A host recording alone whose connection to the room drops still ends the session,**
+  so the lock, the removed tabs and the admitted tabs are forgotten. Guests set as not
+  recorded are kept until the host ends the take and everyone leaves, the host ticks
+  them again, or the room expires. The choice is still forgotten when everybody's
+  connection drops while no take runs (for example between two takes), and when the
+  host starts a take while their own connection is down and everybody else drops before
+  it is back, because the room has not heard of that take. **Continue alone** is not
   remembered after a reload.
 - **A guest who joins a running take cannot be set as not recorded until the take
   ends.**

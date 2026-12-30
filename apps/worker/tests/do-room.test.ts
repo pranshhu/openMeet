@@ -1797,7 +1797,15 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   type Seat = { role: string; joined: boolean; left?: boolean };
 
-  type StoredSession = { sessionId: string | null; recording: boolean; locked: boolean; admitted: string[]; removed: string[] };
+  type StoredSession = {
+    sessionId: string | null;
+    recording: boolean;
+    locked: boolean;
+    admitted: string[];
+    removed: string[];
+    notRecorded?: string[];
+    take?: { id: string; ended: boolean };
+  };
 
   type SlowSocket = {
     heard: ServerMessage[];
@@ -2997,7 +3005,7 @@ describe('Room DO — only a joined socket is in the room', () => {
       [h.ws, stay.ws, late.ws, first.ws].forEach((w) => w.close());
     }, 30_000);
 
-    it('forgets the setting when the session ends', async () => {
+    it('forgets the setting when the session ends and no take runs', async () => {
       const slug = 'pnr-ends-aaa';
       await seedRoom(slug, 'tok-pnr-ends');
       const h = await enter(slug, 'H', { hostToken: 'tok-pnr-ends' });
@@ -3015,12 +3023,283 @@ describe('Room DO — only a joined socket is in the room', () => {
       h.ws.close();
       await until(async () => (await sessionOf(slug))?.ended_at != null);
 
-      // A new gathering is a new session, and starts with nobody set.
+      // A new gathering is a new session with no take left open, and starts with nobody set.
       const h2 = await enter(slug, 'H', { hostToken: 'tok-pnr-ends' });
       const a2 = await enter(slug, 'A', { clientId: 'c-a' });
       expect(a2.me.notRecorded).toBeUndefined();
 
       [h2.ws, a2.ws].forEach((w) => w.close());
+    }, 15_000);
+
+    const openWithNotRecordedTake = async (slug: string, hostToken: string, rec: string) => {
+      await seedRoom(slug, hostToken);
+      const h = await enter(slug, 'H', { hostToken });
+      const a = await enter(slug, 'A', { clientId: 'c-a' });
+      h.ws.send(JSON.stringify({ type: 'peer-recorded', peerId: a.me.peerId, recorded: false }));
+      h.ws.send(started(rec));
+      await until(
+        () =>
+          ofType(a.heard, 'peer-recorded').length > 0 &&
+          ofType(a.heard, 'recording-started').length > 0
+      );
+      return { h, a };
+    };
+
+    const closeAllAndWaitEnded = async (slug: string, sockets: WebSocket[]) => {
+      sockets.forEach((w) => w.close());
+      await until(async () => (await sessionOf(slug))?.ended_at != null);
+    };
+
+    it.each([
+      { leave: 'host', join: 'host', slug: 'pnr-drop-hha' },
+      { leave: 'host', join: 'guest', slug: 'pnr-drop-hga' },
+      { leave: 'guest', join: 'host', slug: 'pnr-drop-gha' },
+      { leave: 'guest', join: 'guest', slug: 'pnr-drop-gga' },
+    ] as const)(
+      'keeps the setting when everyone drops during a take ($leave leaves first, $join returns first)',
+      async ({ leave, join, slug }) => {
+        const hostToken = `tok-${slug}`;
+        const rec = crypto.randomUUID();
+        const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+        await closeAllAndWaitEnded(slug, leave === 'host' ? [h.ws, a.ws] : [a.ws, h.ws]);
+
+        expect(await storedSession(slug)).toMatchObject({
+          notRecorded: ['c-a'],
+          take: { id: rec, ended: false },
+          sessionId: null,
+          locked: false,
+          admitted: [],
+        });
+
+        let h2: Awaited<ReturnType<typeof enter>>;
+        let a2: Awaited<ReturnType<typeof enter>>;
+        if (join === 'host') {
+          h2 = await enter(slug, 'H', { hostToken });
+          a2 = await enter(slug, 'A', { clientId: 'c-a' });
+          await until(() => ofType(h2.heard, 'peer-joined').some((m) => m.peerId === a2.me.peerId));
+          expect(ofType(h2.heard, 'peer-joined').find((m) => m.peerId === a2.me.peerId)?.notRecorded).toBe(true);
+        } else {
+          a2 = await enter(slug, 'A', { clientId: 'c-a' });
+          h2 = await enter(slug, 'H', { hostToken });
+          expect(h2.me.peers.find((p) => p.peerId === a2.me.peerId)?.notRecorded).toBe(true);
+        }
+        expect(a2.me.notRecorded).toBe(true);
+
+        h2.ws.send(started(rec));
+        await until(() => ofType(a2.heard, 'recording-started').length > 0);
+        a2.ws.close();
+        await until(() => ofType(h2.heard, 'peer-left').some((m) => m.peerId === a2.me.peerId));
+        const a3 = await enter(slug, 'A', { clientId: 'c-a' });
+        expect(a3.me.recording).toBe(true);
+        expect(a3.me.notRecorded).toBe(true);
+
+        [h2.ws, a3.ws].forEach((w) => w.close());
+      },
+      15_000
+    );
+
+    it.each([
+      { label: 'with the take id', slug: 'pnr-stop-ida', stopId: 'same' },
+      { label: 'with an empty id', slug: 'pnr-stop-ema', stopId: 'empty' },
+    ] as const)(
+      'forgets the setting when the host ends the take $label and everyone leaves',
+      async ({ slug, stopId }) => {
+        const hostToken = `tok-${slug}`;
+        const rec = crypto.randomUUID();
+        const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+        h.ws.send(JSON.stringify({ type: 'recording-stop', recordingId: stopId === 'same' ? rec : '' }));
+        await until(() => ofType(a.heard, 'recording-stop').length > 0);
+
+        await closeAllAndWaitEnded(slug, [h.ws, a.ws]);
+
+        const stored = await storedSession(slug);
+        expect(stored).toMatchObject({ notRecorded: [] });
+        expect(stored?.take).toBeUndefined();
+
+        const a2 = await enter(slug, 'A', { clientId: 'c-a' });
+        expect(a2.me.notRecorded).toBeUndefined();
+        a2.ws.close();
+      },
+      15_000
+    );
+
+    it('keeps the setting when a guest sends recording-stop with the real take id', async () => {
+      const slug = 'pnr-gsto-paa';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+      const b = await enter(slug, 'B', { clientId: 'c-b' });
+
+      b.ws.send(JSON.stringify({ type: 'recording-stop', recordingId: rec }));
+      await until(() => ofType(a.heard, 'recording-stop').some((m) => m.from === 'guest'));
+
+      await closeAllAndWaitEnded(slug, [h.ws, a.ws, b.ws]);
+
+      const a2 = await enter(slug, 'A', { clientId: 'c-a' });
+      expect(a2.me.notRecorded).toBe(true);
+      a2.ws.close();
+    }, 15_000);
+
+    it('keeps the setting when the host drops alone and the guest leaves later, and lets the host undo it', async () => {
+      const slug = 'pnr-hdro-paa';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+      h.ws.close();
+      await until(() => ofType(a.heard, 'peer-left').some((m) => m.role === 'host'));
+      await closeAllAndWaitEnded(slug, [a.ws]);
+
+      const a2 = await enter(slug, 'A', { clientId: 'c-a' });
+      expect(a2.me.notRecorded).toBe(true);
+
+      const h2 = await enter(slug, 'H', { hostToken });
+      h2.ws.send(JSON.stringify({ type: 'peer-recorded', peerId: a2.me.peerId, recorded: true }));
+      await until(() => ofType(a2.heard, 'peer-recorded').some((m) => m.recorded));
+
+      a2.ws.close();
+      await until(() => ofType(h2.heard, 'peer-left').some((m) => m.peerId === a2.me.peerId));
+      const a3 = await enter(slug, 'A', { clientId: 'c-a' });
+      expect(a3.me.notRecorded).toBeUndefined();
+
+      [h2.ws, a3.ws].forEach((w) => w.close());
+    }, 15_000);
+
+    it.each([
+      { label: 'the same id', slug: 'pnr-resu-sma', newId: false },
+      { label: 'a new id', slug: 'pnr-resu-nwa', newId: true },
+    ] as const)(
+      'keeps the setting across a resumed take ($label) and forgets it once stopped and emptied',
+      async ({ slug, newId }) => {
+        const hostToken = `tok-${slug}`;
+        const rec1 = crypto.randomUUID();
+        const rec2 = newId ? crypto.randomUUID() : rec1;
+        const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec1);
+
+        await closeAllAndWaitEnded(slug, [h.ws, a.ws]);
+
+        const h2 = await enter(slug, 'H', { hostToken });
+        const a2 = await enter(slug, 'A', { clientId: 'c-a' });
+        expect(a2.me.notRecorded).toBe(true);
+        h2.ws.send(started(rec2));
+        await until(() => ofType(a2.heard, 'recording-started').length > 0);
+
+        await closeAllAndWaitEnded(slug, [h2.ws, a2.ws]);
+        expect(await storedSession(slug)).toMatchObject({
+          notRecorded: ['c-a'],
+          take: { id: rec2, ended: false },
+        });
+
+        const h3 = await enter(slug, 'H', { hostToken });
+        const a3 = await enter(slug, 'A', { clientId: 'c-a' });
+        expect(a3.me.notRecorded).toBe(true);
+        h3.ws.send(started(rec2));
+        await until(() => ofType(a3.heard, 'recording-started').length > 0);
+        h3.ws.send(JSON.stringify({ type: 'recording-stop', recordingId: rec2 }));
+        await until(() => ofType(a3.heard, 'recording-stop').length > 0);
+
+        await closeAllAndWaitEnded(slug, [h3.ws, a3.ws]);
+        const stored = await storedSession(slug);
+        expect(stored).toMatchObject({ notRecorded: [] });
+        expect(stored?.take).toBeUndefined();
+      },
+      15_000
+    );
+
+    it('keeps the setting when the take id is longer than 64 characters', async () => {
+      const slug = 'pnr-long-ida';
+      const hostToken = `tok-${slug}`;
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, 'x'.repeat(65));
+
+      await closeAllAndWaitEnded(slug, [h.ws, a.ws]);
+
+      expect(await storedSession(slug)).toMatchObject({
+        notRecorded: ['c-a'],
+        take: { id: '', ended: false },
+      });
+    }, 15_000);
+
+    it.each([
+      { label: 'with take stored', slug: 'pnr-evic-new', keepTake: true },
+      { label: 'with a pre-deploy row lacking take', slug: 'pnr-evic-old', keepTake: false },
+    ] as const)(
+      'keeps the setting when evicted during a take ($label)',
+      async ({ slug, keepTake }) => {
+        const hostToken = `tok-${slug}`;
+        const rec = crypto.randomUUID();
+        const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+        const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(slug));
+        await runInDurableObject(stub, async (_instance, state) => {
+          if (!keepTake) {
+            const stored = (await state.storage.get<Record<string, unknown>>('session'))!;
+            delete stored.take;
+            await state.storage.put('session', stored);
+          }
+          const fresh = new Room(state, env);
+          await new Promise((r) => setTimeout(r, 50));
+          for (const ws of state.getWebSockets()) {
+            await fresh.webSocketClose(ws, 1006, '', false);
+          }
+        });
+
+        expect(await storedSession(slug)).toMatchObject({
+          notRecorded: ['c-a'],
+          take: { id: keepTake ? rec : '', ended: false },
+        });
+        [h.ws, a.ws].forEach((w) => w.close());
+      },
+      15_000
+    );
+
+    it('forgets the setting and take when an empty room expires, not before', async () => {
+      const slug = 'pnr-alme-mpt';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+      await closeAllAndWaitEnded(slug, [h.ws, a.ws]);
+
+      const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(slug));
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      expect(await storedSession(slug)).toMatchObject({
+        notRecorded: ['c-a'],
+        take: { id: rec, ended: false },
+      });
+
+      await env.DB.prepare('UPDATE rooms SET expires_at = ? WHERE slug = ?')
+        .bind(Date.now() - 1000, slug)
+        .run();
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      const after = await storedSession(slug);
+      expect(after).toMatchObject({ notRecorded: [] });
+      expect(after?.take).toBeUndefined();
+    }, 15_000);
+
+    it('forgets the setting and take when a room expires during a call', async () => {
+      const slug = 'pnr-almc-all';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+      const closes = [h.ws, a.ws].map(waitForClose);
+      await env.DB.prepare('UPDATE rooms SET expires_at = ? WHERE slug = ?')
+        .bind(Date.now() - 1000, slug)
+        .run();
+      const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(slug));
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      expect((await Promise.all(closes)).map((c) => c.code)).toEqual([4003, 4003]);
+
+      const beforeClose = await storedSession(slug);
+      expect(beforeClose).toMatchObject({ sessionId: null, recording: false, notRecorded: [] });
+      expect(beforeClose?.take).toBeUndefined();
+
+      [h.ws, a.ws].forEach((w) => w.close());
+      await settle();
+      const afterClose = await storedSession(slug);
+      expect(afterClose).toMatchObject({ sessionId: null, recording: false, notRecorded: [] });
+      expect(afterClose?.take).toBeUndefined();
     }, 15_000);
 
     it('survives an eviction: a fresh Room still flags the guest', async () => {

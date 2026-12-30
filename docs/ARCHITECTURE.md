@@ -262,10 +262,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `<slug>:<passcode>`; the passcode itself is written to no storage, D1 row or log, and sent to
   no socket), and belongs to the room, not the session, so it stays when everyone has left;
   `passFails` is `{count, since}`, the wrong passcodes counted in the window that began at
-  `since`; `session` also holds the client ids of the guests the host set
-  as not recorded, at most 16, emptied when the session ends, those of the tabs the host
-  removed, kept the same way, whether the host locked the room, and the client ids of the tabs
-  seated in this session that are not a host's, at most 32, emptied with the rest) and reloaded in
+  `since`; `session` also holds `take` (`{id, ended}`: the last take the host announced, and whether
+  the host has ended it), the client ids of the guests the host set as not recorded, at most 16,
+  emptied together with `take` when the session ends with no take left open or when the room
+  expires, those of the tabs the host removed, kept until the session ends, whether the host locked
+  the room, and the client ids of the tabs seated in this session that are not a host's, at most
+  32, emptied with the rest) and reloaded in
   the constructor via
   `blockConcurrencyWhile`, so a woken instance picks up exactly where the evicted one left off.
   When the stored `hostToken` is not the one in the room row (the rows were deleted by hand and the
@@ -281,7 +283,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   re-reads the room row: if it still exists and `expires_at > Date.now()` (a later join extended
   it), it re-arms for that new `expires_at` and returns; otherwise it closes every socket from
   `allPeers()` with `WS_CLOSE_EXPIRED_SLUG`/`'expired_slug'` and, if a session is open, ends it
-  (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
+  (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. It also
+  empties `notRecorded` and `take`, with or without an open session, and saves `session`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
 - `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
@@ -354,15 +357,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`insertRecording`, capped at 256 rows per session).
   A take announced again under its own id — a host resuming after a reload — keeps the row it
   already has, file name and start time from the first announcement, and spends no second slot.
-  `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
-  **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
+  `recording-stop` is relayed for everyone (host → guests, "wind down now"), and the host's stop
+  also sets `recording` to false, marks `take` as ended, and saves `session`. `recording-completed`
+  is **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
-  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
-  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
-  guests keep so that the host can resume. A host whose socket was replaced ends nothing. The
-  socket that replaced it does, when it is refused in `join`, closes before it has joined, or joins
-  with `producer: true` and so gives up the host role: the same `peer-left` goes out for it, with
-  `role: 'host'`, although nobody was told that it joined.
+  When the last host's socket closes during a take `recording` goes but `take` stays open, and that
+  `peer-left` carries `recordingEnded: true`. It is never sent as `recording-stop`, which would end
+  the recordings guests keep so that the host can resume. A host whose socket was replaced ends
+  nothing. The socket that replaced it does, when it is refused in `join`, closes before it has
+  joined, or joins with `producer: true` and so gives up the host role: the same `peer-left` goes
+  out for it, with `role: 'host'`, although nobody was told that it joined. Only the host's
+  `recording-stop` marks `take` as ended; the room's expiry, or the same name made again, clears it.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -381,10 +386,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from 1 to `LOGO_MAX_PX` (160). The last check is what keeps a few kilobytes from decoding into
   a picture of a gigabyte in every participant's tab. Nothing is kept, so the host's page sends
   it again to each person who joins.
-- `peer-recorded` is **acted on only from the host**, only while no take is running and only for a
+- `peer-recorded` is **acted on only from the host**, only while `recording` is false (which is
+  also so after the host dropped or reloaded while `take` is still open) and only for a
   joined guest that sent a client id; the DO remembers the guest by that id — until the host
-  changes its mind, or the session ends — and flags it to later joiners and on a reconnect, then
-  sends `peer-recorded` to every joined peer, the host included.
+  changes its mind, the session ends with no take left open, or the room expires — and flags it to
+  later joiners and on a reconnect, then sends `peer-recorded` to every joined peer, the host
+  included.
 - `peer-mute` is **passed on only from the host**, to the one joined peer it names and never back
   to the sender, as `{type:'peer-mute'}`. Nothing is kept, a take changes nothing about it, and
   the Room turns no microphone on or off: the page that receives it does, and can turn it back on.
@@ -449,10 +456,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   seated or was the last to hold the host's place (`wasHost` keeps that for one that then asked to be
   a producer, until it is seated) and `joinedPeers().length===0 && !anyHostPresent()`, runs
   `endEmptySession`. A stranger who is refused, or who closes without a `join`, ends nothing.
-  `endEmptySession` clears all seven
-  session fields (`sessionId`, `recording`, `recordingCount`, `notRecorded`, `removed`, `locked`,
-  `admitted`) and saves them first, so a person who joins meanwhile starts a session of their own and
-  is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
+  `endEmptySession` always clears `sessionId`, `recording`, `recordingCount`, `removed`, `locked`
+  and `admitted`, and clears `notRecorded` and `take` only when no take is open
+  (`take?.ended !== false`), saving them first, so a person who joins meanwhile starts a session of
+  their own and is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
   clearing without a `sessionId` too: a call has none when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
@@ -2540,9 +2547,12 @@ minute (`readingMinutes`).
 - **A guest who joins a take that is already running sees no countdown,** only the notice
   and the REC pill, and is recorded from that moment. The host cannot set that guest as
   not recorded until the take ends.
-- **A host recording alone whose connection to the room drops is, for the Room, a room
-  that emptied.** The session ends there, so the guests the host had set as not recorded
-  are forgotten, as when everyone leaves.
+- **A host recording alone whose connection to the room drops still ends the session,
+  but the guests set as not recorded are kept** because the take is still open. The
+  choice is still forgotten when everybody's connection drops while no take runs (for
+  example between two takes), and when the host starts a take while their own
+  connection is down and everybody else drops before it is back, because the room has
+  not heard of that take.
 - **Continue alone is not remembered.** After a reload the host is in the waiting room
   again, and the call screen is one press away.
 - **The done screen has no Copy invite link.** The summary's main button records the next

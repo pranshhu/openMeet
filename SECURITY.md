@@ -85,7 +85,8 @@ Also leaves something behind (the
 [data map](docs/privacy/data-map.md#kept-by-this-sites-server) says for how long):
 
 - start and stop of a recording: the host's start writes the take's row in D1, and the room's
-  own storage holds whether a take runs
+  own storage holds whether a take runs, the last take's random number and whether the host
+  has ended it
 - the tab id: the room's own storage holds the ids of tabs that were let in, removed or set as
   not recorded
 - the host token, from the host's browser only: with the join, when a take ends, and as a cookie
