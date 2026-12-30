@@ -438,8 +438,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   recorded nothing in a take no longer reads it either.
 - Every screen that ends a visit offers the files the tab still holds, also "This room is full",
   "Room not found or expired", "You joined from another tab or device" and a refused join. A
-  guest whose copies are whole in the browser reads that the browser can delete them, and no
-  longer that they stay.
+  guest who is offered such files, all of them whole in the browser, reads that the browser can
+  delete them, and no longer that they stay.
 - A guest is no longer told to rejoin when a backup that did not reach the host is only in the
   tab. Rejoining reloads the page and loses it. The page says to download it, and when.
 - A host who opens their own room no longer sees the guest's badge, "The host may record this
