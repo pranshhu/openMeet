@@ -466,11 +466,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 ## Web (`apps/web`)
 
 ### Routes / UI (all components are `'use client'`; layouts are server)
-- `/` → `app/page.tsx` (Landing). "New Room" → `createRoom()` → `window.location.href =
-  '/r/${slug}/'` (**trailing slash required** for static export). "Choose your own link"
-  (`NamedRoom`) → `createRoom(name)`, the same navigation. When `getSponsors()` returns a
-  `checkoutUrl`, `Landing` passes `SponsorStrip` to `DeskPage`'s `strip` slot, between `<main>` and
-  the footer.
+- `/` → `app/page.tsx` (Landing). On load, and on a page restored by Back, `look()` replaces both
+  buttons with a callout when there is no folder picker or `canStoreHostToken()` is false.
+  `create(name?)` is the only caller of `createRoom`; it leaves the page only after
+  `storeHostToken` returned true. `createProblem` puts 409 and 400 on the field and everything else
+  in a callout with **Try again**. When `getSponsors()` returns a `checkoutUrl`, `Landing` passes
+  `SponsorStrip` to `DeskPage`'s `strip` slot, between `<main>` and the footer.
 - `/r/[slug]` → `RoomPage` unwraps `params: Promise` via React `use()` → `<RoomView>`.
   `app/r/[slug]/layout.tsx` is **server** (hosts `generateStaticParams` placeholder shell;
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that

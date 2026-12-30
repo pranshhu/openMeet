@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import Landing from '@/app/page';
 import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { ANNOUNCER_IDS } from '@/lib/announce';
 import { axe } from './helpers/axe';
 
 const HEADLINE = 'Studio-quality remote recording that never uploads your footage';
@@ -23,6 +24,7 @@ const FIVE = [
 describe('Landing page', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
     delete (window as any).location;
     (window as any).location = new URL('http://localhost:3000/');
   });
@@ -196,8 +198,9 @@ describe('Landing page without sponsors', () => {
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 }))
     );
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
     delete (window as any).location;
-    (window as any).location = { href: '/', search: '' };
+    (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
   });
 
   afterEach(() => {
@@ -260,19 +263,25 @@ describe('Landing page without sponsors', () => {
 
   it('New Room says Creating… while the request runs, then why it failed', async () => {
     let fail = (_: Error) => {};
-    await showPage();
+    const container = await showPage();
     vi.mocked(fetch).mockReturnValue(new Promise((_, reject) => (fail = reject)));
     fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
-    const busy = screen.getByRole('button', { name: 'Creating…' });
+    const busy = screen.getByRole('button', { name: 'Creating your room…' });
     expect(busy).toHaveAttribute('aria-busy', 'true');
+    const choose = screen.getByRole('button', { name: 'Choose your own link' });
+    expect(choose).toHaveAttribute('aria-disabled', 'true');
     const calls = vi.mocked(fetch).mock.calls.length;
     fireEvent.click(busy);
     expect(fetch).toHaveBeenCalledTimes(calls);
 
-    fail(new Error('Failed to fetch'));
-    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument();
+    fail(new TypeError('Failed to fetch'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Can’t reach openMeet right now');
+    expect(alert).toHaveTextContent('Check your connection and try again.');
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New Room' })).toBeInTheDocument();
     expect(window.location.href).toBe('/');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -296,40 +305,52 @@ describe('Choose your own link', () => {
 
   async function openForm(roomReply?: () => Response | Promise<Response>) {
     const container = await showPage(roomReply);
-    fireEvent.click(screen.getByText('Choose your own link'));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose your own link' }));
     return container;
   }
 
   function submit(typed: string) {
-    fireEvent.change(screen.getByLabelText('Link name'), { target: { value: typed } });
+    fireEvent.change(screen.getByLabelText('Choose your own link'), { target: { value: typed } });
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
   }
 
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
     delete (window as any).location;
-    (window as any).location = { href: '/', search: '' };
+    (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
     localStorage.clear();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('describes the field and the terms of the link', async () => {
     const container = await openForm();
-    const input = screen.getByLabelText('Link name') as HTMLInputElement;
-    expect(screen.getByText('Choose your own link').tagName).toBe('SUMMARY');
-    expect(screen.getByText('Choose your own link').closest('details')).toContainElement(input);
-    expect(screen.getByText('/r/')).toBeInTheDocument();
+    const input = screen.getByLabelText('Choose your own link') as HTMLInputElement;
+    expect(screen.queryByRole('button', { name: 'Choose your own link' })).toBeNull();
+    expect(input.closest('details')).toBeNull();
+    expect(container.querySelector('summary')).toBeNull();
+    const prefixText = screen.getByText('localhost:3000/r/');
+    expect(prefixText).toHaveClass('truncate');
+    expect(prefixText.parentElement).toHaveAttribute('aria-hidden', 'true');
+    const newRoom = screen.getByRole('button', { name: 'New Room' });
+    expect(newRoom).not.toHaveClass('bg-primary');
+    expect(newRoom).toHaveClass('border-hairline');
+    expect(screen.queryByText('Up to 4 on camera, or 8 on microphone only')).toBeNull();
+    expect(screen.queryByText('Video, plus studio audio in Chrome, Edge or Arc')).toBeNull();
+    expect(screen.queryByText('Host from Chrome, Edge or Arc on a computer')).toBeNull();
+    expect(input).toHaveFocus();
     expect(input.placeholder).toBe('my-show');
     expect(input.maxLength).toBe(32);
     expect(input.getAttribute('autocapitalize')).toBe('none');
     expect(input.getAttribute('autocomplete')).toBe('off');
     expect(input.getAttribute('spellcheck')).toBe('false');
     expect(input).toHaveAccessibleDescription(
-      'Lowercase letters, digits and hyphens, 3 to 32. Guests wait until you let them in. ' +
-        'The link stays yours while it is used at least once every 30 days; after that nobody can use the name again.'
+      'Use it at least once every 30 days, or the name is gone for good. ' +
+        'Guests wait until you let them in. Lowercase letters, digits and hyphens, 3 to 32.'
     );
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -348,8 +369,15 @@ describe('Choose your own link', () => {
   it('shows Creating… and disables the button while the request runs', async () => {
     await openForm(() => new Promise<Response>(() => {}));
     submit('my-show');
-    const button = await screen.findByRole('button', { name: 'Creating…' });
-    expect(button).toBeDisabled();
+    const button = await screen.findByRole('button', { name: 'Creating your room…' });
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'New Room' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
+    const input = screen.getByLabelText('Choose your own link');
+    expect(input).toHaveAttribute('readonly');
+    fireEvent.click(button);
+    fireEvent.submit(input.closest('form')!);
+    expect(roomCalls()).toHaveLength(1);
   });
 
   it.each([
@@ -365,29 +393,51 @@ describe('Choose your own link', () => {
   });
 
   it.each([
-    [409, 'That name is taken. Choose another.'],
+    [409, 'That name is taken. Try another one.'],
     [400, 'Use 3 to 32 lowercase letters, digits or hyphens, starting and ending with a letter or digit.'],
-    [429, 'Too many new rooms from this network. Try again in a minute.'],
-    [500, 'Could not create the room. Try again.'],
-  ])('says the line for an answer of %i and stays on the page', async (status, line) => {
-    await openForm(() => new Response('{}', { status }));
+  ])('keeps %i errors on the field and drops the 30-day line', async (status, line) => {
+    const container = await openForm(() => new Response('{}', { status }));
     submit('my-show');
     expect(await screen.findByRole('alert')).toHaveTextContent(line);
+    const input = screen.getByLabelText('Choose your own link');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveValue('my-show');
+    expect(screen.queryByText('Use it at least once every 30 days, or the name is gone for good.')).toBeNull();
+    expect(screen.getByText('Guests wait until you let them in.')).toBeInTheDocument();
+    expect(screen.getByText('Lowercase letters, digits and hyphens, 3 to 32.')).toBeInTheDocument();
     expect(window.location.href).toBe('/');
-    expect(screen.getByRole('button', { name: 'Create link' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create link' })).not.toHaveAttribute('aria-busy');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('says the general line when the network fails', async () => {
-    await openForm(() => Promise.reject(new TypeError('Failed to fetch')));
+  it.each([
+    [() => new Response('{}', { status: 429 }), 'Too many new rooms from this network', 'Try again in a minute.'],
+    [() => new Response('{}', { status: 500 }), 'Could not create the room', 'Try again.'],
+    [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      'Can’t reach openMeet right now',
+      'Check your connection and try again.',
+    ],
+  ])('moves non-field failures to the page callout and keeps the form open', async (reply, title, text) => {
+    const container = await openForm(reply);
     submit('my-show');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the room. Try again.');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(title);
+    expect(alert).toHaveTextContent(text);
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    const input = screen.getByLabelText('Choose your own link');
+    expect(input).toHaveValue('my-show');
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByText('Use it at least once every 30 days, or the name is gone for good.')).toBeInTheDocument();
+    expect(window.location.href).toBe('/');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('clears the line when the input changes', async () => {
     await openForm();
     submit('ab');
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Link name'), { target: { value: 'abc' } });
+    fireEvent.change(screen.getByLabelText('Choose your own link'), { target: { value: 'abc' } });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -397,6 +447,345 @@ describe('Choose your own link', () => {
     await waitFor(() => expect(roomCalls()).toHaveLength(1));
     expect(roomCalls().map(([, init]) => init.body)).toEqual([undefined]);
   });
+
+  it('Cancel closes the form, clears text and both errors, restores chips, and focuses Choose your own link', async () => {
+    let status = 500;
+    await openForm(() => new Response('{}', { status }));
+    submit('my-show');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the room');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    const choose = screen.getByRole('button', { name: 'Choose your own link' });
+    expect(choose).toHaveFocus();
+    expect(screen.queryByLabelText('Choose your own link')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Up to 4 on camera, or 8 on microphone only')).toBeInTheDocument();
+    expect(screen.getByText('Video, plus studio audio in Chrome, Edge or Arc')).toBeInTheDocument();
+    expect(screen.getByText('Host from Chrome, Edge or Arc on a computer')).toHaveClass('hidden', 'sm:inline-flex');
+
+    status = 409;
+    fireEvent.click(choose);
+    expect(screen.getByLabelText('Choose your own link')).toHaveValue('');
+    submit('taken-one');
+    expect(await screen.findByRole('alert')).toHaveTextContent('That name is taken. Try another one.');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Choose your own link' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose your own link' }));
+    expect(screen.getByLabelText('Choose your own link')).toHaveValue('');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('New Room while the form is open closes it, clears errors, spins alone, and retries with no body', async () => {
+    let rejectNext = (_: Error) => {};
+    let attempt = 0;
+    const container = await openForm(() => {
+      attempt += 1;
+      if (attempt === 1) return new Response('{}', { status: 500 });
+      return new Promise<Response>((_, reject) => {
+        rejectNext = reject;
+      });
+    });
+    submit('my-show');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the room');
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    expect(screen.queryByLabelText('Choose your own link')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    const busy = container.querySelectorAll('[aria-busy="true"]');
+    expect(busy).toHaveLength(1);
+    expect(busy[0]).toHaveTextContent('Creating your room…');
+    expect(screen.getByRole('button', { name: 'Choose your own link' })).toHaveAttribute('aria-disabled', 'true');
+
+    rejectNext(new TypeError('Failed to fetch'));
+    const alert = await screen.findByRole('alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(roomCalls()).toHaveLength(3));
+    expect(roomCalls()[2]![1].body).toBeUndefined();
+  });
+
+  it('editing the input after a 500 removes the danger callout and sends the new name', async () => {
+    let attempt = 0;
+    await openForm(() => {
+      attempt += 1;
+      return attempt === 1
+        ? new Response('{}', { status: 500 })
+        : new Response(JSON.stringify({ slug: 'other-show', host_token: 'tok-2', expires_at: 1 }), { status: 201 });
+    });
+    submit('my-show');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the room');
+
+    fireEvent.change(screen.getByLabelText('Choose your own link'), { target: { value: 'other-show' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    await waitFor(() => expect(window.location.href).toBe('/r/other-show/'));
+    expect(roomCalls().map(([, init]) => init.body)).toEqual(['{"name":"my-show"}', '{"name":"other-show"}']);
+  });
+
+  it('submitting an unusable name after a 500 removes the danger callout', async () => {
+    await openForm(() => new Response('{}', { status: 500 }));
+    submit('my-show');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the room');
+    submit('ab');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Use 3 to 32 lowercase letters, digits or hyphens, starting and ending with a letter or digit.'
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('Try again after failed New Room resends no body and moves focus to the busy button', async () => {
+    let attempt = 0;
+    await showPage(() => {
+      attempt += 1;
+      return attempt === 1 ? new Response('{}', { status: 500 }) : new Promise<Response>(() => {});
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    retry.focus();
+    fireEvent.click(retry);
+    const busy = await screen.findByRole('button', { name: 'Creating your room…' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).toHaveFocus();
+    expect(roomCalls().map(([, init]) => init.body)).toEqual([undefined, undefined]);
+  });
+
+  it('Try again after failed Create link resends the same name and moves focus to the busy button', async () => {
+    let attempt = 0;
+    await openForm(() => {
+      attempt += 1;
+      return attempt === 1 ? new Response('{}', { status: 500 }) : new Promise<Response>(() => {});
+    });
+    submit('my-show');
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    retry.focus();
+    fireEvent.click(retry);
+    const busy = await screen.findByRole('button', { name: 'Creating your room…' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).toHaveFocus();
+    expect(roomCalls().map(([, init]) => init.body)).toEqual(['{"name":"my-show"}', '{"name":"my-show"}']);
+  });
+
+  it('two presses in one tick on New Room send 1 POST', async () => {
+    await showPage(() => new Promise<Response>(() => {}));
+    const button = screen.getByRole('button', { name: 'New Room' });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(roomCalls()).toHaveLength(1);
+  });
+
+  it('two presses in one tick on Create link send 1 POST', async () => {
+    await openForm(() => new Promise<Response>(() => {}));
+    fireEvent.change(screen.getByLabelText('Choose your own link'), { target: { value: 'my-show' } });
+    const button = screen.getByRole('button', { name: 'Create link' });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(roomCalls()).toHaveLength(1);
+  });
+
+  it('persisted pageshow clears the busy state after a successful New Room and clears a failure callout', async () => {
+    let attempt = 0;
+    await showPage(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response(JSON.stringify({ slug: 'abc-defg-hij', host_token: 'tok-1', expires_at: 1 }), {
+          status: 201,
+        });
+      }
+      if (attempt === 2) return new Response('{}', { status: 500 });
+      return new Promise<Response>(() => {});
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    await waitFor(() => expect(window.location.href).toBe('/r/abc-defg-hij/'));
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    const newRoom = screen.getByRole('button', { name: 'New Room' });
+    expect(newRoom).not.toHaveAttribute('aria-busy');
+
+    fireEvent.click(newRoom);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the room');
+    expect(roomCalls()).toHaveLength(2);
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    expect(roomCalls()).toHaveLength(3);
+  });
+});
+
+describe('Landing browser checks', () => {
+  const roomCalls = () =>
+    (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms')) as [
+      string,
+      RequestInit,
+    ][];
+
+  function mockFetch(roomReply: () => Response = () => new Response('{}', { status: 500 })) {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) =>
+      String(url).includes('/api/sponsors')
+        ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })
+        : roomReply()
+    );
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    delete (window as any).location;
+    (window as any).location = { href: '/', search: '', host: 'localhost:3000', origin: 'http://localhost:3000' };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('without showDirectoryPicker on a computer: shows the computer callout, two chips, and copies the origin', async () => {
+    (window as any).location.search = '?sponsored=1';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Firefox/135.0',
+      clipboard: { writeText },
+    });
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    mockFetch();
+
+    const { container } = render(
+      <>
+        <div id={ANNOUNCER_IDS.polite} />
+        <div id={ANNOUNCER_IDS.assertive} />
+        <Landing />
+      </>
+    );
+
+    const status = await screen.findByRole('status');
+    expect(status).toHaveAttribute('aria-atomic', 'false');
+    expect(status).toHaveTextContent('Hosting needs Chrome, Edge or Arc on a computer');
+    expect(status).toHaveTextContent('Guests can join from any browser. In Firefox they are in the call but not recorded.');
+    expect(screen.queryByRole('button', { name: 'New Room' })).toBeNull();
+    expect(screen.getByText('Up to 4 on camera, or 8 on microphone only')).toBeInTheDocument();
+    expect(screen.getByText('Video, plus studio audio in Chrome, Edge or Arc')).toBeInTheDocument();
+    expect(screen.queryByText('Host from Chrome, Edge or Arc on a computer')).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
+
+    fireEvent.click(within(status).getByRole('button', { name: 'Copy openMeet address' }));
+    expect(writeText).toHaveBeenCalledWith('http://localhost:3000/');
+    expect(await within(status).findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(document.getElementById(ANNOUNCER_IDS.polite)?.textContent).toBe('');
+    expect(document.getElementById(ANNOUNCER_IDS.assertive)?.textContent).toBe('');
+
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    fireEvent.click(within(status).getByRole('button', { name: 'Copied' }));
+    expect(await within(status).findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
+    expect(document.getElementById(ANNOUNCER_IDS.assertive)?.textContent).toBe('');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('without showDirectoryPicker on an iPhone: shows the phone callout, full-width copy button, and two chips', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+    });
+    mockFetch();
+
+    const { container } = render(<Landing />);
+    const status = await screen.findByRole('status');
+    expect(status).toHaveAttribute('aria-atomic', 'false');
+    expect(status).toHaveTextContent('To host, open openMeet in Chrome, Edge or Arc on a computer');
+    expect(status).toHaveTextContent('You can join a room from this phone.');
+    expect(within(status).getByRole('button', { name: 'Copy openMeet address' })).toHaveClass('w-full');
+    expect(screen.getByText('Up to 4 on camera, or 8 on microphone only')).toBeInTheDocument();
+    expect(screen.getByText('Video, plus studio audio in Chrome, Edge or Arc')).toBeInTheDocument();
+    expect(screen.queryByText('Host from Chrome, Edge or Arc on a computer')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    [
+      'throwing',
+      () =>
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('blocked', 'SecurityError');
+        }),
+    ],
+    ['silent no-op', () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {})],
+  ])('storage probe failing on load (%s): shows storage alert, sends no POST, does not move focus', async (_, setup) => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    setup();
+    mockFetch();
+
+    const { container } = render(<Landing />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This browser blocks site storage');
+    expect(alert).toHaveTextContent(
+      'A room you start here can’t be hosted from it. Allow site data for openMeet, or open this page in a regular Chrome, Edge or Arc window.'
+    );
+    expect(within(alert).queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New Room' })).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    expect(roomCalls()).toHaveLength(0);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    [
+      'throwing on om_host_*',
+      () => {
+        const setItem = Storage.prototype.setItem;
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+          if (k.startsWith('om_host_')) throw new DOMException('full', 'QuotaExceededError');
+          setItem.call(this, k, v);
+        });
+      },
+    ],
+    [
+      'silent no-op on om_host_*',
+      () => {
+        const setItem = Storage.prototype.setItem;
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+          if (k.startsWith('om_host_')) return;
+          setItem.call(this, k, v);
+        });
+      },
+    ],
+  ])(
+    'storage write failing after POST (%s): stays on /, clears creating, restores chips, focuses alert without leaking token',
+    async (_, setup) => {
+      const secret = 'secret-host-token-9f8e7d6c';
+      vi.stubGlobal('showDirectoryPicker', vi.fn());
+      setup();
+      mockFetch(
+        () => new Response(JSON.stringify({ slug: 'my-show', host_token: secret, expires_at: 1 }), { status: 201 })
+      );
+
+      const { container } = render(<Landing />);
+      await screen.findByRole('heading', { level: 1, name: HEADLINE });
+      fireEvent.click(screen.getByRole('button', { name: 'Choose your own link' }));
+      fireEvent.change(screen.getByLabelText('Choose your own link'), { target: { value: 'my-show' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('This browser blocks site storage');
+      expect(alert).toHaveFocus();
+      expect(roomCalls()).toHaveLength(1);
+      expect(window.location.href).toBe('/');
+      expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+      expect(screen.getByText('Up to 4 on camera, or 8 on microphone only')).toBeInTheDocument();
+      expect(screen.getByText('Video, plus studio audio in Chrome, Edge or Arc')).toBeInTheDocument();
+      expect(screen.getByText('Host from Chrome, Edge or Arc on a computer')).toHaveClass('hidden', 'sm:inline-flex');
+      expect(container.textContent).not.toContain(secret);
+      expect(window.location.href).not.toContain(secret);
+    }
+  );
 });
 
 describe('Error-reporting notice in the footer', () => {
