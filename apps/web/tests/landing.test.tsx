@@ -6,15 +6,22 @@ import { axe } from './helpers/axe';
 
 const HEADLINE = 'Studio-quality remote recording that never uploads your footage';
 
-class MockResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
+const CHECKOUT = 'https://buy.polar.sh/openmeet';
+const THANKS = 'Thank you! Sponsors who give $25 or more appear here once approved.';
+const EMPTY = 'openMeet is free. Sponsor it with $25 or more and your logo appears here.';
+const LONG_NAME = 'The Extraordinarily Long Winded Podcast Network of Nova Scot';
+
+// Not sorted by weight, so a strip that sorts them shows another order.
+const FIVE = [
+  { name: 'Northwind', url: 'https://northwind.example', logo: 'https://northwind.example/logo.png', weight: 0.05 },
+  { name: 'Harbor Lane', url: 'https://harbor.example', logo: null, weight: 0.5 },
+  { name: 'Copper Kettle', url: null, logo: 'https://copper.example/logo.svg', weight: 0.025 },
+  { name: LONG_NAME, url: 'https://long.example', logo: null, weight: 0.2 },
+  { name: 'Tin Can Radio', url: null, logo: null, weight: 0.1 },
+];
 
 describe('Landing page', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = MockResizeObserver as any;
     vi.stubGlobal('fetch', vi.fn());
     delete (window as any).location;
     (window as any).location = new URL('http://localhost:3000/');
@@ -22,7 +29,18 @@ describe('Landing page', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
+
+  async function showStrip(sponsors: (typeof FIVE)[number][], search = '') {
+    (window as any).location = new URL(`http://localhost:3000/${search}`);
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ checkoutUrl: CHECKOUT, sponsors, available: 0.125 }), { status: 200 })
+    );
+    const { container, unmount } = render(<Landing />);
+    const strip = await screen.findByRole('region', { name: 'Sponsors' });
+    return { container, unmount, strip };
+  }
 
   it('checkoutUrl: null → today’s plain landing (no wall)', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
@@ -36,88 +54,148 @@ describe('Landing page', () => {
       )
     );
 
-    render(<Landing />);
+    const { container } = render(<Landing />);
 
     // Should render hero content
     expect(await screen.findByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New Room/i })).toBeInTheDocument();
 
-    // No sponsor wall
+    // No sponsor strip
     expect(screen.queryByLabelText('Sponsors')).toBeNull();
     expect(screen.queryByRole('link', { name: /Sponsor openMeet/i })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('fetch failure → plain landing', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Network error'));
 
-    render(<Landing />);
+    const { container } = render(<Landing />);
 
     expect(await screen.findByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New Room/i })).toBeInTheDocument();
     expect(screen.queryByLabelText('Sponsors')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('page renders the pitch and the panel side by side when configured', async () => {
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          checkoutUrl: 'https://buy.polar.sh/openmeet',
-          sponsors: [
-            { name: 'Acme', url: 'https://acme.com', logo: null, weight: 0.5 },
-          ],
-          available: 0.5,
-        }),
-        { status: 200 }
-      )
-    );
+  it('page renders the one layout with every sponsor in a strip when configured', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+    const { container, strip } = await showStrip(FIVE);
 
-    const { container } = render(<Landing />);
-    expect(await screen.findByLabelText('Sponsors')).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toHaveTextContent('openMeet');
+    expect(screen.getByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
+    const footer = screen.getByRole('contentinfo');
+    const privacy = within(footer).getAllByRole('link', { name: /^Privacy/ });
+    expect(privacy).toHaveLength(1);
+    expect(privacy[0]).toHaveAttribute('href', DATA_MAP_URL);
+    expect(footer).not.toHaveTextContent(/Sentry|PostHog/);
+    expect(container.querySelector('header.head, aside.side')).toBeNull();
+    expect(container).not.toHaveTextContent('self-hostable · MIT licensed');
 
-    // Pitch elements on the left
-    const header = container.querySelector('header.head');
-    expect(header).toBeInTheDocument();
-    expect(header!.textContent).toContain('openMeet');
+    expect(within(strip).getByText('Sponsors')).toBeInTheDocument();
+    const items = within(within(strip).getByRole('list')).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('img')?.alt ?? li.textContent)).toEqual(FIVE.map((s) => s.name));
+    for (const li of items) expect(li.firstElementChild).toHaveClass('h-16', 'w-[200px]');
 
-    expect(screen.getByRole('heading', { name: /Studio-quality remote recording/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /New Room/i })).toBeInTheDocument();
-
-    // Side panel on the right
-    const side = container.querySelector('aside.side');
-    expect(side).toBeInTheDocument();
-    expect(side!.querySelector('[aria-label="Sponsors"]')).toBeInTheDocument();
-
-    // Footer with github link and checkout sponsor link
-    const footerLink = screen.getByRole('link', { name: /open-source/i });
-    expect(footerLink).toBeInTheDocument();
-    expect(container.textContent).toContain('self-hostable · MIT licensed');
-
-    const sponsorLinks = screen.getAllByRole('link', { name: /Sponsor openMeet/i });
-    expect(sponsorLinks.some((l) => l.getAttribute('href') === 'https://buy.polar.sh/openmeet')).toBe(true);
+    const link = within(strip).getByRole('link', { name: 'Sponsor openMeet' });
+    expect(link).toHaveAttribute('href', CHECKOUT);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('?sponsored=1 → thank-you line', async () => {
-    (window as any).location = new URL('http://localhost:3000/?sponsored=1');
+    const { container, strip } = await showStrip(FIVE, '?sponsored=1');
+    expect(screen.getAllByText(THANKS)).toHaveLength(1);
+    const line = within(strip).getByText(THANKS).closest('p')!;
+    expect(line.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          checkoutUrl: 'https://buy.polar.sh/openmeet',
-          sponsors: [
-            { name: 'Acme', url: 'https://acme.com', logo: null, weight: 0.5 },
-          ],
-          available: 0.5,
-        }),
-        { status: 200 }
-      )
-    );
+  it('?sponsored=1 with sponsors: the line stands above the tiles, which phones do not show', async () => {
+    const { container, strip } = await showStrip(FIVE, '?sponsored=1');
+    expect(strip).not.toHaveClass('hidden');
+    const row = within(strip).getByRole('list').parentElement!;
+    expect(row).toHaveClass('hidden', 'sm:flex');
+    expect(row).toContainElement(within(strip).getByText('Sponsors'));
+    expect(row).toContainElement(within(strip).getByRole('link', { name: 'Sponsor openMeet' }));
+    expect([...strip.children]).toEqual([screen.getByText(THANKS).closest('p'), row]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
 
-    render(<Landing />);
+  it('?sponsored=1 without sponsors: the line replaces the empty sentence', async () => {
+    const { container, strip } = await showStrip([], '?sponsored=1');
+    expect(within(strip).getAllByText(THANKS)).toHaveLength(1);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    const link = within(strip).getByRole('link', { name: 'Sponsor openMeet' });
+    expect(link).toHaveAttribute('href', CHECKOUT);
+    expect(link.parentElement).toHaveClass('hidden', 'sm:block');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 
-    expect(
-      await screen.findByText("Thank you! Your logo appears here once it's approved.")
-    ).toBeInTheDocument();
+  it('no sponsors yet: one sentence and the link, with no label and no list', async () => {
+    const { container, strip } = await showStrip([]);
+    expect(within(strip).getByText(EMPTY)).toBeInTheDocument();
+    expect(within(strip).getByRole('link', { name: 'Sponsor openMeet' })).toHaveAttribute('href', CHECKOUT);
+    expect(within(strip).queryByText('Sponsors')).toBeNull();
+    expect(within(strip).queryByRole('list')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('phones show the strip only for the thank-you line', async () => {
+    const plain = await showStrip(FIVE);
+    expect(plain.strip).toHaveClass('hidden', 'sm:block');
+    expect(await axe(plain.container)).toHaveNoViolations();
+    plain.unmount();
+
+    const thanked = await showStrip(FIVE, '?sponsored=1');
+    expect(thanked.strip).not.toHaveClass('hidden');
+    expect(await axe(thanked.container)).toHaveNoViolations();
+  });
+
+  it('a logo loads lazily with no referrer, and one that fails becomes the name', async () => {
+    const { container } = await showStrip([
+      { name: 'Acme', url: 'https://acme.com', logo: 'https://acme.com/bad.png', weight: 0.6 },
+    ]);
+    const img = screen.getByRole('img', { name: 'Acme' });
+    expect(img).toHaveAttribute('src', 'https://acme.com/bad.png');
+    expect(img).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(img).toHaveAttribute('loading', 'lazy');
+
+    fireEvent.error(img);
+    expect(screen.queryByRole('img', { name: 'Acme' })).toBeNull();
+    expect(screen.getByText('Acme')).toHaveAttribute('title', 'Acme');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('a tile links to the site of the sponsor, and is a plain box without one', async () => {
+    const { container, strip } = await showStrip([
+      { name: 'Acme', url: 'https://acme.com', logo: null, weight: 0.6 },
+      { name: 'Secret Sponsor', url: null, logo: null, weight: 0.2 },
+      { name: 'Quiet Logo', url: null, logo: 'https://quiet.example/logo.png', weight: 0.1 },
+    ]);
+    const link = within(strip).getByRole('link', { name: 'Sponsor: Acme' });
+    expect(link).toHaveAttribute('href', 'https://acme.com');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'sponsored noopener noreferrer');
+
+    const [, secret, quiet] = within(strip).getAllByRole('listitem');
+    for (const li of [secret!, quiet!]) {
+      expect(within(li).queryByRole('link')).toBeNull();
+      expect(li.querySelector('[aria-label]')).toBeNull();
+    }
+    expect(within(secret!).getByText('Secret Sponsor')).toBeInTheDocument();
+    expect(within(quiet!).getByRole('img', { name: 'Quiet Logo' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('a name of 60 characters is cut on the tile and whole in its title', async () => {
+    expect(LONG_NAME).toHaveLength(60);
+    const { container } = await showStrip(FIVE);
+    const name = screen.getByText(LONG_NAME);
+    expect(name).toHaveClass('truncate');
+    expect(name).toHaveAttribute('title', LONG_NAME);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -148,8 +226,8 @@ describe('Landing page without sponsors', () => {
         'Each person is recorded in their own browser at full quality and saved straight to your computer. Free, no account.'
       )
     ).toBeInTheDocument();
-    expect(screen.getByText('Up to 4 people recorded')).not.toHaveClass('hidden');
-    expect(screen.getByText('Video + studio audio for each person')).not.toHaveClass('hidden');
+    expect(screen.getByText('Up to 4 on camera, or 8 on microphone only')).not.toHaveClass('hidden');
+    expect(screen.getByText('Video, plus studio audio in Chrome, Edge or Arc')).not.toHaveClass('hidden');
     expect(screen.getByText('Host from Chrome, Edge or Arc on a computer')).toHaveClass('hidden', 'sm:inline-flex');
     expect(container).not.toHaveTextContent('Share the link');
     expect(await axe(container)).toHaveNoViolations();
@@ -207,10 +285,7 @@ describe('Landing page without sponsors', () => {
   });
 });
 
-describe.each([
-  ['plain layout', null],
-  ['sponsor layout', 'https://buy.polar.sh/openmeet'],
-])('Choose your own link, %s', (_layout, checkoutUrl) => {
+describe('Choose your own link', () => {
   const roomCalls = () =>
     (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms')) as [
       string,
@@ -220,17 +295,18 @@ describe.each([
   async function showPage(roomReply: () => Response | Promise<Response> = () => new Response('{}', { status: 500 })) {
     (fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
       String(url).includes('/api/sponsors')
-        ? new Response(JSON.stringify({ checkoutUrl, sponsors: [], available: 1 }), { status: 200 })
+        ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [], available: 1 }), { status: 200 })
         : roomReply()
     );
-    render(<Landing />);
-    if (checkoutUrl) await screen.findByLabelText('Sponsors');
-    else await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    const { container } = render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    return container;
   }
 
   async function openForm(roomReply?: () => Response | Promise<Response>) {
-    await showPage(roomReply);
+    const container = await showPage(roomReply);
     fireEvent.click(screen.getByText('Choose your own link'));
+    return container;
   }
 
   function submit(typed: string) {
@@ -239,7 +315,6 @@ describe.each([
   }
 
   beforeEach(() => {
-    globalThis.ResizeObserver = MockResizeObserver as any;
     vi.stubGlobal('fetch', vi.fn());
     delete (window as any).location;
     (window as any).location = { href: '/', search: '' };
@@ -251,7 +326,7 @@ describe.each([
   });
 
   it('describes the field and the terms of the link', async () => {
-    await openForm();
+    const container = await openForm();
     const input = screen.getByLabelText('Link name') as HTMLInputElement;
     expect(screen.getByText('Choose your own link').tagName).toBe('SUMMARY');
     expect(screen.getByText('Choose your own link').closest('details')).toContainElement(input);
@@ -265,6 +340,7 @@ describe.each([
       'Lowercase letters, digits and hyphens, 3 to 32. Guests wait until you let them in. ' +
         'The link stays yours while it is used at least once every 30 days; after that nobody can use the name again.'
     );
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('creates the room under the normalised name and goes to its lobby', async () => {
@@ -332,13 +408,9 @@ describe.each([
   });
 });
 
-describe.each([
-  ['plain layout', null],
-  ['sponsor layout', 'https://buy.polar.sh/openmeet'],
-])('Error-reporting notice in the footer, %s', (_layout, checkoutUrl) => {
+describe('Error-reporting notice in the footer', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = MockResizeObserver as any;
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ checkoutUrl, sponsors: [], available: 1 }), { status: 200 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [], available: 1 }), { status: 200 })));
   });
 
   afterEach(() => {
@@ -347,28 +419,30 @@ describe.each([
   });
 
   async function showPage() {
-    render(<Landing />);
-    if (checkoutUrl) await screen.findByLabelText('Sponsors');
-    else await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    const { container } = render(<Landing />);
+    await screen.findByRole('heading', { level: 1, name: HEADLINE });
+    return container;
   }
 
   it('says what is reported, with a link, when the build has a Sentry DSN', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    await showPage();
+    const container = await showPage();
     const footer = screen.getByRole('contentinfo');
     expect(footer).toHaveTextContent('Error reports and page-load timings go to Sentry. No room links or media are sent.');
     expect(within(footer).getByRole('link', { name: /^What is sent to Sentry/ })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows only a Privacy link on a build without telemetry keys', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    await showPage();
+    const container = await showPage();
     const footer = screen.getByRole('contentinfo');
     expect(footer).not.toHaveTextContent(/Sentry|PostHog/);
     const links = within(footer).getAllByRole('link', { name: /^Privacy/ });
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

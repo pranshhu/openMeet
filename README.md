@@ -46,7 +46,7 @@ demo may still run one, and names it has stored stay until they are deleted (see
 [data map](docs/privacy/data-map.md#kept-by-this-sites-server)).
 
 It's one shared public instance on Cloudflare's free-tier limits, so it can hit them.
-For real work, [run your own](#get-your-own-instance). The sponsor wall on its landing
+For real work, [run your own](#get-your-own-instance). The sponsor strip on its landing
 page funds the project.
 
 ---
@@ -201,8 +201,8 @@ metadata are kept, with no end date, and the
 - `chapters.txt` if anyone dropped markers
 
 **Optional**
-- A sponsor wall on the landing page, backed by your own Polar account. Off unless
-  you configure it — see [Sponsor wall](#sponsor-wall-optional)
+- A sponsor strip on the landing page, backed by your own Polar account. Off unless
+  you configure it — see [Sponsor strip](#sponsor-strip-optional)
 
 ---
 
@@ -388,17 +388,16 @@ pnpm --filter @openmeet/worker exec wrangler secret put TURN_API_TOKEN   # the T
 …or bring your own, which removes the last metered dependency — see
 [Self-hosted TURN](#self-hosted-turn) below.
 
-### Sponsor wall (optional)
+### Sponsor strip (optional)
 
 Off by default. Until it's configured, the landing page is the plain one: the
 headline, **New Room**, and a link to the source. Nothing is fetched from Polar.
 
-Turned on, the landing page gets a second column: a treemap of the sponsors you've
-approved, each tile's area proportional to what they've paid and showing their logo
-or name (linked to their site if they gave one), and the unclaimed area linking to
-your checkout. It runs on **your own** [Polar](https://polar.sh) account, so the money
-goes to you. To reword the wall's text, edit `apps/web/components/SponsorWall.tsx`
-and `apps/web/app/page.tsx`.
+Turned on, the landing page gets one quiet row under the page: the logo or name of
+every sponsor you've approved, all the same size, the highest total first, each linked
+to their site if they gave one, then a "Sponsor openMeet" link to your checkout. It
+runs on **your own** [Polar](https://polar.sh) account, so the money goes to you. To
+reword the strip's text, edit `apps/web/components/SponsorStrip.tsx`.
 
 To turn it on:
 
@@ -417,23 +416,23 @@ To turn it on:
    ```
 4. **Redeploy the Worker:** `pnpm --filter @openmeet/worker run deploy`.
 
-The wall stays off until all three values are set. After that:
+The strip stays off until all three values are set. After that:
 
 - **Nobody appears until you approve them.** In Polar, set `sponsor_approved` to
   `true` in the customer's metadata.
 - **A sponsor needs at least $25 in total**, across their paid orders for the
   product, net of refunds.
-- **Changes can take up to about 20 minutes to show** — the Worker caches the wall for
+- **Changes can take up to about 20 minutes to show** — the Worker caches the list for
   10 minutes, and a returning visitor's browser can keep its copy another 10.
 - **The Worker never passes on emails or amounts** — only each sponsor's name,
-  links and relative tile size.
-- **The wall and footer link read "Sponsor openMeet".** To collect under your own
-  name, change that text in `apps/web/app/page.tsx` and
-  `apps/web/components/SponsorWall.tsx`.
+  links and the order (highest total first; normalized `weight` and `available` stay in
+  the JSON until a separate server change removes them).
+- **The strip link reads "Sponsor openMeet".** To collect under your own name, change
+  that text in `apps/web/components/SponsorStrip.tsx`.
 - To test against Polar's sandbox, set `POLAR_API_BASE = "https://sandbox-api.polar.sh"`
   in `[vars]` and use a sandbox token.
 
-**Privacy:** with the wall on, every visitor's browser loads each sponsor's logo
+**Privacy:** with the strip on, every visitor's browser loads each sponsor's logo
 straight from the URL the sponsor gave (with no referrer), so that host sees the
 visitor's IP address. Look at a sponsor's logo URL before you approve them.
 
