@@ -790,7 +790,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   floating peer PiP on mobile; every presented screen is drawn in the spotlight, the first in
   `remoteScreen` and the rest in `otherScreens`, stacked below 768 px and side by side above; a
   desktop screen sharer sees a "You're presenting" placeholder with a
-  Stop presenting button, no self-mirror; whoever presents a rear camera or a photo/video gets that
+  Stop presenting button, no self-mirror (showing "Everyone in the call can see what you’re sharing."
+  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); whoever presents a rear camera or a photo/video gets that
   feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` (not a grid),
   keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (you)` / `peerName`
   (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
@@ -1280,15 +1281,19 @@ to 64). `admitPeer(peerId, admit)` only sends `admit`. `state.door` is `'waiting
 reasons and null for any other.
 On the removed side `phaseOnFatalClose` turns `4007` into the `removed` phase, or holds a take
 that is running, as it does for every terminal close, with a notice that names the host. A held
+`4007` also clears `remotePeers`, `remoteStream`, and `remoteScreens` via `withRemoteScreens`, because the
+guest is no longer in the call with them, and the handler closes this page's connections, so nobody
+goes on receiving its camera, microphone or screen. A held
 close also sets `peerRecording` to false: the host's `recording-stop` cannot reach a closed tab, so
 the "Recording" label follows this tab's own `phase` from there and a guest's saved take draws its
-backup links. A guest's capture that has started but not reached `recording` (its channel to the
+backup links. If saving fails after `4007`, `endTake` keeps `phase: 'done'` (so the error and backup
+links stay visible) while calling `release()` and clearing the presenting state. A guest's capture that has started but not reached `recording` (its channel to the
 host has not opened) cannot be held, having no call screen: on any terminal close it is ended
 first through `endRecording({ internal: true })`, its backup kept, and the terminal screen follows.
 On a removal (`4007`) the close handler also tells the take's camera, WAV and screen senders to
-`giveUp()`: every other page closes its side of the connection on `peer-left` and this tab has no
-socket to make a new one, so nothing queued can reach the host. **Stop and save** therefore waits
-for no drain, and the track readout shows those tracks as stopped. The handler also writes
+`giveUp()`: every other page closes its side of the connection on `peer-left`, this page closes its
+own, and it has no socket to make a new one, so nothing queued can reach the host. **Stop and save**
+therefore waits for no drain, and the track readout shows those tracks as stopped. The handler also writes
 `removedRef` itself, and the guest branch of `endRecording` reads it to end on `removed`
 instead of `done`: the removed screen shows with the backup links, and the effect that lets
 go on a terminal screen closes the connections and releases camera and microphone.
@@ -1370,9 +1375,13 @@ cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the 
 A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
 whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
 on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
-countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
-`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
-`recording-started` or `role-assigned` says anew what runs.
+countdown's end and "Recording started." While `capturing()` is true, `recording-countdown` still sets
+`countdownEndsAt` (keeping `peerRecording` true), `peer-left` with `recordingEnded` clears
+`countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
+bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
+closes its open dialog. A guest that is recording goes on and keeps the badge;
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`), the host sets
+it as not recorded (`peer-recorded`), or a `recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
@@ -1909,7 +1918,10 @@ minute (`readingMinutes`).
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
    `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
-   sending, so a shared screen that is slow to send keeps nothing recording.
+   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, its optional
+   `onCaptured` callback stops local camera, microphone, and screen tracks and sends presence once
+   every recorder flush finishes (that wait is capped at `RECORDER_STOP_TIMEOUT_MS`; the Backup's own
+   stop is not), while data channels stay open for draining.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
    up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for
@@ -1922,7 +1934,7 @@ minute (`readingMinutes`).
    take ended before the recorders had started, the camera and WAV channels it had asked for say
    `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
    closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
-   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   says no take runs or that this guest is not recorded, being set as not recorded, leaving or a terminal close empties. A take ends
    once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who

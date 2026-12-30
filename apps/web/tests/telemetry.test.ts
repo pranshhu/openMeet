@@ -141,8 +141,8 @@ describe('telemetry is opt-in per build', () => {
     );
   });
 
-  // The tab title names the room, and PostHog adds it to every page view.
-  it('drops the page title from a PostHog event and still scrubs the rest', async () => {
+  // PostHog adds the tab title, which names the room, and the search that led here to a page view.
+  it('drops the page title and the search from a PostHog event and still scrubs the rest', async () => {
     await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     const { before_send } = posthogInit.mock.calls[0]![1] as { before_send: (event: unknown) => unknown };
     const pageview = {
@@ -150,6 +150,8 @@ describe('telemetry is opt-in per build', () => {
       event: '$pageview',
       properties: {
         title: 'In my-show · openMeet',
+        $search_engine: 'google',
+        ph_keyword: 'dummy words',
         $current_url: 'https://openmeet.example/r/my-show/?view=guest&name=Asha',
         $pathname: '/r/my-show/',
       },
@@ -376,6 +378,13 @@ describe('scrub', () => {
     [`${origin}/api/health.abc-defg-hij`, `${origin}/[page]`],
     [`${origin}/api/rooms,,abc-defg-hij`, `${origin}/[page]`],
     [`${origin}/api/health).abc-defg-hij`, `${origin}/[page]`],
+    [
+      `Error at ${origin}/_next/static/chunks/a.js:1:2 while opening /r/abc-defg-hij`,
+      `Error at ${origin}/_next/static/chunks/a.js:1:2 while opening /r/[slug]`,
+    ],
+    ['/r/room.abc-defg-hij', '/r/[slug]'],
+    ['GET /r/abc-defg-hij, then /r/abc-defg-hij; failed', 'GET /r/[slug], then /r/[slug]; failed'],
+    ['/_next/static/a.js;/r/abc-defg-hij', '/_next/static/a.js;/r/[slug]'],
   ])('scrubs %s to %s and is idempotent', (input, expected) => {
     const once = scrub(input);
     expect(once).toBe(expected);

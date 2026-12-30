@@ -15,9 +15,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
-  downloaded only on a site that uses them. When either is on, the lobby and the home page
-  footer say so, with a link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. PostHog is not told
+  which page a visitor came from. Their code is downloaded only on a site that uses them. When
+  either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
@@ -365,7 +365,6 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   Record stays off for a second after a save, so a double press on End & save starts nothing.
 - **Pause** is gone: it ended and saved the take, as End & save does. For a break press
   **End & save**, then **Record another take**; the next part is a new take in the same folder.
-- PostHog is no longer told which page a visitor came from.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.
@@ -422,6 +421,18 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Pressing Leave while the page is still connecting no longer joins the call afterwards.
+- A guest the host removes during a take no longer reads that everyone in the call can see
+  their screen, and no longer counts the others. Nobody in the call goes on receiving their
+  camera, microphone or shared screen. If saving their recording then fails, all three are
+  turned off.
+- A guest who leaves during a take has their camera, microphone and shared screen turned off
+  as soon as the last piece is recorded, not only when everything has been sent.
+- A guest set as not recorded, after the host dropped out during a take, no longer keeps the
+  recording mark or starts the next take.
+- When the host comes back after a crash and starts a new take, a guest who was still
+  recording sees the countdown and "Recording started." again, and an open shortcuts list
+  closes.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.
