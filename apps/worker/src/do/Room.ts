@@ -117,9 +117,9 @@ const MAX_PRODUCERS = 2;
  * bytes at two bytes a character outside Latin-1. A recording id is a UUID
  * and a filename `host_<uuid>.mp4`, and a take is one row, so no honest
  * session comes near the other three. A room seats at most eight recorded
- * people, so sixteen guests a session can set as not recorded is generous: past
- * that, the oldest tab that has left is forgotten and arrives as recorded the
- * next time it connects.
+ * people, so sixteen guests set as not recorded is generous, although the list
+ * outlives a session whose take was not ended: past that, the oldest tab that
+ * has left is forgotten and arrives as recorded the next time it connects.
  */
 const MAX_DISPLAY_NAME_LENGTH = 64;
 const MAX_USER_AGENT_LENGTH = 512;
@@ -221,8 +221,9 @@ export class Room implements DurableObject {
   // Client ids of the guests the host set as not recorded. By client id, not
   // peerId: a peerId is minted per socket and does not survive a reconnect.
   private notRecorded: string[] = [];
-  // The last take the host announced. `recording` goes when the last host's socket
-  // closes, but the host's page can still be recording then: only its stop, or the room's expiry, ends a take.
+  // The last take the host announced. `recording` goes when the last host's socket closes,
+  // but the host's page can still be recording then: only its stop, or the room's expiry,
+  // ends a take.
   private take: { id: string; ended: boolean } | null = null;
   // Client ids of the tabs the host removed in this session. By client id for
   // the same reason: it is what a tab presents again on its next socket.
@@ -995,8 +996,8 @@ export class Room implements DurableObject {
         }
         break;
       case 'recording-stop':
-        // Relayed for everyone; only the host's stop ends the take. The host owns the disk, so it owns the stop; guests wind
-        // down and flush their tails over the DataChannel.
+        // Relayed for everyone; only the host's stop ends the take, because the host owns the
+        // disk. Guests wind down and flush their tails over the DataChannel.
         if (p.role === 'host') {
           this.recording = false;
           if (this.take) this.take.ended = true;
@@ -1136,9 +1137,9 @@ export class Room implements DurableObject {
         break;
       }
       case 'peer-recorded': {
-        // The host's choice for the takes that follow. Refused from anyone else,
-        // and while a take is running, so who is recorded never changes under a
-        // capture already in progress.
+        // The host's choice for the takes that follow. Refused from anyone else, and while
+        // `recording` is true. Once the last host's socket has closed it is false although the
+        // take is open, so a host who is back can change the choice before the take goes on.
         if (p.role !== 'host' || this.recording || typeof parsed.recorded !== 'boolean') break;
         const target = this.joinedPeers().find(({ p: pp }) => pp.peerId === parsed.peerId)?.p;
         // Only a guest whose tab sent a client id: that id is what the choice is
@@ -1266,9 +1267,9 @@ export class Room implements DurableObject {
       });
     }
     if (p.waiting) this.tellHosts();
-    // The host owns the recording, so its socket closing ends it. Otherwise a
-    // crashed host leaves the room advertising `recording: true`, and the next
-    // guest to join starts capturing into a host that is no longer there.
+    // The host's socket closing clears `recording`, not `take`: the host's page may still be
+    // recording. A crashed host would otherwise leave the room advertising `recording: true`,
+    // and the next guest to join would start capturing into a host that is no longer there.
     if (lastHostGone) {
       this.recording = false;
       await this.saveSession();

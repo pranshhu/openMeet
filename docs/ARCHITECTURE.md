@@ -263,9 +263,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   no socket), and belongs to the room, not the session, so it stays when everyone has left;
   `passFails` is `{count, since}`, the wrong passcodes counted in the window that began at
   `since`; `session` also holds `take` (`{id, ended}`: the last take the host announced, and whether
-  the host has ended it), the client ids of the guests the host set as not recorded, at most 16,
-  emptied together with `take` when the session ends with no take left open or when the room
-  expires, those of the tabs the host removed, kept until the session ends, whether the host locked
+  the host has ended it), the client ids of the guests the host set as not recorded, at most 16 (a
+  seventeenth pushes out the oldest tab that is not there), emptied together with `take` when the
+  session ends with no take left open or when the room expires, those of the tabs the host removed, kept until the session ends, whether the host locked
   the room, and the client ids of the tabs seated in this session that are not a host's, at most
   32, emptied with the rest) and reloaded in
   the constructor via
@@ -283,10 +283,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   re-reads the room row: if it still exists and `expires_at > Date.now()` (a later join extended
   it), it re-arms for that new `expires_at` and returns; otherwise it closes every socket from
   `allPeers()` with `WS_CLOSE_EXPIRED_SLUG`/`'expired_slug'` and, if a session is open, ends it
-  (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. It also
-  empties `notRecorded` and `take`, with or without an open session, and saves `session`. This is
+  (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
-  connect-time expiry alone only ever guards the *next* connection.
+  connect-time expiry alone only ever guards the *next* connection. With or without an open
+  session it also empties `notRecorded` and `take`, and saves `session`.
 - `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
   join lazily creates `sessionId`, with `insertSession`. Joins that meet in an empty room share one
   row: the first keeps its write in `sessionStart` (in memory only) and the others await that. Once it
@@ -357,8 +357,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`insertRecording`, capped at 256 rows per session).
   A take announced again under its own id — a host resuming after a reload — keeps the row it
   already has, file name and start time from the first announcement, and spends no second slot.
-  `recording-stop` is relayed for everyone (host → guests, "wind down now"), and the host's stop
-  also sets `recording` to false, marks `take` as ended, and saves `session`. `recording-completed`
+  `recording-stop` is relayed for everyone, and the others wind down when they hear it. Only the
+  host's stop also sets `recording` to false, marks `take` as ended, and saves `session`. `recording-completed`
   is **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
   When the last host's socket closes during a take `recording` goes but `take` stays open, and that
@@ -458,9 +458,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `endEmptySession`. A stranger who is refused, or who closes without a `join`, ends nothing.
   `endEmptySession` always clears `sessionId`, `recording`, `recordingCount`, `removed`, `locked`
   and `admitted`, and clears `notRecorded` and `take` only when no take is open
-  (`take?.ended !== false`), saving them first, so a person who joins meanwhile starts a session of
-  their own and is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
-  clearing without a `sessionId` too: a call has none when
+  (`take?.ended !== false`). It saves the `session` row before it awaits `endSession`
+  (`host-left`/`guest-left`), so a person who joins meanwhile starts a session of their own and is
+  remembered in it. It does the clearing without a `sessionId` too: a call has none when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not

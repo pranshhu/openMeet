@@ -3062,7 +3062,10 @@ describe('Room DO — only a joined socket is in the room', () => {
         const rec = crypto.randomUUID();
         const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
 
-        await closeAllAndWaitEnded(slug, leave === 'host' ? [h.ws, a.ws] : [a.ws, h.ws]);
+        const [first, second] = leave === 'host' ? [h, a] : [a, h];
+        first.ws.close();
+        await until(() => ofType(second.heard, 'peer-left').some((m) => m.peerId === first.me.peerId));
+        await closeAllAndWaitEnded(slug, [second.ws]);
 
         expect(await storedSession(slug)).toMatchObject({
           notRecorded: ['c-a'],
@@ -3124,6 +3127,81 @@ describe('Room DO — only a joined socket is in the room', () => {
       },
       15_000
     );
+
+    it('forgets the setting after the host ends the take even if a guest announces recording-started', async () => {
+      const slug = 'pnr-gsta-rta';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+      h.ws.send(JSON.stringify({ type: 'recording-stop', recordingId: rec }));
+      await until(() => ofType(a.heard, 'recording-stop').length > 0);
+      a.ws.send(started(rec));
+      await until(() => ofType(h.heard, 'recording-started').some((m) => m.from === 'guest'));
+
+      await closeAllAndWaitEnded(slug, [h.ws, a.ws]);
+
+      const stored = await storedSession(slug);
+      expect(stored).toMatchObject({ notRecorded: [] });
+      expect(stored?.take).toBeUndefined();
+    }, 15_000);
+
+    it('keeps the take open when a socket that replaced the host joins as a producer', async () => {
+      const slug = 'pnr-hpro-dpa';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+
+      const next = await openWs(slug, `host_token__${slug}=${hostToken}`);
+      await until(() => ofType(a.heard, 'peer-left').some((m) => m.peerId === h.me.peerId));
+      const assigned = waitForRoleAssigned(next);
+      next.send(JSON.stringify({ type: 'join', displayName: 'H', userAgent: 'ua', producer: true }));
+      expect(await assigned).toMatchObject({ role: 'producer', recording: false });
+      await until(() => ofType(a.heard, 'peer-left').some((m) => m.recordingEnded));
+
+      expect(await storedSession(slug)).toMatchObject({
+        recording: false,
+        notRecorded: ['c-a'],
+        take: { id: rec, ended: false },
+      });
+
+      await closeAllAndWaitEnded(slug, [next, a.ws]);
+      expect(await storedSession(slug)).toMatchObject({
+        notRecorded: ['c-a'],
+        take: { id: rec, ended: false },
+      });
+    }, 15_000);
+
+    it('still clears the lock and removed list when everyone drops during a take', async () => {
+      const slug = 'pnr-lrmv-tka';
+      const hostToken = `tok-${slug}`;
+      const rec = crypto.randomUUID();
+      const { h, a } = await openWithNotRecordedTake(slug, hostToken, rec);
+      const b = await enter(slug, 'B', { clientId: 'c-b' });
+
+      h.ws.send(JSON.stringify({ type: 'room-access', locked: true }));
+      await until(() => ofType(h.heard, 'room-access').some((m) => m.locked));
+      h.ws.send(JSON.stringify({ type: 'peer-remove', peerId: b.me.peerId }));
+      await until(() =>
+        ofType(h.heard, 'peer-left').some((m) => m.peerId === b.me.peerId && m.reason === 'removed')
+      );
+
+      expect(await storedSession(slug)).toMatchObject({
+        locked: true,
+        removed: ['c-b'],
+        notRecorded: ['c-a'],
+        take: { id: rec, ended: false },
+      });
+
+      await closeAllAndWaitEnded(slug, [h.ws, a.ws]);
+
+      expect(await storedSession(slug)).toMatchObject({
+        locked: false,
+        removed: [],
+        notRecorded: ['c-a'],
+        take: { id: rec, ended: false },
+      });
+    }, 15_000);
 
     it('keeps the setting when a guest sends recording-stop with the real take id', async () => {
       const slug = 'pnr-gsto-paa';
