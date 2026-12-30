@@ -437,6 +437,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that
   shell on Pages).
 - Unknown paths → `app/not-found.tsx` (exported as `out/404.html`).
+- Uncaught render errors → `app/r/[slug]/error.tsx` (the shared `CrashScreen` on `StatusScreen`,
+  `role="alert"` on the two paragraphs only so focusing `<h1>` does not read it twice, a closed
+  native `<details>` **Details** holding the error message and optional `digest` in monospace,
+  `window.location.reload()` instead of Next's `retry` because the old Room is still closing its
+  files, and guarded `Sentry.captureException`) and `app/global-error.tsx` (renders its own
+  `<html lang="en">` with Geist font variables, `globals.css`, and
+  `<title>Something went wrong · openMeet</title>`, mounts no `<Announcer />`, and catches errors
+  in `app/page.tsx`, `app/not-found.tsx`, `app/layout.tsx`, and `app/r/[slug]/layout.tsx`).
 - **The announcer** (`lib/announce.ts`, `components/Announcer.tsx`): `app/layout.tsx`, which stays a
   server component, renders `<Announcer />` inside `<body>` after `{children}`: two empty live
   regions that are always mounted, `#om-announce-polite` (`role="status"`) and
