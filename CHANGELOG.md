@@ -708,6 +708,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Security
 
+- The room now limits how much one person can send, which slows a flood of messages down but
+  does not end it: a person who joins again starts from zero. Each person can send at most 20
+  chat messages in ten seconds to each person in the call, and your page tells you which ones
+  did not arrive. The server also limits how many other messages, and how much text, it passes
+  on from one person. Chat, markers, the logo and the script cannot use up what two people need
+  to connect, and the people who join cannot use up the host's room controls. The host's start
+  and stop are not limited.
 - The server no longer stores people's display names, and its database no longer stores
   browser descriptions (the user agent text). Both pass through it during a call; its own logs
   can hold a browser description for up to 7 days. Rows written by an older version keep
