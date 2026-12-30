@@ -2160,6 +2160,134 @@ describe('take journal — small closed parts in browser storage', () => {
     expect(await second.file('guest_r.mp4').position()).toEqual({ nextIdx: 1, end: 4 });
   });
 
+  it('markEnded flushes a dirty short note, writes ended, and survives reopening', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const first = (await open(root))!;
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0 }));
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    first.note((n) => {
+      n.files[0]!.short = true;
+    });
+    await (first as unknown as { markEnded(): Promise<void> }).markEnded();
+
+    expect((first as unknown as { ended: boolean }).ended).toBe(true);
+    expect(takeDirOf(root).entries.has('ended')).toBe(true);
+
+    const second = (await open(root))!;
+    expect((second as unknown as { ended: boolean }).ended).toBe(true);
+    expect(second.notes.files[0]?.short).toBe(true);
+  });
+
+  it('markEnded waits for an in-flight take.json write and skips ended when it fails', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const first = (await open(root))!;
+    const dir = takeDirOf(root);
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0 }));
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    const realGetFile = dir.getFileHandle.bind(dir);
+    let writeStarted!: () => void;
+    const writeStartedP = new Promise<void>((r) => {
+      writeStarted = r;
+    });
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>((r) => {
+      releaseWrite = r;
+    });
+    dir.getFileHandle = async (name, opts) => {
+      const handle = await realGetFile(name, opts);
+      if (name === 'take.json') {
+        const realCreate = handle.createWritable.bind(handle);
+        handle.createWritable = async () => {
+          const w = await realCreate();
+          return {
+            write: w.write,
+            close: async () => {
+              writeStarted();
+              await writeGate;
+              await w.close();
+            },
+          };
+        };
+      }
+      return handle;
+    };
+
+    first.note((n) => {
+      n.files[0]!.short = true;
+    });
+    first.file('guest_r.mp4').append(4, ab(4));
+    const committing = first.file('guest_r.mp4').commit(2);
+    await writeStartedP;
+
+    let endedSettled = false;
+    const marking = (first as unknown as { markEnded(): Promise<void> }).markEnded().then(() => {
+      endedSettled = true;
+    });
+    await Promise.resolve();
+    expect(endedSettled).toBe(false);
+    expect(dir.entries.has('ended')).toBe(false);
+
+    releaseWrite();
+    await committing;
+    await marking;
+    expect(dir.entries.has('ended')).toBe(true);
+    const reopened = (await open(root))!;
+    expect(reopened.notes.files[0]?.short).toBe(true);
+
+    // Second case: take.json write fails, so ended must NOT be written.
+    const root2 = new FakeDirectoryHandle('root');
+    const second = (await open(root2))!;
+    const dir2 = takeDirOf(root2);
+    const realGet2 = dir2.getFileHandle.bind(dir2);
+    dir2.getFileHandle = async (name, opts) => {
+      const handle = await realGet2(name, opts);
+      if (name === 'take.json') {
+        handle.createWritable = async () => ({
+          write: async () => {},
+          close: async () => {
+            throw new Error('disk full');
+          },
+        });
+      }
+      return handle;
+    };
+    second.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', short: true }));
+    await (second as unknown as { markEnded(): Promise<void> }).markEnded();
+    expect(dir2.entries.has('ended')).toBe(false);
+  });
+
+  it('fileNoteFrom keeps short: true and drops non-true values', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const dir = await root.getDirectoryHandle(TAKE_DIR, { create: true });
+    await putPart(
+      dir,
+      'take.json',
+      new TextEncoder().encode(
+        JSON.stringify({
+          room: INIT.room,
+          recordingId: 'r1',
+          take: 1,
+          hostStartMs: INIT.hostStartMs,
+          files: [
+            { file: 'a.mp4', kind: 'camera', short: true },
+            { file: 'b.mp4', kind: 'camera', short: false },
+            { file: 'c.mp4', kind: 'camera', short: 'yes' },
+          ],
+          backups: [],
+          markers: [],
+        })
+      )
+    );
+    const reopened = (await open(root))!;
+    expect(reopened.notes.files[0]?.short).toBe(true);
+    expect('short' in reopened.notes.files[1]!).toBe(false);
+    expect('short' in reopened.notes.files[2]!).toBe(false);
+  });
+
   it('drops a sha256State that does not describe a running hash, keeping the note', async () => {
     const words = [1, 2, 3, 4, 5, 6, 7, 8];
     const good = { nextIdx: 1, words, remainder: [9, 10, 11], length: 3 };

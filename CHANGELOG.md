@@ -450,6 +450,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Finished crash copies are retried for up to 20 s after End & save when the browser still holds
+  the folder open, and any finished copy the browser refuses to delete stays listed in that room's
+  lobby with **Delete** only. Deleting a copy now keeps the row and shows an alert when deletion
+  fails.
+- When a resumed take finishes with part of a guest's recording missing in the folder, the crash
+  copy is kept (marked `ended`, skipped by Resume) so **Save to folder** in that room's lobby can
+  fill the gap without overwriting a longer file or the saved sync and chapters files.
 - A guest no longer reads "Sent to the host." while the host has not confirmed a shared screen
   or the backup of an earlier take of the visit. For the camera and the microphone the line
   still means that everything left this device, not that the host wrote it. A device that

@@ -597,8 +597,11 @@ alone, gets the notice and the REC pill as they join and no countdown, and is re
 from that moment.
 Files (including in-call chat) land only on the
 host's disk, plus a backup in each participant's own browser storage and a crash copy of
-each take's guest recordings in the host's browser storage, a copy which openMeet can remove
-after the host has ended the take (see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
+each take's guest recordings in the host's browser storage, which openMeet removes
+after the host has ended the take (retrying for up to 20 s; any copy the browser still
+refuses to delete stays listed in the room's lobby with **Delete**, and a copy kept because
+part of a guest's recording was missing after a resume stays listed there with **Save to
+folder** and **Delete**; see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
 uploaded. During a take the host also records each recorded guest's live call audio
 into the host's folder, a copy that starts only after that guest's browser has begun
 its own recording. **The host is responsible for getting consent where the law requires
@@ -745,9 +748,11 @@ runs, the guests' bytes are also kept in this browser every few seconds, so the 
 few seconds behind, usually three to four and up to about eight at the very start of a
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the
 take ends and records as usual. A take whose copy stopped part-way is not offered in the call after
-a reload; the lobby still lists what the copy holds. openMeet can remove the
-copy after the host has ended the take, sometimes only when a lobby is next opened in that
-browser.
+a reload; the lobby still lists what the copy holds. openMeet retries removing the
+copy for up to 20 s after the host ends the take, sometimes only when a lobby is next opened
+in that browser. A finished copy the browser still refuses to delete stays listed in the
+room's lobby with **Delete** only; a copy kept because part of a guest's recording was
+missing after a resume stays listed there with **Save to folder** and **Delete**.
 
 An unsaved recording holds the guests' camera, microphone and screen recordings, their
 names and the chapter markers, in this browser on the host's computer. It is not on

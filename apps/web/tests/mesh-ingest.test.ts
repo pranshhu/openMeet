@@ -1801,6 +1801,16 @@ describe('a take resumed from its journal', () => {
     expect(channel.sent.map((m) => JSON.parse(m as string))).toEqual([
       { type: 'resume_offset', recordingId: 'rec', lastByte: 100, lastIdx: 1 },
     ]);
+    expect(j.journal.notes.files[0]?.short).toBe(true);
+
+    // A second resume whose replay completes whole clears short on the note.
+    await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: j.journal,
+      dir: fakeDir([], []),
+      channels: [],
+    });
+    expect('short' in j.journal.notes.files[0]!).toBe(false);
   });
 
   it('keeps the other guests when one channel refuses the resume announcement', async () => {

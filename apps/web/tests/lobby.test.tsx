@@ -504,9 +504,10 @@ describe('Lobby', () => {
     dirName: string,
     notes: { room: string; hostStartMs: number; take?: number; recordingId?: string },
     bytes: number,
-    notesOk = true
+    notesOk = true,
+    ended = false
   ): TakeJournal {
-    return { dirName, notes: { take: 1, recordingId: 'rec-1', ...notes }, notesOk, bytes } as unknown as TakeJournal;
+    return { dirName, notes: { take: 1, recordingId: 'rec-1', ...notes }, notesOk, bytes, ended } as unknown as TakeJournal;
   }
 
   const UNSAVED = 'Your last recording wasn’t saved';
@@ -1223,6 +1224,38 @@ describe('Lobby', () => {
     } finally {
       findJournalsSpy.mockRestore();
       findFinishedSpy.mockRestore();
+    }
+  });
+
+  it('lists an ended short take in its own missing-part callout and announces its title once', async () => {
+    const hostStartMs = 1759824000000;
+    const when = new Date(hostStartMs).toLocaleString();
+    const shortTitle = "This take was saved, but part of a guest's recording is missing in your folder.";
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([
+      fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs }, 2_500_000_000, true, true),
+    ]);
+    const deleteSpy = vi
+      .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+      .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
+    try {
+      render(<Announcer />);
+      const said = spoken();
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      expect(await screen.findByText(shortTitle)).toBeInTheDocument();
+      expect(screen.getByText('This browser may still have it.')).toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
+      const row = screen.getByText(unsavedRow(when));
+      const buttons = within(row.closest('li')!).getAllByRole('button');
+      expect(buttons.map((b) => b.textContent)).toEqual(['Save to folder', 'Delete']);
+      await waitFor(() => expect(said()).toEqual([shortTitle]));
+      fireEvent.click(buttons[1]!);
+      answer(await asked(DELETE_UNSAVED), 'Delete');
+      await screen.findByRole('alert');
+      expect(said()).toEqual([shortTitle]);
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      findJournalsSpy.mockRestore();
+      deleteSpy.mockRestore();
     }
   });
 

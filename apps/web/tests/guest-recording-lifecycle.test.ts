@@ -1282,7 +1282,7 @@ describe('host backup after a take in useRoom', () => {
           };
         })
     );
-    const { result } = await hostTake(undefined, { journal: { finish } });
+    const { result } = await hostTake(undefined, { journal: { finish, notes: { files: [] } } });
     expect(finish).toHaveBeenCalledTimes(1);
     expect(settled).toBe(false);
     expect(result.current.state.phase).toBe('done');
@@ -1305,7 +1305,7 @@ describe('host backup after a take in useRoom', () => {
         throw new Error('report blew up');
       },
     };
-    const { result } = await hostTake(undefined, { journal: { finish }, receiver });
+    const { result } = await hostTake(undefined, { journal: { finish, notes: { files: [] } }, receiver });
     expect(finish).toHaveBeenCalledTimes(1);
     expect(result.current.state.phase).toBe('done');
     expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish \(report blew up\)/);
@@ -1316,7 +1316,7 @@ describe('host backup after a take in useRoom', () => {
   it('keeps the crash journal when a file could not be closed', async () => {
     vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
     const finish = vi.fn().mockResolvedValue(undefined);
-    const { result } = await hostTake(undefined, { journal: { finish } });
+    const { result } = await hostTake(undefined, { journal: { finish, notes: { files: [] } } });
     expect(finish).not.toHaveBeenCalled();
     expect(result.current.state.phase).toBe('done');
     expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish \(disk full\)/);
@@ -1338,6 +1338,77 @@ describe('host backup after a take in useRoom', () => {
     const { unmount } = await startHostTake({ journal: { finish } });
     unmount();
     expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('keeps the crash journal and warns when a resumed guest file stayed short', async () => {
+    const DECISION_11 =
+      "Part of a guest's recording is missing in your folder. This browser still has a copy. In this room's lobby, press Save to folder and choose the same folder.";
+    for (const extra of [
+      { shortFiles: new Set(['guest_rec.mp4']) },
+      { resumedScreens: [{ file: 'guest_screen_rec.mp4', bytes: 100, short: true }] },
+      { journal: undefined },
+    ]) {
+      const finish = vi.fn().mockResolvedValue(undefined);
+      const markEnded = vi.fn().mockResolvedValue(undefined);
+      const written = new Map<string, string>();
+      const dir = {
+        getFileHandle: async (name: string) => ({
+          name,
+          createWritable: async () => {
+            let text = '';
+            return {
+              write: async (d: { data: string | Blob | ArrayBuffer | ArrayBufferView }) => {
+                text = typeof d.data === 'string' ? d.data : text;
+              },
+              close: async () => {
+                written.set(name, text);
+              },
+            };
+          },
+        }),
+      };
+      const hasJournal = !('journal' in extra);
+      const { result } = await hostTake(undefined, {
+        dir,
+        ...(hasJournal ? { journal: { finish, markEnded, notes: { files: [] } } } : { journal: undefined, shortFiles: new Set(['guest_rec.mp4']) }),
+        ...(hasJournal ? extra : {}),
+      });
+      if (hasJournal) {
+        expect(finish).not.toHaveBeenCalled();
+        expect(markEnded).toHaveBeenCalledTimes(1);
+        expect(result.current.state.summary?.warnings).toContain(DECISION_11);
+        const syncJson = [...written.entries()].find(([n]) => n.startsWith('sync_'))?.[1] ?? '';
+        expect(syncJson).not.toContain(DECISION_11);
+      } else {
+        expect(result.current.state.summary?.warnings).not.toContain(DECISION_11);
+      }
+    }
+  });
+
+  it('keeps the crash journal on a second crash when only the file note holds short: true', async () => {
+    const finish = vi.fn().mockResolvedValue(undefined);
+    const markEnded = vi.fn().mockResolvedValue(undefined);
+    await hostTake(undefined, {
+      journal: {
+        finish,
+        markEnded,
+        notes: { files: [{ file: 'guest_rec.mp4', kind: 'camera', short: true }] },
+      },
+    });
+    expect(finish).not.toHaveBeenCalled();
+    expect(markEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes the crash journal and does not markEnded on a clean take', async () => {
+    const finish = vi.fn().mockResolvedValue(undefined);
+    const markEnded = vi.fn().mockResolvedValue(undefined);
+    await hostTake(undefined, {
+      shortFiles: new Set(),
+      resumedScreens: [],
+      journal: { finish, markEnded, notes: { files: [] } },
+    });
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(markEnded).not.toHaveBeenCalled();
   });
 
   it('marks the host’s camera, WAV, and screen backups when its take finalized normally', async () => {
@@ -4027,6 +4098,7 @@ describe('resuming a crashed take from inside the call', () => {
     over: {
       notesOk?: boolean;
       dead?: boolean;
+      ended?: boolean;
       room?: string;
       take?: number;
       recordingId?: string;
@@ -4046,6 +4118,9 @@ describe('resuming a crashed take from inside the call', () => {
       },
       notesOk: over.notesOk ?? true,
       dead: over.dead ?? false,
+      ended: over.ended ?? false,
+      markEnded: vi.fn().mockResolvedValue(undefined),
+      finish: vi.fn().mockResolvedValue(undefined),
       bytes: 0,
     } as unknown as TakeJournal;
   }
@@ -4138,15 +4213,20 @@ describe('resuming a crashed take from inside the call', () => {
     });
   });
 
-  it('is not offered to a guest, nor for another room, an unreadable or a dead journal', async () => {
+  it('is not offered to a guest, nor for another room, an unreadable, a dead or an ended journal', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([
       takeJournal({ room: 'other-room' }),
       takeJournal({ notesOk: false }),
       takeJournal({ dead: true }),
+      takeJournal({ ended: true }),
     ]);
 
     await assignHost();
+    guestChannel('recording#R1');
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(result.current.state.resumeOffer).toBeNull();
 
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);

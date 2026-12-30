@@ -1146,7 +1146,16 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     const short = position !== null && replayed < position.end;
     if (short) {
       (h.shortFiles ??= new Set()).add(note.file);
+      args.journal.note((n) => {
+        const f = n.files.find((x) => x.file === note.file);
+        if (f) f.short = true;
+      });
       args.onError?.(new Error('A guest file could not be fully rebuilt from the crash copy.'));
+    } else if (note.short) {
+      args.journal.note((n) => {
+        const f = n.files.find((x) => x.file === note.file);
+        if (f) delete f.short;
+      });
     }
     const from = position && (short ? { nextIdx: position.nextIdx, end: replayed } : position);
     // The stored state is the digest of every byte up to the journal's

@@ -31,6 +31,8 @@ export interface JournalFileNote {
   startedAtMs?: number | null;
   /** The hash state of everything committed so far, and the wire index it was committed at. */
   sha256State?: { nextIdx: number; words: number[]; remainder: number[]; length: number };
+  /** Set when a resume left this file shorter than the crash copy, so Save to folder replays over a longer folder file. */
+  short?: true;
 }
 
 /** What a take cannot read back from its parts: which take it is, and what each file is. */
@@ -79,6 +81,8 @@ export interface TakeJournal {
   readonly bytes: number;
   /** A commit failed twice: no file of this journal takes another byte. The failure may have happened in this session or in the one that wrote the journal. */
   readonly dead: boolean;
+  /** The take ended with a short guest file; kept only for Save to folder, never offered for Resume. */
+  readonly ended: boolean;
   /** Change the notes; the next commit of any file writes them to take.json. */
   note(change: (n: TakeNotes) => void): void;
   /** The journal file for a folder file name. A name that is not a plain file name gets a dead no-op: `dead` true, `position()` null, `parts()` empty, `commit()` resolves without writing. */
@@ -87,6 +91,8 @@ export interface TakeJournal {
   fileNames(): Promise<string[]>;
   /** Write every committed part of `name`, in order, at its own offset. Resolves with the file's end offset; a part it cannot read ends the walk. Never rejects. */
   replay(name: string, into: { write(position: number, data: Blob): Promise<void> }): Promise<number>;
+  /** Flush notes and mark the take ended without deleting the copy. Never rejects. */
+  markEnded(): Promise<void>;
   /** Mark finished and remove the journal. Never rejects. */
   finish(): Promise<void>;
 }
@@ -96,6 +102,9 @@ const NOTES_FILE = 'take.json';
 const ROOM_RE = new RegExp(`^${ROOM_SLUG_PATTERN}$`);
 const PART_RE = /^(\d{6})-(\d+)-(\d+)\.part$/;
 const FINISHED_MARK = 'finished';
+// Left when a resumed take saved with a short guest file, so the lobby keeps
+// the copy for Save to folder while Resume ignores it.
+const ENDED_MARK = 'ended';
 // Left when a part failed twice, so the next session knows the take went on
 // without its crash copy.
 const DEAD_MARK = 'dead';
@@ -141,6 +150,7 @@ interface PartRef {
 /** Shared by every file of one journal, so one double failure stops them all. */
 interface JournalState {
   dead: boolean;
+  ended: boolean;
   /** The take ended cleanly and the directory is gone: no more parts go in, and a write that fails is not storage refusing a live take. */
   finished: boolean;
   bytes: number;
@@ -377,6 +387,8 @@ class TakeJournalImpl implements TakeJournal {
   private readonly files = new Map<string, JournalFileImpl>();
   /** A note change that is not on disk yet; the next commit writes it. */
   private notesDirty = false;
+  /** Serializes take.json writes so markEnded waits for any running flush and sees failures. */
+  private notesFlush: Promise<void> = Promise.resolve();
 
   constructor(
     readonly dirName: string,
@@ -398,6 +410,10 @@ class TakeJournalImpl implements TakeJournal {
     return this.state.dead;
   }
 
+  get ended(): boolean {
+    return this.state.ended;
+  }
+
   note(change: (n: TakeNotes) => void): void {
     change(this.notes);
     this.notesDirty = true;
@@ -409,17 +425,21 @@ class TakeJournalImpl implements TakeJournal {
    * only its label, so a bad label must not kill the journal. Never called
    * outside a commit, so notes alone never drive disk writes.
    */
-  async flushNotes(): Promise<void> {
-    if (!this.notesDirty) return;
-    this.notesDirty = false;
-    try {
-      const handle = await this.dir.getFileHandle(NOTES_FILE, { create: true });
-      const writable = await handle.createWritable();
-      await writable.write(new Blob([JSON.stringify(this.notes)]));
-      await writable.close();
-    } catch {
-      this.notesDirty = true;
-    }
+  flushNotes(): Promise<void> {
+    const run = this.notesFlush.then(async () => {
+      if (this.state.finished || !this.notesDirty) return;
+      this.notesDirty = false;
+      try {
+        const handle = await this.dir.getFileHandle(NOTES_FILE, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(new Blob([JSON.stringify(this.notes)]));
+        await writable.close();
+      } catch {
+        this.notesDirty = true;
+      }
+    });
+    this.notesFlush = run;
+    return run;
   }
 
   file(name: string): JournalFile {
@@ -455,6 +475,18 @@ class TakeJournalImpl implements TakeJournal {
   async replay(name: string, into: { write(position: number, data: Blob): Promise<void> }): Promise<number> {
     const file = this.file(name);
     return file instanceof JournalFileImpl ? file.replayInto(into) : 0;
+  }
+
+  async markEnded(): Promise<void> {
+    this.state.ended = true;
+    await this.flushNotes();
+    // Ended without the note of the short file would let the lobby take the file for whole and delete this copy.
+    if (this.notesDirty) return;
+    try {
+      await this.dir.getFileHandle(ENDED_MARK, { create: true });
+    } catch {
+      // Without the mark the next session reads this journal as resumable.
+    }
   }
 
   async finish(): Promise<void> {
@@ -516,6 +548,7 @@ function fileNoteFrom(value: unknown): JournalFileNote | null {
   if (typeof value.startedAtMs === 'number' && Number.isFinite(value.startedAtMs)) note.startedAtMs = value.startedAtMs;
   const sha256State = sha256StateFrom(value.sha256State);
   if (sha256State) note.sha256State = sha256State;
+  if (value.short === true) note.short = true;
   return note;
 }
 
@@ -638,7 +671,8 @@ export async function openTakeJournal(
     // A continued journal starts where the last session stopped: its bytes and
     // the next seq of every file directory are read back once, here.
     const dead = await dir.getFileHandle(DEAD_MARK).then(() => true, () => false);
-    const state: JournalState = { dead, finished: false, bytes: 0 };
+    const ended = await dir.getFileHandle(ENDED_MARK).then(() => true, () => false);
+    const state: JournalState = { dead, ended, finished: false, bytes: 0 };
     const seqByName = new Map<string, number>();
     try {
       for (const entry of await getDirEntries(dir)) {

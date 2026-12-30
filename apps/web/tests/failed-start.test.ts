@@ -1500,7 +1500,7 @@ describe('undoHostStart', () => {
         journal: {
           notes: { recordingId: 'rec-1', files: [] },
           finish: () => new Promise<void>(() => {}),
-        } as unknown as RecordingHandles['journal'],
+        } as unknown as NonNullable<RecordingHandles['journal']>,
       };
       let done = false;
       const undoing = undoHostStart(h).then(() => {
