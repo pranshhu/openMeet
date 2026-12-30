@@ -1470,7 +1470,10 @@ minute (`readingMinutes`).
   window holds at most 8 separate runs of bytes, so a sender that scatters its offsets further is
   acknowledged from the folder write for the runs the journal did not take; a journal that fails,
   or a commit that does not answer within 15 s, falls back to the folder-write ack for that file
-  with one warning, and the take goes on); `answerResume` replies
+  with one warning, and the take goes on); once the folder refused a piece of a live file, acks stay
+  one piece behind, so the guest goes on emptying its buffer and never sees its last piece
+  confirmed, until the host's page is reloaded: the resumed take does not know about the refused
+  piece; `answerResume` replies
   `resume_offset{lastByte,lastIdx}` and runs on every channel bind, so an attached guest learns
   where the file ends without having to ask.
 - `fs-writer.ts` `FileWriter`: `openIn(dir, name)` inside the one folder from
@@ -1832,7 +1835,8 @@ minute (`readingMinutes`).
    FileWriter at offset; acks every 5 fragments/10s (with a journal attached, after each journal
    commit instead); backpressure via watermarks.
    Stop: host sends `recording-stop` FIRST, then `endHostRecording` waits (≤45s without progress per
-   file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`) for each guest's
+   file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`, both in running
+   time, `afterRunningTime`, so a page that "Leave site?" holds does not use them up) for each guest's
    `recording-finalized` before closing writers — closing early truncates the guest's tail, and a
    guest that keeps sending cannot hold the save open. A guest screen segment whose channel is
    still open is waited for the same way; one whose channel has closed is not, and its writer was
@@ -2021,6 +2025,8 @@ minute (`readingMinutes`).
   cancel only when every gap is counted. A surplus is remembered for up to one second
   (`MAX_SURPLUS_FRAMES`). Silence added where nothing was missing is therefore bounded by the
   largest lateness the timestamps reach, so the WAV does not outgrow the take on a page that stalls.
+  Once `stopAndFlush` was called nothing is padded: a frame that comes after a gap is dropped, and
+  after the final header every frame is.
 - **Stable stream for mid-take device switching (`lib/switchable-media.ts`)**:
   Removing or adding a track on a `MediaStream` that a running `MediaRecorder` is recording throws
   `InvalidModificationError` and kills the take. Furthermore, Chrome's AAC MP4 muxer and our `PcmRecorder`

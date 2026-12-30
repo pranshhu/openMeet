@@ -70,6 +70,7 @@ export class PcmRecorder {
   private reader: ReadableStreamDefaultReader<PcmFrame> | null = null;
   private done: Promise<void> = Promise.resolve();
   private stopped = false;
+  private flushed = false;
   private _droppedMs = 0;
 
   constructor(opts: PcmRecorderOpts) {
@@ -119,6 +120,7 @@ export class PcmRecorder {
   }
 
   private consume(frame: PcmFrame): void {
+    if (this.flushed) return;
     // Format is whatever the mic actually delivers — read it, never assume it.
     // Requesting 48kHz in constraints is a hint, not a guarantee.
     if (!this.fmt) {
@@ -142,6 +144,8 @@ export class PcmRecorder {
       this.lagUs = Math.max(-MAX_SURPLUS_FRAMES * durationUs, Math.min(durationUs, this.lagUs)) + gapUs;
       const missing = Math.round(Math.min(gapUs, this.lagUs) / durationUs);
       if (missing >= 1) {
+        // shortcut: a gap after the stop is taken for a page that stood still, so a frame after a real loss there is dropped too; upgrade when the two can be told apart.
+        if (this.stopped) return;
         this.lagUs -= missing * durationUs;
         this._droppedMs += (missing * durationUs) / 1000;
         const bytesPerSample = WAV_BIT_DEPTH / 8;
@@ -213,7 +217,10 @@ export class PcmRecorder {
     // Let the pump exit on its own: it consumes the frame it is currently
     // awaiting, then sees `stopped`. Cancelling first would discard whatever the
     // stream still had queued, which is real audio loss at the tail of every
-    // recording. The race is a backstop only — a track that has stopped
+    // recording. Until the flush a late frame is still kept, unless it comes
+    // after a gap (see consume). After it every late frame is dropped: the
+    // final header no longer counts it.
+    // The race is a backstop only — a track that has stopped
     // producing frames entirely would otherwise hang finalize, and a hung
     // finalize means the file never gets closed.
     await Promise.race([
@@ -221,6 +228,7 @@ export class PcmRecorder {
       new Promise<void>((r) => afterRunningTime(PCM_DRAIN_TIMEOUT_MS, r)),
     ]);
     await this.reader?.cancel().catch(() => {});
+    this.flushed = true;
     this.flushPending();
     if (this.fmt) {
       this.emit(0, wavHeader(this.fmt, this._offset - WAV_HEADER_BYTES));
