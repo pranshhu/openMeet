@@ -71,8 +71,8 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
 ```
 
 - Worker = stateless REST. `Room` DO = per-slug WS hub; **dumb relay** (never inspects SDP/ICE;
-  relays each msg to every other peer — SDP/ICE carrying `to`, and every `private-message`, go to
-  that one peer only — stamped with `from: Role`, `fromPeerId`, and `fromName` on
+  relays each msg to every other peer, up to an allowance for each person — SDP/ICE carrying `to`,
+  and every `private-message`, go to that one peer only — stamped with `from: Role`, `fromPeerId`, and `fromName` on
   chat/presence/marker/private-message).
 - D1 holds **metadata only** (rooms, sessions, participants, recordings) — never bytes.
 - TURN bytes (symmetric NAT) are SRTP/SCTP-encrypted, opaque to operators.
@@ -139,7 +139,10 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
   at the other end. `readPeerChat` checks every frame before anything reads it (a string of at most
   `MAX_PEER_CHAT_FRAME` units, a known `type`, a `text` of at most `MAX_CHAT_MESSAGE_LENGTH`,
   `private` a boolean or absent) and copies out the known fields. The sender's role, id and name
-  come from the connection, never from a frame. The Worker never sees these frames.
+  come from the connection, never from a frame. The Worker never sees these frames. A connection
+  sends at most `MAX_CHAT_SENT` (20) lines in any ten seconds and takes at most `MAX_CHAT_TAKEN`
+  (40): lines held up on the way arrive together, and one that the sender shows as delivered must
+  not be dropped. Only lines are counted, not a hello and not a frame that is refused.
 - `Role = 'host'|'guest'|'producer'`, `RecordingKind = 'camera'|'screen'`. A producer (≤2 per
   room, `?producer=1` → `join.producer`) is recvonly and never recorded; a companion (`?present=1`
   or lobby "Present only" → `join.companion`) joins to share its screen with no camera/mic, plays
@@ -279,24 +282,54 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
   socket an older version seated, and such a socket counts as announced. Nothing is awaited between
   the two messages. A socket that closed while its join was being written is announced to nobody.
+- **One person can send only so much.** Every message of a joined socket counts in one of five
+  allowances, by its `type`, and one that no longer fits is dropped: no answer, no close, no log
+  line. A dropped message uses up nothing. Each allowance covers ten seconds from the first message
+  counted in it, and using up one takes nothing from another. Characters are the length of the whole
+  raw message, so the Room still does not look into SDP or ICE.
+
+  | Allowance | Types | Messages | Characters |
+  |---|---|---|---|
+  | Connecting | `webrtc-offer`, `webrtc-answer`, `ice-candidate` | 3,000 | 8,000,000 |
+  | Look and script | `look`, `script` | 30 | 4,000,000 |
+  | Chat | `chat` and `private-message` together | 20 | 200,000 |
+  | Host's room controls | the host's `peer-remove`, `room-access`, `admit`, `peer-mute`, `peer-help`, `peer-recorded` | 200 | 200,000 |
+  | Everything else | every other type, also one the Room does not know | 200 | 200,000 |
+
+  Never counted: the host's `recording-started`, `recording-stop` and `recording-countdown` (from
+  anyone else they count in "Everything else", as do the six room controls above), and `leave`,
+  `join` and `ping` from anyone. Before any of this, a message longer than 1,000,000 characters
+  (`MAX_MESSAGE_LENGTH`) is dropped unread, whatever its type; an openMeet page reaches that only
+  after about 125 screen shares with sound on one unbroken connection. The
+  counters live in the memory of the object, one record for each socket (`spent`, a `WeakMap`), not
+  in the attachment and not in storage: the object sleeps after ten seconds without a message at the
+  earliest, and by then every window has passed.
 - Relays `webrtc-offer|answer` and `ice-candidate` to the peer named in `to` (everyone else when
   `to` is absent), and `chat`, `presence`, `marker`, `recording-capability` via `broadcastExcept`
   (every other peer), stamped `from`/`fromPeerId`. `ping`→`pong` (sender only).
-  `leave`→broadcast `peer-left` + close 1000.
-- `presence` is relayed with `handRaised: true` only when the sender's field is exactly
+  `leave`→broadcast `peer-left` + close 1000, with the reason cut to 64 characters
+  (`disconnect` when it is not a string).
+- Checked before they are passed on: a `chat` whose `text` is not a string of at most
+  `MAX_CHAT_MESSAGE_LENGTH` (4,000) is dropped, and its `ts` is the Room's own time when it is not a
+  finite number. A `marker` whose `label` is not a string of at most `MAX_MARKER_LABEL_LENGTH` (200)
+  goes on with an empty label, so the moment is not lost. A `recordingId` that is not a string of at
+  most 64 goes on empty in `recording-started` and `recording-stop`. `mp4` and `wav` of
+  `recording-capability` go on as `true` only when they are exactly `true`, otherwise as `false`.
+- `presence` is relayed with `micOn`, `camOn` and `screenSharing` as `true` only when they are exactly
+  `true`, otherwise as `false`, and with `handRaised: true` only when the sender's field is exactly
   `true`; any other value is left out. `title` goes on, trimmed, only when `titleFrom`
   accepts it, and a presence with a bad title is still relayed without the field. Nothing
   is kept.
 - `reaction` is relayed to every other joined peer (`broadcastExcept`, stamped
   `from`/`fromPeerId`) when its code is one of `REACTIONS`, and dropped otherwise; only
-  `type`, the code and the stamp are passed on. Nothing is kept and nothing is counted: each
-  page that receives reactions takes one a second from one sender (`takeReaction` in
+  `type`, the code and the stamp are passed on. Nothing is kept, and reactions count only in
+  the allowance for everything else: each page that receives reactions takes one a second from one sender (`takeReaction` in
   `apps/web/lib/reactions.ts`), and `useRoom().sendReaction` sends no more than that.
 - `private-message` goes to **one socket**: the joined peer whose id is `to`, never the sender and
   never the room. A `to` that names nobody else in the room (someone who left, the sender itself,
   a socket that has not joined, a value that is not an id) matches no peer and the message is
   dropped; it never falls back to `broadcastExcept`. Any joined peer may write to any other. The
-  text is passed on as sent, like `chat`; nothing is stored and the sender is not answered.
+  text is checked like that of `chat`; nothing is stored and the sender is not answered.
 - `recording-started` is **relayed from every joined peer** (it is what starts every guest's capture,
   except one the host set as not recorded), but **persisted to D1 only by the host**
   (`insertRecording`, capped at 256 rows per session).
@@ -1014,8 +1047,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   is open. Enter hands the trimmed note to `onMark`, the entry the marker button and the media
   board use, so a note has no path of its own: it is the marker's label in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy's `take.json`. The field takes at most
-  `MAX_MARKER_LABEL_LENGTH` characters (`lib/sync-report.ts`): the length the host accepts from
-  another participant, and the length the crash copy reads back.
+  `MAX_MARKER_LABEL_LENGTH` characters (`packages/protocol/src/constants.ts`): the length the Room and
+  the host accept from another participant, and the length the crash copy reads back.
   `useRoom().addMarker(label, at)` cuts every label this page makes to that length (a media
   board pad's file name can be longer) and places the host's own note at `at`, the moment its
   field opened, because typing takes seconds; nothing of `at` is sent, so a guest's note is
@@ -1354,7 +1387,9 @@ minute (`readingMinutes`).
   `recording-audio` / `backup`, or prefix `recording-screen`) and takes the `control` channel
   itself: the connection listens on the `control` channel of both ends (the one it made and the one
   that arrives), sends on the first it took, and `sendChat(text, isPrivate)` sends a line only when
-  that channel is open and the far page has said hello. Guest **creates** the recording
+  that channel is open, the far page has said hello and fewer than 20 lines went out in the last ten
+  seconds. Both channels share one count of the lines taken, at most 40 in any ten seconds; the rest
+  never reach `onChat`. `close()` clears both counts. Guest **creates** the recording
   DataChannels;
   host **receives** them; the guest also creates one `backup#<file name>` channel per returned backup
   (`createBackupChannel`). `ontrack` routes any stream from a peer flagged `screenOnly` (producers or
@@ -2574,8 +2609,24 @@ minute (`readingMinutes`).
   the sender's own tile and reaches nobody else (`SignalClient.send` drops it), and nothing
   tells the sender. The same holds against a Worker deployed before reactions: it ignores
   the message.
-- **The Room passes on every reaction it is sent.** The limit of one a second from one
-  sender is kept by each page that receives them, as the limits on chat and markers are.
+- **The Room passes on up to 200 reactions in ten seconds from one person.** They share the
+  allowance for everything else. The limit of one a second from one sender is kept by each page that
+  receives them.
+- **A person who joins again starts with new allowances,** on the Room and on each connection, and
+  nothing limits how often someone joins.
+- **The allowances count what a page sends, also when somebody else made it send.** The host's page
+  sends its look, presence and capability again for each join, and a page answers each offer. So a
+  changed page that joins again and again, or sends many offers, can use up another person's
+  allowance. Somebody who joins in those ten seconds may miss the logo; the others may see a wrong
+  microphone, camera or hand until that person changes something again or somebody joins; that
+  person's markers and reactions are lost; and a screen that person starts to share, or the
+  connection to somebody who joins just then, may not come about until one of the two joins again.
+- **Ended screen shares stay in later offers.** An offer reaches the 1,000,000-character limit
+  (`MAX_MESSAGE_LENGTH`) after about 125 screen shares with sound on one unbroken connection. In a
+  call of ten, the 8,000,000-character allowance for connecting is reached after about 55 shares
+  when one is stopped and the next started within ten seconds. In either case the offer is dropped
+  and that viewer sees neither that share nor a later one until one of the two joins again.
+- **On a direct connection only chat lines are counted,** not other frames.
 - **After an interruption the record of who was told keeps no times from before it.** The
   log is held in memory. A resumed take's `recordingNotice` starts at the resume and
   lists, under `fromCrashCopy`, the guests whose camera note in the crash copy carries a
@@ -2880,6 +2931,9 @@ minute (`readingMinutes`).
 - **During a deploy, a page loaded before it sends its chat through the server and does not read
   chat sent directly.** Its person does not see lines from pages of this build. Pages of this
   build still show that page's lines, which the Room relays.
+- **During a deploy, a page loaded before it is not told that a line above the limit was dropped.**
+  The Room lets 20 of its chat messages through in ten seconds and does not answer the rest, so the
+  line looks sent.
 - **The server still relays connection setup.** Chat goes over an encrypted connection between the
   browsers, but SDP and ICE pass through the Room, so a person who changes the server's code could
   place it between two browsers.
