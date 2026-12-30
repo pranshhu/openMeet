@@ -1269,11 +1269,12 @@ pressed. A Backup that only has its first chunks in OPFS, because storage filled
 complete copy is the one in the tab. When a take ends, `keepBackups` lists its camera, its WAV and each
 shared screen that is not whole in OPFS and either did not arrive or is offered to the host; moves what
 is still at risk of the takes before into `earlierTakeBackups`, a downloaded file too, since a press does
-not say that it was saved; and revokes every other link. A shared screen's finished Backup comes from
-`screenStops`, so a stretch that stopped just before the take is waited for and is whole. A saved earlier
-file is no longer drawn. `takeTroubleRef` is sticky, so a host whose Backup sits safely in OPFS, or whose
-save threw, is asked once more than needed. `beginGuestRecording` sets it as soon as the
-guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
+not say that it was saved, and also a file that is only in the tab and that the host was offered and has
+not saved, since the notice about it says to download it here; and revokes every other link. A shared
+screen's finished Backup comes from `screenStops`, so a stretch that stopped just before the take is
+waited for and is whole. A saved earlier file is no longer drawn. `takeTroubleRef` is sticky, so a host
+whose Backup sits safely in OPFS, or whose save threw, is asked once more than needed.
+`beginGuestRecording` sets it as soon as the guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
 mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
 rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
@@ -1287,7 +1288,8 @@ is overwritten.
 role, and for anyone but the host also while a backup in `backupTransfers` is `offered`, `active` or
 `stalled`: closing the tab takes the offer back. `backupQueued` says nothing here, because it stays true
 after the save. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
-closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
+closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing unless a file
+of an earlier take is still only here or waits for the host. `SoloTake`
 uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's speakers box reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
@@ -1337,9 +1339,11 @@ On a removal (`4007`) the close handler also tells the take's camera, WAV and sc
 `giveUp()`: every other page closes its side of the connection on `peer-left`, this page closes its
 own, and it has no socket to make a new one, so nothing queued can reach the host. **Stop and save**
 therefore waits for no drain, and the track readout shows those tracks as stopped. The handler also writes
-`removedRef` itself, and the guest branch of `endRecording` reads it to end on `removed`
-instead of `done`: the removed screen shows with the backup links, and the effect that lets
-go on a terminal screen closes the connections and releases camera and microphone.
+`removedRef` itself, and the guest branch of `endRecording` reads it to let go of the camera and the
+microphone as soon as they are recorded, as on Leave (a removal that comes while the save already runs
+lets go of them when it ends), and to end on `removed` instead of `done`: the removed screen shows with
+the backup links, and the effect that lets go on a terminal screen closes the connections and releases
+camera and microphone.
 `remoteStream` is the camera stream of the first other person who has a tile (`isStagePeer` in `lib/stage-peers.ts`:
 not a producer and not a Present-only device, which send no camera) and of nobody else: null until that stream arrives,
 and null again from this tab's reconnect until a camera arrives on a rebuilt connection. `newTake` goes back to
@@ -1995,10 +1999,10 @@ minute (`readingMinutes`).
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
    `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
-   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, its optional
-   `onCaptured` callback stops local camera, microphone, and screen tracks and sends presence once
-   every recorder flush finishes (that wait is capped at `RECORDER_STOP_TIMEOUT_MS`; the Backup's own
-   stop is not), while data channels stay open for draining.
+   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, and for a guest
+   the host has removed, its optional `onCaptured` callback stops local camera, microphone, and screen
+   tracks and sends presence once every recorder flush finishes (that wait is capped at
+   `RECORDER_STOP_TIMEOUT_MS`; the Backup's own stop is not), while data channels stay open for draining.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
    up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for

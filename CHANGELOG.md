@@ -432,12 +432,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
-- A guest reads "Sent to the host." only when the host has confirmed everything this device
-  recorded during the visit, shared screens and earlier takes included. A device that recorded
-  nothing in a take no longer reads it either.
+- A guest no longer reads "Sent to the host." while the host has not confirmed a shared screen
+  or the backup of an earlier take of the visit. For the camera and the microphone the line
+  still means that everything left this device, not that the host wrote it. A device that
+  recorded nothing in a take no longer reads it either.
 - Every screen that ends a visit offers the files the tab still holds, also "This room is full",
-  "Room not found or expired", "You joined from another tab or device" and a refused join. They
-  say that the browser can delete the backup copies it keeps, and no longer that they stay.
+  "Room not found or expired", "You joined from another tab or device" and a refused join. A
+  guest whose copies are whole in the browser reads that the browser can delete them, and no
+  longer that they stay.
 - A guest is no longer told to rejoin when a backup that did not reach the host is only in the
   tab. Rejoining reloads the page and loses it. The page says to download it, and when.
 - A host who opens their own room no longer sees the guest's badge, "The host may record this
