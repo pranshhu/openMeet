@@ -1279,7 +1279,9 @@ WAV channel never opened offers both files again; the host's intake writes under
 is overwritten.
 `RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
-role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
+role, and for anyone but the host also while a backup in `backupTransfers` is `offered`, `active` or
+`stalled`: closing the tab takes the offer back. `backupQueued` says nothing here, because it stays true
+after the save. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
 closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
 uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's speakers box reaches the hook through `chooseListening`

@@ -837,6 +837,64 @@ describe('closing the tab in a call', () => {
   });
 });
 
+describe('closing the tab while a backup waits for the host', () => {
+  const backup = (over: Record<string, unknown> = {}) => ({
+    id: 'openmeet-backup-1700000000000-abc-defg-hij.mp4',
+    kind: 'camera',
+    size: 1,
+    status: 'offered',
+    percent: 0,
+    ...over,
+  });
+
+  it('asks a guest whose backup is offered', () => {
+    Object.assign(state, inCall, { heldInTab: false, backupTransfers: [backup()] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it('asks on the waiting screen too, while the page has no role yet', () => {
+    Object.assign(state, { phase: 'waiting', role: null, localStream: empty, heldInTab: false, backupTransfers: [backup()] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it.each([
+    ['is being sent', true, { status: 'active' }],
+    ['waits for the connection to come back', true, { status: 'stalled' }],
+    ['was saved', false, { status: 'saved' }],
+    ['was turned down', false, { status: 'failed' }],
+    ['is a picked file and no backup', false, { kind: 'file', id: 'file-1', name: 'notes.pdf' }],
+  ])('when it %s: %s', (_what, asks, over) => {
+    Object.assign(state, inCall, { heldInTab: false, backupTransfers: [backup(over)] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(asks);
+  });
+
+  it('does not ask the host, whose list is what others offer', () => {
+    Object.assign(state, inCall, { role: 'host', heldInTab: false, backupTransfers: [backup({ from: 'Asha' })] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(false);
+  });
+
+  it.each([true, false])('after Not now, with the file only in this tab: %s', (heldInTab) => {
+    Object.assign(state, inCall, { heldInTab, backupTransfers: [backup()] });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+    state = { ...state, backupTransfers: [backup({ status: 'failed' })] };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(heldInTab);
+  });
+
+  it('still asks after the guest sent the notice away', () => {
+    Object.assign(state, inCall, { heldInTab: false, backupTransfers: [backup({ status: 'stalled', percent: 30 })] });
+    render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(within(notice('warn')).getByRole('button', { name: /dismiss/i }));
+    expect(notices('warn')).toEqual([]);
+    expect(unloadAsks()).toBe(true);
+  });
+});
+
 describe('the recording badge across screens', () => {
   const inCall = {
     phase: 'in-call',

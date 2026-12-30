@@ -231,8 +231,13 @@ export function RoomView({ slug }: { slug: string }) {
   const [alone, setAlone] = useState(false);
   // A closed tab loses the take it is recording or saving, and any file of any
   // take that exists only in this tab (`heldInTab`), also after a leave: Rejoin
-  // reloads.
-  useLeaveGuard(state.phase === 'recording' || state.phase === 'finalizing' || state.heldInTab);
+  // reloads. Closing also takes back a backup the host has not saved yet.
+  const backupWaiting =
+    state.role !== 'host' &&
+    (state.backupTransfers ?? []).some(
+      (t) => t.kind !== 'file' && (t.status === 'offered' || t.status === 'active' || t.status === 'stalled')
+    );
+  useLeaveGuard(state.phase === 'recording' || state.phase === 'finalizing' || state.heldInTab || backupWaiting);
 
   // A second tab in this browser would take the host seat from under a live
   // take. This tab holds the room's take lock for as long as its take is, so

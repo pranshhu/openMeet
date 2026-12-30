@@ -432,6 +432,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Closing the tab asks first while a guest's backup waits for the host or is being sent. The
+  offer went away with the tab and nothing said so.
 - A guest whose backup of one take exists only in the tab is still asked before the tab closes
   after a later take went well. The status bar and the screens after the call keep a download
   link for it, and for a shared screen that is only in the tab. Pressing the link, or the host
