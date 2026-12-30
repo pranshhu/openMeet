@@ -281,11 +281,10 @@
     cursor: pointer;
   }
 
-  /* A radio group drawn as one row of options: <div class="ds-seg" role="radiogroup"> of <label><input type="radio">. */
+  /* A radio group drawn as joined options: <div class="ds-seg" role="radiogroup"> of <label><input type="radio">. */
   .ds-seg {
     display: flex;
     flex-wrap: wrap;
-    min-block-size: 40px;
     border: 1px solid var(--edge);
     border-radius: 8px;
     overflow: hidden;
@@ -298,7 +297,7 @@
     align-items: center;
     justify-content: center;
     min-inline-size: fit-content;
-    min-block-size: 24px;
+    min-block-size: 38px;
     padding-inline: 8px;
     color: var(--fg-2);
     font-size: var(--fs-14);

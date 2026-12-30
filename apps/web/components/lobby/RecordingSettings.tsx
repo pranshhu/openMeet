@@ -131,7 +131,8 @@ export function RecordingControls({
           {echoOn && ' · echo cancellation on'}
         </p>
       )}
-      <div role="status" className="flex flex-col gap-2 empty:hidden">
+      {/* sr-only while empty, not hidden: a live region that appears together with its text is not reliably spoken. */}
+      <div role="status" className="flex flex-col gap-2 empty:sr-only">
         {wideForPortrait && (
           <p className="text-xs text-warn">This camera gave a wide picture, not a portrait one.</p>
         )}

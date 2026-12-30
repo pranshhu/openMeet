@@ -19,10 +19,10 @@ export function Segmented({
   const name = useId();
   const wrapped = options.length > 4;
   const group = useRef<HTMLDivElement>(null);
-  // A press the caller does not take leaves the browser's focus on that option; put it back on value.
+  // A press made while an earlier one is under way moves the browser's focus but not value; when value arrives, the focus goes back to it.
   useEffect(() => {
     if (group.current?.contains(document.activeElement)) {
-      group.current.querySelector<HTMLInputElement>('input:checked')?.focus();
+      group.current.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true });
     }
   }, [value]);
   return (

@@ -619,8 +619,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `reopeningRef` is set, so neither asks for a capture beside one on its way. A change of camera,
   microphone, quality, frame rate or echo cancellation made while another is being opened is not
   taken (`reopeningRef`), so a second capture is never asked for meanwhile. In the host's **Recording
-  settings** a press while the camera opens again is not taken either, and the focus goes back to the
-  choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
+  settings** the focus then goes back to the choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
   **Picture shape** picker (`om_portrait` in `localStorage`, `'1'` for portrait and anything else
   landscape) opens the camera again like a change of quality and is passed to every capture the lobby
   opens. The host's page has it as **Shape**, under **Frame rate** in **Recording settings**.
