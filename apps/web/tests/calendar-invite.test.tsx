@@ -40,7 +40,7 @@ describe('calendar entry', () => {
       ])
     );
     expect(lines.at(-1)).toBe(
-      "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts."
+      "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and a red REC badge shows while recording."
     );
     // One octet to a character is what lets the file's lines be cut by length.
     expect(inviteText(LINK)).toMatch(/^[\n\x20-\x7e]*$/);
@@ -52,7 +52,7 @@ describe('calendar entry', () => {
     const [now, ...message] = inviteMessage(LINK).split('\n');
     expect(now).toBe('Join here:');
     expect(message[0]).toBe(LINK);
-    expect(message.at(-1)).toMatch(/^The host can record this session\. .* you are told on screen when recording starts\.$/);
+    expect(message.at(-1)).toMatch(/^The host can record this session\. .* a red REC badge shows while recording\.$/);
     expect(message).toEqual(rest);
   });
 
@@ -123,6 +123,8 @@ describe('calendar entry', () => {
       body: inviteText(LINK),
     });
     expect(url.search).not.toContain('+');
+    expect(outlookCalendarUrl(LINK, START).length).toBeLessThan(1000);
+    expect(outlookCalendarUrl('https://openmeet.example.com/r/a-32-char-room-slug-123456789012/', START).length).toBeLessThan(1000);
   });
 });
 

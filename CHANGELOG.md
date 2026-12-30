@@ -357,6 +357,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The guest lobby now uses the dark theme and shares the lobby header with the host lobby,
+  showing a recording-disclosure notice (with browser-support wording and a sample
+  `REC 00:12:31` badge) above **Your name**, explaining why the browser asks for camera and
+  microphone access before the prompt, keeping **Join now** pressable with an inline
+  "Add your name to join." error and focus on **Your name** when blank, and updating the
+  invite and calendar text to end with "and a red REC badge shows while recording."
 - The host's lobby folds what is not needed every time into three closed rows:
   **Recording settings** (quality, frame rate, shape, audio and bitrate, with the size of
   an hour on the closed row), **Room options** (title or company, name tag colour, logo,

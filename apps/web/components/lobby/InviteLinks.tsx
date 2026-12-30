@@ -3,7 +3,6 @@
 import type { ReactNode } from 'react';
 import { useCopy } from '@/hooks/use-copy';
 import { Icon } from '@/components/Icon';
-import { focusRing } from './classes';
 
 /** The room link with ?check=1: the lobby's checks, with no way into the room. */
 export function CheckLinkCopy(): ReactNode {
@@ -41,7 +40,7 @@ export function InviteLinks({ slug, isHost }: { slug: string; isHost: boolean })
       <button
         type="button"
         onClick={copyLink}
-        className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focusRing}`}
+        className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-link transition-colors hover:bg-hover"
       >
         <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={18} />
         {inviteCopy.state === 'copied'
@@ -51,7 +50,7 @@ export function InviteLinks({ slug, isHost }: { slug: string; isHost: boolean })
             : 'Copy invite link'}
       </button>
       {isHost && <CheckLinkCopy />}
-      <p className="text-xs text-[#5f6368]">Room: {slug}</p>
+      <p className="text-xs text-fg-2">Room: {slug}</p>
     </>
   );
 }

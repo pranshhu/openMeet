@@ -625,16 +625,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   replacement has not arrived (`micStoppedRef`), and the person presses Join again once the
   preview is back; Try again asks for the microphone alone when Microphone only is on.
   `Lobby` **requires a name**: one that is empty once trimmed never joins, and the name field is in a
-  form, so Enter joins. In `HostLobby` Join is `aria-disabled` only while there is no stream or
+  form, so Enter joins. In `HostLobby` and `GuestLobby` Join is `aria-disabled` only while there is no stream or
   `reopening`; with a blank name it stays on, a line under it says "Add your name to join.", and a
   press turns those words into the field's error (`aria-invalid`), puts the focus in the field and
-  does not join, until a name is typed. Every other lobby page keeps Join off while the name is
+  does not join, until a name with a non-space character is typed. Only `ProducerLobby` and
+  `PresentLobby` keep their submit button disabled while the name is
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
   already the host's; the effect after it copies a token that an old version left in session storage
-  into local storage (`lib/host-token.ts`). `HostLobby`'s `<main>` is
-  `theme-dark` and the other bodies' are `theme-light`, and the parts they share (`PreviewTile`,
-  `DevicePickers`, `NameField`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
+  into local storage (`lib/host-token.ts`). `HostLobby` and `GuestLobby` are
+  `theme-dark` and share `LobbyHeader` (with `CheckLobby` joining later); `CheckLobby`, `SoloLobby`,
+  `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
+  `DevicePickers`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
   (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
@@ -686,7 +688,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the camera toggle, the framing guide and the camera, quality, bitrate and frame-rate
   pickers are hidden. With no preview at all (the microphone is being opened again) the mode
   is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed (on
-  the pages that have it; the host's has none) and the placeholder reads "Allow microphone". `HostLobby` passes `hostLobby` to `PreviewTile`, which
+  the pages that have it; the host's has none) and the placeholder reads "Allow microphone". On
+  the Guest lobby and the Guest check page (`!isHost && !solo`), the permission overlay reads
+  "Allow camera and microphone" (or "Allow microphone") and explains why access is asked, ending
+  "Nothing is sent to the host before you join.", while Host and Solo keep "Allow camera and mic" /
+  "Allow microphone" and "Choose Allow if your browser asks." `HostLobby` passes `hostLobby` to `PreviewTile`, which
   then draws the mode on the tile, a chip **Microphone only** with **Use camera** beside it and a line
   under it, and offers a quiet **Use microphone only** under a working preview. Each of these buttons goes away
   when it is pressed, so the focus moves to the one that takes its place; after Try again it moves to the
@@ -733,8 +739,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   to folder and Delete; both are `aria-disabled` while a save runs, and a save that left something out
   says so in an alert and keeps the row.
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
-  (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", recording
-  sentence included).
+  (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
+  "and a red REC badge shows while recording.").
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** inside
   **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
   panel, with the join form hidden and the backup and unsaved-recording lists left out, so a
@@ -1279,7 +1285,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`outlookCalendarUrl`), and **Download .ics** (a `data:` address for `openmeet-<slug>.ics`,
   `buildIcs`: one event of `SESSION_MS`, one hour, in UTC, its lines folded at 75 octets). All hold
   the plain invite link and `inviteText`: a short checklist for the guest and a line about
-  recording. Nothing is stored and nothing about the entry is sent to the Worker: the room
+  recording that ends "and a red REC badge shows while recording." Nothing is stored and nothing about the entry is sent to the Worker: the room
   knows no date. A session whose hour would end after `expires_at` gets a line saying so and no
   links, and so does an answer that is not a time.
   In the host's lobby, **Recording settings** (`components/lobby/RecordingSettings.tsx`, built on

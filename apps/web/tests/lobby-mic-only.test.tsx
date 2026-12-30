@@ -95,7 +95,7 @@ describe('Lobby: microphone only', () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('join with microphone only');
-    expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /join now/i })).toHaveAttribute('aria-disabled', 'true');
     expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(micOnlyButton());
@@ -461,7 +461,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
 
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
-    expect(joinNow()).toBeDisabled();
+    expect(joinNow()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('Join opens once your microphone is on.')).toBeInTheDocument();
     submitJoin();
     await act(async () => {});
@@ -470,7 +470,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await act(async () => {
       open(micAlone);
     });
-    await waitFor(() => expect(joinNow()).toBeEnabled());
+    await waitFor(() => expect(joinNow()).not.toHaveAttribute('aria-disabled'));
     expect(screen.queryByText(/^Join opens once/)).toBeNull();
     fireEvent.click(joinNow());
     await waitFor(() => expect(onJoin).toHaveBeenCalledWith(micAlone, 'Ana', false, undefined, false));
@@ -497,11 +497,11 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Ana' } });
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true'));
-    await waitFor(() => expect(joinNow()).toBeEnabled());
+    await waitFor(() => expect(joinNow()).not.toHaveAttribute('aria-disabled'));
 
     await pressMicOnlyOnceEnabled();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
-    expect(joinNow()).toBeDisabled();
+    expect(joinNow()).toHaveAttribute('aria-disabled', 'true');
     submitJoin();
     await act(async () => {});
     expect(onJoin).not.toHaveBeenCalled();
@@ -509,7 +509,7 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
     await act(async () => {
       open(camera);
     });
-    await waitFor(() => expect(joinNow()).toBeEnabled());
+    await waitFor(() => expect(joinNow()).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(joinNow());
     await waitFor(() => expect(onJoin).toHaveBeenCalledWith(camera, 'Ana', false, undefined, false));
     for (const t of camera.getTracks()) expect(t.stop).not.toHaveBeenCalled();
@@ -533,12 +533,12 @@ describe('Lobby: microphone only, the rest of its behaviour', () => {
 
     fireEvent.click(micOnlyButton());
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
-    expect(joinNow()).toBeDisabled();
+    expect(joinNow()).toHaveAttribute('aria-disabled', 'true');
 
     await act(async () => {
       refuse(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
     });
-    await waitFor(() => expect(joinNow()).toBeEnabled());
+    await waitFor(() => expect(joinNow()).not.toHaveAttribute('aria-disabled'));
     expect(screen.getByLabelText('Camera')).toBeVisible();
     for (const t of preview.getTracks()) expect(t.stop).not.toHaveBeenCalled();
     fireEvent.click(joinNow());
@@ -626,7 +626,7 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
       for (const t of late.getTracks()) expect(t.stop).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByLabelText('Camera')).toBeNull();
-    expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /join now/i })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('lets go of a capture that Try again asked for when it arrives after Present only', async () => {
@@ -818,7 +818,7 @@ describe('Lobby: no capture stays open behind a hand-over', () => {
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
 
     expect(screen.getByText('Allow microphone')).toBeInTheDocument();
-    expect(screen.queryByText('Allow camera and mic')).toBeNull();
+    expect(screen.queryByText('Allow camera and microphone')).toBeNull();
     expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'true');
     for (const name of ['Camera', 'Recording quality', 'Recording bitrate', 'Frame rate']) {
       expect(screen.queryByRole('combobox', { name })).toBeNull();
@@ -890,7 +890,7 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
     await act(async () => {
       reopen(reopened);
     });
-    await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(screen.getByRole('button', { name: /join now/i }));
     await waitFor(() => expect(onJoin).toHaveBeenCalledWith(reopened, 'Ana', false, undefined, false));
     for (const t of reopened.getTracks()) expect(t.stop).not.toHaveBeenCalled();
@@ -1005,7 +1005,7 @@ describe('Lobby: the last ways a capture is handed over stopped or left open', (
       opens[0]!.reject(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
     });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText('Allow camera and mic')).toBeInTheDocument();
+    expect(screen.getByText('Allow camera and microphone')).toBeInTheDocument();
 
     await act(async () => {
       opens[1]!.resolve(streamOf(micTrack(), camTrack()));
@@ -1065,7 +1065,7 @@ describe('Lobby: a microphone-only link, and the choice kept per room', () => {
 
   async function join(name = 'Ana') {
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: name } });
-    await waitFor(() => expect(joinNow()).toBeEnabled());
+    await waitFor(() => expect(joinNow()).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(joinNow());
   }
 

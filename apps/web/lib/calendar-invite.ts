@@ -24,7 +24,7 @@ export function inviteText(link: string, lead = 'Join here at the start time:'):
     '- Wear headphones.',
     '- Sit in a quiet room.',
     '',
-    "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and you are told on screen when recording starts.",
+    "The host can record this session. If they do, your camera, microphone, chat and any screen you share are saved on the host's computer. Nothing is uploaded to a server, and a red REC badge shows while recording.",
   ].join('\n');
 }
 
