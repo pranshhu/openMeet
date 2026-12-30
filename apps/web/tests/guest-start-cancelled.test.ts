@@ -680,6 +680,35 @@ describe('a stop that lands while a guest’s recording is still starting', () =
       expect(room.current.state.phase).toBe('done');
       expect(room.current.state.peerRecording).toBe(false);
     });
+
+    it('clears a queued take and REC when role-assigned reports recording true with notRecorded true', async () => {
+      const room = await waitingBehindOldTake();
+      act(() =>
+        emitSignal('role-assigned', {
+          role: 'guest',
+          peerId: 'p-guest',
+          ordinal: 2,
+          peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Hana' }],
+          recording: true,
+          notRecorded: true,
+        })
+      );
+      hostDrops();
+      expect(room.current.state.peerRecording).toBe(false);
+      await tick(12_000);
+      await open(cam, wav);
+      await tick(1000);
+      expectNothingRecords(room);
+      expect(backups).toHaveLength(2);
+    });
+
+    it('clears REC immediately when peer-recorded false arrives after the host dropped while ending', async () => {
+      const room = await waitingBehindOldTake();
+      hostDrops();
+      expect(room.current.state.peerRecording).toBe(true);
+      act(() => emitSignal('peer-recorded', { peerId: 'p-guest', recorded: false }));
+      expect(room.current.state.peerRecording).toBe(false);
+    });
   });
 
   // The host waits up to 45 s of silence for each file whose channel is open.

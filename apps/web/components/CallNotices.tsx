@@ -25,6 +25,7 @@ export interface CallNoticesProps {
   recordBlocked: boolean;
   recordUnavailableReason: string | null;
   roomRecording: boolean;
+  roomRecordingSeq?: number | undefined;
   notRecorded?: boolean | undefined;
   notRecordedNames: readonly string[];
   unrecordable: readonly string[];
@@ -233,6 +234,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       />
       <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
       <RecordingNotice
+        key={props.roomRecordingSeq ?? 0}
         recording={props.roomRecording}
         role={role}
         companion={props.companion}

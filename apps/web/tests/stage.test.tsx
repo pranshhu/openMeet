@@ -157,6 +157,39 @@ describe('Stage', () => {
     expect(screen.queryByText(/the other participant/i)).toBeNull();
   });
 
+  it('presenting placeholder hides the viewer line when nobody else is in the call', () => {
+    render(
+      <Stage
+        local={local}
+        remote={null}
+        remoteScreen={null}
+        localScreen={null}
+        localPresenting={true}
+        spotlight="remote"
+        onSwapSpotlight={() => {}}
+      />
+    );
+    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
+    expect(screen.queryByText('Everyone in the call can see what you’re sharing.')).toBeNull();
+  });
+
+  it('presenting placeholder shows the viewer line when hasViewers is true even without remote', () => {
+    render(
+      <Stage
+        local={local}
+        remote={null}
+        remoteScreen={null}
+        localScreen={null}
+        localPresenting={true}
+        hasViewers={true}
+        spotlight="remote"
+        onSwapSpotlight={() => {}}
+      />
+    );
+    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
+    expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeTruthy();
+  });
+
   // The placeholder was a dead end: the only way out was a control-bar button
   // that looked the same whether you were presenting or not.
   it('presenting placeholder offers Stop presenting when the caller can stop it', () => {

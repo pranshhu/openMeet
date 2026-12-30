@@ -214,9 +214,9 @@ export function ChatPanel({
               >
                 {m.text}
               </p>
-              {m.self && m.notDeliveredTo?.length ? (
+              {m.self && m.notDeliveredTo ? (
                 <p role="status" className="mt-0.5 text-xs text-[#fdd663]">
-                  {m.private
+                  {m.private || !m.notDeliveredTo.length
                     ? 'Not delivered.'
                     : `Not delivered to ${m.notDeliveredTo.map((r) => personTag(r.peerId, r.role, known)).join(', ')}.`}
                 </p>
