@@ -430,8 +430,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
   attachment's `left` flag: `markParticipantLeft`, then `settleClose`, which `refuse` shares. That
   tells the room (`peer-left`, and the take that ended with its last host) and, if
-  `joinedPeers().length===0 && !anyHostPresent()`, runs `endEmptySession`: `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
-  any case the lock, the tab ids and the count of takes are cleared: a call has no `sessionId` when
+  `joinedPeers().length===0 && !anyHostPresent()`, runs `endEmptySession`. That clears all seven
+  session fields (`sessionId`, `recording`, `recordingCount`, `notRecorded`, `removed`, `locked`,
+  `admitted`) and saves them first, so a person who joins meanwhile starts a session of their own and
+  is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
+  clearing without a `sessionId` too: a call has none when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not

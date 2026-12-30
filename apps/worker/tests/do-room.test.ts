@@ -3561,6 +3561,66 @@ describe('Room DO — only a joined socket is in the room', () => {
     });
   });
 
+  describe('a person who joins while the last call is still being written as ended', () => {
+    const held = 'UPDATE sessions SET ended_at';
+
+    /** Guest A was alone and left, its call is not written as ended yet, and guest B is seated. */
+    async function joinDuringTheEnd(slow: SlowRoom) {
+      const a = await slow.open();
+      await a.join({ clientId: 'tab-a' });
+      const first = (await slow.stored())!.sessionId;
+      expect(first).not.toBeNull();
+      const ended = a.drop();
+      await until(() => slow.begun(held) > 0);
+      const b = await slow.open();
+      await b.join({ clientId: 'tab-b' });
+      await until(() => ofType(b.heard, 'role-assigned').length > 0);
+      expect(slow.done(held)).toBe(0);
+      slow.release();
+      await ended;
+      return { first, b };
+    }
+
+    it('is remembered, in a call of its own', async () => {
+      const slug = 'end-join-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, held, async (slow) => {
+        const { first } = await joinDuringTheEnd(slow);
+        const stored = await slow.stored();
+        expect(stored?.admitted).toEqual(['tab-b']);
+        expect(stored?.sessionId).toEqual(expect.any(String));
+        expect(stored?.sessionId).not.toBe(first);
+
+        const rows = await env.DB.prepare('SELECT id, ended_at, end_reason FROM sessions WHERE room_slug = ?')
+          .bind(slug)
+          .all<{ id: string; ended_at: number | null; end_reason: string | null }>();
+        expect(rows.results).toHaveLength(2);
+        expect(rows.results.find((r) => r.id === first)).toMatchObject({
+          ended_at: expect.any(Number),
+          end_reason: 'guest-left',
+        });
+        expect(rows.results.find((r) => r.id === stored?.sessionId)?.ended_at).toBeNull();
+      });
+    });
+
+    it('can come back after the host has locked the room', async () => {
+      const slug = 'end-join-bbb';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      await withSlowWrites(slug, held, async (slow) => {
+        await joinDuringTheEnd(slow);
+        const h = await slow.open();
+        await h.join({ hostToken });
+        await h.say({ type: 'room-access', locked: true });
+        const back = await slow.open();
+        await back.join({ clientId: 'tab-b' });
+        await settle();
+        expect(back.codes).toEqual([]);
+        expect(ofType(back.heard, 'role-assigned')).toHaveLength(1);
+      });
+    });
+  });
+
   describe('a Present-only page in the host\'s own browser', () => {
     const present = { companion: true, clientId: 'tab-p' };
 

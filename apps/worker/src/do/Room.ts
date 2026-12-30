@@ -1254,18 +1254,11 @@ export class Room implements DurableObject {
   }
 
   private async endEmptySession(role: Role): Promise<void> {
-    // Null when the database refused the row or the alarm ended the call.
-    if (this.sessionId) {
-      await endSession(
-        this.env.DB,
-        this.sessionId,
-        Date.now(),
-        role === 'host' ? 'host-left' : 'guest-left'
-      ).catch((e) => console.error('room:endSession', e));
-    }
+    const endingId = this.sessionId;
     // Rooms are reusable, so the next gathering is a NEW session. Without
     // this, rejoining a still-warm DO would append participants to the
-    // session that just ended.
+    // session that just ended. Cleared before anything is awaited: a person
+    // who joins while the row is written must not be wiped out with the rest.
     this.sessionId = null;
     this.recording = false;
     this.recordingCount = 0;
@@ -1274,6 +1267,15 @@ export class Room implements DurableObject {
     this.locked = false;
     this.admitted = [];
     await this.saveSession();
+    // Null when the database refused the row or the alarm ended the call.
+    if (endingId) {
+      await endSession(
+        this.env.DB,
+        endingId,
+        Date.now(),
+        role === 'host' ? 'host-left' : 'guest-left'
+      ).catch((e) => console.error('room:endSession', e));
+    }
   }
 
   /**

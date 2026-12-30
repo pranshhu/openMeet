@@ -414,6 +414,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest who joins in the moment the last person leaves can come back after the host has
+  locked the room. The room forgot them while it was still closing the call before.
 - **Present only** in the host's own browser no longer takes the call away from the tab that
   hosts it. It joins beside the host and shares its screen, also during a take, and no longer
   asks whether to take over. When no other tab hosts the call, it is the host, as before.
