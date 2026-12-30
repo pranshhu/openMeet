@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { cameraControls } from '@/lib/camera-controls';
 import { isRecordingSupported } from '@/lib/recorder';
 import { guestRecordingGuidance } from '@/lib/browser-guidance';
@@ -123,19 +123,15 @@ export function PreviewTile({
     retryPreview,
     chooseMicOnly,
   } = capture;
-  // Only whether the camera's settings panel is open is kept: the panel starts over on
-  // whatever the track in the preview reports.
+  // The panel reads its values from the track each time it opens, so none are kept here.
   const [cameraSettingsOpen, setCameraSettingsOpen] = useState(false);
   const [guideOn, setGuideOn] = useState(false);
   const gear = useRef<HTMLButtonElement>(null);
   const meter = useRef<HTMLDivElement>(null);
   const micStatus = useMicStatus(stream, micOn, meter);
-  const report = useRef(onMicStatus);
+  const report = useEffectEvent((status: MicStatus) => onMicStatus?.(status));
   useEffect(() => {
-    report.current = onMicStatus;
-  });
-  useEffect(() => {
-    report.current?.(micStatus);
+    report(micStatus);
   }, [micStatus]);
   // The record-alone page's script panel: its text is the call's, per room, and opening it
   // asks nothing of the capture.
@@ -217,8 +213,7 @@ export function PreviewTile({
             )}
           </div>
         )}
-        {/* Mounted before its words change, so a screen reader hears the change. The alert of a
-            preview that failed already says what is wrong. */}
+        {/* Mounted before its words change, so a screen reader hears them; a failed preview has its own alert. */}
         {!previewError && (
           <div className="absolute inset-x-0 bottom-0 flex min-h-12 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white">
             <Icon name="mic" size={20} className="shrink-0" />

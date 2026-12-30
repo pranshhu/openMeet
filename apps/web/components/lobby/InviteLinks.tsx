@@ -7,7 +7,9 @@ import { focusRing } from './classes';
 
 /** The room link with ?check=1: the lobby's checks, with no way into the room. */
 export function CheckLinkCopy(): ReactNode {
-  const { state, copy } = useCopy();
+  const { state, copy } = useCopy({
+    say: { copied: 'Copied', failed: 'Couldn’t copy. Add ?check=1 to this page’s address.' },
+  });
   return (
     <div className="flex flex-col items-center text-center">
       <button
@@ -17,12 +19,9 @@ export function CheckLinkCopy(): ReactNode {
         className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-link transition-colors hover:bg-hover"
       >
         <Icon name={state === 'copied' ? 'check' : 'copy'} size={18} />
-        {state === 'copied'
-          ? 'Link copied'
-          : state === 'failed'
-            ? 'Couldn’t copy. Add ?check=1 to this page’s address.'
-            : 'Copy check link'}
+        {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy check link'}
       </button>
+      {state === 'failed' && <p className="text-sm/5 text-fg-2">Add ?check=1 to this page’s address.</p>}
       <span id="check-link-hint" className="text-xs text-fg-2">
         A guest opens it to test their camera and mic before the call, without joining.
       </span>

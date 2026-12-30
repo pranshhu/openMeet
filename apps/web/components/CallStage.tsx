@@ -25,6 +25,8 @@ import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { StatusBar } from './StatusBar';
+import { Sheet } from './ui/Sheet';
+import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
@@ -125,6 +127,7 @@ export function CallStage({
   onReact,
   unprotectedRecording,
   backupTransfers,
+  backupUnsent = false,
   onAcceptBackups,
   onDeclineBackups,
   onDismissBackup,
@@ -272,6 +275,8 @@ export function CallStage({
   unprotectedRecording?: boolean;
   /** Returned backups: what the guests are sending back, and the host's answer. */
   backupTransfers?: BackupTransfer[];
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
+  backupUnsent?: boolean;
   onAcceptBackups?: () => void;
   onDeclineBackups?: () => void;
   /** The host gave up on a dead returned backup. */
@@ -508,7 +513,7 @@ export function CallStage({
   // is switched here: that is a press on an item of the list.
   function chooseDevice(device: 'microphone' | 'camera') {
     onDismissHelpAsk?.();
-    // The control bar is hidden while chat covers the screen.
+    // On a phone the control bar is hidden while chat is open.
     if (chatOpen) openChat(false);
     setMicMenuOpen(device === 'microphone');
     setCamMenuOpen(device === 'camera');
@@ -749,24 +754,6 @@ export function CallStage({
     void handleRecord();
   };
 
-  // Pause is End & save by another name: the take is closed and saved, every
-  // guest is stopped, and what follows is a new take. Only the words on this
-  // page differ, so a host can tell a break from the end. Dropped when a take
-  // records, not in the Record press: a take can start without that press,
-  // and the word must not outlive the break.
-  const [paused, setPaused] = useState(false);
-  // The summary this page held when Pause was pressed. A save that fails
-  // leaves it in place, and the word must not show over that.
-  const summaryAtPause = useRef(summary);
-  useEffect(() => {
-    if (phase === 'recording') setPaused(false);
-  }, [phase]);
-  const handlePause = () => {
-    summaryAtPause.current = summary;
-    setPaused(true);
-    onEnd();
-  };
-
   const toastPlace = prompterOpen ? 'top-3 sm:top-auto sm:bottom-3' : 'top-3';
   // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
   const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
@@ -776,6 +763,38 @@ export function CallStage({
     : finalizingGuests?.length
       ? `Saving — getting the last few seconds from ${finalizingGuests.join(', ')}. Keep this tab open.`
       : 'Saving your files. Keep this tab open.';
+
+  const narrow = useNarrow();
+  const chatSheet = narrow && chatOpen;
+  // Above the sheet only a strip of People would show, and nothing of the media board. The teleprompter stays: the host
+  // reads it. Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
+  if (chatSheet && (peopleOpen || boardOpen)) {
+    setPeopleOpen(false);
+    setBoardOpen(false);
+  }
+  // A change of width puts chat in another place, with new fields, and chat may take the focus as it opens there. Asked
+  // while rendering: an old field is gone after it.
+  const focused = document.activeElement as HTMLElement | null;
+  useEffect(() => {
+    const chatField = ['[aria-label="Message"]', '#chat-to'].find((field) => focused?.matches(field));
+    (chatField ? document.querySelector<HTMLElement>(chatField) : focused)?.focus();
+  }, [narrow]);
+  const chatPanel = (
+    <ChatPanel
+      variant={narrow ? 'sheet' : 'panel'}
+      messages={messages}
+      recipients={chatRecipients}
+      to={chatTo}
+      onTo={setChatTo}
+      numbers={chatNumbers}
+      draft={chatDraft}
+      onDraft={setChatDraft}
+      onSend={onSendChat}
+      onClose={closeChat}
+      onSendFile={onSendFile}
+      notRecorded={!!notRecorded}
+    />
+  );
 
   const popupEl = popup ? (
     // z-30: above the phone summary sheet, which hides the bar and its badge.
@@ -800,7 +819,13 @@ export function CallStage({
   return (
     <div
       className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden bg-[#202124] text-white [color-scheme:dark]"
-      style={look?.accent ? ({ '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } as React.CSSProperties) : undefined}
+      style={
+        {
+          ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
+          // The logo lies over the first tile's top left corner, where the marks are: they start below it.
+          ...(look?.logo ? { '--om-marks-top': '3rem' } : {}),
+        } as React.CSSProperties
+      }
     >
       <StatusBar
         role={role}
@@ -852,11 +877,6 @@ export function CallStage({
           phase === 'done' &&
           !roomRecording && (
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-            {/* Only where the take is closed and saved. Over a save that did not
-                finish, or a recorder that still runs, the word would be false. */}
-            {paused && summary && summary !== summaryAtPause.current && (
-              <span className="font-medium text-white">Paused. Continue starts a new take.</span>
-            )}
             {isHost && summary ? (
               <span className={savedWithWarnings ? 'text-[#fdd663]' : 'text-[#81c995]'}>
                 {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in your recording folder.`}
@@ -896,9 +916,9 @@ export function CallStage({
 
       {/* Body: stage column (stage/summary, then the control bar) + optional
           chat. The bar lives in the stage column so it is centred under the
-          stage, not under the chat column beside it. `relative` here is what
-          the mobile chat sheet fills, so it never covers the status bar and its
-          Recording pill. */}
+          stage, not under the chat column beside it. `relative` here is the box
+          a phone's chat sheet and its summary are placed in, so neither ever
+          covers the status bar and its Recording pill. */}
       <div className="relative flex min-h-0 flex-1">
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <main data-testid="stage-main" className="relative min-h-0 flex-1">
@@ -916,6 +936,7 @@ export function CallStage({
             {popupEl}
             <CallNotices
               covered={chatOpen || showSummary}
+              chatSheet={chatSheet}
               role={role}
               phase={phase}
               companion={companion}
@@ -954,6 +975,7 @@ export function CallStage({
               deviceError={deviceError}
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
+              backupUnsent={backupUnsent}
               isTakeActive={isTakeActive}
               onAcceptBackups={onAcceptBackups}
               onDeclineBackups={onDeclineBackups}
@@ -1143,7 +1165,6 @@ export function CallStage({
               phase,
               canRecord,
               canRecordNext,
-              paused,
               recoveryBusy,
               countdownEndsAt,
               recordNextTake,
@@ -1152,6 +1173,8 @@ export function CallStage({
               roomRecording,
               resumeOffer,
               choosable,
+              folderName,
+              onChooseFolder,
               menu: recordMenu,
               singleKeys,
               markerCount,
@@ -1159,7 +1182,6 @@ export function CallStage({
               noteOpen,
               setNoteOpen,
               isHost,
-              handlePause,
               onEnd,
               recordingError,
             }}
@@ -1167,33 +1189,22 @@ export function CallStage({
           />
         </div>
 
-        {/* Chat: full sheet on mobile (covers the stage, not the status bar),
-            a card beside the stage on desktop, top level with the stage tile
-            and bottom level with the control bar. On mobile the control bar
-            hides while chat is open (above), so the chat input and the bar
-            never collide. */}
-        {chatOpen && (
-          <div
-            data-testid="chat-column"
-            className="absolute inset-0 z-20 sm:static sm:z-0 sm:w-80 sm:shrink-0 sm:pb-5 sm:pr-2 sm:pt-2"
-          >
-            <ChatPanel
-              messages={messages}
-              recipients={chatRecipients}
-              to={chatTo}
-              onTo={setChatTo}
-              numbers={chatNumbers}
-              draft={chatDraft}
-              onDraft={setChatDraft}
-              onSend={onSendChat}
-              onClose={closeChat}
-              onSendFile={onSendFile}
-            />
-          </div>
-        )}
+        {/* On a phone the control bar hides while chat is open, so the message box and the bar never collide. */}
+        {chatOpen &&
+          (narrow ? (
+            <Sheet title="Chat" onClose={closeChat}>
+              {chatPanel}
+            </Sheet>
+          ) : (
+            <div
+              data-testid="chat-column"
+              className="absolute inset-0 z-20 sm:static sm:z-0 sm:w-80 sm:shrink-0 sm:pb-5 sm:pr-2 sm:pt-2"
+            >
+              {chatPanel}
+            </div>
+          ))}
 
-        {/* The summary sits where chat does, as the same card: a sheet over the
-            stage on a phone, a column beside it on desktop. */}
+        {/* A column beside the stage, as chat is; on a phone, unlike chat, it still covers the whole stage. */}
         {showSummary && (
           <aside
             data-testid="summary-column"
@@ -1216,7 +1227,6 @@ export function CallStage({
                 takes={takes}
                 sidecarsSaved={sidecarsSaved ?? false}
                 onNewTake={recordNextTake}
-                {...(paused ? { nextTakeLabel: 'Continue recording' } : {})}
                 onDiscardTake={onDiscardTake}
                 onClose={closeSummary}
               />

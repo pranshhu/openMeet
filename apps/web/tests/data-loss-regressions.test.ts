@@ -222,6 +222,42 @@ describe('endHostRecording — waits per FILE, not just the camera', () => {
     }
   });
 
+  it('writes no header of its own over a guest WAV header that is still being written', async () => {
+    const wav = writer();
+    let finishWrite!: () => void;
+    const held = new Promise<void>((r) => { finishWrite = r; });
+    const recv = new ChunkReceiver({ recordingId: 'r', writer: wav as never, sendControl: () => {} });
+    const h: RecordingHandles = {
+      recordingId: 'r',
+      guestReceivers: new Map([
+        ['p:wav', { receiver: recv, ref: { current: { readyState: 'open' } as RTCDataChannel } }],
+      ]),
+      guestWavWriter: wav as never,
+      wavReceiver: recv,
+    };
+    const fmt = { sampleRate: 48000, channels: 1, bitDepth: 24 };
+    const send = (idx: number, offset: number, data: ArrayBuffer) => {
+      void recv.handleMessage(encodeChunkHeader({ idx, offset, size: data.byteLength, ts: 1 }));
+      return recv.handleMessage(data);
+    };
+    await send(0, 0, wavHeader(fmt, 0));
+    await send(1, 80, new ArrayBuffer(300));
+
+    const done = endHostRecording(h);
+    const finalHeader = wavHeader(fmt, 300);
+    wav.write.mockReturnValueOnce(held);
+    wav.close.mockImplementation(async () => finishWrite());
+    const last = send(2, 0, finalHeader);
+    await recv.handleMessage(
+      JSON.stringify({ type: 'recording-finalized', recordingId: 'r', totalBytes: 380, sha256: 'a' })
+    );
+    await Promise.all([done, last]);
+
+    const headers = wav.write.mock.calls.filter(([offset]) => offset === 0);
+    expect(headers).toHaveLength(2);
+    expect(headers[1]![1]).toBe(finalHeader);
+  });
+
   it('resolves receiver wait early when its channel has closed', async () => {
     const recv = receiver();
     const h: RecordingHandles = {
@@ -644,6 +680,7 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
       digestHex: async () => 'abc',
       isAbandoned: false,
       hasQueuedChunks: false,
+      lastSentIdx: 1,
       lastAckedIdx: 1,
     });
     const screenBackup = backup('screen');

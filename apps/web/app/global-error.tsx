@@ -1,21 +1,16 @@
 'use client';
 
-// A render error that nothing below caught. Reported when the build set a Sentry DSN and
-// instrumentation-client.ts started Sentry.
-import NextError from 'next/error';
-import { useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { geist, geistMono } from './fonts';
+import './globals.css';
+import CrashScreen from './r/[slug]/error';
 
-export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
-  useEffect(() => {
-    if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
-    import('@sentry/nextjs').then(({ captureException }) => captureException(error)).catch(() => {});
-  }, [error]);
-
+export default function GlobalError({ error }: { error: unknown }): ReactNode {
   return (
-    <html lang="en">
+    <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
       <body>
-        {/* The App Router gives an error no status code; 0 renders Next's generic message. */}
-        <NextError statusCode={0} />
+        <title>Something went wrong · openMeet</title>
+        <CrashScreen error={error} />
       </body>
     </html>
   );

@@ -1126,6 +1126,16 @@ describe('picked files', () => {
     expect(screen.getByRole('button', { name: 'Save to folder' })).toBeInTheDocument();
   });
 
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])('tells a guest the backup may be deleted only when none was left unsent (%s)', (backupUnsent, times) => {
+    const saved = [{ id: 'b.mp4', kind: 'camera', size: 1, status: 'saved', percent: 100 }];
+    Object.assign(state, inCall, { role: 'guest', backupTransfers: saved, backupUnsent });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.queryAllByText(/You can delete it from this device/)).toHaveLength(times);
+  });
+
   it('stops a picked file that is arriving, and dismisses one that stopped, through the hook', () => {
     const stopBackup = vi.fn();
     const dismissBackup = vi.fn();

@@ -876,9 +876,9 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
       .map((m) => ({
         at: formatTimecode(m.atMs),
         atMs: m.atMs,
-        label: m.label,
+        label: sanitizeText(m.label || '').trim(),
         from: m.from,
-        ...(m.name ? { name: m.name } : {}),
+        ...(cleanNameOf(m.name) ? { name: cleanNameOf(m.name) } : {}),
       })),
     audioMasters: {
       ...audioMastersRecord,

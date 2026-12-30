@@ -68,7 +68,6 @@ describe('Lobby speaker picker', () => {
       ['out-headphones', 'Output 2'],
     ]);
     expect(select).toHaveValue('');
-    // The label says what the options no longer do, and the select keeps the page's focus outline.
     expect(select.closest('label')).toHaveTextContent(/^Speaker/);
     expect(select).toHaveClass('ds-select');
     expect(select.className).not.toMatch(/outline-(none|hidden)/);
