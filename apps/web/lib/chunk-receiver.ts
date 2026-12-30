@@ -335,6 +335,7 @@ export class ChunkReceiver {
           // Bytes sent after the file closed were dropped, so this proves nothing about it.
           if (this.writer.isClosed) return;
           this._receivedFinalized = true;
+          this._timedOut = false;
           const sha = (parsed as ChunkRecordingFinalized).sha256;
           if (typeof sha === 'string' && sha.length <= 64) {
             this._senderSha256 = sha;

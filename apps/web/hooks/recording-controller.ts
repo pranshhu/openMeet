@@ -29,7 +29,7 @@ import { resizeWavHeader, WAV_HEAD_MAX_BYTES } from '@/lib/wav';
 import { openTakeJournal, type JournalFileNote, type TakeJournal } from '@/lib/take-journal';
 import { copyBackupInto } from '@/lib/take-recovery';
 import type { PeerConnection } from '@/lib/peer';
-import { sanitizeText } from '@/lib/sync-report';
+import { lateFilesText, sanitizeText } from '@/lib/sync-report';
 import type { CallCopyInput, FileCheck, GuestSyncInput, ScreenSegmentInput } from '@/lib/sync-report';
 import { roleWithName } from '@/lib/file-names';
 
@@ -244,7 +244,9 @@ export interface RecordingHandles {
    * arrive in a burst; sharing the first open keeps a burst from opening a
    * writer per channel over the same file.
    */
-  guestOpenings?: Map<string, Promise<GuestIngest>>;
+  guestOpenings?: Map<string, Promise<GuestIngest | null>>;
+  /** Guests' files that were asked for and are not in the folder, as `<key>:<mp4|wav>`. */
+  guestFilesUnopened?: Set<string>;
   /** Files opened for guests 2+, so endHostRecording can close them. */
   extraWriters?: FileWriter[];
   hostPcm?: PcmRecorder;
@@ -286,6 +288,8 @@ export interface RecordingHandles {
   screenLive?: Map<number, string>;
   /** Guest screen channels whose file is still opening. One that was given up is not in here any more. */
   screenOpenings?: Set<ScreenOpening>;
+  /** The host was told that the file of a guest's share did not open in time. */
+  shareLost?: true;
   /** Screen notes written for each sharer in this take, by peerId. */
   screenNotesBySharer?: Map<string, number>;
   /** Set at the first screen share refused for want of a free file name, so later refusals stay silent. */
@@ -610,6 +614,8 @@ export interface StartHostArgs {
   onError?: (err: unknown) => void;
   /** Called with the reason as a start fails; undoing it, which the rejection waits for, can take seconds. */
   onFail?: (err: unknown) => void;
+  /** True once the page has left: the files of a start that fails then are removed. */
+  left?: () => boolean;
   // Test seam for the folder prompt.
   directoryPicker?: DirectoryPicker;
   /** Room slug, so the host's backup can say which room it came from. */
@@ -673,7 +679,7 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
     await startHostTracks(h, args, dir, mimeType);
   } catch (e) {
     args.onFail?.(e);
-    await undoHostStart(h);
+    await undoHostStart(h, args.left?.());
     throw e;
   }
   return h;
@@ -789,8 +795,14 @@ async function startHostTracks(
  * and the take's crash copy and spare copies are removed, so the lobby offers
  * no take that never ran. It touches only what these handles opened. Never
  * rejects: a step that fails holds up no other one and hides no reason.
+ * `removeOwn` is set when nobody was told of this take and the page has left:
+ * the host's own files of it then go from the folder too.
  */
-export async function undoHostStart(h: RecordingHandles): Promise<void> {
+export async function undoHostStart(h: RecordingHandles, removeOwn = false): Promise<void> {
+  // Read before anything is awaited. `screenWriters` also holds a share that was stopped during the start, and guests' files.
+  const own = removeOwn
+    ? [h.hostWriter, h.hostWavWriter, ...(h.screenWriters ?? []).filter((w) => w.fileName.startsWith('host'))]
+    : [];
   h.ending = true;
   const { screenBackup, journal } = h;
   const remove = async (copy?: BackupRecorder) => {
@@ -813,7 +825,6 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
     screenStopped,
     h.hostRecorder?.stopAndFlush(),
     h.hostPcm?.stopAndFlush(),
-    ...(h.guestOpenings?.values() ?? []),
   ]);
   await Promise.allSettled([
     closeAllWriters(h),
@@ -823,6 +834,7 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
     journal?.notes.recordingId === h.recordingId ? journal.finish() : null,
   ]);
   await copiesRemoved;
+  await Promise.allSettled(own.map((w) => w?.fileName && h.dir?.removeEntry?.(w.fileName)));
 }
 
 /**
@@ -835,7 +847,9 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
  * guest at once, so that had gone from "needs three deliberate clicks" to the
  * default outcome of a three-person room.
  *
- * Returns null when the host has no directory yet — i.e. isn't recording.
+ * Returns null when the host has no directory yet — i.e. isn't recording —
+ * and when the take's files are closed (`h.filesClosed`): a file that opens
+ * after that is let go of.
  */
 async function ingestFor(
   h: RecordingHandles,
@@ -863,9 +877,15 @@ async function ingestFor(
   const openings = (h.guestOpenings ??= new Map());
   const inFlight = openings.get(key);
   if (inFlight) return inFlight;
-  const open = (async (): Promise<GuestIngest> => {
+  (h.guestFilesUnopened ??= new Set()).add(key);
+  const open = (async (): Promise<GuestIngest | null> => {
     const writer = new FileWriter();
     await writer.openIn(dir, guestName(slot, h.recordingId, h.take ?? 1, ext, h.slotNames?.get(slot)));
+    // The channel stays open: closed, it would hold the guest's page for 30 s over what is still queued.
+    if (h.filesClosed) {
+      await writer.discard(dir);
+      return null;
+    }
     const name = writer.fileName;
     const cappedWho = who ? who.slice(0, 200) : undefined;
     h.journal?.note((n) => {
@@ -895,6 +915,7 @@ async function ingestFor(
       ...(onError ? { onError } : {}),
     });
     const entry = { receiver, ref, writer };
+    h.guestFilesUnopened?.delete(key);
     if (isSlot0Camera) {
       h.guestWriter = writer;
       h.receiver = receiver;
@@ -1264,6 +1285,7 @@ export async function bindHostAudioChannel(
   // text, and the key is held, compared and written into the notes for the
   // whole take, so one of another shape is not a key.
   if (!GUEST_KEY_RE.test(key)) return;
+  if (!h.dir || h.filesClosed) return;
   const slot = claimGuestSlot(h, key, peerId, onError);
   if (slot === null) return;
   h.slotPeerIds ??= new Map();
@@ -1291,6 +1313,7 @@ export async function bindHostGuestChannel(
   const key = recordingChannelKind(channel.label).key ?? peerId;
   // Same bound as bindHostAudioChannel — see there.
   if (!GUEST_KEY_RE.test(key)) return;
+  if (!h.dir || h.filesClosed) return;
   const slot = claimGuestSlot(h, key, peerId, onError);
   if (slot === null) return;
   h.slotPeerIds ??= new Map();
@@ -1594,8 +1617,11 @@ const SCREEN_KEPT_MAX_BYTES = 64 * 1024 * 1024;
 /** What each kept message counts for beside its length, so that empty ones are not free. */
 const SCREEN_KEPT_MESSAGE_BYTES = 1024;
 
-/** How long End & save waits, in all, for guests' screen files that are still opening. */
-const SCREEN_OPENING_TIMEOUT_MS = 10_000;
+/**
+ * How long End & save waits, in all, for files that are still opening: once for guests' camera and WAV files
+ * and call copies, once for guests' screen files, once for the side files.
+ */
+export const SCREEN_OPENING_TIMEOUT_MS = 10_000;
 
 /** How long a finished stretch waits for the host's word: longer than the host's wait above and one commit (15 s). */
 const SCREEN_CONFIRM_TIMEOUT_MS = 30_000;
@@ -1611,10 +1637,15 @@ function finishCallCopy(h: RecordingHandles, c: CallCopy): Promise<void> {
   return (c.finished ??= (async () => {
     clearInterval(c.checkpointer);
     await c.opened;
+    // No recorder was ever made, so nothing was written.
+    if (!c.recorder) {
+      if (h.dir) await c.writer.discard(h.dir);
+      return;
+    }
     // Separate: a stop that throws must not leave the file uncommitted, and a
     // file only reaches disk on close.
     try {
-      await c.recorder?.stopAndFlush();
+      await c.recorder.stopAndFlush();
     } finally {
       await c.writer.close();
     }
@@ -1816,19 +1847,21 @@ function giveUpScreenOpenings(h: RecordingHandles): void {
 
 const isGone = (channel: RTCDataChannel) => channel.readyState === 'closing' || channel.readyState === 'closed';
 
+const SHARE_LOST_TEXT =
+  'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
+
 /**
  * Tell the host that a share is lost. Not when a later channel for the same share has arrived, whatever came
  * on it, nor when its channel is gone and nothing had come. One whose channel is still open counts although
  * nothing came yet.
  */
-function tellNotInTime(o: ScreenOpening): void {
+function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   const openOrBegun = !isGone(o.channel) || !o.kept || o.kept.some((data) => typeof data !== 'string');
   if (o.replaced || !openOrBegun) return;
-  const lost = new Error(
-    'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.'
-  );
+  const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
   o.onError?.(lost);
+  h.shareLost = true;
 }
 
 /**
@@ -1836,8 +1869,8 @@ function tellNotInTime(o: ScreenOpening): void {
  * still opening when the wait for the others began, or they came later. The
  * openings get `SCREEN_OPENING_TIMEOUT_MS` in all, counted from the moment
  * nothing else is awaited, and the ones still not open then are given up.
- * For a guest who opens new shares again and again, End & save can take about 250 s: 120 s for the wait
- * before this one, 120 s for the late shares here, and the 10 s for the openings on top.
+ * For a guest who opens new shares again and again this can take about 130 s: 120 s for the late shares and
+ * the 10 s for the openings on top.
  */
 async function lateScreensArrived(h: RecordingHandles, known: ChunkReceiver[]): Promise<void> {
   const until = Date.now() + GUEST_TAIL_HARD_CAP_MS;
@@ -1863,8 +1896,26 @@ async function lateScreensArrived(h: RecordingHandles, known: ChunkReceiver[]): 
     }
   }
   cancel();
-  h.screenOpenings?.forEach(tellNotInTime);
+  h.screenOpenings?.forEach((o) => tellNotInTime(h, o));
   giveUpScreenOpenings(h);
+}
+
+/** The name to show for the guest behind a `<key>:<ext>` entry, as `guestReceivers` and `guestOpenings` have them. */
+function guestNameForKey(
+  h: RecordingHandles,
+  key: string,
+  getPeerName?: (peerId: string) => string | undefined
+): string {
+  const slot = h.guestSlots?.get(key.replace(/:(mp4|wav)$/, ''));
+  if (slot === undefined) return 'Guest';
+  // Slots are keyed by the channel-label key (the guest's recordingId), not a
+  // peerId, so the name comes through slotPeerIds.
+  const peerId = h.slotPeerIds?.get(slot);
+  return (
+    (peerId ? getPeerName?.(peerId) : undefined) ||
+    h.slotNames?.get(slot) ||
+    (slot === 0 ? 'Guest' : `Guest ${slot + 1}`)
+  );
 }
 
 export async function endHostRecording(
@@ -1887,12 +1938,18 @@ export async function endHostRecording(
     h.hostPcm?.stopAndFlush(),
     h.backup ? h.backup.stop() : Promise.resolve(null),
     h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
-    callCopies,
   ]);
 
   // A guest file still opening gets its writer and receiver only when the open
-  // settles; collecting before that would leave it unclosed and unwaited.
-  await Promise.allSettled(h.guestOpenings?.values() ?? []);
+  // settles; collecting before that would leave it unclosed and unwaited. A
+  // folder that does not answer must not hold the save, so the call copies and
+  // these files get one limit. The guests whose files are not open by then are
+  // named at the end; a call copy that is late removes itself.
+  const timeUp = await Promise.race([
+    Promise.allSettled([callCopies, ...(h.guestOpenings?.values() ?? [])]).then(() => false),
+    new Promise<true>((r) => afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => r(true))),
+  ]);
+  const lateKeys = timeUp ? [...(h.guestOpenings?.keys() ?? [])] : [];
 
   const pReceivers = releaseGoneAndListPending(h);
   const liveScreens = liveScreenReceivers(h);
@@ -1905,16 +1962,7 @@ export async function endHostRecording(
   if (h.wavReceiver) receiverGuestMap.set(h.wavReceiver, name0);
 
   for (const [key, entry] of h.guestReceivers?.entries() ?? []) {
-    const baseKey = key.replace(/:(mp4|wav)$/, '');
-    const slot = h.guestSlots?.get(baseKey);
-    // Slots are keyed by the channel-label key (the guest's recordingId), not a
-    // peerId, so the name comes through slotPeerIds.
-    const peerId = slot !== undefined ? h.slotPeerIds?.get(slot) : undefined;
-    const name =
-      (peerId ? opts?.getPeerName?.(peerId) : undefined) ||
-      (slot !== undefined ? h.slotNames?.get(slot) : undefined) ||
-      (slot !== undefined ? `Guest ${slot + 1}` : 'Guest');
-    receiverGuestMap.set(entry.receiver, name);
+    receiverGuestMap.set(entry.receiver, guestNameForKey(h, key, opts?.getPeerName));
   }
   for (const [segment, peerId] of h.screenLive?.entries() ?? []) {
     const r = h.screenReceivers?.get(segment);
@@ -1979,15 +2027,27 @@ export async function endHostRecording(
     }
   };
 
+  await lateScreensArrived(h, liveScreens);
+
+  // After that wait: a WAV that opened during it needs its header mended too.
   await patchReceiverWav(h.wavReceiver, h.guestWavWriter);
   for (const [key, entry] of h.guestReceivers?.entries() ?? []) {
     if (key.endsWith(':wav') || entry.writer?.fileName?.endsWith('.wav')) {
       await patchReceiverWav(entry.receiver, entry.writer);
     }
   }
-
-  // Last, so that no share is given up while anything else is still awaited.
-  await lateScreensArrived(h, liveScreens);
+  // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
+  const cameWhole = (key: string) => {
+    // The camera of slot 0 is not in `guestReceivers`.
+    const slot0Camera = key.endsWith(':mp4') && h.guestSlots?.get(key.slice(0, -4)) === 0 ? h.receiver : undefined;
+    return (h.guestReceivers?.get(key)?.receiver ?? slot0Camera)?.receivedFinalized;
+  };
+  const late = [...lateKeys, ...(h.guestOpenings?.keys() ?? [])].filter((key) => !cameWhole(key));
+  if (late.length) {
+    const text = lateFilesText([...new Set(late.map((key) => guestNameForKey(h, key, opts?.getPeerName)))]);
+    // The page shows one message at a time, and this one takes the place of the one about the share.
+    h.onWarn?.(h.shareLost ? `${SHARE_LOST_TEXT} ${text}` : text);
+  }
 
   // A screen file that never finished within the limits is ended early, as the
   // close of its channel would mark it. An empty file that close already
@@ -2172,6 +2232,8 @@ export async function startScreenRecording(
   h.screenSegment = segment;
 
   const rollback = () => {
+    // A later share has claimed a higher number: going back would open its file again.
+    if (h.screenSegment !== segment) return;
     if (segment > 1) {
       h.screenSegment = segment - 1;
     } else {
@@ -2192,11 +2254,14 @@ export async function startScreenRecording(
     if (h.resumed) {
       // The counter starts again after a resume, so the first share would open
       // the number the crashed tab left in the folder. Step past every name
-      // already there; a fresh take's id is new, so it never probes.
+      // already there; a fresh take's id is new, so it never probes. Each number
+      // is claimed before it is asked about, so two shares never get the same one.
+      const claim = () => (h.screenSegment = (h.screenSegment ?? 0) + 1);
       const free = await freeNumber(
         h.dir,
         (n) => screenFileName('host', h.recordingId, n, h.take ?? 1, h.hostName),
-        segment
+        segment,
+        claim
       );
       if (free === null) {
         // No name the folder was asked about is free, and an unasked one could
@@ -2206,12 +2271,12 @@ export async function startScreenRecording(
         return;
       }
       segment = free;
-      h.screenSegment = segment;
     }
     const writer = new FileWriter();
     await writer.openIn(h.dir, screenFileName('host', h.recordingId, segment, h.take ?? 1, h.hostName));
     if (h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
-      await writer.close();
+      // A removal that fails must not hide that the start ended.
+      await writer.discard(h.dir).catch(() => {});
       rollback();
       return;
     }
@@ -2280,6 +2345,11 @@ export async function startScreenRecording(
         resolve(true);
       }
     });
+    // A newer start took over during the wait, also when that share has ended since.
+    if (h.screenKey !== key) {
+      letGo();
+      return;
+    }
     if (!opened && !h.ending) {
       onError?.(new Error('The screen-recording channel did not open; the screen is not being recorded.'));
     }
@@ -2519,9 +2589,8 @@ async function openScreenSegment(
   // Not `ending`: a take that is being saved still waits for its guests, and this share is part of it.
   const nothingToSave = (opening.missed || isGone(channel)) && !opening.kept?.length;
   if (nothingToSave) {
-    if (!opening.kept && h.screenOpenings?.has(opening)) tellNotInTime(opening);
-    await writer.close();
-    await dir.removeEntry?.(writer.fileName);
+    if (!opening.kept && h.screenOpenings?.has(opening)) tellNotInTime(h, opening);
+    await writer.discard(dir);
     return false;
   }
   // Its sharer's page rebuilt the connection and sends all of it on a newer
@@ -2747,6 +2816,14 @@ export async function collectGuestReports(
 
   out.sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
   return out;
+}
+
+/** The guests of whom a camera or WAV file was asked for and is not in the folder, each once. */
+export function guestsMissingFiles(
+  h: RecordingHandles,
+  getPeerName?: (peerId: string) => string | undefined
+): string[] {
+  return [...new Set([...(h.guestFilesUnopened ?? [])].map((key) => guestNameForKey(h, key, getPeerName)))];
 }
 
 /**

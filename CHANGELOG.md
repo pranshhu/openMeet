@@ -433,6 +433,27 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 ### Fixed
 
 - The lobby's line for joining with sound only now also names a screen you share.
+- A guest's shared screen is recorded once when their connection is rebuilt twice in quick
+  succession. A second recording could go on after the take had ended.
+- When saving a take fails while the file for a guest's camera or audio is still opening, no
+  empty file stays behind in the folder.
+- **End & save** no longer waits forever for a file that your folder does not open. After 10 seconds for
+  guests' camera and audio files, 10 for shared screens, and 10 for writing `sync.json` and the files beside
+  it, the save goes on. The page, the summary and `sync.json` name the guest whose file is missing.
+- When you stop presenting before the file for your screen has opened and present again, a later share
+  no longer writes over a screen file that was already saved.
+- A guest's file that arrives whole after a long silence, while the take is still being saved, is no
+  longer called cut short.
+- When you leave, or the room closes your tab, while a take is still starting, no take starts and your
+  folder keeps none of your own files from it. If you were already presenting and leave while your screen's
+  file is still opening, the take is saved instead, as when you leave during a take. The page could go from
+  "You left the call" back to showing a recording that recorded nothing.
+- When one of your screen shares could not be saved and you are already presenting another one, the page says
+  "One of your screen shares wasn’t saved in this take." and goes on saying so. Before, it told you to
+  present again, and the message went as soon as the second share was being saved.
+- A problem with a guest's file of a take that is over no longer replaces the reason why a take could
+  not start, or shows up on the next take.
+- When you end a take before anybody was told that it began, the others are no longer told that it stopped.
 - Pressing Leave while the page is still connecting no longer joins the call afterwards.
 - A guest the host removes during a take no longer reads that everyone in the call can see
   their screen, and no longer counts the others. Nobody in the call goes on receiving their

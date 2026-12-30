@@ -277,7 +277,36 @@ describe('screen recording', () => {
     await stopScreenRecording(h);
   });
 
-  it('a take that ends while the host’s own screen file opens records no screen, and closes the file', async () => {
+  it('never opens the file of a saved share again when an earlier share gives up late', async () => {
+    // Removal that must fail this test: leaving the number alone in rollback when a later share has claimed a higher one.
+    installMediaRecorder();
+    files.length = 0;
+    const base = fakeDir();
+    let answer!: () => void;
+    const waiting = new Promise<void>((r) => (answer = r));
+    const dir = {
+      getFileHandle: async (name: string) => {
+        if (name === 'host_screen_rec-late.mp4') await waiting;
+        return base.getFileHandle(name);
+      },
+    } as unknown as NonNullable<RecordingHandles['dir']>;
+    const h: RecordingHandles = { recordingId: 'rec-late', dir };
+    const stopped = fakeScreen();
+    const first = startScreenRecording(h, stopped, 'host', null);
+    stopped.getVideoTracks()[0]!.stop();
+    await stopScreenRecording(h);
+    await startScreenRecording(h, fakeScreen(), 'host', null);
+    await stopScreenRecording(h);
+    answer();
+    await first;
+    expect(h.screenSegment).toBe(2);
+
+    await startScreenRecording(h, fakeScreen(), 'host', null);
+    await stopScreenRecording(h);
+    expect(files).toEqual(['host_screen_rec-late_2.mp4', 'host_screen_rec-late.mp4', 'host_screen_rec-late_3.mp4']);
+  });
+
+  it('a take that ends while the host’s own screen file opens records no screen, and drops the file', async () => {
     installMediaRecorder();
     const close = vi.fn(async () => {});
     let opened!: () => void;
@@ -296,7 +325,7 @@ describe('screen recording', () => {
 
     expect(h.screenRecorder).toBeUndefined();
     expect(h.screenWriters).toBeUndefined();
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('a share that starts while the take is ending opens no file and asks for no channel', async () => {
@@ -1255,6 +1284,32 @@ describe('a screen share after a resume', () => {
     await stopScreenRecording(h);
   });
 
+  it('gives two shares that start together a number each', async () => {
+    // Removal that must fail this test: claiming each number before the folder is asked about it.
+    installMediaRecorder();
+    const opened: string[] = [];
+    const base = seededDir(opened, [], ['host_screen_rec.mp4']);
+    let answer!: () => void;
+    const waiting = new Promise<void>((r) => (answer = r));
+    const dir = {
+      getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+        await waiting;
+        return base.getFileHandle(name, opts);
+      },
+    } as NonNullable<RecordingHandles['dir']>;
+    const h: RecordingHandles = { recordingId: 'rec', resumed: true, dir };
+    const stopped = fakeScreen();
+    const first = startScreenRecording(h, stopped, 'host', null);
+    stopped.getVideoTracks()[0]!.stop();
+    const second = startScreenRecording(h, fakeScreen(), 'host', null);
+    answer();
+    await Promise.all([first, second]);
+
+    expect([...opened].sort()).toEqual(['host_screen_rec_2.mp4', 'host_screen_rec_3.mp4']);
+    expect(h.screenRecorder).toBeDefined();
+    await stopScreenRecording(h);
+  });
+
   it('records no host screen file when the folder has no free name for it', async () => {
     installMediaRecorder();
     const opened: string[] = [];
@@ -1275,7 +1330,8 @@ describe('a screen share after a resume', () => {
     expect(lookups).toHaveLength(50);
     expect(opened).toEqual([]);
     expect(h.screenRecorder).toBeUndefined();
-    expect(h.screenSegment).toBeUndefined();
+    // Every number asked about stays claimed, so another share that starts meanwhile is never given one of them.
+    expect(h.screenSegment).toBe(51);
     expect(errors.map((e) => (e as Error).message)).toEqual([
       'Your screen is not being recorded: the folder has no free file name left for it.',
     ]);
@@ -1788,6 +1844,112 @@ describe('the key of a guest screen stretch', () => {
 
     expect(h.screenKey).toBeUndefined();
     await stopScreenRecording(h);
+  });
+});
+
+describe('two starts of a guest screen share that overlap', () => {
+  // Removal that must fail these tests, unless one names its own: the check, after the wait for the
+  // channel, that this start is still the newest one.
+  const channel = () => {
+    const ch = Object.assign(new EventTarget(), {
+      readyState: 'connecting',
+      bufferedAmount: 0,
+      send: vi.fn(),
+      close: vi.fn(() => void (ch.readyState = 'closed')),
+    });
+    return ch;
+  };
+  type Channel = ReturnType<typeof channel>;
+  const on = (ch: Channel) => ({ createRecordingScreenChannel: () => ch as unknown as RTCDataChannel });
+  const opens = (ch: Channel) => {
+    ch.readyState = 'open';
+    ch.dispatchEvent(new Event('open'));
+  };
+
+  /** Counts every recorder that was started, and those that still run. */
+  function countRecorders() {
+    installMediaRecorder();
+    const started: { state: string }[] = [];
+    const proto = (globalThis as unknown as { MediaRecorder: { prototype: { start: () => void } } }).MediaRecorder.prototype;
+    const start = proto.start;
+    proto.start = function (this: { state: string }) {
+      started.push(this);
+      start.call(this);
+    };
+    return { started: () => started.length, running: () => started.filter((r) => r.state === 'recording').length };
+  }
+
+  it('leaves no recorder running when the first channel opens after the second share records', async () => {
+    const recorders = countRecorders();
+    const h: RecordingHandles = { recordingId: 'rec-overlap' };
+    const [first, second] = [channel(), channel()];
+    const one = startScreenRecording(h, fakeScreen(), 'guest', on(first));
+    const two = startScreenRecording(h, fakeScreen(), 'guest', on(second));
+    opens(second);
+    await two;
+    opens(first);
+    await one;
+    expect(first.close).toHaveBeenCalled();
+    expect(second.close).not.toHaveBeenCalled();
+    expect(recorders.running()).toBe(1);
+
+    await stopScreenRecording(h);
+    expect(recorders.running()).toBe(0);
+  });
+
+  it('records once when the share is started again on a rebuilt connection before either channel opened', async () => {
+    const recorders = countRecorders();
+    const h: RecordingHandles = { recordingId: 'rec-rebuilt' };
+    const screen = fakeScreen();
+    const [old, rebuilt] = [channel(), channel()];
+    const one = startScreenRecording(h, screen, 'guest', on(old));
+    const two = startScreenRecording(h, screen, 'guest', on(rebuilt));
+    opens(old);
+    await one;
+    opens(rebuilt);
+    await two;
+    await stopScreenRecording(h);
+    expect(recorders.started()).toBe(1);
+    expect(recorders.running()).toBe(0);
+  });
+
+  it('says nothing when the replaced share’s channel never opens, and the newer share goes on', async () => {
+    // Removal that must fail this test: placing that check after the report of a channel that did not open.
+    const recorders = countRecorders();
+    vi.useFakeTimers();
+    try {
+      const h: RecordingHandles = { recordingId: 'rec-late' };
+      const onError = vi.fn();
+      const [first, second] = [channel(), channel()];
+      const one = startScreenRecording(h, fakeScreen(), 'guest', on(first), onError);
+      const two = startScreenRecording(h, fakeScreen(), 'guest', on(second), onError);
+      opens(second);
+      await two;
+      await vi.advanceTimersByTimeAsync(15_000);
+      await one;
+      expect(onError).not.toHaveBeenCalled();
+      expect(first.close).toHaveBeenCalled();
+      expect(recorders.running()).toBe(1);
+      expect(h.screenChannel).toBe(second);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts nothing when the newer share has already ended', async () => {
+    const recorders = countRecorders();
+    const h: RecordingHandles = { recordingId: 'rec-ended' };
+    const [first, second] = [channel(), channel()];
+    const one = startScreenRecording(h, fakeScreen(), 'guest', on(first));
+    const two = startScreenRecording(h, fakeScreen(), 'guest', on(second));
+    opens(second);
+    await two;
+    await stopScreenRecording(h);
+    expect(h.screenKey).toBeUndefined();
+    opens(first);
+    await one;
+    expect(first.close).toHaveBeenCalled();
+    expect(recorders.running()).toBe(0);
   });
 });
 
