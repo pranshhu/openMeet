@@ -2029,7 +2029,7 @@ minute (`readingMinutes`).
   `present=1` does not take the seat from a host. A tab id, which a copied tab shares, never closes a
   host's socket. A take running in the
   replaced tab is not torn down (`phaseOnFatalClose` holds the phase and asks for End & save), but
-  its files end there — see Known gaps. The Room itself never refuses a host. A second tab
+  its files end there — see Known gaps. The Room itself refuses a host only when every recorded seat is taken. A second tab
   is asked earlier, in its own lobby: while a host's take is live its tab holds a Web Lock
   (`lib/take-lock.ts`), and `Lobby` asks before it hands the stream to `join` while another tab
   holds it. It asks the same lock again before it saves or deletes an unsaved recording, because
@@ -2196,8 +2196,8 @@ minute (`readingMinutes`).
   it as a guest, and it ends nothing. The exception is a Present-only page that was the host
   itself, lost its connection and comes back after another tab took the seat: it takes the seat
   back like any host tab, and a take the other tab runs by then stops. A Present-only page that
-  was the only host and is reloaded while the Room still holds its old, dead socket, or while a
-  copy of it is in the call, is seated as a guest; opening the plain room link in that browser
+  was the only host and is reloaded while the Room still holds its old, dead socket, or after a
+  copy of it was seated in this call, is seated as a guest; opening the plain room link in that browser
   makes it the host. The first tab, the one the seat was taken from, opens no socket again, so
   it does not take the seat back. After its End & save it still shows the
   summary and offers **Record another take**, which would record that tab alone: nothing

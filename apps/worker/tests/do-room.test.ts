@@ -4037,6 +4037,67 @@ describe('Room DO — only a joined socket is in the room', () => {
       [g, back].forEach((w) => w.ws.close());
     });
 
+    it.each([
+      ['by cookie', 'prs-full-aaa', 'cookie'],
+      ['with the token', 'prs-full-bbb', 'token'],
+    ] as const)('is the host again when both unrecorded places are taken, back %s', async (_, slug, by) => {
+      const hostToken = `tok-${slug}`;
+      const cookie = `host_token__${slug}=${hostToken}`;
+      await seedRoom(slug, hostToken);
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      const g = await enter(slug, 'G', { clientId: 'tab-g' });
+      s.ws.close();
+      await until(() => ofType(g.heard, 'peer-left').length > 0);
+      const other = await enter(slug, 'H', { clientId: 'tab-h' }, cookie);
+      const otherClosed = closesOf(other.ws);
+      other.ws.send(started(`r-${slug}`));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+      const prod = await enter(slug, 'P', { producer: true, clientId: 'tab-prod' }, undefined, '?producer=1');
+      const comp = await enter(slug, 'C', { companion: true, clientId: 'tab-c' }, undefined, '?present=1');
+
+      const back = await openWs(slug, by === 'cookie' ? cookie : undefined);
+      const backClosed = closesOf(back);
+      const backResult = waitForRoleOrClose(back);
+      back.send(
+        JSON.stringify({
+          type: 'join',
+          displayName: 'S',
+          userAgent: 'ua',
+          ...present,
+          ...(by === 'token' ? { hostToken } : {}),
+        })
+      );
+      const res = await backResult;
+      await settle();
+      expect(res.kind === 'role-assigned' ? res.msg.role : res).toBe('host');
+      expect(otherClosed).toEqual([4006]);
+      expect(backClosed).toEqual([]);
+      if (res.kind === 'role-assigned') {
+        expect(res.msg.peers.filter((peer) => peer.role === 'host')).toEqual([]);
+      }
+      const hosts = await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_i, state) =>
+        state.getWebSockets().filter((ws) => {
+          const a = ws.deserializeAttachment() as { role: string; left?: boolean };
+          return !a.left && a.role === 'host';
+        }).length
+      );
+      expect(hosts).toBe(1);
+
+      const third = await openWs(slug, undefined, by === 'cookie' ? '?producer=1' : '?present=1');
+      const thirdResult = waitForRoleOrClose(third);
+      third.send(
+        JSON.stringify({
+          type: 'join',
+          displayName: 'Third',
+          userAgent: 'ua',
+          clientId: 'tab-third',
+          ...(by === 'cookie' ? { producer: true } : { companion: true }),
+        })
+      );
+      expect(await thirdResult).toEqual({ kind: 'close', code: 4001, reason: 'room_full' });
+      [g.ws, prod.ws, comp.ws, back].forEach((w) => w.close());
+    });
+
     it('stays a guest when it comes back from a network drop before the host does', async () => {
       const slug = 'prs-frst-aaa';
       const { h, g, hostToken, cookie } = await recordingRoom(slug, 'cookie');

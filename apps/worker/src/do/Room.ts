@@ -480,7 +480,7 @@ export class Room implements DurableObject {
       joined: false,
       peerId: crypto.randomUUID(),
       ordinal: this.nextOrdinal++,
-      ...(url.searchParams.get('present') === '1' ? { companion: true } : {}),
+      companion: url.searchParams.get('present') === '1',
     };
     await this.state.storage.put('nextOrdinal', this.nextOrdinal);
     // acceptWebSocket registers the socket for hibernatable delivery
@@ -553,13 +553,13 @@ export class Room implements DurableObject {
         if (typeof parsed.clientId === 'string' && parsed.clientId.length > 0 && parsed.clientId.length <= 64) {
           p.clientId = parsed.clientId;
         }
+        const seatedBefore = !!p.clientId && this.admitted.includes(p.clientId);
         // Read before `companion` is set from this `join`: only the address says that a page gives up the seat.
-        const staysGuest =
-          p.companion === true && (this.anyHostPresent() || (!!p.clientId && this.admitted.includes(p.clientId)));
-        const wasHost = p.role === 'host';
+        const staysGuest = p.companion === true && (this.anyHostPresent() || seatedBefore);
         // Promote to host when the join carries a matching host_token (timing-safe).
         // This is the cross-origin path; the cookie path may already have set host.
         if (parsed.producer === true) {
+          if (p.role === 'host') p.wasHost = true;
           p.role = 'producer';
         } else if (
           !staysGuest &&
@@ -572,7 +572,6 @@ export class Room implements DurableObject {
           this.closeExistingHosts(ws);
         }
         if (p.role !== 'host' && p.clientId) this.closeExistingClient(ws, p.clientId);
-        if (wasHost && p.role !== 'host') p.wasHost = true;
         if (parsed.companion === true) {
           p.companion = true;
         }
@@ -583,7 +582,7 @@ export class Room implements DurableObject {
         this.save(ws, p);
         // It replaced the host at connect and is no host itself, so the take has
         // none left. Told before the checks below, which may refuse or hold it.
-        if (wasHost && p.role !== 'host' && !this.anyHostPresent() && this.recording) {
+        if (p.wasHost && !this.anyHostPresent() && this.recording) {
           this.broadcastExcept(ws, {
             type: 'peer-left',
             role: 'host',
@@ -604,7 +603,6 @@ export class Room implements DurableObject {
         }
         // A locked room seats nobody it has not seated already in this session.
         // A host is never refused, and the link is the same for every role.
-        const seatedBefore = !!p.clientId && this.admitted.includes(p.clientId);
         if (this.locked && p.role !== 'host' && !p.admitted && !seatedBefore) {
           await this.refuse(ws, p, WS_CLOSE_NOT_ADMITTED, 'locked');
           return;
@@ -667,7 +665,8 @@ export class Room implements DurableObject {
           const unrecorded = this.allPeers().filter(
             ({ ws: pws, p: pp }) => pws !== ws && pp.joined && (pp.role === 'producer' || pp.companion === true)
           ).length;
-          if (unrecorded >= MAX_PRODUCERS) {
+          // A host is never turned away here: by now it has already closed the host before it.
+          if (p.role !== 'host' && unrecorded >= MAX_PRODUCERS) {
             await this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
             return;
           }
