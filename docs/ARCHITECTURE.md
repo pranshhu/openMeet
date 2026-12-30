@@ -41,7 +41,7 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 **Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
-replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
+replay, heatmaps, feature flags, page-leave events, device model, cookies or local storage) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
 Each is loaded with `import()` after the page, only when its key is set and only on `/` and
 `/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
 error or a call to the API before Sentry has loaded is not reported. Any other address shows
@@ -53,8 +53,10 @@ nothing. Every outgoing event passes through `scrub` in
 `ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
 `<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
 `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
-click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby
-and the home footer whenever either key is set. `withSentryConfig` in `next.config.ts`
+click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby,
+home footer, and 404 footer what is reported whenever either key is set, and otherwise renders
+a `Privacy` link to the data map (`DeskPage` passes `privacyLink={false}` because its footer
+already renders `Privacy`). `withSentryConfig` in `next.config.ts`
 uploads source maps only when the build has `SENTRY_AUTH_TOKEN`. The Worker reports nowhere.
 
 ---

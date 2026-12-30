@@ -113,7 +113,7 @@ describe('telemetry is opt-in per build', () => {
     expect(transitionStart.mock.calls).toEqual([['/r/x/', 'push']]);
   });
 
-  it('starts PostHog without click capture or session replay', async () => {
+  it('starts PostHog without click capture, session replay, page-leave, device model, or browser storage', async () => {
     await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     expect(posthogInit).toHaveBeenCalledWith(
       'phc_test',
@@ -124,12 +124,15 @@ describe('telemetry is opt-in per build', () => {
         // flags request skips before_send.
         capture_heatmaps: false,
         advanced_disable_flags: true,
-        // No cookie: the anonymous id and the session's entry page stay in this browser.
-        persistence: 'localStorage',
+        capture_pageleave: false,
+        disableDeviceModel: true,
+        // Nothing stored in cookies, local storage or session storage; daily server hash only.
+        cookieless_mode: 'always',
         save_referrer: false,
         save_campaign_params: false,
       }),
     );
+    expect(posthogInit.mock.calls[0]![1]).not.toHaveProperty('persistence');
   });
 
   it('keeps Sentry from collecting user info or URL query strings', async () => {

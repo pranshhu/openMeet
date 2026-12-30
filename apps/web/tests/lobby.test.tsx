@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 import { PreflightPanel } from '@/components/PreflightPanel';
+import { DATA_MAP_URL } from '@/components/TelemetryNotice';
 import { PreviewTile } from '@/components/lobby/PreviewTile';
 import type { LobbyCapture, MicStatus } from '@/components/lobby/types';
 import { diskCheck, folderCheck } from '@/lib/preflight';
@@ -1098,12 +1099,15 @@ describe('Lobby', () => {
     }
   });
 
-  it('says nothing about error reporting on a build without telemetry keys', async () => {
+  it('shows only a Privacy link on a build without telemetry keys', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+      const links = screen.getAllByRole('link', { name: /^Privacy/ });
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -3294,7 +3298,7 @@ describe('Lobby: the host’s page', () => {
     await ready();
     const link = screen.getByRole('link', { name: /^What is sent to Sentry and PostHog/ });
     expect(link.parentElement).toHaveTextContent(
-      'Error reports and page-load timings go to Sentry. Page views go to PostHog, which keeps an anonymous id in this browser. No room links or media are sent.'
+      'Error reports and page-load timings go to Sentry. Page views go to PostHog, which stores nothing in this browser. No room links or media are sent.'
     );
     unmount();
 
@@ -3303,6 +3307,9 @@ describe('Lobby: the host’s page', () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
     expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+    const links = screen.getAllByRole('link', { name: /^Privacy/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
   });
 });
 

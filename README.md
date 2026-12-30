@@ -457,16 +457,18 @@ error or a call to the server's API in the first moments of a page, before that 
 loaded, is not reported. Sentry
 is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
-with click capture, heatmaps, session replay and feature flags off, keeps its anonymous
-visitor id in the browser's local storage rather than a cookie, and records the visitor's IP
-address unless "Discard client IP data" is on in its project settings.
+with click capture, heatmaps, session replay, feature flags, page-leave events and device model
+off, stores nothing in the browser (it counts each day's visitors on its own server with a daily
+hash — switch on "cookieless tracking" in PostHog's project settings first, or PostHog throws
+every page view away), and receives the visitor's IP address on each request (also turn on
+"Discard client IP data" in its project settings if you want that policy explicit).
 
 For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
 `SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
 
-With either on, the lobby (under the recording notice where there is one) and the home
-page footer tell visitors what is reported and link to
-[docs/privacy/data-map.md](docs/privacy/data-map.md), which lists what each one stores.
+The lobbies (under the recording notice where there is one), the home page footer, and the
+404 footer always link to [docs/privacy/data-map.md](docs/privacy/data-map.md) (as `Privacy`
+when neither key is set); when either key is on, they also tell visitors what is reported.
 Neither asks for consent, so check that this is enough where you run the instance.
 
 ### Ready sounds of your own (optional)

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import Landing from '@/app/page';
+import { DATA_MAP_URL } from '@/components/TelemetryNotice';
 
 class MockResizeObserver {
   observe() {}
@@ -271,10 +272,14 @@ describe.each([
     expect(within(footer).getByRole('link', { name: /^What is sent to Sentry/ })).toBeInTheDocument();
   });
 
-  it('says nothing on a build without telemetry keys', async () => {
+  it('shows only a Privacy link on a build without telemetry keys', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
     await showPage();
-    expect(screen.getByRole('contentinfo')).not.toHaveTextContent(/Sentry|PostHog/);
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).not.toHaveTextContent(/Sentry|PostHog/);
+    const links = within(footer).getAllByRole('link', { name: /^Privacy/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
   });
 });
