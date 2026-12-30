@@ -2280,6 +2280,11 @@ export async function startScreenRecording(
         resolve(true);
       }
     });
+    // A newer start took over during the wait, also when that share has ended since.
+    if (h.screenKey !== key) {
+      letGo();
+      return;
+    }
     if (!opened && !h.ending) {
       onError?.(new Error('The screen-recording channel did not open; the screen is not being recorded.'));
     }

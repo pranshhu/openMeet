@@ -1791,6 +1791,112 @@ describe('the key of a guest screen stretch', () => {
   });
 });
 
+describe('two starts of a guest screen share that overlap', () => {
+  // Removal that must fail these tests, unless one names its own: the check, after the wait for the
+  // channel, that this start is still the newest one.
+  const channel = () => {
+    const ch = Object.assign(new EventTarget(), {
+      readyState: 'connecting',
+      bufferedAmount: 0,
+      send: vi.fn(),
+      close: vi.fn(() => void (ch.readyState = 'closed')),
+    });
+    return ch;
+  };
+  type Channel = ReturnType<typeof channel>;
+  const on = (ch: Channel) => ({ createRecordingScreenChannel: () => ch as unknown as RTCDataChannel });
+  const opens = (ch: Channel) => {
+    ch.readyState = 'open';
+    ch.dispatchEvent(new Event('open'));
+  };
+
+  /** Counts every recorder that was started, and those that still run. */
+  function countRecorders() {
+    installMediaRecorder();
+    const started: { state: string }[] = [];
+    const proto = (globalThis as unknown as { MediaRecorder: { prototype: { start: () => void } } }).MediaRecorder.prototype;
+    const start = proto.start;
+    proto.start = function (this: { state: string }) {
+      started.push(this);
+      start.call(this);
+    };
+    return { started: () => started.length, running: () => started.filter((r) => r.state === 'recording').length };
+  }
+
+  it('leaves no recorder running when the first channel opens after the second share records', async () => {
+    const recorders = countRecorders();
+    const h: RecordingHandles = { recordingId: 'rec-overlap' };
+    const [first, second] = [channel(), channel()];
+    const one = startScreenRecording(h, fakeScreen(), 'guest', on(first));
+    const two = startScreenRecording(h, fakeScreen(), 'guest', on(second));
+    opens(second);
+    await two;
+    opens(first);
+    await one;
+    expect(first.close).toHaveBeenCalled();
+    expect(second.close).not.toHaveBeenCalled();
+    expect(recorders.running()).toBe(1);
+
+    await stopScreenRecording(h);
+    expect(recorders.running()).toBe(0);
+  });
+
+  it('records once when the share is started again on a rebuilt connection before either channel opened', async () => {
+    const recorders = countRecorders();
+    const h: RecordingHandles = { recordingId: 'rec-rebuilt' };
+    const screen = fakeScreen();
+    const [old, rebuilt] = [channel(), channel()];
+    const one = startScreenRecording(h, screen, 'guest', on(old));
+    const two = startScreenRecording(h, screen, 'guest', on(rebuilt));
+    opens(old);
+    await one;
+    opens(rebuilt);
+    await two;
+    await stopScreenRecording(h);
+    expect(recorders.started()).toBe(1);
+    expect(recorders.running()).toBe(0);
+  });
+
+  it('says nothing when the replaced share’s channel never opens, and the newer share goes on', async () => {
+    // Removal that must fail this test: placing that check after the report of a channel that did not open.
+    const recorders = countRecorders();
+    vi.useFakeTimers();
+    try {
+      const h: RecordingHandles = { recordingId: 'rec-late' };
+      const onError = vi.fn();
+      const [first, second] = [channel(), channel()];
+      const one = startScreenRecording(h, fakeScreen(), 'guest', on(first), onError);
+      const two = startScreenRecording(h, fakeScreen(), 'guest', on(second), onError);
+      opens(second);
+      await two;
+      await vi.advanceTimersByTimeAsync(15_000);
+      await one;
+      expect(onError).not.toHaveBeenCalled();
+      expect(first.close).toHaveBeenCalled();
+      expect(recorders.running()).toBe(1);
+      expect(h.screenChannel).toBe(second);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts nothing when the newer share has already ended', async () => {
+    const recorders = countRecorders();
+    const h: RecordingHandles = { recordingId: 'rec-ended' };
+    const [first, second] = [channel(), channel()];
+    const one = startScreenRecording(h, fakeScreen(), 'guest', on(first));
+    const two = startScreenRecording(h, fakeScreen(), 'guest', on(second));
+    opens(second);
+    await two;
+    await stopScreenRecording(h);
+    expect(h.screenKey).toBeUndefined();
+    opens(first);
+    await one;
+    expect(first.close).toHaveBeenCalled();
+    expect(recorders.running()).toBe(0);
+  });
+});
+
 describe('the keyed screen files one take keeps waiting', () => {
   const fragment = (idx: number) => [
     JSON.stringify({ idx, offset: idx * 4, size: 4, ts: 100 }),

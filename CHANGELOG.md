@@ -414,6 +414,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest's shared screen is recorded once when their connection is rebuilt twice in quick
+  succession, or when they stop and share again before the first share had begun. A second
+  recording could go on after the take had ended.
 - Pressing Leave while the page is still connecting no longer joins the call afterwards.
 - A guest the host removes during a take no longer reads that everyone in the call can see
   their screen, and no longer counts the others. Nobody in the call goes on receiving their
