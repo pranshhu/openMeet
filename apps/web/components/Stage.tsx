@@ -5,12 +5,20 @@ import { VideoTile } from './VideoTile';
 import { Icon } from './Icon';
 
 export interface StageFeed {
+  /** 'local' or the peerId. The React key, so a <video> stays its person's own when somebody leaves. */
+  id: string;
   stream: MediaStream | null;
   name: string;
   /** The person's own title, a second line on the name tag. */
   title?: string;
   muted: boolean;
   camOff: boolean;
+  isHost?: boolean | undefined;
+  /** Never set on the viewer's own feed. */
+  micOff?: boolean | undefined;
+  notRecorded?: boolean | undefined;
+  /** Takes the place of "Not recorded" on the tile. */
+  laneChip?: ReactNode;
   presence?: ReactNode;
   /** Flip the picture, for your own camera. Display only. */
   mirror?: boolean;
@@ -25,6 +33,10 @@ function feedProps(f: StageFeed) {
     label: f.name,
     camOff: f.camOff,
     ...(f.title ? { title: f.title } : {}),
+    ...(f.isHost ? { isHost: true } : {}),
+    ...(f.micOff ? { micOff: true } : {}),
+    ...(f.notRecorded ? { notRecorded: true } : {}),
+    ...(f.laneChip !== undefined ? { laneChip: f.laneChip } : {}),
     // Avoid passing an explicit `presence: undefined` (exactOptionalPropertyTypes).
     ...(f.presence !== undefined ? { presence: f.presence } : {}),
     ...(f.mirror ? { mirror: true } : {}),
@@ -53,6 +65,7 @@ export function Stage({
   otherScreens = [],
   localScreen,
   localPresenting,
+  hasViewers,
   spotlight,
   onSwapSpotlight,
   presenterName,
@@ -70,6 +83,8 @@ export function Stage({
   otherScreens?: { stream: MediaStream; label: string; muted?: boolean }[];
   localScreen?: MediaStream | null; // our own shared screen (self-preview)
   localPresenting: boolean;
+  /** A producer, a Present-only device and somebody whose video has not arrived have no tile here, and all can see the screen. */
+  hasViewers?: boolean | undefined;
   spotlight: 'local' | 'remote';
   onSwapSpotlight: () => void;
   presenterName?: string;
@@ -80,6 +95,7 @@ export function Stage({
   onShowVideo?: (() => void) | undefined;
 }) {
   const presenting = !!remoteScreen || localPresenting;
+  const viewers = hasViewers ?? Boolean(remote || others.length > 0);
   // Spotlight the peer's screen if we're viewing, else our own (self-preview).
   const screen = remoteScreen ?? localScreen ?? null;
   const presenter = presenterName ?? remote?.name?.split(' — ')[0];
@@ -100,8 +116,8 @@ export function Stage({
         className="grid h-full w-full gap-2 p-2"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
       >
-        {all.map((f, i) => (
-          <VideoTile key={`${f.name}-${i}`} {...feedProps(f)} fit="cover" className="h-full w-full" />
+        {all.map((f) => (
+          <VideoTile key={f.id} {...feedProps(f)} fit="cover" className="h-full w-full" />
         ))}
       </div>
     );
@@ -123,9 +139,11 @@ export function Stage({
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-2xl bg-[#3c4043] px-4 text-center ring-1 ring-white/5">
             <Icon name="present" size={40} className="mb-2 text-[#8ab4f8]" />
             <span className="text-lg font-medium text-white">You’re presenting</span>
-            <span className="text-sm text-white/70">
-              Everyone in the call can see what you’re sharing.
-            </span>
+            {viewers && (
+              <span className="text-sm text-white/70">
+                Everyone in the call can see what you’re sharing.
+              </span>
+            )}
             {onStopPresenting && (
               <button
                 type="button"
@@ -179,7 +197,7 @@ export function Stage({
           )}
           {/* Mobile: floating PiP of the peer over the screen */}
           {remote && (
-            <div className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden rounded-xl shadow-lg ring-1 ring-white/15 md:hidden">
+            <div className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden [--om-marks-top:initial] rounded-xl shadow-lg ring-1 ring-white/15 md:hidden">
               <VideoTile {...feedProps(remote)} className="aspect-video w-full" />
             </div>
           )}
@@ -187,8 +205,8 @@ export function Stage({
         {/* Desktop: camera side column */}
         {cams.length > 0 && (
           <div className="hidden shrink-0 flex-col gap-2 md:flex md:w-52 lg:w-60">
-            {cams.map((c, i) => (
-              <VideoTile key={c === local ? 'local' : `remote-${i}`} {...feedProps(c)} className="aspect-video w-full" />
+            {cams.map((c) => (
+              <VideoTile key={c.id} {...feedProps(c)} className="aspect-video w-full" />
             ))}
           </div>
         )}
@@ -227,7 +245,7 @@ export function Stage({
         type="button"
         onClick={onSwapSpotlight}
         aria-label="Swap spotlight"
-        className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden rounded-xl shadow-lg ring-1 ring-white/15 transition-transform hover:scale-[1.03] sm:bottom-6 sm:right-6 sm:w-48"
+        className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden [--om-marks-top:initial] rounded-xl shadow-lg ring-1 ring-white/15 transition-transform hover:scale-[1.03] sm:bottom-6 sm:right-6 sm:w-48"
       >
         <VideoTile {...feedProps(pip)} className="aspect-video w-full" />
       </button>

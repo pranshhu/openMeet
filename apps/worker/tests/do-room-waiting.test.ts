@@ -98,6 +98,12 @@ const storedAccess = (slug: string) =>
 const count = async (sql: string, ...bind: unknown[]) =>
   (await env.DB.prepare(sql).bind(...bind).first<{ n: number }>())!.n;
 
+const guestRows = (slug: string) =>
+  count(
+    "SELECT COUNT(*) AS n FROM participants WHERE role = 'guest' AND left_at IS NULL AND session_id IN (SELECT id FROM sessions WHERE room_slug = ?)",
+    slug
+  );
+
 describe('Room DO: the waiting room holds a newcomer until the host lets them in', () => {
   it('sends a joining guest `door`, no `role-assigned`, lists it for the host, and announces nobody', async () => {
     const slug = 'rwt-hold-aaa';
@@ -212,9 +218,7 @@ describe('Room DO: the waiting room holds a newcomer until the host lets them in
     admit(h.ws, lastAccess(h.heard).waiting[0]!.peerId);
     await until(() => ofType(h.heard, 'peer-joined').length > 0);
     expect(ofType(h.heard, 'peer-joined')[0]).toMatchObject({ displayName: 'Wanda', role: 'guest' });
-    expect(
-      await count('SELECT COUNT(*) AS n FROM participants WHERE display_name = ?', 'Somebody Else')
-    ).toBe(0);
+    expect(await guestRows(slug)).toBe(1);
 
     [h.ws, w.ws].forEach((x) => x.close());
   });
@@ -229,6 +233,7 @@ describe('Room DO: the host answers a waiting person', () => {
     await until(() => waitingNames(h.heard).length > 0);
     const peerId = lastAccess(h.heard).waiting[0]!.peerId;
     const before = ofType(seated.heard, 'peer-joined').length;
+    expect(await guestRows(slug)).toBe(1);
 
     admit(h.ws, peerId, true);
     await until(() => ofType(w.heard, 'role-assigned').length > 0);
@@ -241,13 +246,7 @@ describe('Room DO: the host answers a waiting person', () => {
       { displayName: 'Wanda', userAgent: 'Wanda-UA/1.0', peerId, role: 'guest' },
     ]);
     expect(lastAccess(h.heard).waiting).toEqual([]);
-    expect(
-      await count(
-        'SELECT COUNT(*) AS n FROM participants WHERE display_name = ? AND user_agent = ? AND left_at IS NULL',
-        'Wanda',
-        'Wanda-UA/1.0'
-      )
-    ).toBe(1);
+    expect(await guestRows(slug)).toBe(2);
 
     [h.ws, seated.ws, w.ws].forEach((x) => x.close());
   });

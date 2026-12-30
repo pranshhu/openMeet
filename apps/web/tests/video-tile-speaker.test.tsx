@@ -3,6 +3,7 @@ import { render } from '@testing-library/react';
 import { VideoTile } from '@/components/VideoTile';
 import { Stage, type StageFeed } from '@/components/Stage';
 import { setSpeaker } from '@/lib/speaker';
+import { axe } from './helpers/axe';
 
 // A tile listens to its stream, so a stream handed to one is an EventTarget.
 const stream = Object.assign(new EventTarget(), { id: 'bob' }) as unknown as MediaStream;
@@ -38,7 +39,7 @@ describe('VideoTile: the chosen speaker', () => {
 
   it('never moves a muted tile', () => {
     setSpeaker('out-a');
-    render(<VideoTile stream={stream} muted label="Alice (You)" />);
+    render(<VideoTile stream={stream} muted label="Alice (you)" />);
     setSpeaker('out-b');
     expect(HTMLMediaElement.prototype.setSinkId).not.toHaveBeenCalled();
   });
@@ -57,7 +58,7 @@ describe('VideoTile: the chosen speaker', () => {
 
   it('follows the choice from the moment a mounted tile starts to sound, and not once it is muted again', () => {
     setSpeaker('out-a');
-    const { container, rerender } = render(<VideoTile stream={stream} muted label="Alice (You)" />);
+    const { container, rerender } = render(<VideoTile stream={stream} muted label="Alice (you)" />);
     const video = container.querySelector('video')!;
     expect(video.sinkId).toBeUndefined();
 
@@ -65,15 +66,15 @@ describe('VideoTile: the chosen speaker', () => {
     rerender(<VideoTile stream={stream} muted={false} label="Bob" />);
     expect(video.sinkId).toBe('out-a');
 
-    rerender(<VideoTile stream={stream} muted label="Alice (You)" />);
+    rerender(<VideoTile stream={stream} muted label="Alice (you)" />);
     setSpeaker('out-b');
     expect(video.sinkId).toBe('out-a');
   });
 
-  it('keeps the other person on the chosen speaker when the spotlight is swapped', () => {
+  it('keeps the other person on the chosen speaker when the spotlight is swapped', async () => {
     setSpeaker('out-a');
-    const local: StageFeed = { stream: null, name: 'Alice', muted: true, camOff: true };
-    const remote: StageFeed = { stream, name: 'Bob', muted: false, camOff: false };
+    const local: StageFeed = { id: 'local', stream: null, name: 'Alice', muted: true, camOff: true };
+    const remote: StageFeed = { id: 'p-bob', stream, name: 'Bob', muted: false, camOff: false };
     const stage = (spotlight: 'local' | 'remote') => (
       <Stage
         local={local}
@@ -97,5 +98,6 @@ describe('VideoTile: the chosen speaker', () => {
     expect(playsBob()).not.toBe(big);
     expect(playsBob().muted).toBe(false);
     expect(playsBob().sinkId).toBe('out-a');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

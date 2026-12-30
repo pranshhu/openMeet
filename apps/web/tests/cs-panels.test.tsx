@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
 import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
+import { notice, notices } from './helpers/notices';
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -13,14 +15,14 @@ describe('CallStage layout', () => {
     await waitFor(() => expect(screen.getByLabelText('Chat')).toHaveFocus());
   });
 
-  // The mobile chat sheet is `absolute inset-0`: it fills whichever box is its
+  // Below `sm` the chat column is `absolute inset-0`: it fills whichever box is its
   // positioned ancestor. That box must not be the one holding the Recording
   // pill, or opening chat hides the only on-screen sign of the recording.
-  it('keeps the Recording pill outside the box the mobile chat sheet fills', () => {
+  it('keeps the Recording pill outside the box the chat column fills in a narrow window', () => {
     render(<CallStage {...baseProps} role="guest" roomRecording />);
     fireEvent.click(screen.getByLabelText('Chat'));
-    const sheetBox = screen.getByTestId('chat-column').parentElement!.closest('.relative')!;
-    expect(sheetBox.contains(screen.getByText('Recording'))).toBe(false);
+    const columnBox = screen.getByTestId('chat-column').parentElement!.closest('.relative')!;
+    expect(columnBox.contains(screen.getByText('Recording'))).toBe(false);
   });
 
   it('scopes the floating control bar to the stage column, not the chat column, so it stays centred over the stage when chat is open', () => {
@@ -59,6 +61,190 @@ describe('CallStage: a message typed and not sent', () => {
   });
 });
 
+describe('CallStage: chat on a phone', () => {
+  function windowThatIs(narrow: boolean, pointer = 'coarse') {
+    const query = Object.assign(new EventTarget(), { matches: narrow });
+    vi.stubGlobal('matchMedia', (q: string) =>
+      q === '(max-width: 639px)' ? query : { matches: q === `(pointer: ${pointer})` }
+    );
+    return (next: boolean) =>
+      act(() => {
+        query.matches = next;
+        query.dispatchEvent(new Event('change'));
+      });
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  const sheet = () => screen.getByRole('dialog', { name: 'Chat' });
+
+  it('is one sheet beside the status bar, and closing it returns focus to the Chat button', async () => {
+    windowThatIs(true);
+    const { container } = render(<CallStage {...baseProps} role="guest" roomRecording />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(sheet()).toHaveFocus();
+    expect(screen.getAllByLabelText('Message')).toHaveLength(1);
+    expect(sheet()).toContainElement(screen.getByLabelText('Message'));
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+    // The box the sheet is placed in, so the badge stays in view above it.
+    expect(sheet().parentElement!.closest('.relative')).not.toContainElement(screen.getByTestId('status-bar'));
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Chat')).toHaveFocus());
+  });
+
+  it('draws the recording notice at the top and over the sheet, and an ordinary notice over it too', () => {
+    windowThatIs(true);
+    const { rerender } = render(<CallStage {...baseProps} role="guest" roomRecording />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    const layer = (el: HTMLElement) => Number(/(?:^|\s)z-(\d+)/.exec(el.className)?.[1]);
+    expect(notice('toast')).toHaveTextContent(/^Recording started\./);
+    expect(layer(notice('toast'))).toBeGreaterThan(layer(sheet()));
+    // The gap that pushes the notices down to the bar is gone.
+    expect(screen.getByTestId('notice-tray').firstElementChild).toHaveClass('hidden');
+
+    rerender(<CallStage {...baseProps} role="guest" lowPower />);
+    const ordinary = notices('toast').find((n) => n.textContent?.startsWith('Low-power mode is on'))!;
+    expect(layer(ordinary)).toBe(30);
+    expect(layer(ordinary)).toBeGreaterThan(layer(sheet()));
+  });
+
+  it('says that chat is saved, but not to a person set as not recorded', () => {
+    windowThatIs(true);
+    const hint = 'Chat is saved with the recording while a take runs.';
+    const { rerender } = render(<CallStage {...baseProps} role="guest" />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(within(sheet()).getByText(hint)).toBeInTheDocument();
+    rerender(<CallStage {...baseProps} role="guest" notRecorded />);
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it('keeps a message typed and not sent when the sheet closes and when the phone is turned', () => {
+    const turn = windowThatIs(true);
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(within(sheet()).getByLabelText('Message')).toHaveValue('hello');
+
+    turn(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(screen.getByTestId('chat-column')).getByLabelText('Message')).toHaveValue('hello');
+    turn(true);
+    expect(within(sheet()).getByLabelText('Message')).toHaveValue('hello');
+  });
+
+  it.each([
+    ['on its side', true],
+    ['upright', false],
+  ])('keeps the focus in the message field when the phone is turned %s while typing', (_way, narrow) => {
+    const turn = windowThatIs(narrow);
+    const onToggleMic = vi.fn();
+    // Strict, as the app is in development: there the sheet's effect runs twice as it opens.
+    render(<CallStage {...baseProps} onToggleMic={onToggleMic} />, { wrapper: StrictMode });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('Message').focus());
+
+    turn(!narrow);
+    // The bar is back in a wide window: a letter that is not typed in a field is its shortcut.
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
+  it.each([
+    ['wider', 'fine', true],
+    ['wider', 'coarse', true],
+    ['narrower', 'fine', false],
+    ['narrower', 'coarse', false],
+  ])('keeps the focus in the script when the window turns %s, with a %s pointer', (_way, pointer, narrow) => {
+    const turn = windowThatIs(narrow, pointer);
+    const onSendChat = vi.fn();
+    render(<CallStage {...baseProps} onSendChat={onSendChat} />, { wrapper: StrictMode });
+    pressMore('Teleprompter');
+    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'not sent yet' } });
+    const script = screen.getByLabelText<HTMLTextAreaElement>('Teleprompter script');
+    act(() => script.focus());
+
+    turn(!narrow);
+    // What Enter does in a field: it submits the form the field is in.
+    const { form } = document.activeElement as HTMLInputElement;
+    if (form) fireEvent.submit(form);
+    expect(onSendChat).not.toHaveBeenCalled();
+    expect(script).toHaveFocus();
+  });
+
+  it.each([
+    ['wider', 'fine', true],
+    ['wider', 'coarse', true],
+    ['narrower', 'fine', false],
+    ['narrower', 'coarse', false],
+  ])('keeps the focus on To when the window turns %s, with a %s pointer', (_way, pointer, narrow) => {
+    const turn = windowThatIs(narrow, pointer);
+    const onToggleMic = vi.fn();
+    render(<CallStage {...baseProps} remotePeers={[bobPeer, patPeer]} onToggleMic={onToggleMic} />, { wrapper: StrictMode });
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('To').focus());
+
+    turn(!narrow);
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onToggleMic).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('To')).toHaveFocus();
+  });
+
+  it('closes People when a wide window with chat open turns narrow, keeps the teleprompter, and gives the sheet the focus', () => {
+    const turn = windowThatIs(false);
+    render(<CallStage {...baseProps} remotePeers={[bobPeer]} onMutePeer={vi.fn()} />, { wrapper: StrictMode });
+    pressMore('Teleprompter');
+    fireEvent.click(screen.getByLabelText('People'));
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('Close people').focus());
+
+    turn(true);
+    expect(screen.queryByLabelText('Close people')).toBeNull();
+    expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+    expect(sheet()).toHaveFocus();
+  });
+
+  it('gives the focus to the sheet, not the message field, when the phone is turned and nobody types', () => {
+    const turn = windowThatIs(true);
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    turn(false);
+    expect(screen.getByLabelText('Message')).not.toHaveFocus();
+    turn(true);
+    expect(sheet()).toHaveFocus();
+  });
+
+  it.each([
+    ['People', () => fireEvent.click(screen.getByLabelText('People')), 'Close people'],
+    ['the media board', () => pressMore('Sounds'), 'Close media board'],
+  ])('closes %s when chat opens over it, keeps the teleprompter, and closes neither in a wide window', (_panel, open, close) => {
+    for (const narrow of [true, false]) {
+      windowThatIs(narrow);
+      const { unmount } = render(<CallStage {...baseProps} remotePeers={[bobPeer]} onMutePeer={vi.fn()} />);
+      pressMore('Teleprompter');
+      open();
+      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('Chat'));
+      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
+      expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('stays the column where the browser cannot say that the width changed', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    expect(screen.getByTestId('chat-column')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('CallStage: the M key and a dialog', () => {
   it('marks nothing while a dialog is open, and marks once it is closed', async () => {
     const onMark = vi.fn();
@@ -74,6 +260,15 @@ describe('CallStage: the M key and a dialog', () => {
     fireEvent.keyDown(document.body, { key: 'm' });
     expect(onMark).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('marks once when M is held down', () => {
+    const onMark = vi.fn();
+    render(<CallStage {...baseProps} phase="recording" onMark={onMark} />);
+    fireEvent.keyDown(document.body, { key: 'm' });
+    fireEvent.keyDown(document.body, { key: 'm', repeat: true });
+    fireEvent.keyDown(document.body, { key: 'M', repeat: true });
+    expect(onMark).toHaveBeenCalledTimes(1);
   });
 });
 

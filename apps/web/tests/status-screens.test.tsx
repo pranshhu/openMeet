@@ -340,7 +340,7 @@ describe('unknown addresses', () => {
     const footer = within(screen.getByRole('contentinfo'));
     expect(footer.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
     expect(
-      footer.getByText(/Page views go to PostHog, which keeps an anonymous id in this browser\. No room links or media are sent\./),
+      footer.getByText(/Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./),
     ).toBeInTheDocument();
     expect(footer.getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toHaveAttribute('href', DATA_MAP_URL);
   });
@@ -352,6 +352,7 @@ describe('unknown addresses', () => {
     const footer = within(screen.getByRole('contentinfo'));
     expect(footer.queryByText(/Sentry|PostHog/)).toBeNull();
     expect(footer.queryByRole('link', { name: /^What is sent to/ })).toBeNull();
+    expect(footer.getAllByRole('link', { name: /^Privacy/ })).toHaveLength(1);
   });
 
   it('a room address with no slug shows the 404 page instead of a blank one', async () => {
@@ -382,10 +383,11 @@ describe('a host tab taking over an empty room', () => {
 });
 
 describe('branding', () => {
-  it('the landing page uses the same Logo as the room screens', async () => {
+  it('the landing page uses the same Logo as the room screens, beside the Source and Self-host links', async () => {
     const { container } = render(<Landing />);
     expect(container.querySelector('header img')).toBeNull();
-    expect(container.querySelector('header')?.textContent).toBe('openMeet');
+    expect(container.querySelector('header')?.textContent).toBe('openMeetSourceSelf-host');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

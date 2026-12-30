@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { Stage, type StageFeed } from '@/components/Stage';
+import { axe } from './helpers/axe';
 
-const local: StageFeed = { stream: null, name: 'Alice', muted: true, camOff: true };
-const remote: StageFeed = { stream: null, name: 'Bob', muted: false, camOff: true };
+const local: StageFeed = { id: 'local', stream: null, name: 'Alice', muted: true, camOff: true };
+const remote: StageFeed = { id: 'p-bob', stream: null, name: 'Bob', muted: false, camOff: true };
 const fakeStream = Object.assign(new EventTarget(), { id: 'scr' }) as unknown as MediaStream;
 
 describe('Stage', () => {
@@ -59,7 +60,7 @@ describe('Stage', () => {
 
   // A long name used to wrap to 3-4 lines and grow out of the top of the PiP.
   it('name tags stay on one line and truncate, with the full name on hover', () => {
-    const long = 'Guestopher Q. Extremely-Long-Surname (You)';
+    const long = 'Guestopher Q. Extremely-Long-Surname (you)';
     const { unmount } = render(
       <Stage
         local={{ ...local, name: long }}
@@ -83,7 +84,7 @@ describe('Stage', () => {
       <Stage
         local={{ ...local, name: long }}
         remote={remote}
-        others={[{ ...remote, name: 'Carol' }]}
+        others={[{ ...remote, id: 'p-carol', name: 'Carol' }]}
         remoteScreen={null}
         localPresenting={false}
         spotlight="remote"
@@ -156,6 +157,39 @@ describe('Stage', () => {
     expect(screen.queryByText(/the other participant/i)).toBeNull();
   });
 
+  it('presenting placeholder hides the viewer line when nobody else is in the call', () => {
+    render(
+      <Stage
+        local={local}
+        remote={null}
+        remoteScreen={null}
+        localScreen={null}
+        localPresenting={true}
+        spotlight="remote"
+        onSwapSpotlight={() => {}}
+      />
+    );
+    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
+    expect(screen.queryByText('Everyone in the call can see what you’re sharing.')).toBeNull();
+  });
+
+  it('presenting placeholder shows the viewer line when hasViewers is true even without remote', () => {
+    render(
+      <Stage
+        local={local}
+        remote={null}
+        remoteScreen={null}
+        localScreen={null}
+        localPresenting={true}
+        hasViewers={true}
+        spotlight="remote"
+        onSwapSpotlight={() => {}}
+      />
+    );
+    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
+    expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeTruthy();
+  });
+
   // The placeholder was a dead end: the only way out was a control-bar button
   // that looked the same whether you were presenting or not.
   it('presenting placeholder offers Stop presenting when the caller can stop it', () => {
@@ -194,7 +228,7 @@ describe('Stage', () => {
       <Stage
         local={local}
         remote={remote}
-        others={[{ stream: null, name: 'Cara', muted: false, camOff: true }]}
+        others={[{ id: 'p-cara', stream: null, name: 'Cara', muted: false, camOff: true }]}
         remoteScreen={fakeStream}
         localPresenting={false}
         screenLabel="Bob's screen"
@@ -221,7 +255,7 @@ describe('Stage', () => {
     const { container, rerender } = render(<Stage {...props} />);
     const column = container.querySelector('.md\\:flex')!;
     const mine = column.lastElementChild;
-    rerender(<Stage {...props} others={[{ stream: null, name: 'Cara', muted: false, camOff: true }]} />);
+    rerender(<Stage {...props} others={[{ id: 'p-cara', stream: null, name: 'Cara', muted: false, camOff: true }]} />);
     expect(column.lastElementChild).toBe(mine);
   });
 
@@ -367,6 +401,64 @@ describe('Stage', () => {
     );
     expect(screen.queryByText('Incoming video is off, so you can’t see it.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show video' })).toBeNull();
+  });
+});
+
+describe('Stage: a person keeps their own picture', () => {
+  const person = (id: string, name: string): StageFeed => ({ id, stream: null, name, muted: false, camOff: true });
+  const [bob, cara, dan] = [person('p-bob', 'Bob'), person('p-cara', 'Cara'), person('p-dan', 'Dan')];
+  const stage = ([first, ...rest]: StageFeed[], presenting: boolean) => (
+    <Stage
+      local={local}
+      remote={first!}
+      others={rest}
+      remoteScreen={presenting ? fakeStream : null}
+      localPresenting={false}
+      screenLabel="A screen"
+      spotlight="remote"
+      onSwapSpotlight={() => {}}
+    />
+  );
+  /** Everyone's <video> by the text of their tag, in page order, without the picture that floats over a screen on a phone. */
+  const pictures = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('video'))
+      .filter((v) => !v.closest('.md\\:hidden') && v.parentElement!.querySelector('[title]')!.textContent !== 'A screen')
+      .map((v) => [v.parentElement!.querySelector('[title]')!.textContent, v] as const);
+
+  it.each([
+    ['in the grid', false],
+    ['beside a presentation', true],
+  ])('%s, when the first other person leaves', async (_, presenting) => {
+    const { container, rerender } = render(stage([bob, cara, dan], presenting));
+    const before = new Map(pictures(container));
+    expect(before.size).toBe(4);
+
+    rerender(stage([cara, dan], presenting));
+    const after = pictures(container);
+    expect(after.map(([name]) => name).sort()).toEqual(['Alice', 'Cara', 'Dan']);
+    for (const [name, video] of after) expect(video, name!).toBe(before.get(name));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['in the grid', false],
+    ['beside a presentation', true],
+  ])('%s, when they share a name with another person', (_, presenting) => {
+    const sams = [person('p-sam-1', 'Sam'), person('p-sam-2', 'Sam'), dan];
+    const { container, rerender } = render(stage(sams, presenting));
+    const videos = pictures(container);
+    expect(videos).toHaveLength(4);
+    const secondSam = videos.filter(([name]) => name === 'Sam')[1]![1];
+
+    rerender(stage(sams.slice(1), presenting));
+    const left = pictures(container).filter(([name]) => name === 'Sam');
+    expect(left).toHaveLength(1);
+    expect(left[0]![1]).toBe(secondSam);
+  });
+
+  it('draws the lane chip of a feed on its tile', () => {
+    render(stage([{ ...bob, laneChip: <span>12 MB</span> }, cara], false));
+    expect(within(screen.getByText('Bob').parentElement!).getByText('12 MB')).toBeInTheDocument();
   });
 });
 

@@ -92,6 +92,9 @@ function fakeChannel(label = '') {
     onmessage: null as ((ev: MessageEvent) => void) | null,
     sent: [] as (string | ArrayBuffer)[],
     addEventListener: () => {},
+    close() {
+      ch.readyState = 'closed';
+    },
     send(data: string | ArrayBuffer) {
       ch.sent.push(data);
     },

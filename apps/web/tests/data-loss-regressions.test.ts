@@ -222,6 +222,42 @@ describe('endHostRecording — waits per FILE, not just the camera', () => {
     }
   });
 
+  it('writes no header of its own over a guest WAV header that is still being written', async () => {
+    const wav = writer();
+    let finishWrite!: () => void;
+    const held = new Promise<void>((r) => { finishWrite = r; });
+    const recv = new ChunkReceiver({ recordingId: 'r', writer: wav as never, sendControl: () => {} });
+    const h: RecordingHandles = {
+      recordingId: 'r',
+      guestReceivers: new Map([
+        ['p:wav', { receiver: recv, ref: { current: { readyState: 'open' } as RTCDataChannel } }],
+      ]),
+      guestWavWriter: wav as never,
+      wavReceiver: recv,
+    };
+    const fmt = { sampleRate: 48000, channels: 1, bitDepth: 24 };
+    const send = (idx: number, offset: number, data: ArrayBuffer) => {
+      void recv.handleMessage(encodeChunkHeader({ idx, offset, size: data.byteLength, ts: 1 }));
+      return recv.handleMessage(data);
+    };
+    await send(0, 0, wavHeader(fmt, 0));
+    await send(1, 80, new ArrayBuffer(300));
+
+    const done = endHostRecording(h);
+    const finalHeader = wavHeader(fmt, 300);
+    wav.write.mockReturnValueOnce(held);
+    wav.close.mockImplementation(async () => finishWrite());
+    const last = send(2, 0, finalHeader);
+    await recv.handleMessage(
+      JSON.stringify({ type: 'recording-finalized', recordingId: 'r', totalBytes: 380, sha256: 'a' })
+    );
+    await Promise.all([done, last]);
+
+    const headers = wav.write.mock.calls.filter(([offset]) => offset === 0);
+    expect(headers).toHaveLength(2);
+    expect(headers[1]![1]).toBe(finalHeader);
+  });
+
   it('resolves receiver wait early when its channel has closed', async () => {
     const recv = receiver();
     const h: RecordingHandles = {
@@ -633,6 +669,7 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
         stopped.push(`${name} Backup`);
         return null;
       },
+      whenFlushed: vi.fn().mockResolvedValue(undefined),
     });
     const channel = (name: string) => ({
       readyState: 'open',
@@ -644,6 +681,7 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
       digestHex: async () => 'abc',
       isAbandoned: false,
       hasQueuedChunks: false,
+      lastSentIdx: 1,
       lastAckedIdx: 1,
     });
     const screenBackup = backup('screen');
@@ -726,6 +764,88 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
       'screen recording-finalized',
     ]);
     expect(sent.indexOf('screen closed')).toBeGreaterThan(sent.indexOf('screen recording-finalized'));
+  });
+
+  it('calls onCaptured once after all flushes settle while drains and screen backup stop are still pending', async () => {
+    const { h, handles, sent } = sharingGuest();
+    let releaseCamDrain!: (v: boolean) => void;
+    let releaseWavDrain!: (v: boolean) => void;
+    handles.sender.drain = () => new Promise<boolean>((r) => (releaseCamDrain = r));
+    handles.wavSender.drain = () => new Promise<boolean>((r) => (releaseWavDrain = r));
+    handles.screenBackup.stop = () => new Promise<Blob | null>(() => {});
+    const onCaptured = vi.fn();
+
+    void endGuestRecording(h, onCaptured);
+    await nextTask();
+
+    expect(onCaptured).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+    expect(handles.channel.readyState).toBe('open');
+    expect(handles.wavChannel.readyState).toBe('open');
+    expect(handles.screenChannel.readyState).toBe('open');
+
+    releaseCamDrain(true);
+    releaseWavDrain(true);
+    await nextTask();
+    expect(onCaptured).toHaveBeenCalledTimes(1);
+  });
+
+  type Handles = ReturnType<typeof sharingGuest>['handles'];
+  it.each<[string, (h: Handles, flush: Promise<void>) => void]>([
+    ['the camera recorder', (h, flush) => { h.guestRecorder.stopAndFlush = () => flush; }],
+    ['the WAV recorder', (h, flush) => { h.guestPcm.stopAndFlush = () => flush; }],
+    ['the shared screen', (h, flush) => { h.screenRecorder.stopAndFlush = () => flush; }],
+    ['backup', (h, flush) => { h.backup.whenFlushed.mockReturnValue(flush); }],
+    ['wavBackup', (h, flush) => { h.wavBackup.whenFlushed.mockReturnValue(flush); }],
+  ])('does not call onCaptured while %s is still pending', async (_source, hold) => {
+    const { h, handles, release } = sharingGuest();
+    let finishFlush!: () => void;
+    hold(handles, new Promise<void>((r) => (finishFlush = r)));
+    const onCaptured = vi.fn();
+
+    const ended = endGuestRecording(h, onCaptured);
+    await nextTask();
+    expect(onCaptured).not.toHaveBeenCalled();
+
+    finishFlush();
+    await nextTask();
+    expect(onCaptured).toHaveBeenCalledTimes(1);
+
+    release();
+    await ended;
+  });
+
+  it('calls onCaptured when backup.whenFlushed resolves even while backup.stop is stuck in assembly', async () => {
+    const { h, handles } = sharingGuest();
+    handles.backup.stop = () => new Promise<Blob | null>(() => {});
+    const onCaptured = vi.fn();
+
+    void endGuestRecording(h, onCaptured);
+    await nextTask();
+    expect(onCaptured).toHaveBeenCalledTimes(1);
+  });
+
+  it('still drains, finalizes, and rethrows Backup errors when onCaptured throws', async () => {
+    const { h, handles, sent, release } = sharingGuest();
+    const onCaptured = vi.fn(() => {
+      throw new Error('teardown boom');
+    });
+    release();
+    await expect(endGuestRecording(h, onCaptured)).resolves.toMatchObject({ drained: true });
+    expect(onCaptured).toHaveBeenCalledTimes(1);
+    expect([...sent].sort()).toEqual([
+      'WAV recording-finalized',
+      'camera recording-finalized',
+      'screen closed',
+      'screen recording-finalized',
+    ]);
+
+    const second = sharingGuest();
+    second.handles.backup.stop = async () => {
+      throw new Error('backup boom');
+    };
+    second.release();
+    await expect(endGuestRecording(second.h, onCaptured)).rejects.toThrow('backup boom');
   });
 });
 

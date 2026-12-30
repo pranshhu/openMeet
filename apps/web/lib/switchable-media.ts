@@ -75,6 +75,7 @@ export class SwitchableMedia {
   private options: SwitchableMediaOptions;
   /** Never reset: every join makes a new SwitchableMedia. */
   private stopped = false;
+  private pending: Record<'camera' | 'mic', Promise<void> | null> = { camera: null, mic: null };
 
   constructor(localStream: MediaStream, options: SwitchableMediaOptions = {}) {
     this.options = options;
@@ -256,7 +257,29 @@ export class SwitchableMedia {
     })();
   }
 
-  async switchCamera(target: string): Promise<void> {
+  // Two overlapping changes of one kind would leave a device on that stop() cannot reach.
+  private inTurn(kind: 'camera' | 'mic', change: () => Promise<void>): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    const previous = this.pending[kind];
+    const run = () => (this.stopped ? Promise.resolve() : change());
+    const next = previous ? previous.then(run) : run();
+    const link = next.catch(() => {});
+    this.pending[kind] = link;
+    void link.then(() => {
+      if (this.pending[kind] === link) this.pending[kind] = null;
+    });
+    return next;
+  }
+
+  switchCamera(target: string): Promise<void> {
+    return this.inTurn('camera', () => this.changeCamera(target));
+  }
+
+  switchMic(deviceId: string): Promise<void> {
+    return this.inTurn('mic', () => this.changeMic(deviceId));
+  }
+
+  private async changeCamera(target: string): Promise<void> {
     // Joined with no camera: the stream has no track that would show one, so none is opened.
     if (this.stream.getVideoTracks().length === 0) return;
     const oldTrack = this._currentCameraTrack;
@@ -345,7 +368,7 @@ export class SwitchableMedia {
     }
   }
 
-  async switchMic(deviceId: string): Promise<void> {
+  private async changeMic(deviceId: string): Promise<void> {
     if (this.isFallback) {
       if (this.options.isRecording?.()) {
         // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take mic switch would break MediaRecorder; switching waits for the take to end.

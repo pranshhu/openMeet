@@ -41,18 +41,21 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 **Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
-replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
+replay, heatmaps, feature flags, page-leave events, device model, cookies or local storage) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
 Each is loaded with `import()` after the page, only when its key is set and only on `/` and
 `/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
-error or a call to the API before Sentry has loaded is not reported. Any other address shows
-"This page doesn’t exist", can hold a room code typed in the wrong place, and reports
-nothing. Every outgoing event passes through `scrub` in
-`lib/telemetry.ts`, which replaces room slugs, drops query strings, turns any other address
-on this site whose path does not start with `r`, `rooms`, `api`, `ws` or `_next` into
-`<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
-`aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
-click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby
-and the home footer whenever either key is set. `withSentryConfig` in `next.config.ts`
+error or a call to the API before Sentry has loaded is not reported. Any other address can hold
+a room code typed in the wrong place, and reports nothing. Every outgoing event passes through
+`scrub` in `lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
+`/_next/static/`), drops query strings, turns any other path on this site other than `r/[slug]`,
+`rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/sponsors`, `api/health`,
+`ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
+`<origin>/[page]` (the next page sends it to Sentry only, as the page the visitor came from), and
+blanks the `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
+click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby,
+home footer, and 404 footer what is reported whenever either key is set, and otherwise renders
+a `Privacy` link to the data map (`DeskPage` passes `privacyLink={false}` because its footer
+already renders `Privacy`). `withSentryConfig` in `next.config.ts`
 uploads source maps only when the build has `SENTRY_AUTH_TOKEN`. The Worker reports nowhere.
 
 ---
@@ -71,8 +74,8 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
 ```
 
 - Worker = stateless REST. `Room` DO = per-slug WS hub; **dumb relay** (never inspects SDP/ICE;
-  relays each msg to every other peer — SDP/ICE carrying `to`, and every `private-message`, go to
-  that one peer only — stamped with `from: Role`, `fromPeerId`, and `fromName` on
+  relays each msg to every other peer, up to an allowance for each person — SDP/ICE carrying `to`,
+  and every `private-message`, go to that one peer only — stamped with `from: Role`, `fromPeerId`, and `fromName` on
   chat/presence/marker/private-message).
 - D1 holds **metadata only** (rooms, sessions, participants, recordings) — never bytes.
 - TURN bytes (symmetric NAT) are SRTP/SCTP-encrypted, opaque to operators.
@@ -139,7 +142,10 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
   at the other end. `readPeerChat` checks every frame before anything reads it (a string of at most
   `MAX_PEER_CHAT_FRAME` units, a known `type`, a `text` of at most `MAX_CHAT_MESSAGE_LENGTH`,
   `private` a boolean or absent) and copies out the known fields. The sender's role, id and name
-  come from the connection, never from a frame. The Worker never sees these frames.
+  come from the connection, never from a frame. The Worker never sees these frames. A connection
+  sends at most `MAX_CHAT_SENT` (20) lines in any ten seconds and takes at most `MAX_CHAT_TAKEN`
+  (40): lines held up on the way arrive together, and one that the sender shows as delivered must
+  not be dropped. Only lines are counted, not a hello and not a frame that is refused.
 - `Role = 'host'|'guest'|'producer'`, `RecordingKind = 'camera'|'screen'`. A producer (≤2 per
   room, `?producer=1` → `join.producer`) is recvonly and never recorded; a companion (`?present=1`
   or lobby "Present only" → `join.companion`) joins to share its screen with no camera/mic, plays
@@ -217,10 +223,11 @@ wrong five times on one socket or twenty times in the room, reason `passcode`).
   **not** check room expiry).
   PATCH validates field values (400 `invalid_field` on bad fields, 200 on no-op);
   setting status to `finalized` stamps `finalized_at` with server time.
-- `GET /api/sponsors` → 200 JSON sponsor wall data read from Polar (`POLAR_ACCESS_TOKEN`,
+- `GET /api/sponsors` → 200 JSON sponsor strip data read from Polar (`POLAR_ACCESS_TOKEN`,
   `POLAR_PRODUCT_ID`, `SPONSOR_CHECKOUT_URL`, optional `POLAR_API_BASE`). Filtered to customers
-  with `metadata.sponsor_approved` (`true` or `"true"`) and total ≥ 2500 cents ($25). Returns
-  normalized weights (never absolute amounts) and available space. Cached for 10 minutes
+  with `metadata.sponsor_approved` (`true` or `"true"`) and total ≥ 2500 cents ($25). Returns only
+  `checkoutUrl` and `sponsors` (`name`, `url`, `logo`), sorted highest total first (equal totals by
+  `name`), and never an amount or a number made from one. Cached for 10 minutes
   (`caches.default`, `max-age=600`). Unconfigured or Polar errors degrade gracefully to 200
   empty shape (errors cache for 60s); never logs or returns tokens, emails, or amounts.
 - `*  /ws/r/:slug` → 400 on a bad slug format; **403 when an `Origin` header is present and isn't
@@ -234,9 +241,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
-  `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`, `waiting`,
-  `admitted`) lives in a `PeerAttachment` on each
-  `userAgent`, `joined`, `peerId`, `ordinal`, `participantId`, `audioOnly`) lives in a `PeerAttachment` on each
+  `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`,
+  `audioOnly`, `waiting`, `admitted`) lives in a `PeerAttachment` on each
   WebSocket (`serializeAttachment`/`deserializeAttachment`, re-saved after every mutation), not an
   instance `Map`; `allPeers()` derives the live socket list from `state.getWebSockets()` (skipping
   sockets flagged `left: true`) instead, and `joinedPeers()` narrows it to the sockets whose `join`
@@ -270,26 +276,64 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
-- `join` (first one lazily creates `sessionId` + `insertSession` + `markRoomConsumed`, then
-  per-peer `insertParticipant`) → replies `role-assigned`, broadcasts `peer-joined`.
+- `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
+  join lazily creates `sessionId`, with `insertSession` and `markRoomConsumed`. Then comes
+  `insertParticipant`, per peer, with an empty `display_name` and no `user_agent`: neither is stored.
+  A row that D1 refuses is logged and the join goes on. Without a `sessions` row `sessionId` stays
+  null, and the next join tries again.
+  Several joins can be under way at once, and each pair is announced once. `announced` is false from
+  `joined` until the socket's own `role-assigned` has gone out. `role-assigned` lists only peers for
+  whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
+  socket an older version seated, and such a socket counts as announced. Nothing is awaited between
+  the two messages. A socket that closed while its join was being written is announced to nobody.
+- **One person can send only so much.** Every message of a joined socket counts in one of five
+  allowances, by its `type`, and one that no longer fits is dropped: no answer, no close, no log
+  line. A dropped message uses up nothing. Each allowance covers ten seconds from the first message
+  counted in it, and using up one takes nothing from another. Characters are the length of the whole
+  raw message, so the Room still does not look into SDP or ICE.
+
+  | Allowance | Types | Messages | Characters |
+  |---|---|---|---|
+  | Connecting | `webrtc-offer`, `webrtc-answer`, `ice-candidate` | 3,000 | 8,000,000 |
+  | Look and script | `look`, `script` | 30 | 4,000,000 |
+  | Chat | `chat` and `private-message` together | 20 | 200,000 |
+  | Host's room controls | the host's `peer-remove`, `room-access`, `admit`, `peer-mute`, `peer-help`, `peer-recorded` | 200 | 200,000 |
+  | Everything else | every other type, also one the Room does not know | 200 | 200,000 |
+
+  Never counted: the host's `recording-started`, `recording-stop` and `recording-countdown` (from
+  anyone else they count in "Everything else", as do the six room controls above), and `leave`,
+  `join` and `ping` from anyone. Before any of this, a message longer than 1,000,000 characters
+  (`MAX_MESSAGE_LENGTH`) is dropped unread, whatever its type; an openMeet page reaches that only
+  after about 125 screen shares with sound on one unbroken connection. The
+  counters live in the memory of the object, one record for each socket (`spent`, a `WeakMap`), not
+  in the attachment and not in storage: the object sleeps after ten seconds without a message at the
+  earliest, and by then every window has passed.
 - Relays `webrtc-offer|answer` and `ice-candidate` to the peer named in `to` (everyone else when
   `to` is absent), and `chat`, `presence`, `marker`, `recording-capability` via `broadcastExcept`
   (every other peer), stamped `from`/`fromPeerId`. `ping`→`pong` (sender only).
-  `leave`→broadcast `peer-left` + close 1000.
-- `presence` is relayed with `handRaised: true` only when the sender's field is exactly
+  `leave`→broadcast `peer-left` + close 1000, with the reason cut to 64 characters
+  (`disconnect` when it is not a string).
+- Checked before they are passed on: a `chat` whose `text` is not a string of at most
+  `MAX_CHAT_MESSAGE_LENGTH` (4,000) is dropped, and its `ts` is the Room's own time when it is not a
+  finite number. A `marker` whose `label` is not a string of at most `MAX_MARKER_LABEL_LENGTH` (200)
+  goes on with an empty label, so the moment is not lost. A `recordingId` that is not a string of at
+  most 64 goes on empty in `recording-started` and `recording-stop`. `mp4` and `wav` of
+  `recording-capability` go on as `true` only when they are exactly `true`, otherwise as `false`.
+- `presence` is relayed with `micOn`, `camOn` and `screenSharing` as `true` only when they are exactly
+  `true`, otherwise as `false`, and with `handRaised: true` only when the sender's field is exactly
   `true`; any other value is left out. `title` goes on, trimmed, only when `titleFrom`
   accepts it, and a presence with a bad title is still relayed without the field. Nothing
   is kept.
 - `reaction` is relayed to every other joined peer (`broadcastExcept`, stamped
   `from`/`fromPeerId`) when its code is one of `REACTIONS`, and dropped otherwise; only
-  `type`, the code and the stamp are passed on. Nothing is kept and nothing is counted: each
-  page that receives reactions takes one a second from one sender (`takeReaction` in
+  `type`, the code and the stamp are passed on. Nothing is kept, and reactions count only in
+  the allowance for everything else: each page that receives reactions takes one a second from one sender (`takeReaction` in
   `apps/web/lib/reactions.ts`), and `useRoom().sendReaction` sends no more than that.
 - `private-message` goes to **one socket**: the joined peer whose id is `to`, never the sender and
   never the room. A `to` that names nobody else in the room (someone who left, the sender itself,
   a socket that has not joined, a value that is not an id) matches no peer and the message is
   dropped; it never falls back to `broadcastExcept`. Any joined peer may write to any other. The
-  text is passed on as sent, like `chat`; nothing is stored and the sender is not answered.
+  text is checked like that of `chat`; nothing is stored and the sender is not answered.
 - `recording-started` is **relayed from every joined peer** (it is what starts every guest's capture,
   except one the host set as not recorded), but **persisted to D1 only by the host**
   (`insertRecording`, capped at 256 rows per session).
@@ -383,7 +427,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting socket like any other.
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
   attachment's `left` flag: `markParticipantLeft`; if `joinedPeers().length===0 &&
-  !anyHostPresent() && sessionId` → `endSession` (`host-left`/`guest-left`). The host check keeps
+  !anyHostPresent()` → `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
+  any case the lock, the tab ids and the count of takes are cleared: a call has no `sessionId` when
+  D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not
   one-shot; each gathering starts a new session).
@@ -420,14 +466,30 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 ## Web (`apps/web`)
 
 ### Routes / UI (all components are `'use client'`; layouts are server)
-- `/` → `app/page.tsx` (Landing). "New Room" → `createRoom()` → `window.location.href =
-  '/r/${slug}/'` (**trailing slash required** for static export). "Choose your own link"
-  (`NamedRoom`) → `createRoom(name)`, the same navigation.
+- `/` → `app/page.tsx` (Landing). On load, and on a page restored by Back, `look()` replaces both
+  buttons with a callout when there is no folder picker or `canStoreHostToken()` is false.
+  `create(name?)` is the only caller of `createRoom`; it opens `/r/${slug}/` (**trailing slash
+  required** for static export) only after `storeHostToken` returned true. `createProblem` puts
+  409 and 400 for a chosen name on the field and everything else in a callout with **Try again**.
+  When `getSponsors()` returns a `checkoutUrl`, `Landing` passes `SponsorStrip` to `DeskPage`'s
+  `strip` slot, between `<main>` and the footer. `storeHostToken` also keeps the slug of the
+  newest room as `om_last_host`, in its own `try`. When that room's token is still here, `look()`
+  asks `getRoom` once: found shows **Back to your room** and makes **New Room** secondary, a 404
+  removes the pointer (never the token), an error only hides the card. Its place is laid out with
+  `invisible` while the answer is out.
 - `/r/[slug]` → `RoomPage` unwraps `params: Promise` via React `use()` → `<RoomView>`.
   `app/r/[slug]/layout.tsx` is **server** (hosts `generateStaticParams` placeholder shell;
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that
   shell on Pages).
 - Unknown paths → `app/not-found.tsx` (exported as `out/404.html`).
+- Uncaught render errors → `app/r/[slug]/error.tsx` (the shared `CrashScreen` on `StatusScreen`,
+  `role="alert"` on the two paragraphs only so focusing `<h1>` does not read it twice, a closed
+  native `<details>` **Details** holding the error message and optional `digest` in monospace,
+  `window.location.reload()` instead of Next's `retry` because the old Room is still closing its
+  files, and guarded `Sentry.captureException`) and `app/global-error.tsx` (renders its own
+  `<html lang="en">` with Geist font variables, `globals.css`, and
+  `<title>Something went wrong · openMeet</title>`, mounts no `<Announcer />`, and catches errors
+  in `app/page.tsx`, `app/not-found.tsx`, `app/layout.tsx`, and `app/r/[slug]/layout.tsx`).
 - **The announcer** (`lib/announce.ts`, `components/Announcer.tsx`): `app/layout.tsx`, which stays a
   server component, renders `<Announcer />` inside `<body>` after `{children}`: two empty live
   regions that are always mounted, `#om-announce-polite` (`role="status"`) and
@@ -723,7 +785,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   spoken politely, once. For
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
-  chat if chat covers the control bar, opens the asked person's own menu for that device (the
+  chat, which hides the control bar on a phone, opens the asked person's own menu for that device (the
   other menus closed), and moves focus to its arrow button. The box is a `data-picker-container`,
   so the press that opens the menu is not read as a click outside it. Nothing is switched by the
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
@@ -735,14 +797,33 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   floating peer PiP on mobile; every presented screen is drawn in the spotlight, the first in
   `remoteScreen` and the rest in `otherScreens`, stacked below 768 px and side by side above; a
   desktop screen sharer sees a "You're presenting" placeholder with a
-  Stop presenting button, no self-mirror; whoever presents a rear camera or a photo/video gets that
+  Stop presenting button, no self-mirror (showing "Everyone in the call can see what you’re sharing."
+  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); whoever presents a rear camera or a photo/video gets that
   feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` (not a grid),
-  keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (You)` / `peerName`
-  (role fallback). While one other person is on the stage, their tile is drawn once their own camera
+  keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (you)` / `peerName`
+  (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
+  microphone is off has the muted mark (`micOff`), except on your own tile, where the **Mic** key says it.
+  At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
+  `laneChip`, which takes that place. In a tile under 320 px wide (a phone's grid tile, a corner picture, the
+  column beside a presentation) a container query leaves out the words of the marks; their accessible
+  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the grid and in the camera
+  column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
-  mobile chat is a
-  full sheet with the control bar hidden while open. The bar's wrapper (`relative z-35`) is a
+  and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
+  `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
+  `matchMedia` change events) puts it in the column beside the stage or, as `variant="sheet"`, in
+  `components/ui/Sheet.tsx`. The sheet is a `dialog` that is not modal, takes the focus itself so
+  that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
+  over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
+  `visualViewport`; the sheet sits that far above the bottom, so the message box is above the
+  keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
+  end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
+  field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
+  other place, as long as it is still shown: the marker's note hides while chat is a sheet. While the sheet is shown the People panel and the media board are closed, also when a
+  wide window with chat open turns narrow; the teleprompter stays. The sheet says "Chat is saved
+  with the recording while a take runs." only while **To** is on Everyone, and not to a person the
+  host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
   an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
   recording-start line (`z-50`). A key's accessible name starts with the word on it, and the word
@@ -785,8 +866,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
-  control bar, or at the top on a phone while chat or the summary covers that bar.
-  There it starts them under that sheet's header, so its close button stays in reach. The tray has
+  control bar, or at the top on a phone while chat or the summary hides that bar.
+  Over the chat sheet (`chatSheet`) they start at the very top; over the summary they start under its
+  header, so its close button stays in reach. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).
@@ -802,7 +884,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
   held back while a take records or saves. A saved verdict goes by itself when a take starts or
   an offer arrives after it, so its count is never read as part of the next offer; an offer
-  that was already there when it was saved leaves it on screen.
+  that was already there when it was saved leaves it on screen. A guest reads that the backup may be
+  deleted only when the latest send of every backup is saved, dismissed rows included, and
+  `state.backupUnsent` is false.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
   the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
@@ -876,8 +960,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   in a ref and in `state.handRaised` and sends it with `presence` as `handRaised: true`; the field
   is left out while the hand is down. Presence is sent again to everyone who joins and after a
   reconnect, so a late joiner sees a hand that is already up. `PresenceBadge` draws the
-  mark on that person's tile, first and in the accent colour, and `useStageFeeds` gives the
-  person's own tile the same mark. The names of the people who have a tile and a raised
+  mark at the top left of that person's tile, a white pill, and `useStageFeeds` gives the
+  person's own tile the same mark. It also names a camera that is off and a shared screen, for a
+  screen reader only. The names of the people who have a tile and a raised
   hand are put in the status bar's live region for screen readers ("Hand raised: …").
   Nothing of it reaches a recorder, a file or the crash copy.
 - **Name tag title** — the text from the lobby's title field. `Lobby` hands it to
@@ -892,7 +977,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   marks, say) is not a title.
   `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
-  tag, smaller and dimmer, and the tile is a CSS container: below 224 px wide (the corner
+  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (the corner
   picture, a phone's floating picture, the narrow side column) the line is hidden by a
   container query, with no measuring in script. The tag's tooltip holds the name and the
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the
@@ -917,7 +1002,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` draws it as an `<img alt="">` inside `stage-main`: top left, 32 px high below
   the `sm` width and 40 px from it up, at most 96 px wide, `pointer-events-none`, at `z-10`
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
-  markup.
+  markup. It lies over the top left corner of the first tile, where a raised hand and a reaction
+  are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
+  marks of every tile start below the logo. Without a logo they take `VideoTile`'s own distance, and
+  so does a corner picture always (`Stage` sets the property back to `initial` there): the logo is
+  never over it, and it has no height to spare.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
@@ -979,8 +1068,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   is open. Enter hands the trimmed note to `onMark`, the entry the marker button and the media
   board use, so a note has no path of its own: it is the marker's label in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy's `take.json`. The field takes at most
-  `MAX_MARKER_LABEL_LENGTH` characters (`lib/sync-report.ts`): the length the host accepts from
-  another participant, and the length the crash copy reads back.
+  `MAX_MARKER_LABEL_LENGTH` characters (`packages/protocol/src/constants.ts`): the length the Room and
+  the host accept from another participant, and the length the crash copy reads back.
   `useRoom().addMarker(label, at)` cuts every label this page makes to that length (a media
   board pad's file name can be longer) and places the host's own note at `at`, the moment its
   field opened, because typing takes seconds; nothing of `at` is sent, so a guest's note is
@@ -1116,17 +1205,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   At each opening the panel asks `getRoom` for the room's `expires_at`, takes it as no later
   than `ROOM_TTL_MS` from now, and says it. A session whose hour would end after it gets a
   line saying so and no link, and so does an answer that is not a time.
-- **Pause** — the host's button beside End & save while a take records (`bar/RecordKeys`). It
-  is End & save by another name: it calls the same `onEnd`, so the take is closed, checked
-  and saved, every guest is stopped by `recording-stop` and the Room's `recording` flag is
-  cleared. `CallStage` keeps one flag (`paused`) from that press until a take records
-  again, and the flag changes words only: the status bar reads "Paused. Continue starts a
-  new take." before the saved verdict, and only with a summary that is not the one the
-  page held at the press (`summaryAtPause`), so never over a save that failed; Record
-  reads **Continue** and the summary's main button **Continue recording**.
-  Continue is `recordNextTake`: `newTake`, the countdown, then a take with a new id whose
-  files end in `_take<n>`. No recorder is paused (`ChunkRecorder.pause` has no caller),
-  nothing is sent that End & save does not send, and the Room knows nothing of it.
+- **The recording keys** (`components/bar/RecordKeys.tsx`) — between takes the host has the **Record**
+  pill, and its arrow while there is a guest to choose. The arrow's menu, "Who is recorded", ticks the
+  guests, names the folder with **Change** or **Choose folder** (`chooseFolder`), and says that the
+  countdown comes first. The arrow and the folder action are off during a count and a recovery, so the
+  folder never moves under a take. In a take the host has **Marker**, the note key and the **End & save**
+  pill; a recorded guest has the first two. Record stays off for one second after a save (`justSaved`),
+  because it takes the place of End & save and a double press would start the next take. A break is
+  End & save, then **Record another take**: a new take with a new id, whose files end in `_take<n>`.
 
 ### Call orchestration (`hooks/useRoom.ts`)
 State machine `RoomPhase`: `checking→lobby→waiting→connecting→in-call→recording→finalizing→done`
@@ -1189,8 +1275,8 @@ connection takes, which does nothing after a terminal close. A `reconnect` ask i
 down when `role-assigned` arrives again on a socket the page opened again by itself; a
 `microphone` or `camera` ask stays.
 `removePeer(peerId)` only sends `peer-remove`; the host's state follows the Room's `peer-left`.
-`setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one, kept
-only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
+`setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one and
+again after a terminal close, kept only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
 not get never shows; it also takes `waitingRoom` and `passcode` (a string, or `null` to remove it),
 and `state.access` holds `waitingRoom`, `passcode` (true only for `true`) and the
 people at the door, read by `readRoomAccess` (the first eight with a usable `peerId`, names cut
@@ -1202,15 +1288,19 @@ to 64). `admitPeer(peerId, admit)` only sends `admit`. `state.door` is `'waiting
 reasons and null for any other.
 On the removed side `phaseOnFatalClose` turns `4007` into the `removed` phase, or holds a take
 that is running, as it does for every terminal close, with a notice that names the host. A held
+`4007` also clears `remotePeers`, `remoteStream`, and `remoteScreens` via `withRemoteScreens`, because the
+guest is no longer in the call with them, and the handler closes this page's connections, so nobody
+goes on receiving its camera, microphone or screen. A held
 close also sets `peerRecording` to false: the host's `recording-stop` cannot reach a closed tab, so
 the "Recording" label follows this tab's own `phase` from there and a guest's saved take draws its
-backup links. A guest's capture that has started but not reached `recording` (its channel to the
+backup links. If saving fails after `4007`, `endTake` keeps `phase: 'done'` (so the error and backup
+links stay visible) while calling `release()` and clearing the presenting state. A guest's capture that has started but not reached `recording` (its channel to the
 host has not opened) cannot be held, having no call screen: on any terminal close it is ended
 first through `endRecording({ internal: true })`, its backup kept, and the terminal screen follows.
 On a removal (`4007`) the close handler also tells the take's camera, WAV and screen senders to
-`giveUp()`: every other page closes its side of the connection on `peer-left` and this tab has no
-socket to make a new one, so nothing queued can reach the host. **Stop and save** therefore waits
-for no drain, and the track readout shows those tracks as stopped. The handler also writes
+`giveUp()`: every other page closes its side of the connection on `peer-left`, this page closes its
+own, and it has no socket to make a new one, so nothing queued can reach the host. **Stop and save**
+therefore waits for no drain, and the track readout shows those tracks as stopped. The handler also writes
 `removedRef` itself, and the guest branch of `endRecording` reads it to end on `removed`
 instead of `done`: the removed screen shows with the backup links, and the effect that lets
 go on a terminal screen closes the connections and releases camera and microphone.
@@ -1236,7 +1326,15 @@ stretch's, only those whose directory opened in browser storage, eight at most),
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of the advice to rejoin.
+the host." in place of the advice to rejoin. `state.backupUnsent` turns true when a take
+that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
+or all of them when the take ended another way. A shared screen counts by itself,
+whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
+it stops until the host has confirmed its last piece, and a stretch left there
+that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
+has ended. `backupUnsent` is then false again, unless something else of that take or another take of
+this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
+the WAV master only.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -1255,8 +1353,24 @@ never throws and opens no picker while a count, a start, a take, a resume or a r
 `setFolder` is the one writer of `dirRef` and `folderName` (the folder's own name, or "your folder"
 when it has none); a resume and an accepted backup set the folder through it too. A take that cannot
 start because its folder is refused or gone (`LOST_FOLDER`) clears both, so the next Record asks
-again; a full disk or a codec error keeps them. A take that `startHostRecording` refuses gives its
-number back.
+again; a full disk or a codec error keeps them. A take that cannot start gives its
+number back and leaves nothing running: `undoHostStart` stops every recorder it started, closes
+every file it opened and removes its crash copy and its spare copies, by the names its own handles
+hold, never by a search. `startHostRecording` calls it for a failure of its own and `startRecording`
+for one after it, such as a shared screen whose file cannot be opened. The reason is shown and the
+folder forgotten before the undo, which can wait seconds for a recorder (`onFail` tells it for
+`startHostRecording`, whose rejection comes after the undo); Record takes no press until the undo is
+over. No step of it can fail the page or replace that reason, and nothing the failed start's recorders,
+files and spare copies report later is shown or counts against the next take. A page the room has closed
+for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
+`closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
+`filesClosed`: the channel of a guest's screen file that is still opening, or that comes later, is closed,
+and the file is closed and removed when it opens. `ending` is no such sign, because a take that is being
+saved still waits for its guests. A share that starts
+during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
+later share of that take records, and the folder is kept. The two sentences
+that send the host back to Record for a folder come from `folderErrorMessage`, which only
+`startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
 press while a folder is being chosen, or while a take runs, does nothing): it counts
 `RECORD_COUNTDOWN_S` seconds (`CallStage`
@@ -1268,9 +1382,13 @@ cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the 
 A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
 whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
 on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
-countdown's end and "Recording started." A guest that is recording goes on and keeps the badge;
-`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`) or a
-`recording-started` or `role-assigned` says anew what runs.
+countdown's end and "Recording started." While `capturing()` is true, `recording-countdown` still sets
+`countdownEndsAt` (keeping `peerRecording` true), `peer-left` with `recordingEnded` clears
+`countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
+bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
+closes its open dialog. A guest that is recording goes on and keeps the badge;
+`hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`), the host sets
+it as not recorded (`peer-recorded`), or a `recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
 out. Every other tab keeps the newest one the Room passes on in `incomingScript`, when it is a
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
@@ -1298,7 +1416,9 @@ minute (`readingMinutes`).
   `recording-audio` / `backup`, or prefix `recording-screen`) and takes the `control` channel
   itself: the connection listens on the `control` channel of both ends (the one it made and the one
   that arrives), sends on the first it took, and `sendChat(text, isPrivate)` sends a line only when
-  that channel is open and the far page has said hello. Guest **creates** the recording
+  that channel is open, the far page has said hello and fewer than 20 lines went out in the last ten
+  seconds. Both channels share one count of the lines taken, at most 40 in any ten seconds; the rest
+  never reach `onChat`. `close()` clears both counts. Guest **creates** the recording
   DataChannels;
   host **receives** them; the guest also creates one `backup#<file name>` channel per returned backup
   (`createBackupChannel`). `ontrack` routes any stream from a peer flagged `screenOnly` (producers or
@@ -1414,7 +1534,10 @@ minute (`readingMinutes`).
   window holds at most 8 separate runs of bytes, so a sender that scatters its offsets further is
   acknowledged from the folder write for the runs the journal did not take; a journal that fails,
   or a commit that does not answer within 15 s, falls back to the folder-write ack for that file
-  with one warning, and the take goes on); `answerResume` replies
+  with one warning, and the take goes on); once the folder refused a piece of a live file, acks stay
+  one piece behind, so the guest goes on emptying its buffer and never sees its last piece
+  confirmed, until the host's page is reloaded: the resumed take does not know about the refused
+  piece; `answerResume` replies
   `resume_offset{lastByte,lastIdx}` and runs on every channel bind, so an attached guest learns
   where the file ends without having to ask.
 - `fs-writer.ts` `FileWriter`: `openIn(dir, name)` inside the one folder from
@@ -1437,11 +1560,12 @@ minute (`readingMinutes`).
   labels it "(WAV)") → **writes committed per-chunk files** (`NNNNNN.part`) to an OPFS directory
   (`openmeet-backup-<ts>-<slug>`, host `openmeet-backup-host-<ts>-<slug>`; disk-backed, no picker) so
   backups survive tab crashes. Every WAV master starts with an 80-byte header that keeps a
-  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB. Missing OPFS or `createWritable` is detected up front (RAM + warning).
-  backups survive tab crashes. A take a guest records alone (`SoloTake`) uses
-  `openmeet-backup-solo-<ts>-<slug>` (MP4) and `openmeet-backup-solo-audio-<ts>-<slug>` (WAV);
-  `parseBackupName` reads both, with `solo: true` (a key present only when true) and the same
-  `kind`, `startedMs`, `room` and `ext`, and a `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM + warning).
+  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB. A take a
+  guest records alone (`SoloTake`) uses `openmeet-backup-solo-<ts>-<slug>` (MP4) and
+  `openmeet-backup-solo-audio-<ts>-<slug>` (WAV); `parseBackupName` reads both, with `solo: true`
+  (a key present only when true) and the same `kind`, `startedMs`, `room` and `ext`, and a
+  `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM +
+  warning).
   Storage that has not answered five seconds after `start()` is treated the same way: the wait
   ends, the copy is held in RAM with that warning, and an answer that comes later is ignored
   and the directory it created is removed, so `stop()` and `whenOpen()` never wait on it for
@@ -1450,13 +1574,16 @@ minute (`readingMinutes`).
   says so. `stop()` returns the disk-backed `File` assembled from chunk Files by reference. A
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
-  that got no directory is a `Blob` with no name. After a
-  clean host take (no recording error or connection warning, and neither the host's camera file nor
-  its WAV master came out empty) `markFinalized()` drops a `finalized` marker and the next lobby's
-  `findBackups()` deletes that directory. Guest backups are **never** auto-deleted (a guest can't know
-  the host's file was saved); they stay listed in the lobby until deleted by hand. Each screen segment
+  that got no directory is a `Blob` with no name.
+  `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
+  directory. The host's backups are marked only when the host ended the take, every writer in
+  `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
+  `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
+  before a reload does not count. No other notice counts. The backup of the part before a resume is
+  never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
+  itself can delete any of them. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
-  no second screen encode; the host's are finalized with its camera/WAV backups after a clean take.
+  no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
   While a take runs, its guest files are also kept in a crash journal (`lib/take-journal.ts`): one
   directory per take (`openmeet-take-<startMs>-<slug>`) holding each file's acknowledged bytes in
   small closed parts. A journal whose part failed twice leaves a `dead` mark that the next open
@@ -1583,23 +1710,20 @@ minute (`readingMinutes`).
   is not open. A take that is ended because the host started another one takes none:
   `handleGuestRecordingStarted` (`useRoom`) stops its clock sync first, so the new capture
   does not wait for an answer that cannot come.
-  any file is not complete. Clock-sync needs the host to be
-  recording within ~8s of the guest, else it degrades (offset null → "align by waveform").
   The report's `flac` section and the summary's Editor commands give two `ffmpeg` commands
   for each WAV master the report lists (the `fileList` rows of kind `audio`: the host's, each
   guest's, and the host's file from before a reload): `encode` writes a FLAC beside the WAV
   (`flacCmd`) and `check` decodes both and prints one MD5 line for each, hashed as PCM at
   `WAV_BIT_DEPTH` (`flacCheckCmd`); equal lines mean the FLAC holds every sample. No page
   encodes or decodes FLAC: the masters, their backups and the crash copy stay WAV.
-  any file is not complete. A file recorded with no camera carries `audioOnly` in its file check
+  A file recorded with no camera carries `audioOnly` in its file check
   (`collectFileChecks`: the host's own from `RecordingHandles.audioOnly`, set when its
   recorder is built with a microphone and no video track; a guest's from `audioOnly: true`
   in that guest's `recording-finalized` on the camera channel, which the receiver keeps as
   `senderAudioOnly` and takes only as the boolean `true`). `buildSyncReport` lists it as
   kind `audio-only` ("Audio only, no camera" in the summary), names it under `audioOnly`
   in the sync file, and leaves it out of `combine` and `frameRate`; its remux and aligned
-  commands stay, since both copy streams as they are. Clock-sync needs the host to be
-  recording within ~8s of the guest, else it degrades (offset null → "align by waveform").
+  commands stay, since both copy streams as they are.
 - `notice-log.ts` `NoticeLog`: the host's record of who was told that a take was being
   recorded, written into `sync_<id>.json` as `recordingNotice` (`buildSyncReport` passes
   it through). `useRoom` makes one as `startRecording` announces the take, with everyone
@@ -1773,12 +1897,22 @@ minute (`readingMinutes`).
    FileWriter at offset; acks every 5 fragments/10s (with a journal attached, after each journal
    commit instead); backpressure via watermarks.
    Stop: host sends `recording-stop` FIRST, then `endHostRecording` waits (≤45s without progress per
-   file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`) for each guest's
+   file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`, both in running
+   time, `afterRunningTime`, so a page that "Leave site?" holds does not use them up) for each guest's
    `recording-finalized` before closing writers — closing early truncates the guest's tail, and a
    guest that keeps sending cannot hold the save open. A guest screen segment whose channel is
    still open is waited for the same way; one whose channel has closed is not, and its writer was
    closed by that event, except that a keyed screen file which had bytes and no finish message is
-   kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
+   kept open for the sharer's return and closed with the other files.
+   `bindHostScreenChannel` keeps what arrives on a screen channel while its file opens
+   (`screenOpenings`), feeds it to the file in order, and counts the share's start from the moment the
+   channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
+   whose connection was rebuilt sends the share again without waiting for the file. All openings together
+   may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
+   is not answered before. Just before it closes the files, `endHostRecording` waits up to
+   10 s in all for files that are still opening, and for the rest of a share whose file opened late. A share
+   whose file is not open by then is lost here: the host's page says so, and closes the channel, as it does
+   for every share it does not take. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
@@ -1789,7 +1923,14 @@ minute (`readingMinutes`).
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
    `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
-   sending, so a shared screen that is slow to send keeps nothing recording.
+   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, its optional
+   `onCaptured` callback stops local camera, microphone, and screen tracks and sends presence once
+   every recorder flush finishes (that wait is capped at `RECORDER_STOP_TIMEOUT_MS`; the Backup's own
+   stop is not), while data channels stay open for draining.
+   A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
+   its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
+   up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for
+   it, and Leave ends it, because Leave closes the connections.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
@@ -1798,7 +1939,7 @@ minute (`readingMinutes`).
    take ended before the recorders had started, the camera and WAV channels it had asked for say
    `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
    closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
-   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   says no take runs or that this guest is not recorded, being set as not recorded, leaving or a terminal close empties. A take ends
    once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who
@@ -1905,7 +2046,6 @@ minute (`readingMinutes`).
   so every later recording channel opens without renegotiation (the first data channel on a connection is
   the only one that renegotiates, and that renegotiation would collide with the host's track offer and wedge the channels).
   The same channel carries chat (`lib/peer-chat.ts`).
-- Time units: D1 timestamps are uniformly ms (TURN TTL stays seconds).
 - **Recording is Chromium + MP4 only (by design), and the codec is PROBED, never assumed.**
   Which codecs `MediaRecorder` can encode varies **by OS**, not by Chrome build. Measured on
   Chrome 151: **Linux has NO AAC-LC encoder — in the official `.deb` *and* the Chromium snap** —
@@ -1949,6 +2089,8 @@ minute (`readingMinutes`).
   cancel only when every gap is counted. A surplus is remembered for up to one second
   (`MAX_SURPLUS_FRAMES`). Silence added where nothing was missing is therefore bounded by the
   largest lateness the timestamps reach, so the WAV does not outgrow the take on a page that stalls.
+  Once `stopAndFlush` was called nothing is padded: a frame that comes after a gap is dropped, and
+  after the final header every frame is.
 - **Stable stream for mid-take device switching (`lib/switchable-media.ts`)**:
   Removing or adding a track on a `MediaStream` that a running `MediaRecorder` is recording throws
   `InvalidModificationError` and kills the take. Furthermore, Chrome's AAC MP4 muxer and our `PcmRecorder`
@@ -1992,6 +2134,9 @@ minute (`readingMinutes`).
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
+  - Camera changes run one at a time and so do microphone changes; the two do not wait for each
+    other. A change asked for after `stop()` opens nothing; while a permission question is
+    unanswered, the next change of the same kind waits.
   - **iOS Safari fallback**: where `MediaStreamTrackGenerator` is missing, raw tracks are kept directly,
     switching uses `PeerConnection.replaceCameraTrack` / `replaceAudioTrack` on senders (finding camera sender
     by current track to avoid colliding with screen share senders), and mid-take switching is refused with
@@ -2015,6 +2160,15 @@ minute (`readingMinutes`).
   longer holds because it started another take or reloaded and resumed, and a ninth file waiting
   in one take end the file there and read incomplete on the host; the sharer's screen backup holds
   all of it.
+- **A share that ends just as its connection is rebuilt can be lost while its first file is still opening.**
+  The guest's page sends nothing on the new channel before that is open and the host has answered, one
+  round trip later. When the guest stops presenting or the take ends in that time, the host has at most
+  what came before the connection was lost: it is in the folder, marked as ended early, if the first file
+  opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
+  screen backup holds all of it. The host is told nothing when the newer channel came but brought
+  nothing, because End & save came first or the connection dropped again. The sharer is not told either:
+  the page can read "Sent to the host.", which speaks of the camera and the WAV master only. It does not
+  say, though, that the backup can be deleted.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
@@ -2077,7 +2231,7 @@ minute (`readingMinutes`).
   guest's WAV of a take killed at 5 s came back 0.5 to 3.4 s long, and its MP4 (one chunk every
   two seconds) not at all. Later in a take the same lag is a few seconds.
 - **A crash copy can only be reached from the lobby of its own room.** If the room has expired
-  the copy stays in browser storage until the site's data is cleared.
+  the copy stays in browser storage until the site's data is cleared or the browser deletes it.
 - **For a moment after Record, a lobby in another tab can remove an empty crash copy.** The take
   lock is held from the recording phase, and the copy's directory is created just before it; the
   take then says its crash protection stopped.
@@ -2214,15 +2368,12 @@ minute (`readingMinutes`).
   and the notice returns with the call.
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
-- **The producer, Present-only, microphone-only and view links are offered only to the host, in
-  the waiting room and in the call's top bar before a take.** The lobby and the take summary offer
-  the plain invite link alone, and during a take and after one the top bar has none of them.
-  Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host` or
-  `?view=stage`. A guest's view link is also in People, during a take as well.
-- **The producer, Present-only, microphone-only and record-alone links are offered only to the
-  host, in the waiting room and in the call's top bar before a take.** The lobby and the take
+- **The producer, Present-only, microphone-only, view and record-alone links are offered only to
+  the host, in the waiting room and in the call's top bar before a take.** The lobby and the take
   summary offer the plain invite link alone, and during a take and after one the top bar has none
-  of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1` or `?solo=1`.
+  of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host`,
+  `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well. The
+  stage view link is also in the host's **More** menu as **Use in OBS**, during a take as well.
 - **A speaker that goes away, or that the browser refuses, is forgotten.** The call goes
   back to the system default at once, and plugging the device in again does not bring the
   choice back. A producer joins without microphone permission; a browser that refuses a
@@ -2329,7 +2480,7 @@ minute (`readingMinutes`).
   after clicking outside the chat field switches the microphone and the camera. No key works
   while any input has focus, a teleprompter slider included, with one exception: **?** closes
   the list from its switch. The waiting room has no keys. A key that presses a button does
-  nothing while chat or the summary covers the control bar.
+  nothing while chat or the summary hides the control bar on a phone.
 - **On a Present-only device in a window narrower than 640 px, single keys that are off cannot be
   turned on in the call.** Its **?** button is hidden there and it has no More menu; once the single
   keys are off, **?** is off too, so they come back on only from the lobby, a Leave and a Rejoin
@@ -2386,14 +2537,14 @@ minute (`readingMinutes`).
   the call".** The take is saved the same way and that screen offers the backup, but its
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
-- **A backup a removed participant was sending back stays stalled on the host.** The
-  removed person still has it, listed in every lobby.
+- **A backup a removed participant was sending back stays stalled on the host.** That person
+  still finds it in the lobby of any ordinary room link, unless the browser clears it.
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
 - **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting stays in that browser, and its lobby
-  lists it.
+  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room
+  link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2416,7 +2567,7 @@ minute (`readingMinutes`).
   never see the host's, and a host whose browser cannot record has none. It is in no file
   except as chapter markers. Another browser starts empty, a second tab of the same room
   reads it once, when its call screen opens, and a room's rundown stays in the browser
-  after the room has expired, until the site's data is cleared.
+  after the room has expired, until the site's data is cleared or the browser deletes it.
 - **The rundown times one segment at a time.** Nothing adds the segments up against the take's
   own clock, and a segment that runs over is said only in the strip, while it is shown: there
   is no sound and no notice. A length is written as minutes and seconds (`2:00`); written
@@ -2496,8 +2647,24 @@ minute (`readingMinutes`).
   the sender's own tile and reaches nobody else (`SignalClient.send` drops it), and nothing
   tells the sender. The same holds against a Worker deployed before reactions: it ignores
   the message.
-- **The Room passes on every reaction it is sent.** The limit of one a second from one
-  sender is kept by each page that receives them, as the limits on chat and markers are.
+- **The Room passes on up to 200 reactions in ten seconds from one person.** They share the
+  allowance for everything else. The limit of one a second from one sender is kept by each page that
+  receives them.
+- **A person who joins again starts with new allowances,** on the Room and on each connection, and
+  nothing limits how often someone joins.
+- **The allowances count what a page sends, also when somebody else made it send.** The host's page
+  sends its look, presence and capability again for each join, and a page answers each offer. So a
+  changed page that joins again and again, or sends many offers, can use up another person's
+  allowance. Somebody who joins in those ten seconds may miss the logo; the others may see a wrong
+  microphone, camera or hand until that person changes something again or somebody joins; that
+  person's markers and reactions are lost; and a screen that person starts to share, or the
+  connection to somebody who joins just then, may not come about until one of the two joins again.
+- **Ended screen shares stay in later offers.** An offer reaches the 1,000,000-character limit
+  (`MAX_MESSAGE_LENGTH`) after about 125 screen shares with sound on one unbroken connection. In a
+  call of ten, the 8,000,000-character allowance for connecting is reached after about 55 shares
+  when one is stopped and the next started within ten seconds. In either case the offer is dropped
+  and that viewer sees neither that share nor a later one until one of the two joins again.
+- **On a direct connection only chat lines are counted,** not other frames.
 - **After an interruption the record of who was told keeps no times from before it.** The
   log is held in memory. A resumed take's `recordingNotice` starts at the resume and
   lists, under `fromCrashCopy`, the guests whose camera note in the crash copy carries a
@@ -2564,25 +2731,16 @@ minute (`readingMinutes`).
 - **A number under To is this page's own.** `Guest 2` on one person's screen is not `Guest 2` on
   another's, and a person who reconnects gets a new number. A display name is still its owner's
   text and can say anything; the words before it are the page's, and they are the ones to trust.
-- **A pause is a take boundary, not a gap in a file.** Pause takes the few seconds End &
-  save takes, and Continue starts take n+1 after the countdown: one set of files and one
-  sync file per part. `timeline.hostStartUnixMs` in each sync file places the parts on
-  one timeline; nothing joins them.
-- **Only the host's page says Paused.** A guest sees what follows any take: the Recording
-  mark goes, then "Sent to the host." and the backup links, then the countdown and the
-  notice when the host continues. The word is kept in the call screen: after a reload the
-  host's button reads Record, and the next take's files carry no `_take<n>`. When the
-  next take does not start, Record goes on reading Continue until one records.
-  A guest whose page did not get the stop (its connection to the Room was down at that moment)
-  keeps capturing into its own backup and reads Recording until the next take starts, as after
-  End & save. In a tab that lost the host seat during its take, Pause saves that tab's files
-  and Continue would record that tab alone.
-- **Two buttons read Pause while a host's teleprompter scrolls.** The teleprompter's
-  stops the script; the control bar's ends the take.
-- **The rundown starts over after a pause,** as after every take: the host chooses the
+- **Every take is its own set of files.** `timeline.hostStartUnixMs` in each sync file places the
+  takes on one timeline; nothing joins them. After a host reload the next take's files carry no
+  `_take<n>`. In a tab that lost the host seat during its take, End & save saves that tab's files,
+  and another take would record that tab alone.
+- **A guest whose page did not get the stop keeps recording.** Its connection to the Room was down
+  at that moment: it goes on capturing into its own backup and reads Recording until the next take
+  starts.
+- **The rundown starts over with every take:** the host chooses the
   segment the show had reached in the list beside the button and starts it, which marks
   it in the new take.
-- **Pause has no key.** Alt+S presses End & save, which saves the take the same way.
 - **A guest whose first clock estimate arrives after a resume loses it if the host's
   browser closes again.** The receivers a resume builds do not write to the crash copy's
   notes, so a save after that second crash says to align that guest by waveform. A crash
@@ -2646,23 +2804,24 @@ minute (`readingMinutes`).
   the guest's own word: a guest that says it for a file with a picture gets that one file
   listed as audio only.
 - **A backup is offered by itself only after the host's stop.** A guest who leaves during a
-  take, whose tab the room closed, or whose take a new take ended, keeps the backup in its
-  lobby, with **Send to host**. A backup of which no chunk reached the disk (browser
-  storage unavailable, or a directory that took none) is in memory only and is not in the
-  lobby: the done line sends the guest to the download link and does not say to rejoin. The
-  end of a take says only whether the camera and the WAV arrived: a screen recording that
-  fell behind while those two arrived is not offered, and neither is a present-only
+  take, whose tab the room closed, or whose take a new take ended, has the backup listed in its
+  lobby with **Send to host**, unless the browser clears it. A backup of which no chunk reached
+  the disk (browser storage unavailable, or a directory that took none) is in memory only and is
+  not in the lobby: the done line sends the guest to the download link and does not say to
+  rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
+  that fell behind while those two arrived is not offered, and neither is a present-only
   device's. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.
 - **A guest with more than eight offers waiting is turned away.** After several takes the
   host has not answered, the next take's backups are refused and the guest reads that the
-  backup was not saved on the host's computer; they stay listed in that guest's lobby.
-- **A take sent later leaves the host with nothing of that guest until the backup is
-  saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty (or end
-  where the switch was turned on) and read Empty or Incomplete in the summary and the sync
-  file, with the advice to ask for the backup. The whole take is the returned backup,
+  backup was not saved on the host's computer; the lobby lists them until they are deleted or
+  the browser clears them.
+- **A take sent later leaves the host without that guest's full-quality files until the
+  backup is saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty
+  (or end where the switch was turned on) and read Empty or Incomplete in the summary and the
+  sync file, with the advice to ask for the backup. The whole take is the returned backup,
   `backup_<name>_…`, which the sync file does not list and whose own `.json` says to align
   it by waveform; the call-audio copy of that guest is on the host's timeline. If the guest
   leaves or closes the tab before the host has saved it, or the host answers **Not now**,
@@ -2729,12 +2888,12 @@ minute (`readingMinutes`).
   count includes it.
 - **The Previous and Next row is not always on screen.** While the presenter waits alone
   ("Everyone else left") the call screen is unmounted and there are no buttons; the deck
-  keeps its slide and the row is back, on that slide, when the call is. On a phone, while
-  chat covers the stage, the row is hidden with the control bar.
+  keeps its slide and the row is back, on that slide, when the call is. On a phone the
+  row is hidden with the control bar while chat is open.
 - **Only the presenter turns the slides.** Nobody else in the call can, and a slide change
   drops no chapter marker.
 - **The slide keys do nothing while a field, a fader or a list has the keyboard.** They turn nothing
-  while chat covers a phone's stage, as the row is hidden then.
+  while chat is open on a phone, as the row is hidden then.
 - **With incoming video stopped only the first screen carries the note and Show video.** The
   other screens are black tiles under their names, which still play their sound. With four or
   more screens on a phone each tile is small, and nothing enlarges one.
@@ -2765,7 +2924,7 @@ minute (`readingMinutes`).
   for one visit; a person who wants another leaves and joins again.
 - **A producer and a Present-only device have no title.** Their lobby has no field and they
   have no tile to show it on.
-- **A small tile shows the name alone.** In a tile narrower than 224 px the title is hidden;
+- **A small tile shows the name alone.** In a tile narrower than 320 px the title is hidden;
   its owner's tag still holds it in the tooltip.
 - **A title is its owner's own text and nobody checks it.** Only its type and length are
   checked, and the only file it is written to is the sync file's `nameTags`.
@@ -2780,7 +2939,7 @@ minute (`readingMinutes`).
   join again, which ends the host's part of a running take.
 - **While the host is away, a person who joins sees the plain look.** The people already there
   keep the last one.
-- **The waiting room and the lobby preview have the plain look.**
+- **The waiting room and the lobby preview have the plain look: no colour and no logo.**
 - **The look is the host's in one browser.** Another browser starts without it.
 - **A Worker deployed before `look` passes nothing on.** Guests then see the plain look.
 - **The logo passes through the signalling server like every `look`.** It is relayed and never
@@ -2788,10 +2947,9 @@ minute (`readingMinutes`).
 - **Someone who shares their entire screen shows the logo,** and that screen recording holds it.
   The logo is drawn by the page, so no recording of a camera or a microphone holds it.
 - **A notice at the top of the stage can cover the logo on a phone.**
-- **The waiting room has no logo.**
 - **A room's colour and logo stay in the host's browser after the room has expired.** The look
   is kept under `om_look_<slug>` in `localStorage` and is not removed with the room, so it
-  stays until the site's data is cleared.
+  stays until the site's data is cleared or the browser deletes it.
 - **The program command shows cameras only.** It has no screen recording, no names on the tiles
   and one fixed grid; `leftOut` in the sync file names each file it does not read.
 - **A resumed take's host tile is black until the reload.** The program command places the host's
@@ -2811,6 +2969,9 @@ minute (`readingMinutes`).
 - **During a deploy, a page loaded before it sends its chat through the server and does not read
   chat sent directly.** Its person does not see lines from pages of this build. Pages of this
   build still show that page's lines, which the Room relays.
+- **During a deploy, a page loaded before it is not told that a line above the limit was dropped.**
+  The Room lets 20 of its chat messages through in ten seconds and does not answer the rest, so the
+  line looks sent.
 - **The server still relays connection setup.** Chat goes over an encrypted connection between the
   browsers, but SDP and ICE pass through the Room, so a person who changes the server's code could
   place it between two browsers.

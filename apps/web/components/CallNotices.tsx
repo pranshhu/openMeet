@@ -15,8 +15,9 @@ import { Notice } from './ui/Notice';
 import { NoticeTray } from './ui/NoticeTray';
 
 export interface CallNoticesProps {
-  /** On a phone chat or the summary covers the stage. */
+  /** On a phone chat or the summary hides the bar. */
   covered: boolean;
+  chatSheet?: boolean | undefined;
   role: Role | null;
   phase: CallPhase;
   companion?: boolean | undefined;
@@ -24,6 +25,7 @@ export interface CallNoticesProps {
   recordBlocked: boolean;
   recordUnavailableReason: string | null;
   roomRecording: boolean;
+  roomRecordingSeq?: number | undefined;
   notRecorded?: boolean | undefined;
   notRecordedNames: readonly string[];
   unrecordable: readonly string[];
@@ -55,6 +57,7 @@ export interface CallNoticesProps {
   deviceError: string | null;
   finalizingCopy: string;
   backupTransfers: BackupTransfer[];
+  backupUnsent: boolean;
   /** This tab records or saves a take; `roomRecording` alone does not count. */
   isTakeActive: boolean;
   onAcceptBackups?: (() => void) | undefined;
@@ -79,7 +82,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   };
 
   return (
-    <NoticeTray covered={props.covered}>
+    <NoticeTray covered={props.covered} chatSheet={props.chatSheet}>
       {props.unrecordable.length > 0 && (
         <Notice
           kind="alert"
@@ -214,6 +217,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         role={role}
         transfers={props.backupTransfers}
         takeActive={props.isTakeActive}
+        unsent={props.backupUnsent}
         onAccept={props.onAcceptBackups}
         onDecline={props.onDeclineBackups}
         onDismiss={props.onDismissBackup}
@@ -230,6 +234,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       />
       <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
       <RecordingNotice
+        key={props.roomRecordingSeq ?? 0}
         recording={props.roomRecording}
         role={role}
         companion={props.companion}

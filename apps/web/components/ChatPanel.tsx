@@ -111,6 +111,8 @@ export function ChatPanel({
   onSend,
   onClose,
   onSendFile,
+  variant = 'panel',
+  notRecorded,
 }: {
   messages: ChatMessage[];
   /** The people a message can be sent to on its own. */
@@ -133,7 +135,12 @@ export function ChatPanel({
   onClose: () => void;
   /** Offer the host one file from this device. Left out on the host's own page. */
   onSendFile?: ((file: File) => void) | undefined;
+  /** `sheet`: inside a phone's `Sheet`, which owns the title, the close button and Escape. */
+  variant?: 'panel' | 'sheet' | undefined;
+  /** The host set this viewer as not recorded: their lines are left out of the saved chat. */
+  notRecorded?: boolean | undefined;
 }) {
+  const sheet = variant === 'sheet';
   const [ownText, setOwnText] = useState('');
   const text = draft ?? ownText;
   const setText = onDraft ?? setOwnText;
@@ -156,45 +163,31 @@ export function ChatPanel({
     if (l && (atBottomRef.current || messages[messages.length - 1]?.self)) l.scrollTop = l.scrollHeight;
   }, [messages.length]);
 
-  // Opening chat means "I want to type": focus the composer. Mouse/trackpad
-  // only, so a phone or tablet doesn't throw its keyboard over the call.
-  const inputRef = useRef<HTMLInputElement>(null);
+  // The keyboard makes the sheet's list shorter, which would push the newest message out of view.
   useEffect(() => {
-    if (window.matchMedia?.('(pointer: fine)')?.matches) inputRef.current?.focus();
-  }, []);
+    const l = listRef.current;
+    if (!sheet || !l || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => {
+      if (atBottomRef.current) l.scrollTop = l.scrollHeight;
+    });
+    watch.observe(l);
+    return () => watch.disconnect();
+  }, [sheet]);
 
-  return (
-    <aside
-      aria-labelledby="chat-title"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !isComposing(e)) onClose();
-      }}
-      className="flex h-full w-full flex-col bg-[#202124] text-white sm:overflow-hidden sm:rounded-2xl sm:bg-[#2a2b2e]"
-    >
-      <header className="flex items-center justify-between px-4 py-3">
-        <h2 id="chat-title" className="text-base font-medium">
-          In-call messages
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close chat"
-          title="Close chat"
-          className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:h-9 sm:w-9"
-        >
-          <Icon name="close" size={20} />
-        </button>
-      </header>
-
+  // In the sheet its first line stays at the top of the block when To has scrolled away; the message box gives up its gaps there for it.
+  const noteBox = sheet ? 'sticky -top-2 bg-float px-4 pt-2' : 'mb-2 px-1';
+  const content = (
+    <>
       <div
         ref={listRef}
         role="log"
+        aria-label={sheet ? 'Chat messages' : undefined}
         data-testid="chat-list"
         onScroll={(e) => {
           const l = e.currentTarget;
           atBottomRef.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
         }}
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]"
+        className={`flex-1 space-y-3 overflow-y-auto px-4 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin] ${sheet ? 'relative min-h-12' : ''}`}
       >
         {messages.length === 0 && to === '' && (
           <>
@@ -221,9 +214,9 @@ export function ChatPanel({
               >
                 {m.text}
               </p>
-              {m.self && m.notDeliveredTo?.length ? (
+              {m.self && m.notDeliveredTo ? (
                 <p role="status" className="mt-0.5 text-xs text-[#fdd663]">
-                  {m.private
+                  {m.private || !m.notDeliveredTo.length
                     ? 'Not delivered.'
                     : `Not delivered to ${m.notDeliveredTo.map((r) => personTag(r.peerId, r.role, known)).join(', ')}.`}
                 </p>
@@ -233,6 +226,9 @@ export function ChatPanel({
         })}
       </div>
 
+      {sheet && !notRecorded && to === '' && (
+        <p className="px-4 pb-2 text-sm text-fg-2">Chat is saved with the recording while a take runs.</p>
+      )}
       {onSendFile && <SendFile onSend={onSendFile} />}
       <form
         data-testid="chat-form"
@@ -245,64 +241,118 @@ export function ChatPanel({
             setText('');
           }
         }}
-        className="p-3"
+        // One block at the sheet's end. Where even that has no room it scrolls by itself, from its end: a reversed column starts there.
+        className={
+          sheet
+            ? 'sticky bottom-0 flex max-h-[100cqh] shrink-0 flex-col-reverse overflow-y-auto bg-float [scrollbar-width:thin]'
+            : 'p-3'
+        }
       >
-        {(recipients.length > 1 || to !== '') && (
-          <div className="mb-2 flex items-center gap-2 px-1">
-            <label htmlFor="chat-to" className="shrink-0 text-sm text-white/70">
-              To
-            </label>
-            <select
-              id="chat-to"
-              value={to}
-              onChange={(e) => onTo?.(e.target.value)}
-              aria-describedby={to ? 'chat-to-note' : undefined}
-              className="min-h-11 min-w-0 flex-1 truncate rounded-lg bg-[#3c4043] px-2 text-base text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-9 sm:text-sm"
-            >
-              <option value="">Everyone</option>
-              {gone && <option value={to}>Not available</option>}
-              {labelled.map((r) => (
-                <option key={r.peerId} value={r.peerId}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {gone ? (
-          <p key="gone" id="chat-to-note" role="alert" className="mb-2 px-1 text-xs text-[#fdd663]">
-            That person left the call or reconnected. Choose who to send to.
-          </p>
-        ) : person ? (
-          <p key="note" id="chat-to-note" className="mb-2 px-1 text-xs text-white/70">
-            Only {person.tag} (<bdi>{optionName(person.name)}</bdi>) gets it. It is left out of the
-            recorded chat.
-          </p>
-        ) : null}
-        {/* The input drops its own outline; the pill shows focus instead. */}
-        <div className="flex items-center gap-2 rounded-full bg-[#3c4043] pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-[#8ab4f8]">
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={MAX_CHAT_MESSAGE_LENGTH}
-            placeholder="Send a message"
-            aria-label="Message"
-            className="flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm"
-          />
-          <button
-            type="submit"
-            aria-label="Send message"
-            title="Send"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#8ab4f8] hover:bg-white/10 disabled:opacity-40 sm:h-8 sm:w-8"
-            disabled={!text.trim() || gone}
+        <div>
+          {(recipients.length > 1 || to !== '') && (
+            <div className={`flex items-center gap-2 ${sheet ? 'px-4 pt-2' : 'mb-2 px-1'}`}>
+              <label htmlFor="chat-to" className="shrink-0 text-sm text-white/70">
+                To
+              </label>
+              <select
+                id="chat-to"
+                value={to}
+                onChange={(e) => onTo?.(e.target.value)}
+                aria-describedby={to ? 'chat-to-note' : undefined}
+                className="min-h-11 min-w-0 flex-1 truncate rounded-lg bg-[#3c4043] px-2 text-base text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-9 sm:text-sm"
+              >
+                <option value="">Everyone</option>
+                {gone && <option value={to}>Not available</option>}
+                {labelled.map((r) => (
+                  <option key={r.peerId} value={r.peerId}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {gone ? (
+            <p key="gone" id="chat-to-note" role="alert" className={`text-xs text-[#fdd663] ${noteBox}`}>
+              That person left the call or reconnected. Choose who to send to.
+            </p>
+          ) : person ? (
+            <p key="note" id="chat-to-note" className={`text-xs text-white/70 ${noteBox}`}>
+              Only {person.tag} (<bdi>{optionName(person.name)}</bdi>) gets it. It is left out of the
+              recorded chat.
+            </p>
+          ) : null}
+          {/* The panel's input drops its own outline; the pill shows focus instead. */}
+          <div
+            className={
+              sheet
+                ? 'relative flex gap-2 bg-float px-4 pt-2 pb-1 [@container_(max-height:6.25rem)]:py-0 [@container_(max-height:6.25rem)]:*:-outline-offset-2'
+                : 'flex items-center gap-2 rounded-full bg-[#3c4043] pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-[#8ab4f8]'
+            }
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
-            </svg>
-          </button>
+            <input
+              // Opening chat means "I want to type". Mouse/trackpad only, so a phone or tablet doesn't throw its
+              // keyboard over the call. The sheet takes the focus itself.
+              autoFocus={!sheet && !!window.matchMedia?.('(pointer: fine)')?.matches}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={MAX_CHAT_MESSAGE_LENGTH}
+              placeholder={sheet && to === '' ? 'Message everyone' : 'Send a message'}
+              aria-label="Message"
+              className={
+                sheet
+                  ? 'min-h-12 min-w-0 flex-1 rounded-lg border border-edge bg-control px-4 text-base text-fg placeholder:text-fg-2'
+                  : 'flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm'
+              }
+            />
+            <button
+              type="submit"
+              aria-label="Send message"
+              title="Send"
+              className={`flex shrink-0 items-center justify-center disabled:opacity-40 ${sheet ? 'h-12 w-12 rounded-lg border border-hairline hover:bg-hover' : 'h-11 w-11 rounded-full text-[#8ab4f8] hover:bg-white/10 sm:h-8 sm:w-8'}`}
+              disabled={!text.trim() || gone}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
+            </button>
+          </div>
         </div>
       </form>
+    </>
+  );
+  if (sheet) {
+    return (
+      // The basis keeps the sheet from growing with every message. The margin is this box less half the file button's
+      // 44 px and 2 px of slack: a focused file button scrolls to the top, clear of the block at the end whatever that holds.
+      <div className="relative flex min-h-0 basis-[100dvh] flex-col overflow-y-auto [container-type:size] [&_[type=file]]:scroll-mb-[calc(100cqh-1.5rem)]">
+        {content}
+      </div>
+    );
+  }
+  return (
+    <aside
+      aria-labelledby="chat-title"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !isComposing(e)) onClose();
+      }}
+      className="flex h-full w-full flex-col bg-[#202124] text-white sm:overflow-hidden sm:rounded-2xl sm:bg-[#2a2b2e]"
+    >
+      <header className="flex items-center justify-between px-4 py-3">
+        <h2 id="chat-title" className="text-base font-medium">
+          In-call messages
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close chat"
+          title="Close chat"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:h-9 sm:w-9"
+        >
+          <Icon name="close" size={20} />
+        </button>
+      </header>
+
+      {content}
     </aside>
   );
 }

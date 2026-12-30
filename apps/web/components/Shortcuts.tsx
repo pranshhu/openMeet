@@ -72,6 +72,7 @@ function Column({ title, rows, children }: { title: string; rows: Row[]; childre
 export function Shortcuts({
   role,
   recording,
+  takeSeq,
   counting,
   open: asked,
   onOpenChange,
@@ -79,6 +80,7 @@ export function Shortcuts({
 }: {
   role: Role | null;
   recording: boolean;
+  takeSeq?: number | undefined;
   counting?: boolean | undefined;
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
@@ -102,7 +104,7 @@ export function Shortcuts({
   // A modal makes the page inert: the count, and the line that says recording started, would be neither seen nor spoken.
   useEffect(() => {
     if (recording || counting) list.current?.closest('dialog')?.close();
-  }, [recording, counting]);
+  }, [recording, counting, takeSeq]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -132,8 +134,8 @@ export function Shortcuts({
       const button = document.querySelector<HTMLElement>(
         `button[aria-keyshortcuts="${e.altKey ? 'Alt+' : ''}${letter}"]`
       );
-      // A narrow window hides the control bar while chat or the summary covers
-      // the stage; a button nobody can see is not pressed.
+      // A narrow window hides the control bar while chat or the summary is
+      // open; a button nobody can see is not pressed.
       const shown = (el: Element | null) => el?.checkVisibility?.() !== false;
       const press =
         button && shown(button)

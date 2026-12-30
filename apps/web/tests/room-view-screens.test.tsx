@@ -5,7 +5,7 @@ import { CallStage } from '@/components/CallStage';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { baseProps, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
-import { notice } from './helpers/notices';
+import { notice, notices } from './helpers/notices';
 
 /**
  * RoomView's screens for states that are slow to reach through the real hook
@@ -784,6 +784,25 @@ describe('the recording badge across screens', () => {
     expect(bar().getByText('The host records this call')).toBeInTheDocument();
   });
 
+  it('says "Recording started." again for a new take while the mark stays on', () => {
+    Object.assign(state, inCall, { phase: 'recording', peerRecording: true, peerRecordingSeq: 0 });
+    vi.useFakeTimers();
+    try {
+      const started = () => notices('toast').filter((n) => n.textContent?.startsWith('Recording started.'));
+      const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+      expect(started()).toHaveLength(1);
+      act(() => void vi.advanceTimersByTime(8000));
+      expect(started()).toHaveLength(0);
+
+      state = { ...state, peerRecordingSeq: 1 };
+      rerender(<RoomView slug="abc-defg-hij" />);
+      expect(started()).toHaveLength(1);
+      expect(bar().getByText('REC')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('hands the host’s take number to the badge', () => {
     Object.assign(state, inCall, { role: 'host', phase: 'recording', peerRecording: true, take: 3 });
     render(<RoomView slug="abc-defg-hij" />);
@@ -1124,6 +1143,16 @@ describe('picked files', () => {
     Object.assign(state, { phase: 'in-call' });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('button', { name: 'Save to folder' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])('tells a guest the backup may be deleted only when none was left unsent (%s)', (backupUnsent, times) => {
+    const saved = [{ id: 'b.mp4', kind: 'camera', size: 1, status: 'saved', percent: 100 }];
+    Object.assign(state, inCall, { role: 'guest', backupTransfers: saved, backupUnsent });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.queryAllByText(/You can delete it from this device/)).toHaveLength(times);
   });
 
   it('stops a picked file that is arriving, and dismisses one that stopped, through the hook', () => {

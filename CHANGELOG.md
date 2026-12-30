@@ -12,16 +12,18 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- The home page shows the newest room you made in this browser, with **Back to your room**,
+  until that room expires. Anyone who uses the same browser profile sees its name there.
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
-  downloaded only on a site that uses them. When either is on, the lobby and the home page
-  footer say so, with a link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. PostHog is not told
+  which page a visitor came from. Their code is downloaded only on a site that uses them. When
+  either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
-  recording stays in their browser until they send it to the host from the lobby.
+  recording is only in their browser until they send it to the host from the lobby.
 - Present a PDF as slides: pick one PDF in the Present menu and turn its pages like a deck
   of pictures. It is read in your own browser and never sent.
 - A PDF or a set of files that cannot be presented as slides says why: too big, a password,
@@ -352,6 +354,28 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Choose your own link** on the home page opens in place without moving the headline, with
+  the site's address before the input and the 30-day rule above the other hints. When a room
+  cannot be created, the page says why: a taken or invalid name under the field, anything
+  else in a notice with **Try again**. While a room is being created, the button says
+  "Creating your room…" and a second press does nothing.
+- The home page no longer makes a room in a browser that cannot host it (no folder picker,
+  or blocked site storage). It explains why, and a browser without the folder picker can
+  copy the home page's address. Before the page is left, it checks that the host token was
+  stored.
+- Sponsors on the home page stand in one quiet strip under the page instead of a wall beside
+  it: every tile is the same size, the highest total first, with a **Sponsor openMeet** link.
+  With no sponsors yet it says that $25 or more puts a logo there. A window narrower than
+  640 px shows the strip only to someone who comes back from the checkout, and then only a
+  thank-you line.
+- The home page says "Up to 4 on camera, or 8 on microphone only" and "Video, plus studio
+  audio in Chrome, Edge or Arc", in place of two lines that promised more than openMeet does.
+- **Record** and **End & save** are pills with their words on them at every width, and the
+  marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
+  folder the take is saved to, with **Change**, and says that a countdown comes first.
+  Record stays off for a second after a save, so a double press on End & save starts nothing.
+- **Pause** is gone: it ended and saved the take, as End & save does. For a break press
+  **End & save**, then **Record another take**; the next part is a new take in the same folder.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.
@@ -400,9 +424,27 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - The host's lobby is a dark page headed "Get ready to record". A line on the preview says
   whether your microphone is heard, **Copy invite message** and **Copy link only** stand under
   **Join now**, and **Join now** no longer waits for a name: pressed without one, it asks for it.
+- An uncaught render crash inside a room or anywhere else in the app shows a dark screen with
+  **Reload**, **Back to home**, and a closed **Details** section instead of Next's generic error
+  page. During a recording it says only what the page can know: camera and microphone have stopped,
+  a shared screen stops on reload, hosts should wait a few seconds before reloading so files can
+  finish closing, and the room's normal link lists any recording or safety copy still held.
 
 ### Fixed
 
+- The lobby's line for joining with sound only now also names a screen you share.
+- Pressing Leave while the page is still connecting no longer joins the call afterwards.
+- A guest the host removes during a take no longer reads that everyone in the call can see
+  their screen, and no longer counts the others. Nobody in the call goes on receiving their
+  camera, microphone or shared screen. If saving their recording then fails, all three are
+  turned off.
+- A guest who leaves during a take has their camera, microphone and shared screen turned off
+  as soon as the last piece is recorded, not only when everything has been sent.
+- A guest set as not recorded, after the host dropped out during a take, no longer keeps the
+  recording mark or starts the next take.
+- When the host comes back after a crash and starts a new take, a guest who was still
+  recording sees the countdown and "Recording started." again, and an open shortcuts list
+  closes.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.
@@ -412,10 +454,44 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   sideways: the button reads "Couldn’t copy" and what to do instead is on a line under it.
 - A **Test your mic** clip in the host's lobby does not play again after the microphone
   changes.
+- When a take cannot start, nothing goes on recording. If the file for your shared screen
+  could not be opened, the page said so, but your camera and microphone went on being
+  written to your folder, with no REC mark and no button to stop them. The page now says why
+  at once and closes everything the start opened, and the failed start uses up no take number.
+  The lobby does not offer such a take for recovery. If the room had closed this tab for good
+  in the meantime, the tab also turns off your camera, microphone and screen share.
+- When your shared screen cannot be saved during a running take, the page says so and how to
+  try again. It told you to press Record and choose a folder, which cannot be done during a
+  take. The message goes once you present again and that share is being saved.
+- After you left a call while the file for your shared screen was still opening, the page
+  could go back to showing a recording. It now stays on "You left the call".
+- A guest whose recording could not be sent is told the reason. Some reasons were shown as
+  "That folder is not there any more. Press Record and choose a folder.", and a guest has no
+  folder and no Record button. A host whose folder is refused by **Resume recording** or
+  **Save what was recorded** is no longer told to press Record, which drops that offer.
+- A guest whose browser cannot record MP4 reads one warning about it when a take starts,
+  not two.
+- After the room closed a host's tab for good during a take, "… wants to join", the same
+  words in the title of a hidden tab, and the room's lock, waiting room and passcode controls
+  stayed there and did nothing. They now go at once, and the take can still be saved.
+- A guest is told "You can delete it from this device in the lobby." only when the host has
+  saved every backup of this visit. The page waited until nothing was offered or on its way,
+  but took no notice of a backup that had failed, was only in memory, or was one more than the
+  eight that can be sent at a time, nor of a shared screen that had not all reached the host.
+  A shared screen now counts as arrived only when the host's page has confirmed that it wrote the end of it.
+- A guest's shared screen is no longer lost when the host's folder is slow to open its file. A
+  short share, or one stopped just before End & save, could be missing from the folder while
+  the summary said that every file was complete. The host's page now keeps what arrives meanwhile, and
+  End & save waits up to 10 seconds for the file. If the folder still has not opened it, the page
+  says that the share was not saved here.
+- A guest who stops presenting and presents again at once, on a slow connection, gets both
+  shares recorded. The end of the first one could cut off the second.
 - Leaving a call ends your screen share and turns off your camera and microphone, also on a
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until
   you press **Stop and save my recording** or leave.
+- Picking two cameras, or two microphones, quickly one after the other no longer leaves one of
+  them on after you leave the call.
 - When a take ends, a guest's camera and microphone stop being recorded at once, also while
   their shared screen is still being sent to the host. On a slow connection they were
   recorded until the screen had been sent, which could take minutes.
@@ -437,8 +513,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
   then missing from `sync_<id>.json`, and the tab kept asking before it closed. The page
   now says that the take is saved, the copy is listed, and the tab closes without asking.
-  When the question stays open for 50 seconds, a guest's WAV can still stop some seconds
-  early in a player, although the page calls it complete.
+- When "Leave site?" stayed open for 50 seconds while a take was being saved, a guest's WAV
+  could stop some seconds early in a player, although the page called it complete. It now
+  plays to the end: the save counts only the time in which the page runs.
+- When "Leave site?" came up just after a take ended, a WAV could get silence at its end,
+  one second for each second the question stayed open. The WAV now ends where the take
+  ended.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your
@@ -642,9 +722,37 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - After the room's server restarted during a call of three or more, "Connection lost —
   retrying…" could stay on screen over a call that had come back. A connection closed
   before it connected no longer raises it.
+- When several people joined or came back in the same moment, as after a server restart,
+  two of them could start their connection twice and drop the first, which made the call
+  slow to come back. Each pair now starts it once.
+- A person who left in the moment of joining could stay on the others' screens as an empty
+  tile.
+- A person could stay on "Connecting…" while they took up a seat in the room. This happened
+  when the server's database could not save their join. They now join like everyone else.
+- A chapter marker reads the same in every file of a take: the sync file and the summary on
+  screen clean its label as the chapters file does, and the name on it too. A guest's label
+  with a line break, or a character that turns the reading direction, went into the sync
+  file as it came.
+- On Windows, a local install (`install.sh --local`) says at the start that the folder's
+  path is too long. It used to download everything and then fail at the database with
+  "internal error".
 
 ### Security
 
+- `GET /api/sponsors` no longer sends `weight` or `available`, the numbers from which each
+  sponsor's amount could be worked out. The order stays: highest total first.
+- The room now limits how much one person can send, which slows a flood of messages down but
+  does not end it: a person who joins again starts from zero. Each person can send at most 20
+  chat messages in ten seconds to each person in the call, and your page tells you which ones
+  did not arrive. The server also limits how many other messages, and how much text, it passes
+  on from one person. Chat, markers, the logo and the script cannot use up what two people need
+  to connect, and the people who join cannot use up the host's room controls. The host's start
+  and stop are not limited.
+- The server no longer stores people's display names, and its database no longer stores
+  browser descriptions (the user agent text). Both pass through it during a call; its own logs
+  can hold a browser description for up to 7 days. Rows written by an older version keep
+  both until the operator deletes them; `docs/privacy/data-map.md` gives the statement, and
+  now lists everything the server keeps, such as the room name, including one you chose.
 - A recording channel is accepted only when its label key is letters, digits and
   hyphens (at most 64), and one person's screen shares can use at most 12 of a
   take's 48 crash-copy entries, so one participant cannot use up the others'.

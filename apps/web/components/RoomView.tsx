@@ -542,6 +542,7 @@ export function RoomView({ slug }: { slug: string }) {
       screenSharing={state.screenSharing}
       canRecord={record.canRecord}
       roomRecording={state.peerRecording}
+      roomRecordingSeq={state.peerRecordingSeq}
       notRecorded={state.notRecorded}
       capabilities={state.capabilities}
       finalizingGuests={state.finalizingGuests}
@@ -632,6 +633,7 @@ export function RoomView({ slug }: { slug: string }) {
       activeMicId={state.activeMicId}
       activeCamId={state.activeCamId}
       backupTransfers={state.backupTransfers}
+      backupUnsent={state.backupUnsent}
       onAcceptBackups={() => void acceptBackups()}
       onDeclineBackups={declineBackups}
       onDismissBackup={dismissBackup}

@@ -13,6 +13,7 @@ import {
   type RecordingHandles,
 } from '@/hooks/recording-controller';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { FileWriter } from '@/lib/fs-writer';
 import { fileVerdict } from '@/lib/sync-report';
 import { findTakeJournals, openTakeJournal, type TakeJournal, type TakeNotes } from '@/lib/take-journal';
 import { FakeDirectoryHandle } from './fake-opfs';
@@ -117,6 +118,65 @@ describe('screen recording', () => {
   it('stop is a no-op when nothing is recording', async () => {
     const h: RecordingHandles = { recordingId: 'rec3' };
     await expect(stopScreenRecording(h)).resolves.toBeUndefined();
+    const onFlushed = vi.fn();
+    await stopScreenRecording(h, onFlushed);
+    expect(onFlushed).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls stopAndFlush once and fires onFlushed after it resolves, before backup stop and drain', async () => {
+    const order: string[] = [];
+    let finishFlush!: () => void;
+    const stopAndFlush = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFlush = () => {
+            order.push('flush');
+            resolve();
+          };
+        })
+    );
+    const h: RecordingHandles = {
+      recordingId: 'rec-flush-order',
+      screenRecorder: { stopAndFlush } as never,
+      screenBackup: {
+        stop: async () => {
+          order.push('sb.stop');
+          return null;
+        },
+      } as never,
+      screenChannel: { readyState: 'open', send: vi.fn(), close: vi.fn() } as never,
+      screenSender: {
+        drain: async () => {
+          order.push('drain');
+          return true;
+        },
+        digestHex: async () => 'abc',
+        isAbandoned: false,
+        hasQueuedChunks: false,
+        lastSentIdx: 1,
+        lastAckedIdx: 1,
+      } as never,
+    };
+
+    const done = stopScreenRecording(h, () => order.push('onFlushed'));
+    expect(stopAndFlush).toHaveBeenCalledTimes(1);
+    expect(order).toEqual([]);
+
+    finishFlush();
+    await done;
+
+    expect(stopAndFlush).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['flush', 'onFlushed', 'sb.stop', 'drain']);
+  });
+
+  it('fires onFlushed when the recorder’s stop throws', async () => {
+    const h: RecordingHandles = {
+      recordingId: 'rec-flush-throws',
+      screenRecorder: { stopAndFlush: async () => { throw new Error('encoder died'); } } as never,
+    };
+    const onFlushed = vi.fn();
+    await expect(stopScreenRecording(h, onFlushed)).rejects.toThrow('encoder died');
+    expect(onFlushed).toHaveBeenCalledTimes(1);
   });
 
   it('creates and starts a screen backup on the sharer, and stops it on stopScreenRecording', async () => {
@@ -299,7 +359,7 @@ describe('screen recording', () => {
     expect(fakeChannel.close).toHaveBeenCalled();
   });
 
-  it('start error leaves screenRecorder unset, closes writer, and notifies onError', async () => {
+  it('a recorder that does not start leaves screenRecorder unset, closes the writer, and rejects', async () => {
     installMediaRecorder();
     const origMR = (globalThis as unknown as { MediaRecorder: { prototype: { start: () => void } } }).MediaRecorder;
     const origStart = origMR.prototype.start;
@@ -309,14 +369,15 @@ describe('screen recording', () => {
 
     const h: RecordingHandles = { recordingId: 'rec-err', dir: fakeDir() };
     const screen = fakeScreen();
-    const onError = vi.fn();
+    const close = vi.spyOn(FileWriter.prototype, 'close');
 
-    await startScreenRecording(h, screen, 'host', null, onError);
+    await expect(startScreenRecording(h, screen, 'host', null)).rejects.toThrow('MediaRecorder start failed');
 
     expect(h.screenRecorder).toBeUndefined();
     expect(h.screenSegment).toBeUndefined();
-    expect(onError).toHaveBeenCalledWith(expect.any(Error));
+    expect(close).toHaveBeenCalledTimes(1);
 
+    close.mockRestore();
     origMR.prototype.start = origStart;
   });
 

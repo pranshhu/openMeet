@@ -12,8 +12,7 @@ export const REACTION_FACE: Record<Reaction, { emoji: string; label: string }> =
 };
 
 /**
- * One reaction over its sender's tile, at the top left, clear of the name tag
- * and the marks. Give it `key={at}`: each reaction is then an element of its
+ * One reaction. Give it `key={at}`: each reaction is then an element of its
  * own, and a second one from the same person shows again. It takes itself
  * away REACTION_SHOWN_MS after `at`, the moment this page took the reaction.
  */
@@ -33,9 +32,10 @@ export function ReactionBadge({ reaction, at }: { reaction: Reaction; at: number
     <span
       role="img"
       aria-label={face.label}
-      className="pointer-events-none absolute left-2 top-2 animate-bounce text-2xl leading-none select-none motion-reduce:animate-none sm:left-3 sm:top-3 sm:text-4xl"
+      // The padding is the height of the bounce, so it never reaches the hand, the logo or the tile's edge.
+      className="pointer-events-none pt-1.5 text-lg leading-none select-none @[320px]:pt-2.5 @[320px]:text-4xl @[320px]:leading-none"
     >
-      {face.emoji}
+      <span className="block animate-bounce motion-reduce:animate-none">{face.emoji}</span>
     </span>
   );
 }
