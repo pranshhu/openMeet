@@ -2,10 +2,11 @@
 
 Studio-quality remote recording that never uploads your footage.
 
-Each person's camera and microphone are recorded locally at full quality and streamed
-peer-to-peer to the **host's own disk**. No media server, no cloud bucket, no upload
-step, no storage bill — the recording exists on the host's machine and nowhere else.
-Self-hostable on a free Cloudflare account. MIT licensed.
+Each person's camera, microphone and shared screen are recorded locally at full quality
+and streamed peer-to-peer to the **host's own disk**. No media server, no cloud bucket,
+no upload step, no storage bill — no server keeps a recording. Files are saved on the
+host's disk; each browser also keeps temporary safety copies until they are deleted or
+the browser clears them. Self-hostable on a free Cloudflare account. MIT licensed.
 
 > **Requires a Chromium browser** — Chrome, Edge, Arc or Opera on desktop (Brave works as host only after enabling brave://flags/#file-system-access-api).
 > The host needs the File System Access API to write files, and every recorded
@@ -133,15 +134,14 @@ metadata are kept, with no end date, and the
   screen only and never in a recording (computers)
 - **Add to calendar** in the host's lobby: a calendar file (.ics) or a Google Calendar
   entry for the session, with the room link and a short checklist for the guest
-- Chat that goes directly between the browsers in the call, with a pop-up for each new
-  message while the panel is closed, presence, and screen share; a photo or a video file can be presented too (phones present those or
 - A host can choose the room's link on the home page (`/r/my-show/`). New guests wait
   until the host lets them in, and the link lasts while it is used at least once every
   30 days.
-- Chat with a pop-up for each new message while the panel is closed, presence, and
-  screen share; a photo or a video file can be presented too (phones present those or
-  the rear camera), and so can a deck of slides, a set of pictures or one PDF, turned
-  with Previous and Next or the arrow keys, and several people can present at once
+- Chat that goes directly between the browsers in the call, with a pop-up for each new
+  message while the panel is closed, presence, and screen share; a photo or a video file
+  can be presented too (phones present those or the rear camera), and so can a deck of
+  slides, a set of pictures or one PDF, turned with Previous and Next or the arrow keys,
+  and several people can present at once
 - **Send a file to the host** from chat (a headshot, a bio, slides): the host is asked
   first, and a file it accepts goes peer-to-peer into the recording folder
 - Private messages: with three or more in the call, a chat message can go to one
@@ -608,15 +608,21 @@ that person decides on their own screen. For a device the participant picks it f
 their own list; the host is not shown the participant's devices.
 
 The host can also remove a participant from **People**. That person is told the host
-removed them. What they recorded before the removal stays in the host's folder and
-ends there; the rest is in their own browser's backup. If a take was running, their
-browser can keep recording into that backup until they press **Stop and save**; their
-page then offers any camera and sound as a download. What that browser could store is
-also listed there, in the lobby of any ordinary room link.
+removed them. What reached the host before the removal stays in the host's folder and
+ends there; the rest is in that person's own browser backup, if the browser could store
+it and has not cleared it. If they chose **Send my recording later**, their camera and
+sound files stay empty on the host (or end where the switch was turned on, after
+anything already on its way), a shared screen held back from its start leaves no file,
+and the whole take is in that backup. The host still has its copy of their live call
+audio up to the removal. If a take was running, their browser can keep recording into
+that backup until they press **Stop and save**; their page then offers any camera and
+sound as a download. What that browser could store is also listed there, in the lobby of
+any ordinary room link.
 
 The host can also tick **Lock the room** in **People**. Nobody new can join until it is
 unticked; the people already in the call can reconnect. The lock ends with the session,
 and it does not remove anyone who is already in the call.
+
 Each take's `sync_<id>.json` holds a record of who was told (`recordingNotice`): when the
 host's browser announced the take, everyone the room listed then or who joined while it
 ran, and for each of them the moment their own recording channel reached the host. A
@@ -822,12 +828,6 @@ Known gaps, listed below:
   where it is recorded either way. In that one take pads are also recorded in mono
   unless you chose Stereo, and on Safari or an iPhone they are recorded only from the
   next take. The WAV master is mic-only by design.
-- **Clock sync needs the host to be recording within ~8 s of the guest.** Otherwise
-  `sync.json` has no offset and says to align the tracks by waveform.
-- **The media board, if first opened during a take, isn't in that take's MP4.** A
-  running recorder can't swap its audio track, so pads still play live and drop chapter
-  markers, but their audio reaches the MP4 only from the next take. The WAV master is
-  mic-only by design.
 - **Clock sync needs one answer from the host while the guest is recording.** A guest's
   browser keeps asking until it gets one. If none comes before that guest's recording
   ends (the host never recorded meanwhile, or the link is too slow for an answer within
