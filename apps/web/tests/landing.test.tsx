@@ -21,6 +21,20 @@ const FIVE = [
   { name: 'Tin Can Radio', url: null, logo: null },
 ];
 
+const roomCalls = () =>
+  (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms')) as [
+    string,
+    RequestInit,
+  ][];
+
+function mockFetch(roomReply: () => Response | Promise<Response> = () => new Response('{}', { status: 500 })) {
+  vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) =>
+    String(url).includes('/api/sponsors')
+      ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })
+      : roomReply()
+  );
+}
+
 describe('Landing page', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
@@ -286,18 +300,8 @@ describe('Landing page without sponsors', () => {
 });
 
 describe('Choose your own link', () => {
-  const roomCalls = () =>
-    (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms')) as [
-      string,
-      RequestInit,
-    ][];
-
   async function showPage(roomReply: () => Response | Promise<Response> = () => new Response('{}', { status: 500 })) {
-    (fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
-      String(url).includes('/api/sponsors')
-        ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })
-        : roomReply()
-    );
+    mockFetch(roomReply);
     const { container } = render(<Landing />);
     await screen.findByRole('heading', { level: 1, name: HEADLINE });
     return container;
@@ -621,23 +625,77 @@ describe('Choose your own link', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
     expect(roomCalls()).toHaveLength(3);
   });
+
+  it('leaves focus on document.body on a normal load', async () => {
+    await showPage();
+    expect(screen.getByRole('button', { name: 'New Room' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose your own link' })).toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('New Room focused and pressed while the form is open keeps the focus after the form closes', async () => {
+    await openForm(() => new Promise<Response>(() => {}));
+    const newRoom = screen.getByRole('button', { name: 'New Room' });
+    newRoom.focus();
+    fireEvent.click(newRoom);
+    expect(screen.queryByLabelText('Choose your own link')).toBeNull();
+    expect(newRoom).toHaveFocus();
+  });
+
+  it('keeps focus on the input when the form is sent with Enter', async () => {
+    await openForm(() => new Promise<Response>(() => {}));
+    const input = screen.getByLabelText('Choose your own link');
+    fireEvent.change(input, { target: { value: 'my-show' } });
+    input.focus();
+    fireEvent.submit(input.closest('form')!);
+    expect(await screen.findByRole('button', { name: 'Creating your room…' })).toHaveAttribute('aria-busy', 'true');
+    expect(input).toHaveFocus();
+  });
+
+  it('clears the field alert when Create link is pressed again after a 409, and shows one alert on a 500', async () => {
+    let resolveSecond = (_: Response) => {};
+    let attempt = 0;
+    await openForm(() => {
+      attempt += 1;
+      if (attempt === 1) return new Response('{}', { status: 409 });
+      return new Promise<Response>((resolve) => {
+        resolveSecond = resolve;
+      });
+    });
+    submit('my-show');
+    expect(await screen.findByRole('alert')).toHaveTextContent('That name is taken. Try another one.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    expect(await screen.findByRole('button', { name: 'Creating your room…' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(async () => {
+      resolveSecond(new Response('{}', { status: 500 }));
+    });
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('Could not create the room');
+  });
+
+  it('non-persisted pageshow leaves New Room busy and ignores another press', async () => {
+    await showPage(() => new Promise<Response>(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'New Room' }));
+    const busy = screen.getByRole('button', { name: 'Creating your room…' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+    });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    act(() => {
+      busy.click();
+      busy.click();
+    });
+    expect(roomCalls()).toHaveLength(1);
+  });
 });
 
 describe('Landing browser checks', () => {
-  const roomCalls = () =>
-    (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/api/rooms')) as [
-      string,
-      RequestInit,
-    ][];
-
-  function mockFetch(roomReply: () => Response = () => new Response('{}', { status: 500 })) {
-    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) =>
-      String(url).includes('/api/sponsors')
-        ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })
-        : roomReply()
-    );
-  }
-
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     delete (window as any).location;
@@ -740,29 +798,23 @@ describe('Landing browser checks', () => {
     [
       'throwing on om_host_*',
       () => {
-        const setItem = Storage.prototype.setItem;
-        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
-          if (k.startsWith('om_host_')) throw new DOMException('full', 'QuotaExceededError');
-          setItem.call(this, k, v);
-        });
+        throw new DOMException('full', 'QuotaExceededError');
       },
     ],
-    [
-      'silent no-op on om_host_*',
-      () => {
-        const setItem = Storage.prototype.setItem;
-        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
-          if (k.startsWith('om_host_')) return;
-          setItem.call(this, k, v);
-        });
-      },
-    ],
+    ['silent no-op on om_host_*', () => {}],
   ])(
     'storage write failing after POST (%s): stays on /, clears creating, restores chips, focuses alert without leaking token',
-    async (_, setup) => {
+    async (_, onHostKey) => {
       const secret = 'secret-host-token-9f8e7d6c';
       vi.stubGlobal('showDirectoryPicker', vi.fn());
-      setup();
+      const setItem = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k.startsWith('om_host_')) {
+          onHostKey();
+          return;
+        }
+        setItem.call(this, k, v);
+      });
       mockFetch(
         () => new Response(JSON.stringify({ slug: 'my-show', host_token: secret, expires_at: 1 }), { status: 201 })
       );
@@ -786,6 +838,29 @@ describe('Landing browser checks', () => {
       expect(window.location.href).not.toContain(secret);
     }
   );
+
+  it('persisted pageshow checks storage again', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    mockFetch();
+    render(<Landing />);
+    expect(await screen.findByRole('button', { name: 'New Room' })).toBeInTheDocument();
+
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('This browser blocks site storage');
+    expect(screen.queryByRole('button', { name: 'New Room' })).toBeNull();
+
+    setItem.mockRestore();
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.getByRole('button', { name: 'New Room' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('Error-reporting notice in the footer', () => {

@@ -353,13 +353,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 ### Changed
 
 - **Choose your own link** on the home page opens in place without moving the headline, with
-  the site's address before the input and the 30-day rule above the other hints. A room that
-  cannot be created says why — a taken or invalid name under the field, anything else in a
-  notice with **Try again** — while **New Room** and **Create link** show "Creating your
-  room…" and ignore a second press.
-- The home page no longer makes a room in a browser that cannot host it (no folder picker or
-  blocked site storage): it explains why, lets a browser without the folder picker copy the
-  home page address, and checks that the host key was stored before leaving the page.
+  the site's address before the input and the 30-day rule above the other hints. When a room
+  cannot be created, the page says why: a taken or invalid name under the field, anything
+  else in a notice with **Try again**. While a room is being created, the button says
+  "Creating your room…" and a second press does nothing.
+- The home page no longer makes a room in a browser that cannot host it (no folder picker,
+  or blocked site storage). It explains why, and a browser without the folder picker can
+  copy the home page's address. Before the page is left, it checks that the host token was
+  stored.
 - Sponsors on the home page stand in one quiet strip under the page instead of a wall beside
   it: every tile is the same size, the highest total first, with a **Sponsor openMeet** link.
   With no sponsors yet it says that $25 or more puts a logo there. A window narrower than

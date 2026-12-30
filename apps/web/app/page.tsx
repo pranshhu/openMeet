@@ -208,33 +208,29 @@ export default function Landing() {
                 )}
               </>
             )}
-            {start === 'computer' && (
+            {(start === 'computer' || start === 'phone') && (
               <div role="status" aria-atomic="false">
                 <Callout
                   kind="info"
-                  title="Hosting needs Chrome, Edge or Arc on a computer"
+                  title={
+                    start === 'phone'
+                      ? 'To host, open openMeet in Chrome, Edge or Arc on a computer'
+                      : 'Hosting needs Chrome, Edge or Arc on a computer'
+                  }
                   actions={
-                    <Button kind="secondary" size="md" onClick={copyHome}>
+                    <Button
+                      kind="secondary"
+                      size={start === 'phone' ? 'lg' : 'md'}
+                      block={start === 'phone'}
+                      onClick={copyHome}
+                    >
                       {copyLabel}
                     </Button>
                   }
                 >
-                  Guests can join from any browser. In Firefox they are in the call but not recorded.
-                </Callout>
-              </div>
-            )}
-            {start === 'phone' && (
-              <div role="status" aria-atomic="false">
-                <Callout
-                  kind="info"
-                  title="To host, open openMeet in Chrome, Edge or Arc on a computer"
-                  actions={
-                    <Button kind="secondary" size="lg" block onClick={copyHome}>
-                      {copyLabel}
-                    </Button>
-                  }
-                >
-                  You can join a room from this phone.
+                  {start === 'phone'
+                    ? 'You can join a room from this phone.'
+                    : 'Guests can join from any browser. In Firefox they are in the call but not recorded.'}
                 </Callout>
               </div>
             )}

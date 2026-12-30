@@ -30,7 +30,6 @@ export function storeHostToken(slug: string, token: string): boolean {
     localStorage.setItem(key(slug), token);
     return localStorage.getItem(key(slug)) === token;
   } catch {
-    /* storage unavailable (private mode etc.) — caller is told so it does not leave */
     return false;
   }
 }

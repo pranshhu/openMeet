@@ -11,7 +11,6 @@ const LOOKS_RANDOM = 'That looks like a random room link. Choose another name.';
 /** Typed text as a link name: what a person types as "My Show" is meant as `my-show`. */
 const toName = (typed: string) => typed.trim().toLowerCase().replace(/ +/g, '-');
 
-/** The home page's inline form to make a room whose link the host chose. */
 export function NamedRoom({
   busy,
   error,
