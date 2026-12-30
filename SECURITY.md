@@ -61,7 +61,7 @@ join the room.
 
 **Chat lines and private messages go over the call's encrypted connection between the
 browsers, and the server never receives them.** Other things still pass through the server in
-plaintext. These are the main items.
+plaintext, not end-to-end encrypted. These are the main items.
 
 Only passed on:
 
@@ -96,9 +96,6 @@ Also leaves something behind (the
 
 The server relays connection setup, so whoever runs a changed server could place it between
 two browsers. A page loaded before this release still sends its chat through the server.
-A teleprompter script the host sends to the others is relayed, not persisted, and not
-end-to-end encrypted.
-Reactions are relayed the same way and are not persisted either.
 
 **The signaling socket accepts only the site's own origin.** A WebSocket handshake
 whose `Origin` isn't the deployment's `PAGES_ORIGIN` gets a 403, so another website
@@ -144,9 +141,9 @@ they're already known:
   is missing — a speed bump rather than a hard limit.
 - **Room slugs carry ~47 bits of entropy** and are the sole capability for
   joining a room as a guest, unless the host has set a passcode or turned the waiting room
-  on. Treat an invite link as a secret. A named room's slug can be guessed, so such a room starts
-  with the waiting room on; a host who turns it off makes the name the only credential. Anyone can
-  check whether a name exists (`GET /api/rooms/:slug`, or a 409 from `POST /api/rooms`).
+  on. Treat an invite link as a secret. A named room's slug can be guessed, so a room with a new
+  name starts with the waiting room on; a host who turns it off makes the name the only credential.
+  Anyone can check whether a name exists (`GET /api/rooms/:slug`, or a 409 from `POST /api/rooms`).
 - **A room passcode is a digest in the room's Durable Object storage.** The host
   sets it in the room controls and guests type it before they join. The Room keeps only
   the SHA-256 of the slug and the passcode, compares it in constant time, and writes the

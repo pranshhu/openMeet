@@ -276,9 +276,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   null, and the next join tries again.
   Several joins can be under way at once, and each pair is announced once. `announced` is false from
   `joined` until the socket's own `role-assigned` has gone out. `role-assigned` lists only peers for
-  whom it is not false, and `peer-joined` reaches only those. It is missing on a socket an older
-  version seated. Nothing is awaited between the two messages. A socket that closed while its join
-  was being written is announced to nobody.
+  whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
+  socket an older version seated, and such a socket counts as announced. Nothing is awaited between
+  the two messages. A socket that closed while its join was being written is announced to nobody.
 - Relays `webrtc-offer|answer` and `ice-candidate` to the peer named in `to` (everyone else when
   `to` is absent), and `chat`, `presence`, `marker`, `recording-capability` via `broadcastExcept`
   (every other peer), stamped `from`/`fromPeerId`. `ping`→`pong` (sender only).
@@ -1461,9 +1461,10 @@ minute (`readingMinutes`).
   `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
   directory. The host's backups are marked only when the host ended the take, every writer in
   `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
-  `recordingError` nor `connectionWarning` was set during the take. No other notice counts. The
-  backup of the part before a resume is never marked. openMeet **never** deletes a guest's backup (a
-  guest can't know the host's file was saved); the browser itself can. Each screen segment
+  `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
+  before a reload does not count. No other notice counts. The backup of the part before a resume is
+  never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
+  itself can delete any of them. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
   no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
   While a take runs, its guest files are also kept in a crash journal (`lib/take-journal.ts`): one

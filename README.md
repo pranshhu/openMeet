@@ -611,10 +611,10 @@ their own list; the host is not shown the participant's devices.
 
 The host can also remove a participant from **People**. That person is told the host
 removed them. What they recorded before the removal stays in the host's folder and
-ends there; the rest is in their own browser's backup, which openMeet never deletes.
-If a take was running, their browser keeps recording into that backup until
-they press **Stop and save**; their page then offers the backup as a download, and
-the lobby in that browser lists it afterwards.
+ends there; the rest is in their own browser's backup. If a take was running, their
+browser can keep recording into that backup until they press **Stop and save**; their
+page then offers any camera and sound as a download. What that browser could store is
+also listed there, in the lobby of any ordinary room link.
 
 The host can also tick **Lock the room** in **People**. Nobody new can join until it is
 unticked; the people already in the call can reconnect. The lock ends with the session,
@@ -681,10 +681,10 @@ the screen that follows offers them too.
    `backup_<name>_<camera|audio|screen>_<UTC start>.<ext>` (`_2`, `_3` when that name is taken; a take a guest
    recorded alone is `solo_<name>_<camera|audio>_<UTC start>.<ext>`), with a `.json`
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
-   to align it. A returned backup with no `.json` beside it did not finish. openMeet never deletes
-   a guest's backup, because the guest's browser can't know that the host's file was saved. The browser
-   itself can delete it. The host's own backup can be deleted when a lobby is opened after the take: check
-   the files in the folder right after the take, before you do anything else.
+   to align it. A returned backup with no `.json` beside it did not finish. A guest's backup is not
+   safe for good: the guest downloads it, or sends it to the host, soon after the take. The host's own
+   backup can be deleted when a lobby is opened after the take: check the files in the folder right after
+   the take, before you do anything else.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
@@ -710,9 +710,9 @@ after a crash the host's files are missing or empty. The lobby then lists the ta
 **Unsaved recording**: **Save to folder** rebuilds the guests' files from this browser's
 crash copy, copies in the host's own camera file and WAV master from its backups, and
 writes `sync_<id>.json` and the chapters beside them. If a file cannot be written in full
-(a full disk, a folder that lost permission), the lobby names it and keeps the recording
-listed, so it can be saved again. After a save, openMeet removes the browser's copy only
-once everything it holds is in the folder. The last few seconds before
+(a full disk, a folder that lost permission), the lobby names it. After **Save to
+folder**, openMeet removes the browser's copy only once everything it holds is in the
+folder. Until then you can try again. The last few seconds before
 the crash may be missing (up to about eight when it comes in the first seconds of a
 take), and a guest's own backup still holds the rest — the participant
 copies are listed in the openMeet lobby with **Download**, or **Send to host** to return
@@ -746,8 +746,9 @@ the server. Save it soon: the browser can delete it by itself. It can also be de
 lobby of the room it was recorded in, or by clearing the site's data.
 
 A take recorded with nobody else in the room has no guest files to rebuild, so after a
-crash it is not listed as **Unsaved recording**. The host's own camera file and WAV master
-are in the lobby under **Backups on this device**, with **Download**.
+crash it is not listed as **Unsaved recording**. Look for the host's own camera file and
+WAV master in the lobby, under **Backups on this device**, and download them soon: the
+browser can delete them.
 
 ---
 
