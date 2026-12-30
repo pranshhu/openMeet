@@ -8,6 +8,13 @@ import {
   clearLastHostRoom,
 } from '@/lib/host-token';
 
+// Two stores of their own: this environment's share one map.
+const store = (held: Map<string, string>) => ({
+  getItem: (k: string) => held.get(k) ?? null,
+  setItem: (k: string, v: string) => void held.set(k, v),
+  removeItem: (k: string) => void held.delete(k),
+});
+
 beforeEach(() => {
   localStorage.clear();
   try { sessionStorage.clear(); } catch { /* not present in this env */ }
@@ -40,11 +47,6 @@ describe('host token storage', () => {
   });
 
   it('reads a legacy token without writing it when told not to promote', () => {
-    // Two stores of their own: this environment's share one map.
-    const store = (held: Map<string, string>) => ({
-      getItem: (k: string) => held.get(k) ?? null,
-      setItem: (k: string, v: string) => void held.set(k, v),
-    });
     const local = new Map<string, string>();
     vi.stubGlobal('localStorage', store(local));
     vi.stubGlobal('sessionStorage', store(new Map([['om_host_leg-acyy-bbb', 'legacy-tok']])));
@@ -151,10 +153,6 @@ describe('host token storage', () => {
   });
 
   it('getLastHostRoom reads a legacy sessionStorage token without promoting it', () => {
-    const store = (held: Map<string, string>) => ({
-      getItem: (k: string) => held.get(k) ?? null,
-      setItem: (k: string, v: string) => void held.set(k, v),
-    });
     const local = new Map<string, string>([['om_last_host', 'leg-acyy-ccc']]);
     const session = new Map<string, string>([['om_host_leg-acyy-ccc', 'legacy-tok']]);
     vi.stubGlobal('localStorage', store(local));
@@ -165,11 +163,6 @@ describe('host token storage', () => {
   });
 
   it('clearLastHostRoom removes only om_last_host and swallows a throwing removeItem', () => {
-    const store = (held: Map<string, string>) => ({
-      getItem: (k: string) => held.get(k) ?? null,
-      setItem: (k: string, v: string) => void held.set(k, v),
-      removeItem: (k: string) => void held.delete(k),
-    });
     const local = new Map<string, string>([
       ['om_host_my-show', 'tok-secret'],
       ['om_last_host', 'my-show'],

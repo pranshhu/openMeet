@@ -37,6 +37,7 @@ export default function Landing() {
   const actionsRef = useRef<HTMLDivElement>(null);
   const storageRef = useRef<HTMLDivElement>(null);
   const focusStorageRef = useRef(false);
+  const lookRef = useRef(0);
   const { state: copyState, copy } = useCopy({ say: false });
 
   function look() {
@@ -50,15 +51,17 @@ export default function Landing() {
     }
     setStart('ok');
     const slug = getLastHostRoom();
-    const asked: LastRoom = slug ? { slug, live: false } : null;
-    setLast(asked);
-    if (!asked) return;
-    // A page restored by Back asks again; only the newest question may change the card.
-    const answer = (live: boolean) => setLast((now) => (now === asked ? (live ? { ...asked, live } : null) : now));
-    getRoom(asked.slug).then(
+    // Only the newest question may change the card: a page restored by Back asks again.
+    const turn = ++lookRef.current;
+    setLast((now) => (now?.slug === slug ? now : slug ? { slug, live: false } : null));
+    if (!slug) return;
+    const answer = (live: boolean) => {
+      if (turn === lookRef.current) setLast(live ? { slug, live } : null);
+    };
+    getRoom(slug).then(
       (room) => {
         // New Room may have stored a newer room while this was out.
-        if (!room && getLastHostRoom() === asked.slug) clearLastHostRoom();
+        if (!room && getLastHostRoom() === slug) clearLastHostRoom();
         answer(room !== null);
       },
       () => answer(false)
