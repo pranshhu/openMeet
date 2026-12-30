@@ -1444,6 +1444,7 @@ export function useRoom(slug: string) {
           ttl: 0,
         };
       }
+      if (releasedRef.current) return;
       const iceServers = buildIceServers(cred);
       // Only a turn:/turns: URL can relay; STUN alone can't get through a strict NAT.
       // The response is unvalidated JSON, and this must never break a join.
