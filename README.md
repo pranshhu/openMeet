@@ -4,7 +4,7 @@ Studio-quality remote recording that never uploads your footage.
 
 Each person's camera, microphone and shared screen are recorded locally at full quality and streamed
 peer-to-peer to the **host's own disk**. No media server, no cloud bucket, no upload
-step, no storage bill — the recording exists on the host's machine and nowhere else.
+step, no storage bill — no server keeps a recording. Files are saved on the host's disk; each browser also keeps temporary safety copies until they are deleted or the browser clears them.
 Self-hostable on a free Cloudflare account. MIT licensed.
 
 > **Requires a Chromium browser** — Chrome, Edge, Arc or Opera on desktop (Brave works as host only after enabling brave://flags/#file-system-access-api).
