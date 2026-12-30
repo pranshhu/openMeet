@@ -5,7 +5,7 @@ import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { presetById } from '@/lib/quality';
 import type { FrameSource, PcmFrame } from '@/lib/pcm-recorder';
-import { FakeDirectoryHandle, FakeFileHandle, FullDirectoryHandle, heldStorage } from './fake-opfs';
+import { FakeDirectoryHandle, FakeFileHandle, FillingDirectoryHandle, FullDirectoryHandle, heldStorage } from './fake-opfs';
 
 function fakeFrame(samples: number[], sampleRate = 48000, channels = 1): PcmFrame {
   const data = Float32Array.from(samples);
@@ -62,6 +62,13 @@ class FakeMR {
     this.ondataavailable?.({ data: new Blob([u8 as BlobPart]) });
   }
 }
+
+/** A part has no bytes until it is closed. */
+const waitForSavedParts = (root: FakeDirectoryHandle, count: number) =>
+  vi.waitFor(() => {
+    const files = [...root.entries.values()].flatMap((dir) => (dir.kind === 'directory' ? [...dir.entries.values()] : []));
+    expect(files.filter((f) => f.kind === 'file' && f.content.length > 0)).toHaveLength(count);
+  });
 
 describe('BackupRecorder — RAM fallback', () => {
   it("encodes at the preset for the camera's real resolution", () => {
@@ -167,11 +174,11 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     const chunk3 = new Uint8Array([6, 7, 8, 9]);
 
     FakeMR.last!.emit(chunk1);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     FakeMR.last!.emit(chunk2);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 2);
     FakeMR.last!.emit(chunk3);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 3);
 
     // Simulated crash: no br.stop() called!
 
@@ -199,11 +206,11 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     const chunk3 = new Uint8Array([6, 7, 8, 9]);
 
     FakeMR.last!.emit(chunk1);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     FakeMR.last!.emit(chunk2);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 2);
     FakeMR.last!.emit(chunk3);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 3);
 
     const stoppedFile = await br.stop();
     expect(stoppedFile).not.toBeNull();
@@ -229,7 +236,7 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     await Promise.resolve();
 
     FakeMR.last!.emit(new Uint8Array([1, 2, 3]));
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
 
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
@@ -256,7 +263,7 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     br1.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([1, 2, 3]));
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     await br1.stop();
 
     const br2 = new BackupRecorder({
@@ -267,7 +274,7 @@ describe('BackupRecorder — OPFS per-chunk files and crash survival', () => {
     br2.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([4, 5, 6, 7]));
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 2);
     await br2.stop();
 
     // Two directories should exist in root
@@ -296,15 +303,17 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
       }),
       values: async function* () {},
     });
+    const onWarn = vi.fn();
     const br = new BackupRecorder({
       stream: {} as MediaStream,
       mrFactory: () => new FakeMR() as unknown as MediaRecorder,
       opfsRoot: async () => ({ getDirectoryHandle, getFileHandle: vi.fn() as never }),
+      onWarn,
     });
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(100);
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i)));
     const backup = await br.stop();
     expect(backup).not.toBeNull();
     expect(backup?.size).toBe(100);
@@ -361,17 +370,13 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     await Promise.resolve();
 
     FakeMR.last!.emit(100); // chunk 1 commits to OPFS
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(br.wroteToDisk).toBe(true));
 
     FakeMR.last!.emit(200); // chunk 2 fails write and retries, then falls back to RAM
-    await new Promise((r) => setTimeout(r, 20));
-
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i)));
     expect(writeAttempts).toBeGreaterThanOrEqual(2); // verified retry
-    expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i));
 
-    FakeMR.last!.emit(300); // chunk 3 arrives after failure -> goes to RAM
-    await new Promise((r) => setTimeout(r, 10));
-
+    FakeMR.last!.emit(300); // chunk 3 arrives after failure -> goes to RAM; stop() waits for it
     const backup = await br.stop();
     expect(backup).not.toBeNull();
     // All 3 chunks are present: 100 from OPFS + 200 from RAM + 300 from RAM = 600 bytes
@@ -425,6 +430,7 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
         };
       },
     };
+    const onWarn = vi.fn();
 
     const br = new BackupRecorder({
       stream: {} as MediaStream,
@@ -433,12 +439,13 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
         getDirectoryHandle: async () => dirHandle as never,
         getFileHandle: vi.fn() as never,
       }),
+      onWarn,
     });
     br.start();
     await Promise.resolve();
 
     FakeMR.last!.emit(100); // chunk 1 succeeds to OPFS
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(br.wroteToDisk).toBe(true));
 
     // Force failure on next chunk so subsequent chunk falls back to RAM
     dirHandle.getFileHandle = async (name: string) => ({
@@ -456,7 +463,7 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     });
 
     FakeMR.last!.emit(200); // chunk 2 fails write and retries -> falls back to RAM
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i)));
 
     failRead = true; // on-disk part cannot be read back
     const backup = await br.stop();
@@ -505,6 +512,35 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     FakeMR.last!.emit(150);
     await open.stop();
     expect(open.wroteToDisk).toBe(true);
+  });
+
+  const recorderOver = (root: FakeDirectoryHandle) =>
+    new BackupRecorder({
+      stream: new EventTarget() as unknown as MediaStream,
+      mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+      mimeType: 'video/mp4',
+      opfsRoot: async () => root as never,
+    });
+
+  it('says the whole backup is on the disk once every chunk was written there', async () => {
+    const br = recorderOver(new FakeDirectoryHandle('root'));
+    br.start();
+    await br.whenOpen();
+    expect(br.wholeOnDisk).toBe(false);
+    for (let i = 0; i < 10; i++) FakeMR.last!.emit(1000);
+    await br.stop();
+    expect(br.wholeOnDisk).toBe(true);
+  });
+
+  it('does not say so when the disk filled part way through the take, though some chunks reached it', async () => {
+    const br = recorderOver(new FillingDirectoryHandle('root', { writes: 3 }));
+    br.start();
+    await br.whenOpen();
+    for (let i = 0; i < 10; i++) FakeMR.last!.emit(1000);
+    const backup = await br.stop();
+    expect(br.wroteToDisk).toBe(true);
+    expect(br.wholeOnDisk).toBe(false);
+    expect(backup?.size).toBe(10_000);
   });
 
   it('returns a WAV held in memory under the backup’s name when its directory took no chunk', async () => {
@@ -620,7 +656,7 @@ describe('backups of takes that finalized normally', () => {
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array(bytes));
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(br.wroteToDisk).toBe(true));
     await br.stop();
     return br;
   }
@@ -661,7 +697,7 @@ describe('backup room labels', () => {
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([1]));
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     const [found] = await findBackups(async () => root as never);
     expect(backupRoom(found!.name)).toBe('abc-defg-hij');
   });
@@ -742,7 +778,7 @@ describe('backup room labels', () => {
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]));
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
     expect(backups[0]!.name).toMatch(/\.mp4$/);
@@ -776,9 +812,7 @@ describe('BackupRecorder — up-front fallback detection', () => {
     });
     br.start();
     await Promise.resolve();
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i)));
 
     FakeMR.last!.emit(150);
     FakeMR.last!.emit(250);
@@ -799,9 +833,7 @@ describe('BackupRecorder — up-front fallback detection', () => {
     });
     br.start();
     await Promise.resolve();
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i)));
 
     FakeMR.last!.emit(120);
     const backup = await br.stop();
@@ -912,6 +944,7 @@ describe('BackupRecorder — storage that does not answer', () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       storage.release(root);
+      // A fixed wait: a late answer that is ignored leaves nothing to wait for.
       await vi.advanceTimersByTimeAsync(10);
       FakeMR.last!.emit(60);
       const result = await br.stop();
@@ -935,6 +968,7 @@ describe('BackupRecorder — storage that does not answer', () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       storage.release(root);
+      // A fixed wait: the directory comes and goes, so storage looks the same before and after.
       await vi.advanceTimersByTimeAsync(10);
 
       expect(br.dirName).toBeNull();
@@ -956,6 +990,7 @@ describe('BackupRecorder — storage that does not answer', () => {
       br.start();
       await vi.advanceTimersByTimeAsync(5_000);
       refuse(new Error('denied'));
+      // A fixed wait: a second warning that never comes cannot be waited for.
       await vi.advanceTimersByTimeAsync(10);
       expect(onWarn).toHaveBeenCalledTimes(1);
     } finally {
@@ -1015,11 +1050,11 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     pcm2.fill(2);
 
     br.writeChunk(placeholderHeader);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     br.writeChunk(pcm1.buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 2);
     br.writeChunk(pcm2.buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 3);
 
     // Simulated crash: br.stop() was never called!
     const backups = await findBackups(async () => root as never);
@@ -1070,12 +1105,12 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     ascii(72, 'data');
 
     br.writeChunk(head.buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     br.writeChunk(new Uint8Array(144).fill(1).buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 2);
     // Ends part-way through a 3-byte frame.
     br.writeChunk(new Uint8Array(290).fill(2).buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 3);
 
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
@@ -1102,7 +1137,7 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     });
     br.start();
     await Promise.resolve();
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForSavedParts(root, 1); // the header, written when the frame was read
 
     const file = await br.stop();
     expect(file).not.toBeNull();
@@ -1150,9 +1185,9 @@ describe('BackupRecorder — WAV backup and crash safety', () => {
     first.set(head);
     first.fill(1, 44);
     br.writeChunk(first.buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 1);
     br.writeChunk(new Uint8Array(288).fill(2).buffer as ArrayBuffer);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitForSavedParts(root, 2);
 
     const backups = await findBackups(async () => root as never);
     expect(backups).toHaveLength(1);
@@ -2192,8 +2227,8 @@ describe('take journal — small closed parts in browser storage', () => {
     file.append(100, ab(100));
     await file.commit(2);
     expect(journal.dead).toBe(true);
-    // The mark is written without holding the commit: give it a turn.
-    await new Promise((r) => setTimeout(r, 0));
+    // The mark is written without holding the commit.
+    await vi.waitFor(() => expect(takeDir.entries.has('dead')).toBe(true));
 
     const [again] = await listed(root);
     expect(again!.dead).toBe(true);

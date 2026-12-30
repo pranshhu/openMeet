@@ -3,22 +3,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Role, WaitingPerson } from '@openmeet/protocol';
 import { announce } from '@/lib/announce';
-import { Row, filledBtn, quietBtn } from './BackupNotice';
+import { useChime } from '@/hooks/use-problem-alert';
+import { Notice } from './ui/Notice';
 
 // A longer list is the host's to work through one at a time; the rest is a count.
 const MAX_ROWS = 3;
 
 /** A waiting person as the People panel writes them. */
-function labelOf(p: WaitingPerson): string {
+export function knockLabel(p: WaitingPerson): string {
   const name = p.displayName || 'Guest';
   return p.role === 'producer' ? `${name} (Producer)` : p.companion ? `${name} (Presenting)` : name;
 }
 
-/**
- * The people at the door of a room with a waiting room, for its host: one row
- * each, with Let in and Refuse. Its own component so the rows stay out of the
- * stage's body.
- */
+/** The waiting screen and the call each draw this, so the names are said here, once, and not by each Notice. */
 export function KnockNotice({
   role,
   waiting,
@@ -32,50 +29,41 @@ export function KnockNotice({
 }): ReactNode {
   const [own] = useState(() => new Set<string>());
   const spoken = heard ?? own;
-  // shortcut: people who knock in the same update are announced back to back, so a screen reader may speak only the last; say them in one sentence if that proves real.
+  const chime = useChime();
   useEffect(() => {
     if (role !== 'host') return;
-    for (const p of waiting) {
-      if (spoken.has(p.peerId)) continue;
-      spoken.add(p.peerId);
-      announce(`${labelOf(p)} wants to join`);
-    }
-  }, [role, waiting, spoken]);
+    const fresh = waiting.filter((p) => !spoken.has(p.peerId));
+    if (fresh.length === 0) return;
+    for (const p of fresh) spoken.add(p.peerId);
+    announce(`${fresh.map(knockLabel).join(', ')} ${fresh.length > 1 ? 'want' : 'wants'} to join`);
+    if (document.hidden) chime();
+  }, [role, waiting, spoken, chime]);
 
   if (role !== 'host') return null;
   const more = waiting.length - MAX_ROWS;
   return (
     <>
       {waiting.slice(0, MAX_ROWS).map((p) => {
-        const label = labelOf(p);
+        const label = knockLabel(p);
         return (
-          <Row key={p.peerId} tone="status" silent>
-            <span className="flex min-w-0 max-w-full items-baseline gap-1">
-              <bdi className="inline-block max-w-[14rem] truncate font-medium">{label}</bdi>{' '}
-              <span>wants to join</span>
-            </span>
-            <span className="flex gap-2">
-              <button
-                type="button"
-                aria-label={`Let ${label} in`}
-                onClick={() => onAdmit?.(p.peerId, true)}
-                className={filledBtn}
-              >
-                Let in
-              </button>
-              <button
-                type="button"
-                aria-label={`Refuse ${label}`}
-                onClick={() => onAdmit?.(p.peerId, false)}
-                className={quietBtn}
-              >
-                Refuse
-              </button>
-            </span>
-          </Row>
+          <Notice
+            key={p.peerId}
+            kind="knock"
+            speak={false}
+            avatar={p.displayName || 'Guest'}
+            title={
+              <>
+                <bdi>{label}</bdi> wants to join
+              </>
+            }
+            actions={[
+              { label: 'Let in', name: `Let ${label} in`, onClick: () => onAdmit?.(p.peerId, true) },
+              { label: 'Refuse', name: `Refuse ${label}`, onClick: () => onAdmit?.(p.peerId, false) },
+            ]}
+          />
         );
       })}
-      {more > 0 && <Row tone="status" silent>and {more} more waiting</Row>}
+      {more > 0 && <Notice kind="toast" speak={false} title={`and ${more} more waiting`} />}
     </>
   );
 }

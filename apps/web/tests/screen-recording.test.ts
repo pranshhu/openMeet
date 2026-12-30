@@ -217,6 +217,43 @@ describe('screen recording', () => {
     await stopScreenRecording(h);
   });
 
+  it('a take that ends while the host’s own screen file opens records no screen, and closes the file', async () => {
+    installMediaRecorder();
+    const close = vi.fn(async () => {});
+    let opened!: () => void;
+    const opening = new Promise<void>((resolve) => (opened = resolve));
+    const dir = {
+      getFileHandle: async (name: string) => {
+        await opening;
+        return { name, createWritable: async () => ({ write: async () => {}, close }) };
+      },
+    } as unknown as NonNullable<RecordingHandles['dir']>;
+    const h: RecordingHandles = { recordingId: 'rec-end', dir };
+    const started = startScreenRecording(h, fakeScreen(), 'host', null);
+    h.ending = true;
+    opened();
+    await started;
+
+    expect(h.screenRecorder).toBeUndefined();
+    expect(h.screenWriters).toBeUndefined();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('a share that starts while the take is ending opens no file and asks for no channel', async () => {
+    installMediaRecorder();
+    files.length = 0;
+    await startScreenRecording({ recordingId: 'rec-over', dir: fakeDir(), ending: true }, fakeScreen(), 'host', null);
+    expect(files).toEqual([]);
+
+    const createRecordingScreenChannel = vi.fn(
+      () => ({ readyState: 'open', addEventListener: vi.fn(), close: vi.fn() }) as unknown as RTCDataChannel
+    );
+    await startScreenRecording({ recordingId: 'rec-over', ending: true }, fakeScreen(), 'guest', {
+      createRecordingScreenChannel,
+    });
+    expect(createRecordingScreenChannel).not.toHaveBeenCalled();
+  });
+
   it('a start with no active take is a no-op (leaves screenRecorder unset and does not increment segment)', async () => {
     installMediaRecorder();
     const hHost: RecordingHandles = { recordingId: 'no-take-host' };
@@ -501,7 +538,7 @@ describe('screen recording', () => {
     }
 
     it('keeps the screen file open until its own finish message arrives', async () => {
-      // Removal that must fail this test: the screen receivers in pendingReceivers.
+      // Removal that must fail this test: the screen receivers in releaseGoneAndListPending.
       const { h, camera, screen, onError, closes } = await presenting();
       await camera.handleMessage(finished('r'));
 

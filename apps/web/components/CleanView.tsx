@@ -187,5 +187,5 @@ export function CleanView({
       </div>
     );
   }
-  return <div className="fixed inset-0 flex items-center justify-center bg-black px-4">{body}</div>;
+  return <div className="theme-dark fixed inset-0 flex items-center justify-center bg-black px-4">{body}</div>;
 }

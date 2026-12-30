@@ -67,7 +67,6 @@ export function SessionSummary({
   takes,
   sidecarsSaved = false,
   onNewTake,
-  nextTakeLabel = 'Record another take',
   onDiscardTake,
   onClose,
 }: {
@@ -86,7 +85,6 @@ export function SessionSummary({
   takes: { take: number; durationMs: number; discarded: boolean }[];
   sidecarsSaved?: boolean | undefined;
   onNewTake: () => void;
-  nextTakeLabel?: string;
   onDiscardTake: (take: number) => void;
   onClose?: () => void;
 }) {
@@ -142,7 +140,7 @@ export function SessionSummary({
             onClick={onNewTake}
             className="rounded-full bg-[#0b57d0] px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-[#0842a0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
           >
-            {nextTakeLabel}
+            Record another take
           </button>
           {syncReportUrl && (
             <a href={syncReportUrl} download={downloadNames.sync} className={secondary}>

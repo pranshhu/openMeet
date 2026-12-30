@@ -23,6 +23,7 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
   const [step, setStep] = useState<Step>('idle');
   const [clip, setClip] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
+  const track = stream?.getAudioTracks()[0];
 
   // The clip is dropped as soon as it is replaced, played to the end or left behind.
   useEffect(() => {
@@ -30,8 +31,15 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
     return () => URL.revokeObjectURL(clip);
   }, [clip]);
 
-  // Leaving the lobby ends a test in progress: its recorder must not run into the call.
-  useEffect(() => () => run.current?.abort(), []);
+  // Without a microphone this renders nothing but stays mounted, so a kept clip would play again with the next one.
+  useEffect(
+    () => () => {
+      run.current?.abort();
+      setClip(null);
+      setStep('idle');
+    },
+    [track]
+  );
 
   async function start(mic: MediaStreamTrack) {
     setClip(null);
@@ -57,7 +65,6 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
     }
   }
 
-  const track = stream?.getAudioTracks()[0];
   if (!track) return null;
 
   return (

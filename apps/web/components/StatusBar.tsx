@@ -7,7 +7,6 @@ import type { TrackReading } from '@/hooks/recording-controller';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { RecordingHealth } from './RecordingHealth';
-import { Shortcuts } from './Shortcuts';
 import { RecBadge, type RecBadgeState } from './ui/RecBadge';
 
 function clock(ms: number): string {
@@ -49,6 +48,7 @@ export function StatusBar({
   spoken,
   invite,
   verdict,
+  shortcuts,
 }: {
   role: Role | null;
   slug: string;
@@ -66,6 +66,7 @@ export function StatusBar({
   spoken: readonly string[];
   invite?: ReactNode;
   verdict?: ReactNode;
+  shortcuts?: ReactNode;
 }): ReactNode {
   const badge: RecBadgeState | null =
     phase === 'recording' || roomRecording
@@ -127,8 +128,7 @@ export function StatusBar({
           {peopleCount}
           <span className="sr-only">{peopleCount === 1 ? ' person in the call' : ' people in the call'}</span>
         </span>
-        {/* Last and there in every phase, so nothing moves when a take starts. */}
-        <Shortcuts />
+        {shortcuts}
       </div>
     </div>
   );

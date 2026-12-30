@@ -1,16 +1,18 @@
 'use client';
 
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
 import { ControlButton } from '../ControlButton';
-import { Icon } from '../Icon';
+import { Icon, type IconName } from '../Icon';
 import { Menu } from '../ui/Menu';
 import type { MenuState } from '../ControlBar';
+import { MENU_GROUP, MENU_NOTE, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
 
 export interface RecordKeysProps {
   phase: CallPhase;
   canRecord: boolean;
   canRecordNext: boolean;
-  paused: boolean;
   recoveryBusy: boolean;
   countdownEndsAt: number | null;
   recordNextTake: () => void;
@@ -19,6 +21,8 @@ export interface RecordKeysProps {
   roomRecording: boolean;
   resumeOffer: { take: number; canResume: boolean } | null | undefined;
   choosable: RemotePeer[];
+  folderName?: string | null | undefined;
+  onChooseFolder?: (() => Promise<void>) | undefined;
   menu: MenuState;
   singleKeys: boolean;
   markerCount: number;
@@ -26,16 +30,57 @@ export interface RecordKeysProps {
   noteOpen: boolean;
   setNoteOpen: (open: boolean) => void;
   isHost: boolean;
-  handlePause: () => void;
   onEnd: () => void;
   recordingError: string | null;
+}
+
+// Each half has a fill of its own: in the second after a save only Record is off.
+const PILL =
+  'inline-flex h-12 shrink-0 items-center justify-center bg-primary text-primary-fg transition-colors duration-150 focus-visible:z-1 hover:not-aria-disabled:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:bg-control aria-disabled:text-fg-3';
+
+function PillKey({
+  icon,
+  iconClass = '',
+  text,
+  label,
+  shortcut,
+  disabled = false,
+  className,
+  onClick,
+}: {
+  icon: IconName;
+  iconClass?: string | undefined;
+  text: string;
+  label: string;
+  shortcut: string;
+  disabled?: boolean | undefined;
+  className: string;
+  onClick: () => void;
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      // Shortcuts presses a key with click(), which an aria-disabled button still receives.
+      onClick={() => {
+        if (!disabled) onClick();
+      }}
+      aria-disabled={disabled || undefined}
+      aria-label={label}
+      aria-keyshortcuts={shortcut}
+      title={`${label} (${shortcut})`}
+      // Compact from sm, until the keys' box has room for the drawn size on the rows it has.
+      className={`${PILL} gap-1 whitespace-nowrap text-sm font-semibold sm:text-xs @[53rem]:gap-2 @[53rem]:text-base ${className}`}
+    >
+      <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
+      <span>{text}</span>
+    </button>
+  );
 }
 
 export function RecordKeys({
   phase,
   canRecord,
   canRecordNext,
-  paused,
   recoveryBusy,
   countdownEndsAt,
   recordNextTake,
@@ -44,6 +89,8 @@ export function RecordKeys({
   roomRecording,
   resumeOffer,
   choosable,
+  folderName,
+  onChooseFolder,
   menu,
   singleKeys,
   markerCount,
@@ -51,62 +98,113 @@ export function RecordKeys({
   noteOpen,
   setNoteOpen,
   isHost,
-  handlePause,
   onEnd,
   recordingError,
 }: RecordKeysProps) {
+  const folderId = useId();
+  const [lastPhase, setLastPhase] = useState(phase);
+  // Record takes the place of End & save, so a double press there would start the next take.
+  const [justSaved, setJustSaved] = useState(false);
+  // Set while rendering: an effect would leave Record on for its first frame.
+  if (phase !== lastPhase) {
+    setLastPhase(phase);
+    if (phase === 'done' && (lastPhase === 'recording' || lastPhase === 'finalizing')) setJustSaved(true);
+  }
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = setTimeout(() => setJustSaved(false), 1000);
+    return () => clearTimeout(timer);
+  }, [justSaved]);
+
+  const offersRecord = (phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext);
+  // Not while an interrupted take can be resumed or saved: guests still capture it, and must not change under it.
+  const offersChoice = offersRecord && onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0;
+  const locked = recoveryBusy || countdownEndsAt !== null;
+  // The caller keeps the open state: left open, the menu would come back by itself with the next chevron.
+  useEffect(() => {
+    if (!offersChoice) menu.close();
+  }, [offersChoice]);
+
   return (
     <>
-      {((phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext)) && (
-        <div data-picker-container className="relative inline-flex items-center rounded-full bg-[#3c4043]">
-          <ControlButton
+      {offersRecord && (
+        // On a phone the menu is centred on the bar: hung from this key it would leave the screen.
+        <div data-picker-container className="relative inline-flex max-sm:static">
+          <PillKey
             icon="record"
-            text={paused ? 'Continue' : 'Record'}
-            label={paused ? 'Continue recording' : 'Start recording'}
+            iconClass={locked || justSaved ? '' : 'text-rec-fill'}
+            text="Record"
+            label="Start recording"
             shortcut="Alt+R"
-            variant="record"
-            disabled={recoveryBusy || countdownEndsAt !== null}
+            disabled={locked || justSaved}
+            // After a take, a 390 px phone has room for 2 px more here; 2.5 px push Leave to a third row.
+            className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:pr-1.5 @[53rem]:px-4' : 'rounded-full px-3 sm:px-1.5 @[53rem]:px-4'}
             onClick={phase === 'done' ? recordNextTake : handleRecord}
           />
-          {/* Not while an interrupted take can still be resumed or saved: the
-              guests are still capturing it, and who is recorded must not change
-              under a capture in progress. */}
-          {onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0 && (
+          {offersChoice && (
             <>
               <button
                 type="button"
-                disabled={recoveryBusy}
-                onClick={menu.toggle}
                 aria-label="Choose who is recorded"
                 title="Choose who is recorded"
                 aria-haspopup="menu"
                 aria-expanded={menu.open}
-                className="inline-flex h-12 w-11 items-center justify-center rounded-r-full sm:w-9 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-disabled={locked || undefined}
+                onClick={() => {
+                  if (!locked) menu.toggle();
+                }}
+                className={`${PILL} w-11 rounded-r-full border-l border-primary-line pr-1 sm:w-6 sm:pr-0 @[53rem]:w-11 @[53rem]:pr-1 aria-expanded:not-aria-disabled:bg-fg-2 aria-disabled:border-hairline`}
               >
-                <Icon name={menu.open ? 'arrow_drop_down' : 'arrow_drop_up'} size={18} />
+                <Icon name={menu.open ? 'expand_less' : 'expand_more'} size={20} />
               </button>
               <Menu
                 open={menu.open}
                 onClose={menu.close}
                 label="Who is recorded"
-                className="absolute bottom-full right-0 z-30 mb-2 max-h-60 min-w-56 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl bg-[#202124] p-1.5 text-white shadow-2xl ring-1 ring-white/10"
+                className={`${MENU_PANEL} w-90 sm:max-lg:w-80 left-1/2 -translate-x-1/2`}
               >
-                <div className="px-3 py-1.5 text-xs font-semibold text-white/70 uppercase tracking-wider">
-                  Who is recorded
+                <MenuSection title="Who is recorded">
+                  {choosable.map((p) => (
+                    <MenuRow
+                      key={p.peerId}
+                      role="menuitemcheckbox"
+                      checked={!p.notRecorded}
+                      onClick={() => onSetPeerRecorded(p.peerId, Boolean(p.notRecorded))}
+                    >
+                      {p.name ?? 'Guest'}
+                    </MenuRow>
+                  ))}
+                </MenuSection>
+                {onChooseFolder && folderName !== undefined && (
+                  <div className={MENU_GROUP}>
+                    <div className="flex items-center gap-3 px-3 text-sm/5">
+                      <Icon name="folder" size={20} className="shrink-0 text-fg-2" />
+                      <span id={folderId} className="min-w-0 flex-1 truncate">
+                        {folderName === null ? 'No folder chosen yet' : `Saving to ${folderName}`}
+                      </span>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-describedby={folderId}
+                        aria-disabled={locked || undefined}
+                        onClick={() => {
+                          if (locked) return;
+                          menu.close();
+                          void onChooseFolder();
+                        }}
+                        className="min-h-11 min-w-11 shrink-0 rounded-lg font-semibold text-link underline underline-offset-2 focus-visible:-outline-offset-2 hover:not-aria-disabled:text-fg aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 aria-disabled:no-underline sm:min-h-10"
+                      >
+                        {folderName === null ? 'Choose folder' : 'Change'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className={MENU_GROUP}>
+                  <div className={`${MENU_NOTE} flex flex-col gap-1 text-fg-2`}>
+                    <p>{`Recording starts after a ${RECORD_COUNTDOWN_S}-second countdown.`}</p>
+                    <p>You are always recorded.</p>
+                  </div>
                 </div>
-                {choosable.map((p) => (
-                  <button
-                    key={p.peerId}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={!p.notRecorded}
-                    onClick={() => onSetPeerRecorded(p.peerId, Boolean(p.notRecorded))}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
-                  >
-                    <span className="truncate">{p.name ?? 'Guest'}</span>
-                    {!p.notRecorded && <Icon name="check" size={16} className="shrink-0 text-[#8ab4f8]" />}
-                  </button>
-                ))}
               </Menu>
             </>
           )}
@@ -116,20 +214,25 @@ export function RecordKeys({
         <>
           <ControlButton
             icon="bookmark"
-            label={`Mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
+            text="Marker"
+            label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
             onClick={() => onMark('')}
           />
           <ControlButton
             icon="edit"
             label={`Mark with a note${singleKeys ? ' (N)' : ''}`}
-            variant={noteOpen ? 'active' : 'default'}
+            variant={noteOpen ? 'open' : 'default'}
             onClick={() => setNoteOpen(!noteOpen)}
           />
-          {isHost && (
-            <ControlButton icon="pause" text="Pause" label="Pause recording" onClick={handlePause} />
-          )}
           {isHost ? (
-            <ControlButton icon="stop" text="End & save" label="End & save recording" shortcut="Alt+S" variant="active" onClick={onEnd} />
+            <PillKey
+              icon="stop"
+              text="End & save"
+              label="End & save recording"
+              shortcut="Alt+S"
+              className="rounded-full px-3 @[53rem]:pl-4 @[53rem]:pr-6"
+              onClick={onEnd}
+            />
           ) : (
             recordingError && recordingError.includes('Stop and save my recording') && (
               <ControlButton

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
+import { moreKey, pressMore } from './helpers/call-stage';
 
 // As in tests/room-view-screens.test.tsx: the hook is replaced by a fixed state.
 let state: Record<string, unknown>;
@@ -42,14 +44,14 @@ beforeEach(() => {
 });
 
 describe('shared script', () => {
-  it('hands the call the script the host sent, and the hook the answer', () => {
+  it('hands the call the script the host sent, and the hook the answer', async () => {
     state.incomingScript = 'Welcome to the show';
     hook.dismissIncomingScript = vi.fn();
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    const button = screen.getByRole('button', { name: 'Show teleprompter' });
-    expect(within(button).getByTestId('badge')).toBeInTheDocument();
-    fireEvent.click(button);
+    expect(within(moreKey()).getByTestId('badge')).toHaveTextContent('1');
+    expect(await axe(container)).toHaveNoViolations();
+    pressMore('Teleprompter');
     const offer = screen.getByRole('group', { name: 'Script from the host' });
     fireEvent.click(within(offer).getByRole('button', { name: 'Ignore' }));
     expect(hook.dismissIncomingScript).toHaveBeenCalledTimes(1);
@@ -60,7 +62,7 @@ describe('shared script', () => {
     hook.sendScript = vi.fn(() => true);
     render(<RoomView slug="abc-defg-hij" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show teleprompter' }));
+    pressMore('Teleprompter');
     fireEvent.change(screen.getByPlaceholderText(/paste your script/i), {
       target: { value: 'Intro, then the news' },
     });

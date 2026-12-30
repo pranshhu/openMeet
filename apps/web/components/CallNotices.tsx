@@ -1,0 +1,247 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
+import type { BackupTransfer } from '@/hooks/backup-return';
+import { useCopy } from '@/hooks/use-copy';
+import type { CallPhase } from '@/hooks/useRoom';
+import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
+import { BackupNotice } from './BackupNotice';
+import { FileNotice } from './FileNotice';
+import { HelpAsk } from './HelpAsk';
+import { KnockNotice } from './KnockNotice';
+import { RecordingNotice } from './RecordingNotice';
+import { Notice } from './ui/Notice';
+import { NoticeTray } from './ui/NoticeTray';
+
+export interface CallNoticesProps {
+  /** On a phone chat or the summary hides the bar. */
+  covered: boolean;
+  chatSheet?: boolean | undefined;
+  role: Role | null;
+  phase: CallPhase;
+  companion?: boolean | undefined;
+  canRecord: boolean;
+  recordBlocked: boolean;
+  recordUnavailableReason: string | null;
+  roomRecording: boolean;
+  notRecorded?: boolean | undefined;
+  notRecordedNames: readonly string[];
+  unrecordable: readonly string[];
+  hostName: string | null;
+  folderName?: string | null | undefined;
+  hostMuted: boolean;
+  helpAsk: HelpAskCode | null;
+  onRestartConnection?: (() => void) | undefined;
+  onChooseDevice: (device: 'microphone' | 'camera') => void;
+  onDismissHelpAsk?: (() => void) | undefined;
+  backgroundNote: string | null;
+  onDismissBackgroundNote: () => void;
+  batteryNote: string | null;
+  resumeOffer?: { take: number; canResume: boolean } | null | undefined;
+  recoveryBusy: boolean;
+  onResumeRecording?: (() => void) | undefined;
+  onSaveRecording?: (() => void) | undefined;
+  takeNotice?: string | null | undefined;
+  micNote: MicWarning | null;
+  onDismissMicNote: () => void;
+  overloaded: boolean;
+  lowPower: boolean;
+  onSetLowPower?: ((on: boolean) => void) | undefined;
+  incomingVideoOff: boolean;
+  onSetIncomingVideoOff?: ((off: boolean) => void) | undefined;
+  sendLater: boolean;
+  sendLaterOffered: boolean;
+  recordingError: string | null;
+  deviceError: string | null;
+  finalizingCopy: string;
+  backupTransfers: BackupTransfer[];
+  /** This tab records or saves a take; `roomRecording` alone does not count. */
+  isTakeActive: boolean;
+  onAcceptBackups?: (() => void) | undefined;
+  onDeclineBackups?: (() => void) | undefined;
+  onAcceptFiles?: ((shown: BackupTransfer[]) => void) | undefined;
+  onDeclineFiles?: ((shown: BackupTransfer[]) => void) | undefined;
+  onDismissBackup?: ((id: string) => void) | undefined;
+  onStopBackup?: ((id: string) => void) | undefined;
+  waiting: WaitingPerson[];
+  onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
+  heardKnocks?: Set<string> | undefined;
+}
+
+/** Every notice of the call. The tray sorts them by kind; within a kind they keep the order they have here. */
+export function CallNotices(props: CallNoticesProps): ReactNode {
+  const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, recordingError } = props;
+  const address = useCopy();
+  const saveRecording = {
+    label: 'Save what was recorded',
+    onClick: () => props.onSaveRecording?.(),
+    disabled: props.recoveryBusy,
+  };
+
+  return (
+    <NoticeTray covered={props.covered} chatSheet={props.chatSheet}>
+      {props.unrecordable.length > 0 && (
+        <Notice
+          kind="alert"
+          title={`${props.unrecordable.join(', ')} won’t be recorded — their browser can’t record MP4.`}
+        />
+      )}
+      {props.notRecorded && (
+        <Notice
+          kind="toast"
+          title={
+            <span className="text-base">
+              {props.hostName ? <bdi>{props.hostName}</bdi> : 'The host'} set you as not recorded. Your camera, microphone,
+              screen and chat are left out.
+            </span>
+          }
+        />
+      )}
+      {notRecordedNames.length > 0 && (
+        <Notice
+          kind="toast"
+          title={`${notRecordedNames.join(', ')} ${notRecordedNames.length === 1 ? 'is' : 'are'} not being recorded.`}
+        />
+      )}
+      {props.hostMuted && (
+        <Notice
+          kind="warn"
+          title={
+            phase === 'recording'
+              ? 'The host muted your microphone. Your recording has no sound until you turn it back on.'
+              : 'The host muted your microphone. Turn it back on when you want to speak.'
+          }
+        />
+      )}
+      {!props.canRecord &&
+        props.recordUnavailableReason &&
+        phase === 'in-call' &&
+        props.recordBlocked &&
+        (role === 'host' ? (
+          <Notice
+            kind="alert"
+            title="This browser can’t save recordings"
+            text={props.recordUnavailableReason}
+            actions={[
+              {
+                label:
+                  address.state === 'copied'
+                    ? 'Copied'
+                    : address.state === 'failed'
+                      ? 'Couldn’t copy'
+                      : 'Copy openMeet address',
+                onClick: () => void address.copy(location.origin),
+              },
+            ]}
+          />
+        ) : (
+          <Notice kind="alert" title={props.recordUnavailableReason} />
+        ))}
+      {props.backgroundNote && (
+        <Notice kind="warn" title={props.backgroundNote} onDismiss={props.onDismissBackgroundNote} />
+      )}
+      {props.batteryNote && <Notice kind="warn" title={props.batteryNote} />}
+      {resumeOffer && (
+        <Notice
+          kind="alert"
+          busy={props.recoveryBusy}
+          title="Recording was interrupted. This browser still has the take."
+          actions={
+            resumeOffer.canResume
+              ? [
+                  {
+                    label: 'Resume recording',
+                    onClick: () => props.onResumeRecording?.(),
+                    disabled: props.recoveryBusy,
+                  },
+                  saveRecording,
+                ]
+              : [saveRecording]
+          }
+        />
+      )}
+      {/* Never green: the same line also carries what could not be saved. */}
+      {props.takeNotice && <Notice kind="warn" title={props.takeNotice} />}
+      {props.micNote && (
+        <Notice kind="warn" title={MIC_WARNING_TEXT[props.micNote]} onDismiss={props.onDismissMicNote} />
+      )}
+      {(overloaded || lowPower) && (
+        <Notice
+          kind={overloaded ? 'warn' : 'toast'}
+          title={
+            !lowPower
+              ? 'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+              : overloaded
+                ? 'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
+                : 'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+          }
+          actions={[
+            {
+              label: lowPower ? 'Turn off low-power mode' : 'Turn on low-power mode',
+              onClick: () => props.onSetLowPower?.(!lowPower),
+            },
+          ]}
+        />
+      )}
+      {props.incomingVideoOff && (
+        <Notice
+          kind="toast"
+          title="Incoming video is off. You still hear everyone, and the recording is not affected."
+          actions={[{ label: 'Show video', onClick: () => props.onSetIncomingVideoOff?.(false) }]}
+        />
+      )}
+      {props.sendLater && props.sendLaterOffered && (
+        <Notice
+          kind="toast"
+          title="Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes."
+        />
+      )}
+      {/* After End & save there is nothing left to keep. */}
+      {recordingError && !(phase === 'done' && recordingError.includes('keep this recording')) && (
+        <Notice kind="alert" title={recordingError} />
+      )}
+      {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
+      {helpAsk && phase !== 'finalizing' && (
+        <HelpAsk
+          ask={helpAsk}
+          recording={phase === 'recording'}
+          onRestart={() => props.onRestartConnection?.()}
+          onChoose={() => props.onChooseDevice(helpAsk === 'camera' ? 'camera' : 'microphone')}
+          onDismiss={() => props.onDismissHelpAsk?.()}
+        />
+      )}
+      <BackupNotice
+        role={role}
+        transfers={props.backupTransfers}
+        takeActive={props.isTakeActive}
+        onAccept={props.onAcceptBackups}
+        onDecline={props.onDeclineBackups}
+        onDismiss={props.onDismissBackup}
+        onStop={props.onStopBackup}
+      />
+      <FileNotice
+        role={role}
+        transfers={props.backupTransfers}
+        takeActive={props.isTakeActive}
+        onAccept={props.onAcceptFiles}
+        onDecline={props.onDeclineFiles}
+        onDismiss={props.onDismissBackup}
+        onStop={props.onStopBackup}
+      />
+      <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
+      <RecordingNotice
+        recording={props.roomRecording}
+        role={role}
+        companion={props.companion}
+        notRecorded={props.notRecorded}
+        cannotRecord={role === 'guest' && props.recordBlocked}
+        sendLater={props.sendLater && props.sendLaterOffered}
+        hostName={props.hostName}
+        folderName={props.folderName}
+      />
+      {/* Drawn only: the status bar, a live region that is always there, says it. */}
+      {phase === 'finalizing' && <Notice kind="toast" title={props.finalizingCopy} hidden />}
+    </NoticeTray>
+  );
+}

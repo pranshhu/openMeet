@@ -165,4 +165,43 @@ describe('Dialog', () => {
     // Escape sets no value, so a stale one must not leak into the next close.
     expect(dialog.returnValue).toBe('');
   });
+
+  it('draws a Close button in the title row when dismissible, which closes with "close"', async () => {
+    const onClose = vi.fn();
+    const { container } = render(
+      <Dialog title="Keyboard shortcuts" dismissible onClose={onClose}>
+        <p>Keys</p>
+      </Dialog>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(close.parentElement).toBe(within(dialog).getByRole('heading', { level: 1 }).parentElement);
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledWith('close');
+    expect(dialog).not.toHaveAttribute('open');
+  });
+
+  it('takes a width in px, capped at the viewport less 2rem', () => {
+    render(
+      <Dialog title="Keyboard shortcuts" width={640} onClose={vi.fn()}>
+        <p>Keys</p>
+      </Dialog>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(dialog.style.width).toBe('640px');
+    expect(dialog).toHaveClass('max-w-[calc(100%-2rem)]');
+  });
+
+  it('without either, keeps its width and draws no Close', () => {
+    render(
+      <Dialog title="Settings" onClose={vi.fn()}>
+        <p>Body</p>
+      </Dialog>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog.style.width).toBe('');
+    expect(dialog).toHaveClass('w-110', 'max-w-[calc(100%-2rem)]');
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+  });
 });
