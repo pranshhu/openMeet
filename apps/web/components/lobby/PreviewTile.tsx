@@ -254,9 +254,10 @@ export function PreviewTile({
             )}
           </div>
         )}
-        {/* Mounted before its words change, so a screen reader hears them; a failed preview has its own alert. */}
+        {/* Mounted before its words change, so a screen reader hears them; a failed preview has its own alert.
+            Large text makes it cover the buttons: its words stay on top, and a press goes through to the button. */}
         {!previewError && (
-          <div className="absolute inset-x-0 bottom-0 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12">
             <Icon name="mic" size={20} className="shrink-0" />
             <div aria-hidden="true" className="h-2 min-w-12 flex-1 overflow-hidden rounded-full bg-(--stage-3) sm:max-w-50">
               <div ref={meter} className="h-full rounded-full bg-(--ok)" style={{ width: 0 }} />

@@ -682,7 +682,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
   switched off, muted or ended. A suspended `AudioContext` says nothing and a hidden tab counts no silence. The
   strip is high enough for the longest of these lines, so a change of the line moves nothing on the
-  page. It is not drawn under a preview error.
+  page. With large text it grows over the buttons on the picture: it lies above them (`z-1`), so its
+  words stay readable, and lets a press through to them. It is not drawn under a preview error.
   The lobby's readiness panel (`PreflightPanel`) shows a `Callout` for each check that warns or
   fails (the MP4 recorder, the WAV master, browser storage, the connection), in a `role="status"` that stays
   mounted while it is empty; a check that passes is not drawn. With `recording={false}` (a host who
