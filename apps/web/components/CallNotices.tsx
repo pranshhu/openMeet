@@ -59,7 +59,6 @@ export interface CallNoticesProps {
   finalizingCopy: string;
   backupTransfers: BackupTransfer[];
   backupUnsent: boolean;
-  /** Guest: the backups this tab holds the only whole copy of, by id. */
   tabOnlyIds?: readonly string[] | undefined;
   /** This tab records or saves a take; `roomRecording` alone does not count. */
   isTakeActive: boolean;

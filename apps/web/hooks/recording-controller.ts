@@ -272,7 +272,7 @@ export interface RecordingHandles {
   screenBackups?: BackupRecorder[] | undefined;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
-  /** Guest: the finished backup of each stretch in screenUnsent, once its recorder has handed over the last piece. */
+  /** Guest: the finished backup of every stretch that stopped, once its recorder has handed over the last piece. */
   screenStops?: Map<BackupRecorder, Promise<Blob | null>>;
   /** Guest: when this take started on this device. */
   guestStartMs?: number;

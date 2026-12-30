@@ -907,7 +907,6 @@ export function CallStage({
               // No summary means the finalize threw; the notice says why.
               <span className="text-[#fdd663]">Saving didn’t finish.</span>
             ) : drained && !unconfirmed ? (
-              // A Present-only device that recorded no screen in this take sent nothing.
               lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
             ) : (
               <span className="text-[#fdd663]">

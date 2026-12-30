@@ -29,9 +29,8 @@ export function guestBackupLinks(o: {
   backupTransfers?: readonly BackupTransfer[] | undefined;
 }): { url: string; name: string; label: string; tabOnly: boolean }[] {
   const latest = latestBackupStatuses(o.backupTransfers ?? []);
-  const earlier = (o.earlierTakeBackups ?? [])
-    .filter((f) => !isBackupSaved(f, latest))
-    .sort((a, b) => a.startedAtMs - b.startedAtMs);
+  const allEarlier = [...(o.earlierTakeBackups ?? [])].sort((a, b) => a.startedAtMs - b.startedAtMs);
+  const earlier = allEarlier.filter((f) => !isBackupSaved(f, latest));
   const showTime = new Set(earlier.map((f) => f.startedAtMs)).size > 1;
   const names = downloadNamesFor(o);
   const lastScreens = (o.lastTakeBackups ?? []).filter((f) => f.kind === 'screen');
@@ -42,10 +41,11 @@ export function guestBackupLinks(o: {
       name: screenDownloadNameFor({ ...o, index }),
       label: screenBackupLabel(o.place, index),
     })),
-    ...earlier.map((f, at) => {
+    ...earlier.map((f) => {
       const { url, tabOnly, startedAtMs } = f;
       if (f.kind === 'screen') {
-        const index = earlier.slice(0, at).filter((e) => e.kind === 'screen' && e.startedAtMs === startedAtMs).length;
+        // Saved ones count, so that a save changes no other file's number.
+        const index = allEarlier.filter((e) => e.kind === 'screen' && e.startedAtMs === startedAtMs).indexOf(f);
         return {
           url,
           tabOnly,
