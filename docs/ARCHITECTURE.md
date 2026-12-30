@@ -777,7 +777,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   floating peer PiP on mobile; every presented screen is drawn in the spotlight, the first in
   `remoteScreen` and the rest in `otherScreens`, stacked below 768 px and side by side above; a
   desktop screen sharer sees a "You're presenting" placeholder with a
-  Stop presenting button, no self-mirror; whoever presents a rear camera or a photo/video gets that
+  Stop presenting button, no self-mirror (showing "Everyone in the call can see what you’re sharing."
+  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); whoever presents a rear camera or a photo/video gets that
   feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` (not a grid),
   keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (you)` / `peerName`
   (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
@@ -1267,9 +1268,12 @@ to 64). `admitPeer(peerId, admit)` only sends `admit`. `state.door` is `'waiting
 reasons and null for any other.
 On the removed side `phaseOnFatalClose` turns `4007` into the `removed` phase, or holds a take
 that is running, as it does for every terminal close, with a notice that names the host. A held
+`4007` also clears `remotePeers`, `remoteStream`, and `remoteScreens` via `withRemoteScreens` so the
+call no longer counts or claims viewers who are gone. A held
 close also sets `peerRecording` to false: the host's `recording-stop` cannot reach a closed tab, so
 the "Recording" label follows this tab's own `phase` from there and a guest's saved take draws its
-backup links. A guest's capture that has started but not reached `recording` (its channel to the
+backup links. If saving fails after `4007`, `endTake` keeps `phase: 'done'` (so the error and backup
+links stay visible) while calling `release()` and clearing the presenting state. A guest's capture that has started but not reached `recording` (its channel to the
 host has not opened) cannot be held, having no call screen: on any terminal close it is ended
 first through `endRecording({ internal: true })`, its backup kept, and the terminal screen follows.
 On a removal (`4007`) the close handler also tells the take's camera, WAV and screen senders to

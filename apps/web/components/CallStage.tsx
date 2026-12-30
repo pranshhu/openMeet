@@ -998,6 +998,7 @@ export function CallStage({
               otherScreens={otherScreens}
               localScreen={localScreenStream}
               localPresenting={screenSharing}
+              hasViewers={remotePeers.length > 0}
               screenLabel={screenLabel}
               spotlight={spotlight}
               onSwapSpotlight={() => setSpotlight((s) => (s === 'remote' ? 'local' : 'remote'))}

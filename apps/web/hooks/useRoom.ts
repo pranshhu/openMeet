@@ -1486,7 +1486,7 @@ export function useRoom(slug: string) {
               const next = phaseOnFatalClose(s.phase, code);
               if (!next) {
                 fatalCloseRef.current = true;
-                return {
+                const cleared = {
                   ...s,
                   // The host's stop cannot reach a tab the room has closed, so
                   // what the room last said about its take is dropped here.
@@ -1499,6 +1499,9 @@ export function useRoom(slug: string) {
                         ? 'The connection to the room ended. Press Stop and save my recording to keep this recording.'
                         : 'The connection to the room ended. Press End & save to keep this recording.',
                 };
+                return code === WS_CLOSE_REMOVED
+                  ? withRemoteScreens([], { ...cleared, remotePeers: [], remoteStream: null })
+                  : cleared;
               }
               return {
                 ...s,
@@ -3583,10 +3586,14 @@ export function useRoom(slug: string) {
         const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
         const backupUnsent = guest && followUnsent(() => backupHeld || screenUnsent());
         const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
+        const removed = removedRef.current;
+        // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
+        if (removed) release();
         setState((s) => ({
           ...s,
           phase: 'done',
           finalizingGuests: [],
+          ...(removed ? { screenSharing: false, presentingRearCamera: false, localScreenStream: null, slides: null } : {}),
           backupBlobUrl,
           wavBackupBlobUrl,
           // A host keeps what an earlier take left only in this tab: its sync.json is still there.

@@ -12,6 +12,7 @@ let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
 let onFatalCloseCallback: ((code: number, reason: string) => void) | null = null;
 let endGuestRecordingCalled = false;
+let lastPeerOpts: any = null;
 
 vi.mock('@/lib/api', () => ({
   getTurnCred: vi.fn().mockResolvedValue({ iceServers: [] }),
@@ -50,26 +51,31 @@ vi.mock('@/lib/media', () => ({
 }));
 
 vi.mock('@/lib/peer', () => ({
-  PeerConnection: vi.fn().mockImplementation(() => ({
-    start: vi.fn(),
-    close: vi.fn(),
-    setLocalStream: vi.fn(),
-    setLocalStreamAfterFirstOffer: vi.fn(),
-    createControlChannel: vi.fn(),
-    addTransceiver: vi.fn(),
-    restartIce: vi.fn(),
-    connectionState: 'connected',
-    rawConnection: null,
-    setPeerCount: vi.fn(),
-    whenConnected: vi.fn().mockResolvedValue(undefined),
-    createRecordingChannel: vi.fn().mockReturnValue({
-      readyState: 'open',
-      addEventListener: vi.fn(),
-      send: vi.fn(),
+  PeerConnection: vi.fn().mockImplementation((opts) => {
+    lastPeerOpts = opts;
+    return {
+      start: vi.fn(),
       close: vi.fn(),
-    }),
-    createRecordingAudioChannel: vi.fn().mockReturnValue(undefined),
-  })),
+      setLocalStream: vi.fn(),
+      setLocalStreamAfterFirstOffer: vi.fn(),
+      addTrack: vi.fn(),
+      removeTrack: vi.fn(),
+      createControlChannel: vi.fn(),
+      addTransceiver: vi.fn(),
+      restartIce: vi.fn(),
+      connectionState: 'connected',
+      rawConnection: null,
+      setPeerCount: vi.fn(),
+      whenConnected: vi.fn().mockResolvedValue(undefined),
+      createRecordingChannel: vi.fn().mockReturnValue({
+        readyState: 'open',
+        addEventListener: vi.fn(),
+        send: vi.fn(),
+        close: vi.fn(),
+      }),
+      createRecordingAudioChannel: vi.fn().mockReturnValue(undefined),
+    };
+  }),
 }));
 
 vi.mock('@/lib/recorder', async () => {
@@ -104,6 +110,7 @@ vi.mock('@/hooks/recording-controller', async () => {
         giveUp: vi.fn(),
       },
     }),
+    startScreenRecording: vi.fn().mockResolvedValue(undefined),
     endGuestRecording: vi.fn().mockImplementation(async () => {
       endGuestRecordingCalled = true;
       return {
@@ -163,6 +170,7 @@ describe('guest fatal close hold and stop-and-save action', () => {
     signalSent = [];
     onFatalCloseCallback = null;
     endGuestRecordingCalled = false;
+    lastPeerOpts = null;
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
     globalThis.URL.revokeObjectURL = vi.fn();
   });
@@ -296,6 +304,7 @@ describe('a guest the host removes during a take', () => {
     signalSent = [];
     onFatalCloseCallback = null;
     endGuestRecordingCalled = false;
+    lastPeerOpts = null;
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
     globalThis.URL.revokeObjectURL = vi.fn();
   });
@@ -423,19 +432,100 @@ describe('a guest the host removes during a take', () => {
     expect(result.current.state.backupBlobUrl).toBeTruthy();
   });
 
-  it('keeps the call screen with the error when its save fails', async () => {
+  it('clears remote peers, stream, and screens when removed mid-take', async () => {
     const result = await recordingGuest();
+    const remoteCam = Object.assign(new EventTarget(), { id: 'cam-host' }) as unknown as MediaStream;
+    const remoteScr = Object.assign(new EventTarget(), { id: 'scr-host' }) as unknown as MediaStream;
+    act(() => {
+      lastPeerOpts.onRemoteStream(remoteCam);
+      lastPeerOpts.onRemoteScreen(remoteScr);
+    });
+    expect(result.current.state.remotePeers).toHaveLength(1);
+    expect(result.current.state.remoteStream).toBe(remoteCam);
+    expect(result.current.state.remoteScreens).toHaveLength(1);
+    expect(result.current.state.remoteScreenStream).toBe(remoteScr);
 
     act(() => {
       onFatalCloseCallback?.(4007, 'removed');
     });
-    vi.mocked(endGuestRecording).mockRejectedValueOnce(new Error('disk full'));
-    await act(async () => {
-      await result.current.endRecording();
-    });
 
-    expect(result.current.state.phase).toBe('done');
-    expect(result.current.state.recordingError).toBe('Sending your recording didn’t finish (disk full).');
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.remotePeers).toEqual([]);
+    expect(result.current.state.remoteStream).toBeNull();
+    expect(result.current.state.remoteScreens).toEqual([]);
+    expect(result.current.state.remoteScreenStream).toBeNull();
+  });
+
+  it('keeps the call screen with the error when its save fails', async () => {
+    const screenTrack = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
+    const screenStream = Object.assign(new EventTarget(), {
+      id: 'screen-stream',
+      getTracks: () => [screenTrack],
+      getVideoTracks: () => [screenTrack],
+      getAudioTracks: () => [],
+    }) as unknown as MediaStream;
+    const origMediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getDisplayMedia: vi.fn().mockResolvedValue(screenStream) },
+      configurable: true,
+    });
+    try {
+      const { result } = renderHook(() => useRoom('xyz-test-room'));
+      const fakeAudio = { id: 'a1', kind: 'audio', enabled: true } as unknown as MediaStreamTrack;
+      const fakeVideo = { id: 'v1', kind: 'video', enabled: true } as unknown as MediaStreamTrack;
+      const fakeStream = Object.assign(new EventTarget(), {
+        getTracks: () => [fakeAudio, fakeVideo],
+        getAudioTracks: () => [fakeAudio],
+        getVideoTracks: () => [fakeVideo],
+      }) as unknown as MediaStream;
+
+      await act(async () => {
+        await result.current.join(fakeStream, 'Guest Bob');
+      });
+      act(() => {
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-guest',
+          ordinal: 2,
+          peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+          recording: false,
+        });
+      });
+      await act(async () => {
+        await result.current.toggleScreenShare();
+      });
+      expect(result.current.state.screenSharing).toBe(true);
+
+      await act(async () => {
+        emitSignal('recording-started', {
+          type: 'recording-started',
+          from: 'host',
+          recordingId: 'rec-host-5',
+          kind: 'camera',
+          filename: 'host_rec-host-5.mp4',
+        });
+      });
+      expect(result.current.state.phase).toBe('recording');
+
+      act(() => {
+        onFatalCloseCallback?.(4007, 'removed');
+      });
+      vi.mocked(endGuestRecording).mockRejectedValueOnce(new Error('disk full'));
+      await act(async () => {
+        await result.current.endRecording();
+      });
+
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.recordingError).toBe('Sending your recording didn’t finish (disk full).');
+      expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(false);
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: origMediaDevices,
+        configurable: true,
+      });
+    }
   });
 
   it('stops keeping anything for the host at the removal, on every stream of its take', async () => {
@@ -492,6 +582,7 @@ describe('a guest the host removes while their capture is still starting', () =>
     signalSent = [];
     onFatalCloseCallback = null;
     endGuestRecordingCalled = false;
+    lastPeerOpts = null;
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
     globalThis.URL.revokeObjectURL = vi.fn();
   });
@@ -571,6 +662,7 @@ describe('a guest the room closes on for good during a take', () => {
     signalSent = [];
     onFatalCloseCallback = null;
     endGuestRecordingCalled = false;
+    lastPeerOpts = null;
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
     globalThis.URL.revokeObjectURL = vi.fn();
   });
@@ -614,6 +706,7 @@ describe('a guest the room closes on for good during a take', () => {
       onFatalCloseCallback?.(4003, '');
     });
     expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.remotePeers).toHaveLength(1);
     expect(sender.giveUp).not.toHaveBeenCalled();
   });
 });

@@ -65,6 +65,7 @@ export function Stage({
   otherScreens = [],
   localScreen,
   localPresenting,
+  hasViewers,
   spotlight,
   onSwapSpotlight,
   presenterName,
@@ -82,6 +83,8 @@ export function Stage({
   otherScreens?: { stream: MediaStream; label: string; muted?: boolean }[];
   localScreen?: MediaStream | null; // our own shared screen (self-preview)
   localPresenting: boolean;
+  /** Whether anyone else is in the call to see the shared screen. */
+  hasViewers?: boolean | undefined;
   spotlight: 'local' | 'remote';
   onSwapSpotlight: () => void;
   presenterName?: string;
@@ -92,6 +95,7 @@ export function Stage({
   onShowVideo?: (() => void) | undefined;
 }) {
   const presenting = !!remoteScreen || localPresenting;
+  const viewers = hasViewers ?? Boolean(remote || others.length > 0);
   // Spotlight the peer's screen if we're viewing, else our own (self-preview).
   const screen = remoteScreen ?? localScreen ?? null;
   const presenter = presenterName ?? remote?.name?.split(' — ')[0];
@@ -135,9 +139,11 @@ export function Stage({
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-2xl bg-[#3c4043] px-4 text-center ring-1 ring-white/5">
             <Icon name="present" size={40} className="mb-2 text-[#8ab4f8]" />
             <span className="text-lg font-medium text-white">You’re presenting</span>
-            <span className="text-sm text-white/70">
-              Everyone in the call can see what you’re sharing.
-            </span>
+            {viewers && (
+              <span className="text-sm text-white/70">
+                Everyone in the call can see what you’re sharing.
+              </span>
+            )}
             {onStopPresenting && (
               <button
                 type="button"
