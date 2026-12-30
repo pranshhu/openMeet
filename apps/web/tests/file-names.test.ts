@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { safeNamePart, roleWithName, downloadNamesFor } from '@/lib/file-names';
+import {
+  safeNamePart,
+  roleWithName,
+  downloadNamesFor,
+  backupDownloadNameWithTime,
+  formatTakeTime,
+  screenBackupLabel,
+  screenDownloadNameFor,
+} from '@/lib/file-names';
 
 describe('safeNamePart', () => {
   it('keeps letters and digits of any script, lowercased and hyphenated', () => {
@@ -85,5 +93,64 @@ describe('downloadNamesFor', () => {
     expect(downloadNamesFor({ room: 'r', localName: 'a'.repeat(40), role: null }).wav).toBe(
       `openmeet-r-backup-${'a'.repeat(32)}.wav`
     );
+  });
+});
+
+const AT_1405 = new Date(2026, 0, 2, 14, 5, 59).getTime();
+
+describe('formatTakeTime', () => {
+  it('gives the local time of day on a 24-hour clock', () => {
+    expect(formatTakeTime(AT_1405)).toBe('14:05');
+    expect(formatTakeTime(new Date(2026, 0, 2, 0, 7).getTime())).toBe('00:07');
+  });
+});
+
+describe('backupDownloadNameWithTime', () => {
+  it('puts the time before the extension', () => {
+    expect(backupDownloadNameWithTime('openmeet-abc-defg-hij-backup-sam.mp4', AT_1405)).toBe(
+      'openmeet-abc-defg-hij-backup-sam-1405.mp4'
+    );
+    expect(backupDownloadNameWithTime('openmeet-abc-defg-hij-backup-sam.wav', AT_1405)).toBe(
+      'openmeet-abc-defg-hij-backup-sam-1405.wav'
+    );
+  });
+});
+
+describe('screenDownloadNameFor', () => {
+  const sam = { room: 'abc-defg-hij', localName: 'Sam Lee', role: 'guest' };
+
+  it('names the room, the person, and the number of the screen from the second one on', () => {
+    expect(screenDownloadNameFor({ ...sam, index: 0 })).toBe('openmeet-abc-defg-hij-backup-screen-sam-lee.mp4');
+    expect(screenDownloadNameFor({ ...sam, index: 1 })).toBe('openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4');
+  });
+
+  it('carries the take and the time when they are known', () => {
+    expect(screenDownloadNameFor({ ...sam, take: 3, index: 1, startedAtMs: AT_1405 })).toBe(
+      'openmeet-abc-defg-hij-take3-backup-screen-sam-lee-2-1405.mp4'
+    );
+  });
+
+  it('falls back to the role, then to "you"', () => {
+    expect(screenDownloadNameFor({ room: 'r', localName: '///', role: 'guest', index: 0 })).toBe(
+      'openmeet-r-backup-screen-guest.mp4'
+    );
+    expect(screenDownloadNameFor({ room: 'r', localName: '', role: null, index: 0 })).toBe(
+      'openmeet-r-backup-screen-you.mp4'
+    );
+  });
+});
+
+describe('screenBackupLabel', () => {
+  it.each([
+    ['call', 0, undefined, 'Download your screen backup'],
+    ['call', 1, undefined, 'Download your screen backup (2)'],
+    ['call', 0, { earlier: true }, 'Download your screen backup of the earlier take'],
+    ['call', 1, { earlier: true }, 'Download your screen backup of the earlier take (2)'],
+    ['call', 1, { earlier: true, startedAtMs: AT_1405 }, 'Download your screen backup of the earlier take (2), 14:05'],
+    ['left', 0, undefined, 'Backup shared screen'],
+    ['left', 1, undefined, 'Backup shared screen (2)'],
+    ['left', 1, { earlier: true, startedAtMs: AT_1405 }, 'Backup shared screen of the earlier take (2), 14:05'],
+  ] as const)('on %s, screen %s, %j: %s', (place, index, opts, label) => {
+    expect(screenBackupLabel(place, index, opts)).toBe(label);
   });
 });

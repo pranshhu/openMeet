@@ -1,8 +1,9 @@
-import { Profiler } from 'react';
+import { Profiler, type ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, takeSummary, doneProps, bobPeer, patPeer } from './helpers/call-stage';
+import type { BackupTransfer } from '@/hooks/backup-return';
+import { baseProps, takeSummary, doneProps, bobPeer, patPeer, guestFile, AT_1405, AT_1420 } from './helpers/call-stage';
 import { axe } from './helpers/axe';
 import { notice } from './helpers/notices';
 
@@ -132,10 +133,10 @@ describe('CallStage recording-capability labels', () => {
   // A guest can't see the host's disk, and the drain can give up at its cap:
   // "Saved" there was a promise the app couldn't keep, and gave no reason to
   // send the backup that holds the rest.
-  it('tells a guest whose last seconds may not have arrived to rejoin and send their backup', () => {
+  it('tells a guest whose last seconds may not have arrived to download their backup', () => {
     render(<CallStage {...baseProps} role="guest" phase="done" drained={false} backupUrl="blob:backup" />);
     expect(
-      screen.getByText(/may not have reached the host — rejoin and press Send to host on your backup, or download it/)
+      screen.getByText('Some of your recording may not have reached the host — download your backup.')
     ).toBeInTheDocument();
     expect(screen.queryByText(/Sent to the host/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
@@ -453,5 +454,161 @@ describe('CallStage status bar: the recording badge', () => {
     }
     expect(screen.getByTestId('status-bar')).toHaveAttribute('aria-live', 'polite');
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('CallStage: the backups a guest is offered after a take', () => {
+  const guestDone = { ...baseProps, role: 'guest' as const, phase: 'done' as const };
+  const links = () =>
+    within(screen.getByTestId('status-bar'))
+      .queryAllByRole('link')
+      .map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('download')]);
+
+  it('offers each shared screen of the last take, numbered from the second on', async () => {
+    const { container } = render(
+      <CallStage
+        {...guestDone}
+        backupUrl="blob:camera"
+        lastTakeBackups={[
+          guestFile({ url: 'blob:camera', kind: 'camera' }),
+          guestFile({ url: 'blob:s1' }),
+          guestFile({ url: 'blob:s2' }),
+        ]}
+      />
+    );
+    expect(links()).toEqual([
+      ['Download your backup', 'blob:camera', 'openmeet-abc-defg-hij-backup-alice.mp4'],
+      ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-alice.mp4'],
+      ['Download your screen backup (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-alice-2.mp4'],
+    ]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('offers the files of an earlier take, also when the last one left none', () => {
+    render(
+      <CallStage
+        {...guestDone}
+        earlierTakeBackups={[
+          guestFile({ url: 'blob:c', kind: 'camera' }),
+          guestFile({ url: 'blob:w', kind: 'wav' }),
+          guestFile({ url: 'blob:s1' }),
+          guestFile({ url: 'blob:s2' }),
+        ]}
+      />
+    );
+    expect(links()).toEqual([
+      ['Download your backup of the earlier take', 'blob:c', 'openmeet-abc-defg-hij-backup-alice-1405.mp4'],
+      ['Download your WAV backup of the earlier take', 'blob:w', 'openmeet-abc-defg-hij-backup-alice-1405.wav'],
+      ['Download your screen backup of the earlier take', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-alice-1405.mp4'],
+      ['Download your screen backup of the earlier take (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-alice-2-1405.mp4'],
+    ]);
+  });
+
+  it('says when each earlier take started once there are two of them, the oldest first', () => {
+    render(
+      <CallStage
+        {...guestDone}
+        earlierTakeBackups={[
+          guestFile({ url: 'blob:late', startedAtMs: AT_1420 }),
+          guestFile({ url: 'blob:early', startedAtMs: AT_1405 }),
+          guestFile({ url: 'blob:early-camera', kind: 'camera', startedAtMs: AT_1405 }),
+        ]}
+      />
+    );
+    expect(links().map(([label, href]) => [label, href])).toEqual([
+      ['Download your screen backup of the earlier take, 14:05', 'blob:early'],
+      ['Download your backup of the earlier take, 14:05', 'blob:early-camera'],
+      ['Download your screen backup of the earlier take, 14:20', 'blob:late'],
+    ]);
+  });
+
+  it('no longer offers an earlier take’s file that the host saved, nor counts it as a take', () => {
+    const id = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+    render(
+      <CallStage
+        {...guestDone}
+        earlierTakeBackups={[
+          guestFile({ url: 'blob:saved', kind: 'camera', transferId: id, startedAtMs: AT_1405 }),
+          guestFile({ url: 'blob:left', kind: 'wav', startedAtMs: AT_1420 }),
+        ]}
+        backupTransfers={[
+          { id, kind: 'camera', size: 4, status: 'failed', percent: 0 },
+          { id, kind: 'camera', size: 4, status: 'saved', percent: 100 },
+        ]}
+      />
+    );
+    expect(links().map(([label, href]) => [label, href])).toEqual([
+      ['Download your WAV backup of the earlier take', 'blob:left'],
+    ]);
+  });
+
+  it('tells the page which file was downloaded', () => {
+    const onBackupDownloaded = vi.fn();
+    render(
+      <CallStage
+        {...guestDone}
+        backupUrl="blob:camera"
+        wavBackupUrl="blob:wav"
+        lastTakeBackups={[guestFile({ url: 'blob:s1' })]}
+        earlierTakeBackups={[guestFile({ url: 'blob:earlier' })]}
+        onBackupDownloaded={onBackupDownloaded}
+      />
+    );
+    for (const link of within(screen.getByTestId('status-bar')).getAllByRole('link')) {
+      link.addEventListener('click', (e) => e.preventDefault());
+      fireEvent.click(link);
+    }
+    expect(onBackupDownloaded.mock.calls).toEqual([['blob:camera'], ['blob:wav'], ['blob:s1'], ['blob:earlier']]);
+  });
+
+  it('offers a host none of them', () => {
+    render(<CallStage {...guestDone} role="host" lastTakeBackups={[guestFile()]} earlierTakeBackups={[guestFile({ url: 'blob:e' })]} />);
+    expect(links()).toEqual([]);
+  });
+});
+
+describe('CallStage: what a guest whose take was sent is told', () => {
+  const SENT = 'Sent to the host.';
+  const UNCONFIRMED =
+    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.';
+  const said = (props: Partial<ComponentProps<typeof CallStage>>) => {
+    render(<CallStage {...baseProps} role="guest" phase="done" drained {...props} />);
+    const bar = screen.getByTestId('status-bar').textContent!;
+    return [SENT, UNCONFIRMED].filter((line) => bar.includes(line));
+  };
+  const send = (status: BackupTransfer['status'], over: Partial<BackupTransfer> = {}): BackupTransfer => ({
+    id: 'openmeet-backup-1700000000000-abc-defg-hij.mp4',
+    kind: 'camera',
+    size: 4,
+    status,
+    percent: 0,
+    ...over,
+  });
+
+  it('does not read that it was sent while something of this visit is unconfirmed', () => {
+    expect(said({ backupUnsent: true })).toEqual([UNCONFIRMED]);
+  });
+
+  it.each(['offered', 'active', 'stalled', 'failed'] as const)(
+    'does not read that it was sent while the backup of an earlier take is %s',
+    (status) => {
+      expect(said({ backupTransfers: [send(status)] })).toEqual([UNCONFIRMED]);
+    }
+  );
+
+  it.each([
+    ['every backup was saved', [send('saved')]],
+    ['a backup that failed was sent again and saved', [send('failed'), send('saved')]],
+    ['all that waits is a picked file', [send('offered', { id: 'file-1', kind: 'file', name: 'notes.pdf' })]],
+  ])('reads that it was sent when %s', (_when, backupTransfers) => {
+    expect(said({ backupTransfers })).toEqual([SENT]);
+  });
+
+  it('reads neither when this device recorded nothing in the take', () => {
+    expect(said({ lastTakeRecorded: false })).toEqual([]);
+  });
+
+  it('reads what is unconfirmed also when this device recorded nothing in the last take', () => {
+    expect(said({ lastTakeRecorded: false, backupUnsent: true })).toEqual([UNCONFIRMED]);
   });
 });

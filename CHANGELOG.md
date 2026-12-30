@@ -440,6 +440,23 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest reads "Sent to the host." only when the host has confirmed everything this device
+  recorded during the visit, shared screens and earlier takes included. A device that recorded
+  nothing in a take no longer reads it either.
+- Every screen that ends a visit offers the files the tab still holds, also "This room is full",
+  "Room not found or expired", "You joined from another tab or device" and a refused join. They
+  say that the browser can delete the backup copies it keeps, and no longer that they stay.
+- A guest is no longer told to rejoin when a backup that did not reach the host is only in the
+  tab. Rejoining reloads the page and loses it. The page says to download it, and when.
+- A host who opens their own room no longer sees the guest's badge, "The host may record this
+  call", while the page connects.
+- Closing the tab asks first while a guest's backup waits for the host or is being sent. The
+  offer went away with the tab and nothing said so.
+- A guest whose backup of one take exists only in the tab is still asked before the tab closes
+  after a later take went well. The status bar and the screens after the call keep a download
+  link for it, and for a shared screen that is only in the tab. Pressing the link, or the host
+  saving the file, ends the question. A shared screen stopped just before End & save is kept to
+  its last second.
 - The lobby's line for joining with sound only now also names a screen you share.
 - A guest's shared screen is recorded once when their connection is rebuilt twice in quick
   succession. A second recording could go on after the take had ended.

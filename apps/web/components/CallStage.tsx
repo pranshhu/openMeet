@@ -12,7 +12,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import type { CallPhase, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
+import type { CallPhase, GuestBackupFile, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
@@ -25,10 +25,11 @@ import { RecordingCountdown } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { StatusBar } from './StatusBar';
+import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
-import type { BackupTransfer } from '@/hooks/backup-return';
+import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
@@ -74,7 +75,10 @@ export function CallStage({
   sidecarsSaved,
   drained = true,
   backupQueued = false,
-  backupInMemory = false,
+  lastTakeBackups,
+  earlierTakeBackups,
+  onBackupDownloaded,
+  lastTakeRecorded = true,
   onToggleMic,
   onToggleCam,
   folderName,
@@ -194,8 +198,14 @@ export function CallStage({
   drained?: boolean;
   /** Guest: the last take's backups were offered to the host, because not all of it arrived while it recorded. */
   backupQueued?: boolean;
-  /** Guest: the last take's camera backup is held in memory only, so no lobby lists it. */
-  backupInMemory?: boolean;
+  /** Guest: the last take's backups on offer in this tab. */
+  lastTakeBackups?: GuestBackupFile[] | undefined;
+  /** Guest: the backups of earlier takes that this tab still holds. */
+  earlierTakeBackups?: GuestBackupFile[] | undefined;
+  /** A backup's download link was pressed. */
+  onBackupDownloaded?: ((url: string) => void) | undefined;
+  /** Guest: this device recorded something in the last take. */
+  lastTakeRecorded?: boolean | undefined;
   // Non-fatal: it does not end the call.
   recordingError: string | null;
   micWarning?: MicWarning | null;
@@ -711,6 +721,15 @@ export function CallStage({
 
   const summaryFiles = summary?.fileList ?? [];
   const fileCount = summaryFiles.length;
+  const unconfirmed =
+    backupUnsent ||
+    [...latestBackupStatuses(backupTransfers ?? []).values()].some((status) => status !== 'saved');
+  const hasBackupDownload = Boolean(
+    backupUrl || wavBackupUrl || lastTakeBackups?.some((f) => f.kind === 'screen')
+  );
+  const tabOnlyIds = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].flatMap((f) =>
+    f.tabOnly && f.transferId !== null ? [f.transferId] : []
+  );
   const savedWithWarnings = !!summary?.warnings.length;
 
   const downloadNames = downloadNamesFor({
@@ -887,31 +906,58 @@ export function CallStage({
             ) : isHost ? (
               // No summary means the finalize threw; the notice says why.
               <span className="text-[#fdd663]">Saving didn’t finish.</span>
-            ) : drained ? (
-              <span className="text-[#81c995]">Sent to the host.</span>
-            ) : backupQueued ? (
-              // Not all of it arrived while the take ran. The backup that
-              // holds all of it has its own rows below, which say where it is.
-              <span className="text-[#fdd663]">
-                Your backup of this take holds all of it and was offered to the host.
-              </span>
+            ) : drained && !unconfirmed ? (
+              // A Present-only device that recorded no screen in this take sent nothing.
+              lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
             ) : (
-              // The drain hit its cap or the sender gave up: the host's copy may
-              // be short, and only this guest's backup has the rest.
               <span className="text-[#fdd663]">
-                {`Some of your recording may not have reached the host${backupUrl ? (backupInMemory ? ' — download your backup.' : ' — rejoin and press Send to host on your backup, or download it.') : '.'}`}
+                {drained
+                  ? // The camera and the WAV went out. A shared screen or an earlier take may still be here alone.
+                    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.'
+                  : backupQueued
+                    ? // Not all of it arrived while the take ran. The backup that
+                      // holds all of it has its own rows below, which say where it is.
+                      'Your backup of this take holds all of it and was offered to the host.'
+                    : // The drain hit its cap or the sender gave up: the host's copy may
+                      // be short, and only this guest's backup has the rest. Never "rejoin":
+                      // that reloads the page, and a backup only in this tab goes with it.
+                      `Some of your recording may not have reached the host${hasBackupDownload ? ' — download your backup.' : '.'}`}
               </span>
             )}
             {!(isHost && summary) && backupUrl && (
-              <a href={backupUrl} download={downloadNames.backup} className={guestLink}>
+              <a
+                href={backupUrl}
+                download={downloadNames.backup}
+                className={guestLink}
+                onClick={() => onBackupDownloaded?.(backupUrl)}
+              >
                 Download your backup
               </a>
             )}
             {!(isHost && summary) && wavBackupUrl && (
-              <a href={wavBackupUrl} download={downloadNames.wav} className={guestLink}>
+              <a
+                href={wavBackupUrl}
+                download={downloadNames.wav}
+                className={guestLink}
+                onClick={() => onBackupDownloaded?.(wavBackupUrl)}
+              >
                 Download your WAV backup
               </a>
             )}
+            {!isHost &&
+              guestBackupLinks({
+                place: 'call',
+                room: slug,
+                localName,
+                role,
+                lastTakeBackups,
+                earlierTakeBackups,
+                backupTransfers,
+              }).map(({ url, name, label }) => (
+                <a key={url} href={url} download={name} className={guestLink} onClick={() => onBackupDownloaded?.(url)}>
+                  {label}
+                </a>
+              ))}
           </span>
           )
         }
@@ -980,6 +1026,7 @@ export function CallStage({
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
               backupUnsent={backupUnsent}
+              tabOnlyIds={tabOnlyIds}
               isTakeActive={isTakeActive}
               onAcceptBackups={onAcceptBackups}
               onDeclineBackups={onDeclineBackups}

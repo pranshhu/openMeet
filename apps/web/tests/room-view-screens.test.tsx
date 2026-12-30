@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { CallStage } from '@/components/CallStage';
+import { clearHostToken, storeHostToken } from '@/lib/host-token';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
-import { baseProps, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
+import { AT_1405, AT_1420, baseProps, guestFile, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
 
 /**
@@ -16,7 +17,8 @@ import { notice, notices } from './helpers/notices';
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 
-vi.mock('@/hooks/useRoom', () => ({
+vi.mock('@/hooks/useRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRoom')>()),
   useRoom: () => ({ state, join: vi.fn(), leave: vi.fn(), setMic: vi.fn(), setCam: vi.fn(), ...hook }),
 }));
 
@@ -28,6 +30,9 @@ function unloadAsks(): boolean {
   window.dispatchEvent(e);
   return e.defaultPrevented;
 }
+
+const IN_BROWSER =
+  'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
 
 beforeEach(() => {
   hook = {};
@@ -77,11 +82,11 @@ describe('left', () => {
     expect(unloadAsks()).toBe(false);
   });
 
-  // A guest's backups live on in this browser and are listed in every lobby.
-  it('tells a guest the backups stay in this browser, and does not hold the page', () => {
+  // A guest's backups are listed in the lobby of the room link for as long as the browser keeps them.
+  it('tells a guest that the browser can delete the backups it keeps, and does not hold the page', () => {
     Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: false });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText(/Your backup copies stay in this browser/)).toBeInTheDocument();
+    expect(document.body.textContent).toContain(IN_BROWSER);
     expect(screen.queryByText(/they exist only here/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Backup video' }).className).toMatch(/(^|\s)underline(\s|$)/);
     expect(unloadAsks()).toBe(false);
@@ -150,9 +155,7 @@ describe('removed', () => {
     render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Your backup copies stay in this browser — download them now, or later from the lobby\./)
-    ).toBeInTheDocument();
+    expect(document.body.textContent).toContain(`This tab can’t rejoin until the call has ended. ${IN_BROWSER}`);
     const mp4 = screen.getByRole('link', { name: 'Download your backup' });
     expect(mp4).toHaveAttribute('href', 'blob:backup');
     expect(mp4).toHaveAttribute('download', 'openmeet-abc-defg-hij-backup-sam-lee.mp4');
@@ -179,6 +182,175 @@ describe('removed', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/download them now/)).toBeNull();
     expect(screen.queryByText(/^Download your/)).toBeNull();
+  });
+});
+
+const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
+
+/** The label, the address and the file name of every download link on the page. */
+const downloads = () =>
+  [...document.querySelectorAll('a[download]')].map((a) => [
+    a.textContent,
+    a.getAttribute('href'),
+    a.getAttribute('download'),
+  ]);
+
+describe('a guest’s other backups after the call', () => {
+  const files = {
+    role: 'guest',
+    localName: 'Sam Lee',
+    backupBlobUrl: 'blob:backup',
+    wavBackupBlobUrl: 'blob:wav',
+    lastTakeBackups: [
+      guestFile({ url: 'blob:backup', kind: 'camera', tabOnly: false }),
+      guestFile({ url: 'blob:wav', kind: 'wav', tabOnly: false }),
+      guestFile({ url: 'blob:s1', startedAtMs: AT_1420 }),
+      guestFile({ url: 'blob:s2', startedAtMs: AT_1420 }),
+    ],
+    earlierTakeBackups: [
+      guestFile({ url: 'blob:ec', kind: 'camera' }),
+      guestFile({ url: 'blob:ew', kind: 'wav' }),
+      guestFile({ url: 'blob:es' }),
+    ],
+  };
+
+  it.each([
+    [
+      'left',
+      [
+        ['Backup video', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
+        ['Backup audio (WAV)', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
+        ['Backup shared screen', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-sam-lee.mp4'],
+        ['Backup shared screen (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4'],
+        ['Backup video of the earlier take', 'blob:ec', 'openmeet-abc-defg-hij-backup-sam-lee-1405.mp4'],
+        ['Backup audio (WAV) of the earlier take', 'blob:ew', 'openmeet-abc-defg-hij-backup-sam-lee-1405.wav'],
+        ['Backup shared screen of the earlier take', 'blob:es', 'openmeet-abc-defg-hij-backup-screen-sam-lee-1405.mp4'],
+      ],
+    ],
+    [
+      'removed',
+      [
+        ['Download your backup', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
+        ['Download your WAV backup', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
+        ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-sam-lee.mp4'],
+        ['Download your screen backup (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4'],
+        ['Download your backup of the earlier take', 'blob:ec', 'openmeet-abc-defg-hij-backup-sam-lee-1405.mp4'],
+        ['Download your WAV backup of the earlier take', 'blob:ew', 'openmeet-abc-defg-hij-backup-sam-lee-1405.wav'],
+        ['Download your screen backup of the earlier take', 'blob:es', 'openmeet-abc-defg-hij-backup-screen-sam-lee-1405.mp4'],
+      ],
+    ],
+  ])('are offered on the %s screen, each under its own label', async (phase, expected) => {
+    Object.assign(state, files, { phase });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(downloads()).toEqual(expected);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each(['left', 'removed'])('say on the %s screen that a file is only in this tab, also after it was downloaded', (phase) => {
+    hook.markBackupDownloaded = vi.fn();
+    Object.assign(state, { phase, role: 'guest', heldInTab: false, earlierTakeBackups: [guestFile({ kind: 'camera' })] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.body.textContent).toContain(ONLY_HERE);
+    const link = document.querySelector('a[download]')!;
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(hook.markBackupDownloaded).toHaveBeenCalledWith('blob:screen');
+    expect(document.body.textContent).toContain(ONLY_HERE);
+  });
+
+  it('say that this tab’s copy is the only one for a file of the last take too', () => {
+    Object.assign(state, { role: 'guest', lastTakeBackups: [guestFile()] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.body.textContent).toContain(ONLY_HERE);
+  });
+
+  it('leave out an earlier one that the host saved, and the warning with it', () => {
+    const id = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+    Object.assign(state, {
+      role: 'guest',
+      backupBlobUrl: 'blob:backup',
+      earlierTakeBackups: [guestFile({ url: 'blob:ec', kind: 'camera', transferId: id })],
+      backupTransfers: [{ id, kind: 'camera', size: 1, status: 'saved', percent: 100 }],
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(downloads().map(([label]) => label)).toEqual(['Backup video']);
+    expect(document.body.textContent).not.toContain(ONLY_HERE);
+  });
+
+  it('are drawn once each, also when two of them have the same file name', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      Object.assign(state, {
+        role: 'guest',
+        earlierTakeBackups: [
+          guestFile({ url: 'blob:a', kind: 'camera', startedAtMs: AT_1405 }),
+          guestFile({ url: 'blob:b', kind: 'camera', startedAtMs: AT_1405 + 20_000 }),
+        ],
+      });
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(downloads().map(([, href]) => href)).toEqual(['blob:a', 'blob:b']);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
+
+describe.each([
+  ['not-found', null],
+  ['full', null],
+  ['replaced', null],
+  ['refused', 'locked'],
+  ['refused', 'passcode'],
+])('the files this tab holds, on the %s screen (%s)', (phase, refusal) => {
+  const MAYBE_ONLY_HERE = 'Some of these files may exist only in this tab. Download them before you leave.';
+  const YOU_CAN = 'You can download these before you leave.';
+  const open = (over: Record<string, unknown>) => {
+    Object.assign(state, { phase, refusal, role: 'guest', localName: 'Sam Lee', heldInTab: false }, over);
+    return render(<RoomView slug="abc-defg-hij" />);
+  };
+  const said = () => [MAYBE_ONLY_HERE, YOU_CAN, IN_BROWSER].filter((line) => document.body.textContent!.includes(line));
+
+  it('are offered, with a warning while one of them may be nowhere else', async () => {
+    const { container } = open({ backupBlobUrl: 'blob:backup', heldInTab: true });
+    expect(said()).toEqual([MAYBE_ONLY_HERE]);
+    expect(downloads()).toEqual([['Backup video', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4']]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['a guest', 'guest', IN_BROWSER],
+    ['a page that was given no role', null, IN_BROWSER],
+    ['a producer', 'producer', IN_BROWSER],
+    ['the host', 'host', YOU_CAN],
+  ])('are offered to %s in other words when none is only here', (_who, role, line) => {
+    const file = guestFile({ url: 'blob:backup', kind: 'camera', tabOnly: false });
+    open({ role, backupBlobUrl: 'blob:backup', lastTakeBackups: [file] });
+    expect(said()).toEqual([line]);
+    expect(downloads()).toHaveLength(1);
+  });
+
+  it('include shared screens and earlier takes, and a press is told to the page', () => {
+    hook.markBackupDownloaded = vi.fn();
+    open({
+      lastTakeBackups: [guestFile({ url: 'blob:s1' })],
+      earlierTakeBackups: [guestFile({ url: 'blob:s0', startedAtMs: AT_1405 - 60_000 })],
+    });
+    expect(said()).toEqual([MAYBE_ONLY_HERE]);
+    expect(downloads().map(([label]) => label)).toEqual([
+      'Backup shared screen',
+      'Backup shared screen of the earlier take',
+    ]);
+    const link = document.querySelector('a[download]')!;
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(hook.markBackupDownloaded).toHaveBeenCalledWith('blob:s1');
+  });
+
+  it('are not spoken of when there are none', () => {
+    open({ heldInTab: true });
+    expect(said()).toEqual([]);
+    expect(downloads()).toEqual([]);
   });
 });
 
@@ -725,6 +897,64 @@ describe('closing the tab in a call', () => {
   });
 });
 
+describe('closing the tab while a backup waits for the host', () => {
+  const backup = (over: Record<string, unknown> = {}) => ({
+    id: 'openmeet-backup-1700000000000-abc-defg-hij.mp4',
+    kind: 'camera',
+    size: 1,
+    status: 'offered',
+    percent: 0,
+    ...over,
+  });
+
+  it('asks a guest whose backup is offered', () => {
+    Object.assign(state, inCall, { heldInTab: false, backupTransfers: [backup()] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it('asks on the waiting screen too, while the page has no role yet', () => {
+    Object.assign(state, { phase: 'waiting', role: null, localStream: empty, heldInTab: false, backupTransfers: [backup()] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+  });
+
+  it.each([
+    ['is being sent', true, { status: 'active' }],
+    ['waits for the connection to come back', true, { status: 'stalled' }],
+    ['was saved', false, { status: 'saved' }],
+    ['was turned down', false, { status: 'failed' }],
+    ['is a picked file and no backup', false, { kind: 'file', id: 'file-1', name: 'notes.pdf' }],
+  ])('when it %s: %s', (_what, asks, over) => {
+    Object.assign(state, inCall, { heldInTab: false, backupTransfers: [backup(over)] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(asks);
+  });
+
+  it('does not ask the host, whose list is what others offer', () => {
+    Object.assign(state, inCall, { role: 'host', heldInTab: false, backupTransfers: [backup({ from: 'Asha' })] });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(false);
+  });
+
+  it.each([true, false])('after Not now, with the file only in this tab: %s', (heldInTab) => {
+    Object.assign(state, inCall, { heldInTab, backupTransfers: [backup()] });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(true);
+    state = { ...state, backupTransfers: [backup({ status: 'failed' })] };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(unloadAsks()).toBe(heldInTab);
+  });
+
+  it('still asks after the guest sent the notice away', () => {
+    Object.assign(state, inCall, { heldInTab: false, backupTransfers: [backup({ status: 'stalled', percent: 30 })] });
+    render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(within(notice('warn')).getByRole('button', { name: /dismiss/i }));
+    expect(notices('warn')).toEqual([]);
+    expect(unloadAsks()).toBe(true);
+  });
+});
+
 describe('the recording badge across screens', () => {
   const inCall = {
     phase: 'in-call',
@@ -823,6 +1053,49 @@ describe('the recording badge across screens', () => {
     } finally {
       window.history.replaceState({}, '', '/');
     }
+  });
+
+  describe('in a browser that holds the host’s key to the room', () => {
+    const connecting = { phase: 'connecting', role: null, door: null, companion: false, localStream: empty };
+    beforeEach(() => void storeHostToken('abc-defg-hij', 'host-token'));
+    afterEach(() => {
+      localStorage.clear();
+      window.history.replaceState({}, '', '/');
+    });
+
+    it('draws the host’s own connecting screen, with the invite link and no guest badge', () => {
+      Object.assign(state, connecting);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+      expect(screen.queryByText('The host may record this call')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a present-only page', { companion: true }],
+      ['a page the host has to let in', { door: 'waiting' }],
+      ['a page that is asked for the passcode', { door: 'passcode' }],
+    ])('keeps the badge on %s, which joins as a guest', (_what, over) => {
+      Object.assign(state, connecting, over);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    });
+
+    it('keeps a producer link a producer', () => {
+      window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
+      Object.assign(state, connecting);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.queryByText('The host may record this call')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    });
+
+    it('keeps the badge on a page with no key of its own', () => {
+      clearHostToken('abc-defg-hij');
+      Object.assign(state, connecting);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+    });
   });
 
   it('draws no badge on a host’s own waiting screen, nor after everyone left', () => {

@@ -5,7 +5,7 @@ import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { Icon } from '@/components/Icon';
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
-import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, LOGO, logoImgs, pressMore } from './helpers/call-stage';
+import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, guestFile, LOGO, logoImgs, pressMore } from './helpers/call-stage';
 import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { notice, notices } from './helpers/notices';
 import { axe } from './helpers/axe';
@@ -28,6 +28,32 @@ describe('CallStage layout', () => {
     expect(screen.getByTestId('stage-main').contains(screen.getByTestId('notice-tray'))).toBe(true);
     expect(screen.getByTestId('notice-tray').contains(toast)).toBe(true);
     expect(screen.getByTestId('stage-main').contains(screen.getByText('Recording'))).toBe(false);
+  });
+
+  it('tells a guest whose turned-down backup is only in this tab where its download is', () => {
+    const id = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+    const props = {
+      ...baseProps,
+      role: 'guest' as const,
+      phase: 'done' as const,
+      backupTransfers: [{ id, kind: 'camera' as const, size: 4, status: 'failed' as const, percent: 0 }],
+    };
+    const lines = {
+      now: 'It exists only in this tab — download it before you close the tab.',
+      later: 'It exists only in this tab. Keep the tab open; you can download it after the take.',
+    };
+    const held = [guestFile({ kind: 'camera', transferId: id })];
+    const { rerender } = render(<CallStage {...props} earlierTakeBackups={held} />);
+    expect(notice('alert')).toHaveTextContent(lines.now);
+    rerender(<CallStage {...props} lastTakeBackups={held} />);
+    expect(notice('alert')).toHaveTextContent(lines.now);
+    // The host's next take runs without this guest, and the bar shows no links.
+    rerender(<CallStage {...props} lastTakeBackups={held} roomRecording />);
+    expect(notice('alert')).toHaveTextContent(lines.later);
+    rerender(<CallStage {...props} lastTakeBackups={held} phase="recording" />);
+    expect(notice('alert')).toHaveTextContent(lines.later);
+    rerender(<CallStage {...props} lastTakeBackups={[{ ...held[0]!, tabOnly: false }]} />);
+    expect(notice('alert')).toHaveTextContent('rejoin to send it again');
   });
 
   it('draws every notice in the tray, so none of them moves the stage', async () => {

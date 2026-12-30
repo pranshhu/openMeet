@@ -551,7 +551,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
   three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
   waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
-  taken from the link until the Room gives one) / CallStage, plus dark
+  taken from the link until the Room gives one; while it connects, a page that is neither present-only nor
+  at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
   with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
@@ -562,8 +563,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   other than these reads "You
   can’t join this room right now"), `removed` (4007: the host removed
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
-  **Download your WAV backup** when this tab holds the backup of a recording it saved, drawn by
-  the same `FileLinks` as the `left` screen's), `left` (Rejoin + Back to home, plus
+  **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
+  to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
+  call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
+  screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
+  says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
@@ -913,7 +917,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen. A guest reads that the backup may be
   deleted only when the latest send of every backup is saved, dismissed rows included, and
-  `state.backupUnsent` is false.
+  `state.backupUnsent` is false. A guest whose send failed or was turned down is told to rejoin and
+  send it again only while every such file is whole in browser storage; one that is only in this tab
+  (`tabOnlyIds`) is to be downloaded, or, while the bar shows no links (`downloadsHidden`: a take runs
+  or is being saved), after the take.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
   the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
@@ -1265,17 +1272,24 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
-`heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
-The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+`heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
+The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
+`sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
-and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`: every chunk reached
-OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
-part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
-Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
-queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
+last take's sidecars are unsaved. A guest's is worked out from two lists of `GuestBackupFile`,
+`lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
+the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
+chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
+pressed. A Backup that only has its first chunks in OPFS, because storage filled part way, counts: its
+complete copy is the one in the tab. When a take ends, `keepBackups` lists its camera, its WAV and each
+shared screen that is not whole in OPFS and either did not arrive or is offered to the host; moves what
+is still at risk of the takes before into `earlierTakeBackups`, a downloaded file too, since a press does
+not say that it was saved; and revokes every other link. A shared screen's finished Backup comes from
+`screenStops`, so a stretch that stopped just before the take is waited for and is whole. A saved earlier
+file is no longer drawn. `takeTroubleRef` is sticky, so a host whose Backup sits safely in OPFS, or whose
+save threw, is asked once more than needed. `beginGuestRecording` sets it as soon as the
 guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
 mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
@@ -1287,7 +1301,9 @@ WAV channel never opened offers both files again; the host's intake writes under
 is overwritten.
 `RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
-role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
+role, and for anyone but the host also while a backup in `backupTransfers` is `offered`, `active` or
+`stalled`: closing the tab takes the offer back. `backupQueued` says nothing here, because it stays true
+after the save. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
 closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
 uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's speakers box reaches the hook through `chooseListening`
@@ -1363,7 +1379,8 @@ stretch's, only those whose directory opened in browser storage, eight at most),
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of the advice to rejoin. `state.backupUnsent` turns true when a take
+the host." in place of "Some of your recording may not have reached the host", which points to the
+download links below it and never to a rejoin. `state.backupUnsent` turns true when a take
 that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
 or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
@@ -1371,7 +1388,10 @@ it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
 has ended. `backupUnsent` is then false again, unless something else of that take or another take of
 this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
-the WAV master only.
+the WAV master only, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
+and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
+has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
+Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -2239,9 +2259,8 @@ minute (`readingMinutes`).
   what came before the connection was lost: it is in the folder, marked as ended early, if the first file
   opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
   screen backup holds all of it. The host is told nothing when the newer channel came but brought
-  nothing, because End & save came first or the connection dropped again. The sharer is not told either:
-  the page can read "Sent to the host.", which speaks of the camera and the WAV master only. It does not
-  say, though, that the backup can be deleted.
+  nothing, because End & save came first or the connection dropped again. The sharer reads only that the
+  host has not confirmed everything recorded on this device, not which part is missing.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
@@ -2891,7 +2910,7 @@ minute (`readingMinutes`).
   not in the lobby: the done line sends the guest to the download link and does not say to
   rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
   that fell behind while those two arrived is not offered, and neither is a present-only
-  device's. A guest the host set as not recorded offers nothing.
+  device's; one that is not whole in browser storage has a download link in the tab. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.
