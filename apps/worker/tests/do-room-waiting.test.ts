@@ -642,3 +642,230 @@ describe('Room DO: a room with a chosen name starts with its waiting room on', (
     g.ws.close();
   });
 });
+
+describe('Room DO: recreating a room under a used name', () => {
+  const objectOf = <T>(slug: string, fn: (state: DurableObjectState) => Promise<T>) =>
+    runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_i, state) => fn(state));
+
+  const stored = (slug: string, key: string) =>
+    objectOf(slug, (state) => state.storage.get<Record<string, unknown>>(key));
+
+  async function deleteRoomRows(slug: string): Promise<void> {
+    await env.DB.prepare('DELETE FROM recordings WHERE session_id IN (SELECT id FROM sessions WHERE room_slug = ?)')
+      .bind(slug)
+      .run();
+    await env.DB.prepare('DELETE FROM participants WHERE session_id IN (SELECT id FROM sessions WHERE room_slug = ?)')
+      .bind(slug)
+      .run();
+    await env.DB.prepare('DELETE FROM sessions WHERE room_slug = ?').bind(slug).run();
+    await env.DB.prepare('DELETE FROM rooms WHERE slug = ?').bind(slug).run();
+  }
+
+  async function connectAfterReset(slug: string): Promise<WebSocket> {
+    const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
+    expect(res.status).toBe(500);
+    return openWs(slug);
+  }
+
+  it('resets stored state and closes old sockets when the name is created again with a new host token', async () => {
+    const slug = 'rwt-reus-show';
+    await seedRoom(slug, 'tok-old');
+    const oldHost = await enter(slug, 'OldH', { hostToken: 'tok-old', clientId: 'tab-h-old' });
+    const oldClose: { code?: number; reason?: string } = {};
+    oldHost.ws.addEventListener('close', (e) => {
+      oldClose.code = e.code;
+      oldClose.reason = e.reason;
+    });
+    const oldSessionId = (await stored(slug, 'session'))?.sessionId as string;
+    expect(typeof oldSessionId).toBe('string');
+    const alarm = await objectOf(slug, (state) => state.storage.getAlarm());
+    expect(typeof alarm).toBe('number');
+
+    sendRaw(oldHost.ws, { type: 'room-access', waitingRoom: false, passcode: 'tuesday7' });
+    await until(() => {
+      const a = ofType(oldHost.heard, 'room-access').at(-1);
+      return a?.waitingRoom === false && a?.passcode === true;
+    });
+    const bad = await knock(slug, 'Bad', { clientId: 'tab-bad', passcode: 'wrong-one' });
+    await until(() => bad.heard.some((m) => m.type === 'door'));
+    await until(async () => ((await stored(slug, 'passFails'))?.count as number) === 1);
+    bad.ws.close();
+    sendRaw(oldHost.ws, { type: 'room-access', locked: true });
+    await until(() => lastAccess(oldHost.heard).locked === true);
+
+    await deleteRoomRows(slug);
+    await seedRoom(slug, 'tok-new');
+
+    const nextWs = await connectAfterReset(slug);
+    await until(() => oldClose.code !== undefined);
+
+    expect(oldClose.code).toBeDefined();
+    expect(await stored(slug, 'room')).toEqual({ slug, hostToken: 'tok-new' });
+    expect(await stored(slug, 'access')).toEqual({ waitingRoom: true });
+    expect(await stored(slug, 'passFails')).toBeUndefined();
+    expect(await stored(slug, 'session')).toBeUndefined();
+    // deleteAll keeps the alarm by writing it again, so it is here only when that write was stored before the
+    // restart. With the flag delete_all_deletes_alarm (on by default for later dates) this needs another proof.
+    expect(await objectOf(slug, (state) => state.storage.getAlarm())).toBe(alarm);
+
+    const heard: ServerMessage[] = [];
+    nextWs.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as ServerMessage));
+    sendRaw(nextWs, { type: 'join', displayName: 'NewH', userAgent: 'ua', hostToken: 'tok-new', clientId: 'tab-h-new' });
+    await until(() => ofType(heard, 'room-access').length > 0);
+
+    expect(ofType(heard, 'role-assigned')[0]?.role).toBe('host');
+    expect(lastAccess(heard)).toEqual({
+      type: 'room-access',
+      locked: false,
+      waitingRoom: true,
+      passcode: false,
+      waiting: [],
+    });
+    const newSessionId = (await stored(slug, 'session'))?.sessionId as string;
+    expect(typeof newSessionId).toBe('string');
+    expect(newSessionId).not.toBe(oldSessionId);
+    expect(await stored(slug, 'nextOrdinal')).toBe(1);
+
+    const oldJoin = await knock(slug, 'OldJoin', { hostToken: 'tok-old', clientId: 'tab-old-join' });
+    await until(() => oldJoin.heard.length > 0);
+    expect(oldJoin.heard).toEqual([{ type: 'door', state: 'waiting' }]);
+
+    const cookieRes = await SELF.fetch(`https://test/ws/r/${slug}`, {
+      headers: { Upgrade: 'websocket', Cookie: `host_token__${slug}=tok-old` },
+    });
+    expect(cookieRes.status).toBe(101);
+    const cookieWs = cookieRes.webSocket! as unknown as WebSocket;
+    cookieWs.accept();
+    const cookieHeard: ServerMessage[] = [];
+    cookieWs.addEventListener('message', (e) => cookieHeard.push(JSON.parse(e.data as string) as ServerMessage));
+    sendRaw(cookieWs, { type: 'join', displayName: 'OldCookie', userAgent: 'ua', clientId: 'tab-old-cookie' });
+    await until(() => cookieHeard.length > 0);
+    expect(cookieHeard).toEqual([{ type: 'door', state: 'waiting' }]);
+
+    [nextWs, oldJoin.ws, cookieWs].forEach((x) => x.close());
+  });
+
+  it('does not let a room-access handler still waiting from the old room overwrite the new room', async () => {
+    const slug = 'rwt-reus-race';
+    await seedRoom(slug, 'tok-old');
+    const oldHost = await enter(slug, 'OldH', { hostToken: 'tok-old', clientId: 'tab-h-old' });
+    await until(() => ofType(oldHost.heard, 'room-access').length > 0);
+    expect(await storedAccess(slug)).toEqual({ waitingRoom: true });
+
+    let release = () => {};
+    let entered = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const atFirstWrite = new Promise<void>((resolve) => (entered = resolve));
+
+    await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), async (instance, state) => {
+      const hostWs = state
+        .getWebSockets()
+        .find((x) => (x.deserializeAttachment() as { clientId?: string })?.clientId === 'tab-h-old')!;
+      const boundPut = state.storage.put.bind(state.storage);
+      let held = false;
+      state.storage.put = (async (...args: unknown[]) => {
+        if (!held && args[0] === 'session') {
+          held = true;
+          entered();
+          await gate;
+        }
+        return (boundPut as (...a: unknown[]) => Promise<void>)(...args);
+      }) as DurableObjectStorage['put'];
+      void (instance as Room).webSocketMessage(
+        hostWs,
+        JSON.stringify({ type: 'room-access', locked: false, waitingRoom: false })
+      );
+      await atFirstWrite;
+    });
+
+    await deleteRoomRows(slug);
+    await seedRoom(slug, 'tok-new');
+
+    const nextWs = await connectAfterReset(slug);
+    release();
+    await settle();
+
+    expect(await storedAccess(slug)).toEqual({ waitingRoom: true });
+
+    nextWs.close();
+  });
+
+  it('does not take a message from the old host while the wipe is being stored', async () => {
+    const slug = 'rwt-reus-hold';
+    await seedRoom(slug, 'tok-old');
+    const oldHost = await enter(slug, 'OldH', { hostToken: 'tok-old', clientId: 'tab-h-old' });
+
+    let storing = false;
+    await objectOf(slug, async (state) => {
+      const boundSync = state.storage.sync.bind(state.storage);
+      state.storage.sync = async () => {
+        storing = true;
+        await new Promise((r) => setTimeout(r, 200));
+        return boundSync();
+      };
+    });
+
+    await deleteRoomRows(slug);
+    await seedRoom(slug, 'tok-new');
+
+    const next = connectAfterReset(slug);
+    await until(() => storing);
+    expect(storing).toBe(true);
+    setWaitingRoom(oldHost.ws, false);
+    const nextWs = await next;
+    await settle();
+
+    expect(await storedAccess(slug)).toEqual({ waitingRoom: true });
+
+    nextWs.close();
+  });
+
+  it('leaves a pre-upgrade room without a stored room key unchanged and does not restart', async () => {
+    const slug = 'rwt-reus-oldd';
+    await seedRoom(slug, 'tok-pre');
+    await objectOf(slug, async (state) => {
+      await state.storage.put('access', { waitingRoom: false });
+      await state.storage.delete('room');
+    });
+
+    const { ws, heard } = await enter(slug, 'G', { clientId: 'tab-g' });
+
+    expect(await storedAccess(slug)).toEqual({ waitingRoom: false });
+    expect(await stored(slug, 'room')).toEqual({ slug, hostToken: 'tok-pre' });
+    expect(heard.some((m) => m.type === 'door')).toBe(false);
+
+    ws.close();
+  });
+
+  it('keeps access, passFails, session, and other sockets when the host reconnects with the same token', async () => {
+    const slug = 'rwt-reus-same';
+    await seedRoom(slug, 'tok-same');
+    const h = await enter(slug, 'H', { hostToken: 'tok-same', clientId: 'tab-h' });
+    sendRaw(h.ws, { type: 'room-access', waitingRoom: false, passcode: 'tuesday7' });
+    await until(() => {
+      const a = ofType(h.heard, 'room-access').at(-1);
+      return a?.waitingRoom === false && a?.passcode === true;
+    });
+    const g = await enter(slug, 'G', { clientId: 'tab-g', passcode: 'tuesday7' });
+    const guestClose: { code?: number } = {};
+    g.ws.addEventListener('close', (e) => {
+      guestClose.code = e.code;
+    });
+    const bad = await knock(slug, 'Bad', { clientId: 'tab-bad', passcode: 'wrong-one' });
+    await until(() => bad.heard.some((m) => m.type === 'door'));
+    await until(async () => ((await stored(slug, 'passFails'))?.count as number) === 1);
+    bad.ws.close();
+    const sessionId = (await stored(slug, 'session'))?.sessionId as string;
+
+    const h2 = await enter(slug, 'H', { hostToken: 'tok-same', clientId: 'tab-h' });
+    await until(() => ofType(h2.heard, 'room-access').length > 0);
+    await settle();
+
+    expect(guestClose.code).toBeUndefined();
+    expect(lastAccess(h2.heard)).toMatchObject({ waitingRoom: false, passcode: true });
+    expect((await stored(slug, 'passFails'))?.count).toBe(1);
+    expect((await stored(slug, 'session'))?.sessionId).toBe(sessionId);
+
+    [h2.ws, g.ws].forEach((x) => x.close());
+  });
+});

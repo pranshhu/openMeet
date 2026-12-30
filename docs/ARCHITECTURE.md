@@ -268,6 +268,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   seated in this session that are not a host's, at most 32, emptied with the rest) and reloaded in
   the constructor via
   `blockConcurrencyWhile`, so a woken instance picks up exactly where the evicted one left off.
+  When the stored `hostToken` is not the one in the room row (the rows were deleted by hand and the
+  name was created again), `fetch` empties the Room's storage, waits until that is stored
+  (`storage.sync()`, inside `blockConcurrencyWhile`) and calls `state.abort` to restart the object,
+  which closes leftover sockets and drops waiting handlers; the page connects again and finds a new
+  Room.
   The client's `{"type":"ping"}` heartbeat is answered `{"type":"pong"}` by
   `setWebSocketAutoResponse` without waking the DO; the `ping` case in the message switch stays as
   a fallback.
@@ -2218,8 +2223,10 @@ minute (`readingMinutes`).
 
 ## Known gaps
 
-- **A room name is never freed, and nothing reserves names.** An expired named room reads "Room not
-  found or expired" and the name cannot be created again. Any name that is not taken can be asked for.
+- **openMeet never frees a room name, and nothing reserves names.** An expired named room reads "Room
+  not found or expired", and its name stays taken unless an operator deletes the rows in D1. The first
+  connection to a room made with that name after that starts it as a new Room (see the Room Durable
+  Object above). Any name that is not taken can be asked for.
 - **A screen file can still end where the connection did.** A share continues in the same host
   file across a reconnect, but one stopped while its connection is down, one on a page that
   reloads, one whose stream was given up or is being sent later, one whose file the host no
@@ -2807,7 +2814,8 @@ minute (`readingMinutes`).
 - **Every take is its own set of files.** `timeline.hostStartUnixMs` in each sync file places the
   takes on one timeline; nothing joins them. After a host reload the next take's files carry no
   `_take<n>`. In a tab that lost the host seat during its take, End & save saves that tab's files,
-  and another take would record that tab alone.
+  and another take would record that tab alone. A host who is let in as a guest because its room
+  was made again has its running take ended and saved by itself.
 - **A guest whose page did not get the stop keeps recording.** Its connection to the Room was down
   at that moment: it goes on capturing into its own backup and reads Recording until the next take
   starts.
