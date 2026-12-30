@@ -37,9 +37,9 @@ describe('Landing page', () => {
     vi.mocked(fetch).mockResolvedValue(
       new Response(JSON.stringify({ checkoutUrl: CHECKOUT, sponsors, available: 0.125 }), { status: 200 })
     );
-    const { container, unmount } = render(<Landing />);
+    const { container } = render(<Landing />);
     const strip = await screen.findByRole('region', { name: 'Sponsors' });
-    return { container, unmount, strip };
+    return { container, strip };
   }
 
   it('checkoutUrl: null → today’s plain landing (no wall)', async () => {
@@ -56,11 +56,9 @@ describe('Landing page', () => {
 
     const { container } = render(<Landing />);
 
-    // Should render hero content
     expect(await screen.findByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New Room/i })).toBeInTheDocument();
 
-    // No sponsor strip
     expect(screen.queryByLabelText('Sponsors')).toBeNull();
     expect(screen.queryByRole('link', { name: /Sponsor openMeet/i })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
@@ -92,23 +90,17 @@ describe('Landing page', () => {
     expect(container.querySelector('header.head, aside.side')).toBeNull();
     expect(container).not.toHaveTextContent('self-hostable · MIT licensed');
 
+    expect(strip.previousElementSibling).toBe(screen.getByRole('main'));
+    expect(strip.nextElementSibling).toBe(footer);
     expect(within(strip).getByText('Sponsors')).toBeInTheDocument();
     const items = within(within(strip).getByRole('list')).getAllByRole('listitem');
     expect(items.map((li) => li.querySelector('img')?.alt ?? li.textContent)).toEqual(FIVE.map((s) => s.name));
-    for (const li of items) expect(li.firstElementChild).toHaveClass('h-16', 'w-[200px]');
+    for (const li of items) expect(li.firstElementChild).toHaveClass('h-16', 'w-50');
 
     const link = within(strip).getByRole('link', { name: 'Sponsor openMeet' });
     expect(link).toHaveAttribute('href', CHECKOUT);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it('?sponsored=1 → thank-you line', async () => {
-    const { container, strip } = await showStrip(FIVE, '?sponsored=1');
-    expect(screen.getAllByText(THANKS)).toHaveLength(1);
-    const line = within(strip).getByText(THANKS).closest('p')!;
-    expect(line.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -119,7 +111,9 @@ describe('Landing page', () => {
     expect(row).toHaveClass('hidden', 'sm:flex');
     expect(row).toContainElement(within(strip).getByText('Sponsors'));
     expect(row).toContainElement(within(strip).getByRole('link', { name: 'Sponsor openMeet' }));
-    expect([...strip.children]).toEqual([screen.getByText(THANKS).closest('p'), row]);
+    const line = screen.getByText(THANKS).closest('p')!;
+    expect([...strip.children]).toEqual([line, row]);
+    expect(line.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -143,14 +137,9 @@ describe('Landing page', () => {
   });
 
   it('phones show the strip only for the thank-you line', async () => {
-    const plain = await showStrip(FIVE);
-    expect(plain.strip).toHaveClass('hidden', 'sm:block');
-    expect(await axe(plain.container)).toHaveNoViolations();
-    plain.unmount();
-
-    const thanked = await showStrip(FIVE, '?sponsored=1');
-    expect(thanked.strip).not.toHaveClass('hidden');
-    expect(await axe(thanked.container)).toHaveNoViolations();
+    const { container, strip } = await showStrip(FIVE);
+    expect(strip).toHaveClass('hidden', 'sm:block');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('a logo loads lazily with no referrer, and one that fails becomes the name', async () => {

@@ -17,7 +17,7 @@ function Quiet({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** The light shell of a page that is not a call: header, main, an optional full-width strip, and footer. */
+/** The light shell of a page that is not a call. */
 export function DeskPage({ children, strip }: { children: ReactNode; strip?: ReactNode }): ReactNode {
   return (
     <div className="theme-light flex min-h-dvh flex-col bg-bg text-fg">

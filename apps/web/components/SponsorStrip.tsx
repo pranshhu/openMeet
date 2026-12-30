@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import type { Sponsor } from '@/lib/api';
 
 const TILE =
-  'flex h-16 w-[200px] items-center justify-center overflow-hidden rounded-2xl border border-hairline bg-bg px-4 py-2';
+  'flex h-16 w-50 items-center justify-center overflow-hidden rounded-2xl border border-hairline bg-bg px-4 py-2';
 
 function SponsorTile({ sponsor }: { sponsor: Sponsor }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -44,19 +44,15 @@ function SponsorTile({ sponsor }: { sponsor: Sponsor }) {
   );
 }
 
-function ThankYou({ grow }: { grow: boolean }) {
+function ThankYou() {
   return (
-    <p className={`flex min-w-0 ${grow ? 'flex-1 ' : ''}items-start gap-2 text-base/6 text-fg-2`}>
+    <p className="flex min-w-0 flex-1 items-start gap-2 text-base/6 text-fg-2">
       <Icon name="check_circle" size={20} className="mt-0.5 shrink-0 text-ok" />
       <span>Thank you! Sponsors who give $25 or more appear here once approved.</span>
     </p>
   );
 }
 
-/**
- * Every sponsor at the same size, in the order the API gives. A phone shows the strip only with `thanks` (the address
- * has `?sponsored=1`), and then only that line.
- */
 export function SponsorStrip({
   sponsors,
   checkoutUrl,
@@ -79,7 +75,7 @@ export function SponsorStrip({
     >
       {sponsors.length > 0 ? (
         <>
-          {thanks && <ThankYou grow={false} />}
+          {thanks && <ThankYou />}
           <div className={thanks ? 'hidden sm:mt-4 sm:flex sm:items-start sm:gap-6' : 'flex items-start gap-6'}>
             <span className="flex h-16 shrink-0 items-center text-sm/5 font-semibold text-fg-2">Sponsors</span>
             <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-6">
@@ -89,19 +85,19 @@ export function SponsorStrip({
                 </li>
               ))}
             </ul>
-            <div className="ml-auto flex h-16 shrink-0 items-center">{action}</div>
+            <div className="flex h-16 shrink-0 items-center">{action}</div>
           </div>
         </>
       ) : (
         <div className="flex items-center gap-6">
           {thanks ? (
-            <ThankYou grow />
+            <ThankYou />
           ) : (
             <p className="min-w-0 flex-1 text-base/6 text-fg-2">
               openMeet is free. Sponsor it with $25 or more and your logo appears here.
             </p>
           )}
-          <div className={thanks ? 'ml-auto hidden shrink-0 sm:block' : 'ml-auto shrink-0'}>{action}</div>
+          <div className={thanks ? 'hidden shrink-0 sm:block' : 'shrink-0'}>{action}</div>
         </div>
       )}
     </section>

@@ -396,8 +396,7 @@ headline, **New Room**, and a link to the source. Nothing is fetched from Polar.
 Turned on, the landing page gets one quiet row under the page: the logo or name of
 every sponsor you've approved, all the same size, the highest total first, each linked
 to their site if they gave one, then a "Sponsor openMeet" link to your checkout. It
-runs on **your own** [Polar](https://polar.sh) account, so the money goes to you. To
-reword the strip's text, edit `apps/web/components/SponsorStrip.tsx`.
+runs on **your own** [Polar](https://polar.sh) account, so the money goes to you.
 
 To turn it on:
 
@@ -427,10 +426,10 @@ The strip stays off until all three values are set. After that:
 - **The Worker never passes on emails or amounts** — only each sponsor's name,
   links and the order (highest total first; normalized `weight` and `available` stay in
   the JSON until a separate server change removes them).
-- **The strip link reads "Sponsor openMeet".** To collect under your own name, change
-  that text in `apps/web/components/SponsorStrip.tsx`.
 - To test against Polar's sandbox, set `POLAR_API_BASE = "https://sandbox-api.polar.sh"`
   in `[vars]` and use a sandbox token.
+- **The strip's words**, with "Sponsor openMeet", are in
+  `apps/web/components/SponsorStrip.tsx`; change them there to collect under your own name.
 
 **Privacy:** with the strip on, every visitor's browser loads each sponsor's logo
 straight from the URL the sponsor gave (with no referrer), so that host sees the

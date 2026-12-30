@@ -57,13 +57,11 @@ export default function Landing() {
 
   return (
     <DeskPage
-      {...(sponsorsData?.checkoutUrl
-        ? {
-            strip: (
-              <SponsorStrip sponsors={sponsorsData.sponsors} checkoutUrl={sponsorsData.checkoutUrl} thanks={sponsored} />
-            ),
-          }
-        : {})}
+      strip={
+        sponsorsData?.checkoutUrl ? (
+          <SponsorStrip sponsors={sponsorsData.sponsors} checkoutUrl={sponsorsData.checkoutUrl} thanks={sponsored} />
+        ) : null
+      }
     >
       {/* self-start: main centres its child, so opening Choose your own link would move the headline. */}
       <div className="flex w-full max-w-[736px] flex-col gap-8 self-start pt-4 pb-8 xl:max-w-[1344px] xl:flex-row xl:gap-12 xl:pt-[max(2rem,calc((100dvh-37.5rem)/2))]">
