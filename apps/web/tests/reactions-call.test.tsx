@@ -73,17 +73,9 @@ describe('ReactionBadge', () => {
       vi.setSystemTime(100_000);
       render(<ReactionBadge reaction="thumbs-up" at={100_000} />);
       expect(screen.getByRole('img', { name: 'Thumbs up' })).toHaveTextContent('👍');
-      // At the top left, clear of the marks and the name tag, and still for a person who asked for reduced motion.
-      expect(screen.getByRole('img', { name: 'Thumbs up' })).toHaveClass(
-        'pointer-events-none',
-        'absolute',
-        'left-2',
-        'top-2',
-        'sm:left-3',
-        'sm:top-3',
-        'animate-bounce',
-        'motion-reduce:animate-none'
-      );
+      // Taps go through it, and it is still for a person who asked for reduced motion.
+      expect(screen.getByRole('img', { name: 'Thumbs up' })).toHaveClass('pointer-events-none');
+      expect(screen.getByText('👍')).toHaveClass('animate-bounce', 'motion-reduce:animate-none');
 
       act(() => {
         vi.advanceTimersByTime(REACTION_SHOWN_MS - 1);
@@ -180,14 +172,14 @@ describe('CallStage: reactions', () => {
     expect(within(tileOf('Bob')).queryByRole('img', { name: 'Laugh' })).toBeNull();
     expect(within(tileOf('Carol')).getByRole('img', { name: 'Laugh' })).toBeInTheDocument();
     expect(within(tileOf('Carol')).queryByRole('img', { name: 'Clap' })).toBeNull();
-    expect(within(tileOf('Alice (You)')).queryByRole('img')).toBeNull();
+    expect(within(tileOf('Alice (you)')).queryByRole('img')).toBeNull();
   });
 
   it("draws this person's own reaction on their own tile, beside a raised hand", () => {
     const reactions: ShownReactions = new Map([[OWN_REACTION, { reaction: 'heart', at: Date.now() }]]);
     render(<CallStage {...props} handRaised reactions={reactions} />);
 
-    const own = within(tileOf('Alice (You)'));
+    const own = within(tileOf('Alice (you)'));
     expect(own.getByRole('img', { name: 'Heart' })).toBeInTheDocument();
     expect(own.getByRole('img', { name: 'Hand raised' })).toBeInTheDocument();
     expect(within(tileOf('Bob')).queryByRole('img', { name: 'Heart' })).toBeNull();
@@ -270,7 +262,7 @@ describe('RoomView: reactions', () => {
 
   it('hands the call the reactions and the way to send one', () => {
     render(<RoomView slug="abc-defg-hij" />);
-    expect(within(tileOf('Ana (You)')).getByRole('img', { name: 'Laugh' })).toBeInTheDocument();
+    expect(within(tileOf('Ana (you)')).getByRole('img', { name: 'Laugh' })).toBeInTheDocument();
 
     pressMore('Thumbs up');
     expect(hook.sendReaction).toHaveBeenCalledWith('thumbs-up');

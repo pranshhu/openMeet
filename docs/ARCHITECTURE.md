@@ -746,8 +746,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   desktop screen sharer sees a "You're presenting" placeholder with a
   Stop presenting button, no self-mirror; whoever presents a rear camera or a photo/video gets that
   feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` (not a grid),
-  keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (You)` / `peerName`
-  (role fallback). While one other person is on the stage, their tile is drawn once their own camera
+  keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (you)` / `peerName`
+  (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
+  microphone is off has the muted mark (`micOff`), except on your own tile, where the **Mic** key says it.
+  At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
+  `laneChip`, which takes that place. In a tile under 320 px wide (a phone's grid tile, a corner picture, the
+  column beside a presentation) a container query leaves out the words of the marks; their accessible
+  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the grid and in the camera
+  column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
   and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
@@ -898,8 +904,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   in a ref and in `state.handRaised` and sends it with `presence` as `handRaised: true`; the field
   is left out while the hand is down. Presence is sent again to everyone who joins and after a
   reconnect, so a late joiner sees a hand that is already up. `PresenceBadge` draws the
-  mark on that person's tile, first and in the accent colour, and `useStageFeeds` gives the
-  person's own tile the same mark. The names of the people who have a tile and a raised
+  mark at the top left of that person's tile, a white pill, and `useStageFeeds` gives the
+  person's own tile the same mark. It also names a camera that is off and a shared screen, for a
+  screen reader only. The names of the people who have a tile and a raised
   hand are put in the status bar's live region for screen readers ("Hand raised: …").
   Nothing of it reaches a recorder, a file or the crash copy.
 - **Name tag title** — the text from the lobby's title field. `Lobby` hands it to
@@ -914,7 +921,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   marks, say) is not a title.
   `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
-  tag, smaller and dimmer, and the tile is a CSS container: below 224 px wide (the corner
+  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (the corner
   picture, a phone's floating picture, the narrow side column) the line is hidden by a
   container query, with no measuring in script. The tag's tooltip holds the name and the
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the
@@ -939,7 +946,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` draws it as an `<img alt="">` inside `stage-main`: top left, 32 px high below
   the `sm` width and 40 px from it up, at most 96 px wide, `pointer-events-none`, at `z-10`
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
-  markup.
+  markup. It lies over the top left corner of the first tile, where a raised hand and a reaction
+  are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
+  marks of every tile start below the logo. Without a logo they take `VideoTile`'s own distance, and
+  so does a corner picture always (`Stage` sets the property back to `initial` there): the logo is
+  never over it, and it has no height to spare.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
@@ -2775,7 +2786,7 @@ minute (`readingMinutes`).
   for one visit; a person who wants another leaves and joins again.
 - **A producer and a Present-only device have no title.** Their lobby has no field and they
   have no tile to show it on.
-- **A small tile shows the name alone.** In a tile narrower than 224 px the title is hidden;
+- **A small tile shows the name alone.** In a tile narrower than 320 px the title is hidden;
   its owner's tag still holds it in the tooltip.
 - **A title is its owner's own text and nobody checks it.** Only its type and length are
   checked, and the only file it is written to is the sync file's `nameTags`.
