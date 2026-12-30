@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
@@ -7,7 +7,8 @@ import { PreflightPanel } from '@/components/PreflightPanel';
 import { DATA_MAP_URL } from '@/components/TelemetryNotice';
 import { PreviewTile } from '@/components/lobby/PreviewTile';
 import type { LobbyCapture, MicStatus } from '@/components/lobby/types';
-import { diskCheck, folderCheck } from '@/lib/preflight';
+import { diskCheck } from '@/lib/preflight';
+import { MIC_CLIP_PEAK } from '@/lib/mic-watch';
 import {
   DEFAULT_BITRATE_ID,
   atBitrate,
@@ -22,7 +23,7 @@ import { formatBytes } from '@/lib/sync-report';
 import { chooseTitle, titleField } from '@/lib/name-tag';
 import type { TakeJournal } from '@/lib/take-journal';
 import type { FsDirectoryHandle } from '@/lib/fs-writer';
-import { liveRegion } from './helpers/announce';
+import { liveRegion, onScreen, spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 const JOURNAL_A = 'openmeet-take-1759824000000-xyz-abcd-pqr';
@@ -74,6 +75,36 @@ const DEVICES = [
   { kind: 'audioinput', deviceId: 'mic1', label: 'Mic' },
 ];
 
+/** What a browser that can record and save has: without it the host's page is the one that cannot save. */
+function stubSavingBrowser() {
+  vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+  vi.stubGlobal('showDirectoryPicker', vi.fn());
+}
+
+/** A running AudioContext whose frames advance Date.now by 250 ms each, so seconds of mic watching pass quickly. */
+function stubFastAudio(level: () => number): () => void {
+  class FakeAudioContext {
+    state = 'running';
+    createMediaStreamSource() { return { connect() {} }; }
+    createAnalyser() {
+      return { fftSize: 1024, getFloatTimeDomainData: (b: Float32Array) => b.fill(level()) };
+    }
+    close() { return Promise.resolve(); }
+  }
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  const realNow = Date.now;
+  let skew = 0;
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
+    setTimeout(() => {
+      skew += 250;
+      cb(0);
+    }, 1) as unknown as number
+  );
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+  return () => now.mockRestore();
+}
+
 describe('Lobby', () => {
   beforeEach(() => {
     class FakeMediaStream {
@@ -100,6 +131,7 @@ describe('Lobby', () => {
   afterEach(() => {
     localStorage.removeItem('om_bitrate');
     chooseBitrate(DEFAULT_BITRATE_ID);
+    vi.unstubAllGlobals();
   });
 
   // The pickers render only when devices are listed.
@@ -143,21 +175,22 @@ describe('Lobby', () => {
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
   });
 
-  it('sizes the storage and folder figures for the remembered bitrate on the host’s page', async () => {
+  it('sizes the storage figure for the remembered bitrate on the host’s page', async () => {
     localStorage.setItem('om_bitrate', 'max');
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+    stubSavingBrowser();
     try {
       stubDevices(fakeStream(), {
-        storage: { estimate: vi.fn().mockResolvedValue({ quota: 100e9, usage: 0 }) },
+        // Little enough for a warning at both levels: a figure that passes is not drawn.
+        storage: { estimate: vi.fn().mockResolvedValue({ quota: 8e9, usage: 0 }) },
       });
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const atMax = atBitrate(presetById('1080p'), 'max');
       // The DOM query collapses the message's non-breaking space.
       const text = (m: string) => m.replace(/\s+/g, ' ');
       await waitFor(() =>
-        expect(screen.getByText(text(diskCheck(100e9, 0, atMax).message))).toBeInTheDocument()
+        expect(screen.getByText(text(diskCheck(8e9, 0, atMax).message))).toBeInTheDocument()
       );
-      expect(screen.getByText(text(folderCheck(atMax).message))).toBeInTheDocument();
       const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
       const settingsRow = qualityGroup.closest('details')!;
       expect(settingsRow.open).toBe(false);
@@ -171,7 +204,7 @@ describe('Lobby', () => {
       fireEvent.change(select, { target: { value: 'standard' } });
       await waitFor(() =>
         expect(
-          screen.getByText(text(diskCheck(100e9, 0, presetById('1080p')).message))
+          screen.getByText(text(diskCheck(8e9, 0, presetById('1080p')).message))
         ).toBeInTheDocument()
       );
     } finally {
@@ -469,12 +502,15 @@ describe('Lobby', () => {
   /** A journal as findTakeJournals hands it back: the lobby reads only these fields. */
   function fakeJournal(
     dirName: string,
-    notes: { room: string; hostStartMs: number },
+    notes: { room: string; hostStartMs: number; take?: number; recordingId?: string },
     bytes: number,
     notesOk = true
   ): TakeJournal {
-    return { dirName, notes, notesOk, bytes } as unknown as TakeJournal;
+    return { dirName, notes: { take: 1, recordingId: 'rec-1', ...notes }, notesOk, bytes } as unknown as TakeJournal;
   }
+
+  const UNSAVED = 'Your last recording wasn’t saved';
+  const unsavedRow = (when: string, size = '2.5 GB') => `Take 1 · ${when} · ${size}`;
 
   /** A lobby holding one unsaved recording of this room, with the journal listing mocked. */
   async function renderUnsaved() {
@@ -485,12 +521,12 @@ describe('Lobby', () => {
       .spyOn(await import('@/lib/take-journal'), 'findTakeJournals')
       .mockResolvedValue([journal]);
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    await screen.findByText(`Recording from ${when}`);
+    await screen.findByText(unsavedRow(when));
     return { journal, when, findJournalsSpy, container };
   }
 
   const saveButton = (when: string) =>
-    screen.getByRole('button', { name: `Save the unsaved recording from ${when} to a folder` });
+    screen.getByRole('button', { name: `Save to folder: unsaved recording from ${when}` });
   /** The status lines about a save: the preview has one of its own, about the microphone. */
   const saveStatus = () =>
     screen.queryAllByRole('status').filter((line) => /Sav(ed|ing)/.test(line.textContent ?? ''));
@@ -505,14 +541,10 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(1759824000000).toLocaleString();
-      const row = await screen.findByText(`Recording from ${when}`);
-      expect(screen.getAllByRole('heading', { name: 'Unsaved recording' })).toHaveLength(1);
-      expect(
-        screen.getByText('A recording made in this browser was interrupted before it was saved to a folder.')
-      ).toBeInTheDocument();
-      expect(row.parentElement?.textContent).toMatch(/· 2\.5 GB$/);
-      expect(screen.queryByText(`Recording from ${new Date(1759800000000).toLocaleString()}`)).not.toBeInTheDocument();
-      expect(screen.queryByText(`Recording from ${new Date(1759752000000).toLocaleString()}`)).not.toBeInTheDocument();
+      expect(await screen.findByText(unsavedRow(when))).toBeInTheDocument();
+      expect(screen.getAllByText(UNSAVED)).toHaveLength(1);
+      expect(screen.queryByText(new Date(1759800000000).toLocaleString(), { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByText(new Date(1759752000000).toLocaleString(), { exact: false })).not.toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
     }
@@ -529,7 +561,7 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
-      const unsaved = await screen.findByRole('heading', { name: 'Unsaved recording' });
+      const unsaved = await screen.findByText(UNSAVED);
       const checklist = await screen.findByText(/Wear headphones/);
       const invite = screen.getByRole('button', { name: /copy invite link/i });
       expect(invite.compareDocumentPosition(unsaved) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -541,17 +573,46 @@ describe('Lobby', () => {
     }
   });
 
-  it('puts the unsaved recording before the closed rows on the host’s page', async () => {
+  it('puts the unsaved recording first in the host’s column, before the note that this browser can’t save', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     const { findJournalsSpy, container } = await renderUnsaved();
     try {
-      const unsaved = screen.getByRole('heading', { name: 'Unsaved recording' });
-      const settings = screen.getByText('Recording settings').closest('summary')!;
-      expect(unsaved.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const order = [
+        screen.getByText(UNSAVED),
+        // jsdom has no folder picker, so this page has that note as well.
+        screen.getByText('This browser can’t save recordings'),
+        screen.getByText('You’re hosting'),
+        screen.getByRole('heading', { level: 1 }),
+      ];
+      for (const [i, el] of order.slice(1).entries())
+        expect(order[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(await axe(container)).toHaveNoViolations();
     } finally {
       findJournalsSpy.mockRestore();
       localStorage.removeItem('om_host_xyz-abcd-pqr');
+    }
+  });
+
+  it('says once that a recording was not saved, not again when one of two rows goes', async () => {
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([
+      fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000),
+      fakeJournal('openmeet-take-1759812000000-xyz-abcd-pqr', { room: 'xyz-abcd-pqr', hostStartMs: 1759812000000 }, 1_000_000),
+    ]);
+    const deleteSpy = vi.spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal').mockResolvedValue(undefined);
+    try {
+      render(<Announcer />);
+      const said = spoken();
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const buttons = await screen.findAllByRole('button', { name: /^Delete unsaved recording/ });
+      // An effect says it, so on a busy computer it comes a moment after the rows.
+      await waitFor(() => expect(said()).toEqual(['2 recordings weren’t saved']));
+      fireEvent.click(buttons[0]!);
+      answer(await asked(DELETE_UNSAVED), 'Delete');
+      await waitFor(() => expect(screen.getByText(UNSAVED)).toBeInTheDocument());
+      expect(said()).toEqual(['2 recordings weren’t saved']);
+    } finally {
+      findJournalsSpy.mockRestore();
+      deleteSpy.mockRestore();
     }
   });
 
@@ -562,7 +623,7 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       await waitFor(() => expect(findJournalsSpy).toHaveBeenCalled());
       await settle();
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
       // Nothing to hide, so the room's lock is never asked for.
       expect(request).not.toHaveBeenCalled();
     } finally {
@@ -577,10 +638,17 @@ describe('Lobby', () => {
     ]);
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const first = await screen.findByText(`Recording from ${new Date(1759824000000).toLocaleString()}`);
-      const second = screen.getByText(`Recording from ${new Date(1759812000000).toLocaleString()}`);
+      const first = await screen.findByText(unsavedRow(new Date(1759824000000).toLocaleString()));
+      const second = screen.getByText(unsavedRow(new Date(1759812000000).toLocaleString(), '1 MB'));
       expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(screen.getAllByRole('button', { name: /delete unsaved recording/i })).toHaveLength(2);
+      expect(screen.getByText('2 recordings weren’t saved')).toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).toBeNull();
+      for (const row of [first, second]) {
+        const buttons = within(row.closest('li')!).getAllByRole('button');
+        expect(buttons.map((b) => b.textContent)).toEqual(['Save to folder', 'Delete']);
+        // The name holds the words on the button (WCAG 2.5.3) and says which row it is for.
+        for (const b of buttons) expect(b.getAttribute('aria-label')).toMatch(new RegExp(`^${b.textContent}\\b.* from `));
+      }
     } finally {
       findJournalsSpy.mockRestore();
     }
@@ -594,7 +662,7 @@ describe('Lobby', () => {
       render(<Lobby slug="nopq-rst" onJoin={vi.fn()} />);
       await waitFor(() => expect(findJournalsSpy).toHaveBeenCalled());
       await settle();
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /delete unsaved recording/i })).not.toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
@@ -607,11 +675,11 @@ describe('Lobby', () => {
     ]);
     try {
       const { rerender } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await screen.findByRole('heading', { name: 'Unsaved recording' });
+      await screen.findByText(UNSAVED);
       findJournalsSpy.mockResolvedValue([]);
       rerender(<Lobby slug="klm-nopq-rst" onJoin={vi.fn()} />);
       await waitFor(() =>
-        expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument()
+        expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument()
       );
     } finally {
       findJournalsSpy.mockRestore();
@@ -639,7 +707,7 @@ describe('Lobby', () => {
       });
       await settle();
 
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
     }
@@ -655,7 +723,7 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       await waitFor(() => expect(findJournalsSpy).toHaveBeenCalled());
       await settle();
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /delete unsaved recording/i })).not.toBeInTheDocument();
       // One lock for the room, not one per row.
       expect(request).toHaveBeenCalledTimes(1);
@@ -673,7 +741,7 @@ describe('Lobby', () => {
     try {
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(1759824000000).toLocaleString();
-      await screen.findByText(`Recording from ${when}`);
+      await screen.findByText(unsavedRow(when));
       fireEvent.click(screen.getByRole('button', { name: /delete unsaved recording/i }));
       const question = await asked(DELETE_UNSAVED);
       expect(question).toHaveTextContent('It can’t be recovered.');
@@ -682,7 +750,7 @@ describe('Lobby', () => {
       await settle();
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(deleteJournalSpy).not.toHaveBeenCalled();
-      expect(screen.getByText(`Recording from ${when}`)).toBeInTheDocument();
+      expect(screen.getByText(unsavedRow(when))).toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
       deleteJournalSpy.mockRestore();
@@ -697,12 +765,12 @@ describe('Lobby', () => {
     try {
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(1759824000000).toLocaleString();
-      await screen.findByText(`Recording from ${when}`);
+      await screen.findByText(unsavedRow(when));
       fireEvent.click(screen.getByRole('button', { name: `Delete unsaved recording from ${when}` }));
       answer(await asked(DELETE_UNSAVED), 'Delete');
       await waitFor(() => {
         expect(deleteJournalSpy).toHaveBeenCalledWith(JOURNAL_A);
-        expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
+        expect(screen.queryByText(unsavedRow(when))).not.toBeInTheDocument();
       });
       expect(await axe(container)).toHaveNoViolations();
     } finally {
@@ -731,7 +799,7 @@ describe('Lobby', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(pickSpy).toHaveBeenCalledTimes(1);
       expect(saveSpy).toHaveBeenCalledWith(journal, folder);
-      expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
+      expect(screen.queryByText(unsavedRow(when))).not.toBeInTheDocument();
     } finally {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
@@ -757,7 +825,7 @@ describe('Lobby', () => {
       await settle();
 
       expect(saveSpy).not.toHaveBeenCalled();
-      expect(screen.getByText(`Recording from ${when}`)).toBeInTheDocument();
+      expect(screen.getByText(unsavedRow(when))).toBeInTheDocument();
       expect(saveStatus()).toEqual([]);
     } finally {
       pickSpy.mockRestore();
@@ -816,7 +884,7 @@ describe('Lobby', () => {
         'Saved 1 file to your folder. The sync file could not be written. The unsaved recording is still here: try again, or choose another folder.'
       );
       expect(saveStatus()).toEqual([]);
-      expect(screen.getByText(`Recording from ${when}`)).toBeInTheDocument();
+      expect(screen.getByText(unsavedRow(when))).toBeInTheDocument();
     } finally {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
@@ -851,9 +919,9 @@ describe('Lobby', () => {
           'The unsaved recording is still here: try again, or choose another folder.'
       );
       expect(saveStatus()).toEqual([]);
-      expect(screen.getByText(`Recording from ${when}`)).toBeInTheDocument();
+      expect(screen.getByText(unsavedRow(when))).toBeInTheDocument();
       // The row can be saved again.
-      expect(saveButton(when)).not.toBeDisabled();
+      expect(saveButton(when)).not.toHaveAttribute('aria-disabled');
     } finally {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
@@ -881,7 +949,7 @@ describe('Lobby', () => {
       const line = await screen.findByRole('alert');
 
       expect(line.textContent).toBe('Saved 1 file to your folder. Not saved: host_r.mp4.');
-      expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
+      expect(screen.queryByText(unsavedRow(when))).not.toBeInTheDocument();
     } finally {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
@@ -910,8 +978,8 @@ describe('Lobby', () => {
       );
 
       expect(running).toHaveAttribute('role', 'status');
-      expect(saveButton(when)).toBeDisabled();
-      expect(deleteButton()).toBeDisabled();
+      expect(saveButton(when)).toHaveAttribute('aria-disabled', 'true');
+      expect(deleteButton()).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(deleteButton());
       await settle();
       expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -920,7 +988,7 @@ describe('Lobby', () => {
 
       await act(async () => { finish({ files: [], json: 'sync_rec-1.json', chapters: false }); });
       expect(screen.queryByText(/^Saving the recording/)).not.toBeInTheDocument();
-      expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
+      expect(screen.queryByText(unsavedRow(when))).not.toBeInTheDocument();
     } finally {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
@@ -964,7 +1032,7 @@ describe('Lobby', () => {
           'Another tab in this browser is recording this room, so nothing was changed here. ' +
             'End that recording, then reload this page.'
         );
-        expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument();
+        expect(screen.queryByText(unsavedRow(when))).not.toBeInTheDocument();
         expect(saveSpy).not.toHaveBeenCalled();
         expect(deleteSpy).not.toHaveBeenCalled();
         expect(await axe(container)).toHaveNoViolations();
@@ -986,7 +1054,7 @@ describe('Lobby', () => {
     try {
       fireEvent.click(screen.getByRole('button', { name: `Delete unsaved recording from ${when}` }));
       answer(await asked(DELETE_UNSAVED), 'Delete');
-      await waitFor(() => expect(screen.queryByText(`Recording from ${when}`)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(unsavedRow(when))).not.toBeInTheDocument());
 
       expect(deleteSpy).toHaveBeenCalledWith(journal.dirName);
       expect(await axe(container)).toHaveNoViolations();
@@ -996,15 +1064,18 @@ describe('Lobby', () => {
     }
   });
 
-  it('lists an unfinished recording whose record cannot be read', async () => {
+  it.each([
+    ['cannot be read', {}, false],
+    ['was never written', { recordingId: '' }, true],
+  ])('lists an unfinished recording whose record %s', async (_why, notes, notesOk) => {
     const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([
-      fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 1_000_000, false),
+      fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000, ...notes }, 1_000_000, notesOk),
     ]);
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(1759824000000).toLocaleString();
-      const row = await screen.findByText(`Recording from ${when}`);
-      expect(row.parentElement?.textContent).toMatch(/· 1 MB$/);
+      // The number of the take is a placeholder then, so it is left out.
+      expect(await screen.findByText(`${when} · 1 MB`)).toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
     }
@@ -1018,11 +1089,11 @@ describe('Lobby', () => {
       const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
       await waitFor(() => expect(findJournalsSpy).toHaveBeenCalled());
       await settle();
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
       unmount();
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
       await settle();
-      expect(screen.queryByRole('heading', { name: 'Unsaved recording' })).not.toBeInTheDocument();
+      expect(screen.queryByText(UNSAVED)).not.toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
     }
@@ -1061,6 +1132,7 @@ describe('Lobby', () => {
   });
 
   it('shows host recording disclosure when viewer is host (host token present)', async () => {
+    stubSavingBrowser();
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
@@ -1234,10 +1306,10 @@ describe('Lobby', () => {
           getUserMedia: vi.fn().mockResolvedValue(cam720Stream()),
           enumerateDevices: vi.fn().mockResolvedValue(DEVICES),
         },
-        storage: { estimate: vi.fn().mockResolvedValue({ quota: 20e9, usage: 0 }) },
+        storage: { estimate: vi.fn().mockResolvedValue({ quota: 5e9, usage: 0 }) },
       });
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const expected = diskCheck(20e9, 0, presetById('720p')).message;
+      const expected = diskCheck(5e9, 0, presetById('720p')).message;
       // The DOM query collapses the message's non-breaking space.
       await waitFor(() => expect(screen.getByText(expected.replace(/\s+/g, ' '))).toBeInTheDocument());
       expect(screen.getByLabelText('Recording quality')).toHaveValue('720p');
@@ -1249,6 +1321,7 @@ describe('Lobby', () => {
   // The host's storage holds the take's crash journal; a guest's does not, so
   // only the host is told the take will have no crash copy.
   it('tells a host when the take cannot keep a crash copy, and never a guest', async () => {
+    stubSavingBrowser();
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
       vi.stubGlobal('navigator', {
@@ -1280,11 +1353,11 @@ describe('Lobby', () => {
       storage: { estimate: vi.fn().mockResolvedValue({ quota: 1e9, usage: 0 }) },
     });
     const { rerender } = render(
-      <PreflightPanel slug="xyz-abcd-pqr" stream={null} qualityId="720p" bitrateId="standard" isHost={false} />
+      <PreflightPanel slug="xyz-abcd-pqr" stream={null} qualityId="720p" bitrateId="standard" isHost={false} micStatus="waiting" />
     );
     await waitFor(() => expect(screen.getByText(/under an hour at this quality/)).toBeInTheDocument());
     expect(screen.queryByText(/without that copy/)).toBeNull();
-    rerender(<PreflightPanel slug="xyz-abcd-pqr" stream={null} qualityId="720p" bitrateId="standard" isHost />);
+    rerender(<PreflightPanel slug="xyz-abcd-pqr" stream={null} qualityId="720p" bitrateId="standard" isHost micStatus="waiting" />);
     await waitFor(() => expect(screen.getByText(/without that copy/)).toBeInTheDocument());
   });
 
@@ -1512,11 +1585,11 @@ describe('Lobby', () => {
     await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
   });
 
-  it('informs user that Brave works as host only after enabling brave://flags/#file-system-access-api and does not list Brave as a plain working host', async () => {
+  it('tells a host on the check page that Brave works as host only after enabling brave://flags/#file-system-access-api and does not list Brave as a plain working host', async () => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => false };
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
       const msg = await screen.findByText(/Recording needs a Chromium browser/i);
       expect(msg.textContent).toMatch(/brave:\/\/flags\/#file-system-access-api/);
       expect(msg.textContent).not.toMatch(/\(Chrome, Edge, Brave\)/);
@@ -1700,7 +1773,7 @@ describe('Lobby', () => {
     getUserMedia.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Camera and mic are blocked');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Camera or microphone is blocked');
     // No live toggles for devices that aren't captured, and Join says why it waits.
     expect(screen.queryByRole('button', { name: /turn off microphone/i })).toBeNull();
     expect(screen.getByText('Join opens once your camera and mic are on.')).toBeInTheDocument();
@@ -1708,7 +1781,7 @@ describe('Lobby', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /turn off microphone/i })).toBeInTheDocument());
     expect(getUserMedia).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText('Camera and mic are blocked')).toBeNull();
+    expect(screen.queryByText('Camera or microphone is blocked')).toBeNull();
     expect(screen.queryByText('Join opens once your camera and mic are on.')).toBeNull();
   });
 
@@ -1965,22 +2038,6 @@ describe('Lobby', () => {
     expect(screen.getByRole('link', { name: 'openMeet home' })).toHaveAttribute('href', '/');
   });
 
-  it('gives only the host the recording-folder figure', async () => {
-    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    await screen.findByText(/Wear headphones/);
-    expect(screen.queryByText(/^Recording folder:/)).toBeNull();
-    unmount();
-
-    localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      expect(await screen.findByText(/^Recording folder: about [\d.]+ GB per hour for 4 people/)).toBeInTheDocument();
-    } finally {
-      localStorage.removeItem('om_host_xyz-abcd-pqr');
-    }
-  });
-
-  // On a phone the checklist is below Join, so a silent mic would go unseen.
   // A room used every week collects old backups, and sending all of them
   // unasked could be many gigabytes.
   it('offers Send to host on this room’s guest backups only', async () => {
@@ -2231,31 +2288,30 @@ describe('Lobby', () => {
     }
   });
 
-  it('points to the checks from the Join panel when the mic stays silent', async () => {
-    class FakeAudioContext {
-      createMediaStreamSource() { return { connect() {} }; }
-      createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(b: Float32Array) { b.fill(0); } }; }
-      close() { return Promise.resolve(); }
-    }
-    vi.stubGlobal('AudioContext', FakeAudioContext);
-    // An MP4 encoder, so the silent mic is the only failure.
-    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 16) as unknown as number);
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
-    const realNow = Date.now;
-    let skew = 0;
-    const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+  // On a phone the checklist is below Join, so a failing check would go unseen.
+  it('points to the checks from the Join panel when a check fails', async () => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => false });
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      expect(await screen.findByText('Checking your setup…')).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /fix before recording/i })).toBeNull();
-
-      skew = 2000; // past the listening window, still silent
       const link = await screen.findByRole('link', { name: /fix before recording/i });
       expect(link).toHaveAttribute('href', '#preflight');
-      expect(document.getElementById('preflight')).toHaveTextContent(/No sound detected/);
+      expect(document.getElementById('preflight')).toHaveTextContent(/This browser cannot record MP4/);
     } finally {
-      now.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says a silent mic in the preview, not as a failed check', async () => {
+    const restore = stubFastAudio(() => 0);
+    // An MP4 encoder, so the silent mic is the only trouble.
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      expect(await screen.findByText('No sound from your mic yet')).toBeInTheDocument();
+      expect(document.getElementById('preflight')).not.toHaveTextContent(/No sound|Fix before recording/);
+      expect(screen.queryByRole('link', { name: /fix before recording/i })).toBeNull();
+    } finally {
+      restore();
       vi.unstubAllGlobals();
     }
   });
@@ -2505,8 +2561,9 @@ describe('Lobby', () => {
           getVideoTracks: () => [video],
         }) as unknown as MediaStream;
       };
-      const lobbyWith = (stream: MediaStream) => {
-        const estimate = vi.fn().mockResolvedValue({ quota: 20e9, usage: 0 });
+      // Little enough storage for a warning: a figure that passes is not drawn.
+      const lobbyWith = (stream: MediaStream, quota = 5e9) => {
+        const estimate = vi.fn().mockResolvedValue({ quota, usage: 0 });
         vi.stubGlobal('navigator', {
           userAgent: 'test',
           mediaDevices: {
@@ -2517,6 +2574,7 @@ describe('Lobby', () => {
           },
           storage: { estimate },
         });
+        stubSavingBrowser();
         localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
         render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
         return estimate;
@@ -2534,8 +2592,7 @@ describe('Lobby', () => {
         const estimate = lobbyWith(cam(1280, 720, 60));
         const p = presetAt(presetById('720p'), 60);
 
-        expect(await shown(diskCheck(20e9, 0, p).message)).toBeInTheDocument();
-        expect(await shown(folderCheck(p).message)).toBeInTheDocument();
+        expect(await shown(diskCheck(5e9, 0, p).message)).toBeInTheDocument();
         const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
         expect(qualityGroup.closest('details')!.querySelector('summary')).toHaveTextContent(
           `720p · 60 fps · about ${sizePerHour(p, 1)} an hour`
@@ -2553,8 +2610,7 @@ describe('Lobby', () => {
         lobbyWith(cam(1280, 720, 30));
         const p = presetById('720p');
 
-        expect(await shown(diskCheck(20e9, 0, p).message)).toBeInTheDocument();
-        expect(await shown(folderCheck(p).message)).toBeInTheDocument();
+        expect(await shown(diskCheck(5e9, 0, p).message)).toBeInTheDocument();
         const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
         expect(qualityGroup.closest('details')!.querySelector('summary')).toHaveTextContent(
           `720p · 30 fps · about ${sizePerHour(p, 1)} an hour`
@@ -2569,7 +2625,7 @@ describe('Lobby', () => {
 
       it('follows the delivered rate when the camera changes', async () => {
         lobbyWith(cam(1280, 720, 30));
-        await shown(diskCheck(20e9, 0, presetById('720p')).message);
+        await shown(diskCheck(5e9, 0, presetById('720p')).message);
 
         (navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>).mockResolvedValue(
           cam(1280, 720, 60)
@@ -2577,18 +2633,17 @@ describe('Lobby', () => {
         fireEvent.change(screen.getByLabelText('Camera'), { target: { value: 'cam2' } });
 
         expect(
-          await shown(diskCheck(20e9, 0, presetAt(presetById('720p'), 60)).message)
+          await shown(diskCheck(5e9, 0, presetAt(presetById('720p'), 60)).message)
         ).toBeInTheDocument();
       });
 
       it('applies the bitrate level before the frame rate, as the recorder does', async () => {
         localStorage.setItem('om_quality', '1440p');
         localStorage.setItem('om_bitrate', 'max');
-        lobbyWith(cam(2560, 1440, 60));
+        lobbyWith(cam(2560, 1440, 60), 20e9);
         const p = presetAt(atBitrate(presetById('1440p'), 'max'), 60);
 
         expect(await shown(diskCheck(20e9, 0, p).message)).toBeInTheDocument();
-        expect(await shown(folderCheck(p).message)).toBeInTheDocument();
         const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
         expect(qualityGroup.closest('details')!.querySelector('summary')).toHaveTextContent(
           `1440p · 60 fps · about ${sizePerHour(p, 1)} an hour`
@@ -2922,6 +2977,7 @@ describe('Lobby: the host adds a logo', () => {
         enumerateDevices: vi.fn().mockResolvedValue([]),
       },
     });
+    stubSavingBrowser();
     SLUG = `xyz-logo${++rooms}-pqr`;
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
   });
@@ -3105,6 +3161,14 @@ describe('Lobby: the host’s page', () => {
   const badge = () => screen.queryByText('Ready to record', { selector: 'span' });
   const ready = () => screen.findByRole('button', { name: 'Turn off microphone' });
   const gum = () => navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>;
+  const micStream = () => {
+    const mic = { kind: 'audio', enabled: true, stop: vi.fn() };
+    return Object.assign(new EventTarget(), {
+      getTracks: () => [mic],
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => [],
+    }) as unknown as MediaStream;
+  };
 
   beforeEach(() => {
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
@@ -3117,9 +3181,7 @@ describe('Lobby: the host’s page', () => {
       },
       clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
-    // What a browser that can record and save has.
-    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
-    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    stubSavingBrowser();
     window.history.replaceState({}, '', `/r/${SLUG}/?audio=0`);
   });
 
@@ -3255,16 +3317,548 @@ describe('Lobby: the host’s page', () => {
     expect(badge()).toBeNull();
   });
 
+  describe('a browser that can’t save recordings', () => {
+    const TITLE = 'This browser can’t save recordings';
+    const TEXT =
+      'To record, start a new room in Chrome, Edge or Arc on a computer. Opening this link in another browser makes you a guest, not the host.';
+    const BRAVE = 'In Brave, turn on brave://flags/#file-system-access-api.';
+    const noFolders = () => delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+    const joinWithout = () => screen.getByRole('button', { name: 'Join without recording' });
+    /** The notice's words and its button. */
+    const notice = () => screen.getByText(TITLE, onScreen).parentElement!;
+
+    it('says what to do in place of the recording parts, and still joins', async () => {
+      noFolders();
+      const onJoin = vi.fn();
+      const { container } = render(<Lobby slug={SLUG} onJoin={onJoin} />);
+      await ready();
+      expect(screen.getByRole('heading', { level: 1, name: 'Get ready to join' })).toBeInTheDocument();
+      expect(notice()).toHaveTextContent(TITLE + TEXT);
+      // Only the folder access is missing, as in Brave, which does not say its name.
+      expect(notice()).toHaveTextContent(BRAVE);
+      expect(notice().compareDocumentPosition(screen.getByText('You’re hosting')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Said once on the page.
+      expect(screen.queryByText(/Recording needs a Chromium browser/)).toBeNull();
+      expect(screen.queryByText('Recording settings')).toBeNull();
+      expect(screen.queryByText(/^Recordings save to this computer/)).toBeNull();
+      expect(screen.getByText('Room options')).toBeInTheDocument();
+      expect(screen.getByText('More ways to join')).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+
+      expect(screen.queryByRole('button', { name: 'Join now' })).toBeNull();
+      expect(joinWithout()).toHaveClass('bg-control');
+      fireEvent.change(nameField(), { target: { value: 'Alice' } });
+      fireEvent.click(joinWithout());
+      await waitFor(() => expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false));
+    });
+
+    it('says the title and what to do once, and holds the notice in no live region, where its button would be read again', async () => {
+      noFolders();
+      render(<Announcer />);
+      const said = spoken();
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      const expected = `${TITLE}. To record, start a new room in Chrome, Edge or Arc on a computer.`;
+      expect(said()).toEqual([expected]);
+      expect(notice().closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+      const copy = screen.getByRole('button', { name: 'Copy openMeet address' });
+      expect(notice()).toContainElement(copy);
+      fireEvent.click(copy);
+      await screen.findByRole('button', { name: 'Address copied' });
+      expect(said()).toEqual([expected, 'Address copied']);
+    });
+
+    it('says nothing about saving where recording and folder access are there', async () => {
+      render(<Announcer />);
+      const said = spoken();
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      expect(said().some((line) => line.includes(TITLE))).toBe(false);
+    });
+
+    it('keeps the join button off, and says why, until the camera and mic are on', () => {
+      noFolders();
+      gum().mockReturnValue(new Promise(() => {}));
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      expect(joinWithout()).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByText('Join opens once your camera and mic are on.')).toBeInTheDocument();
+    });
+
+    it('leaves the Brave line out where no MP4 can be recorded, and does not say that a second time', async () => {
+      vi.stubGlobal('MediaRecorder', { isTypeSupported: () => false });
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      expect(notice()).toHaveTextContent(TITLE + TEXT);
+      expect(notice()).not.toHaveTextContent(/Brave|brave:/);
+      expect(screen.queryByText(/Recording needs a Chromium browser/)).toBeNull();
+      const panel = document.getElementById('preflight')!;
+      expect(panel).not.toHaveTextContent(/MP4|WAV|storage/);
+      const writeText = navigator.clipboard.writeText as ReturnType<typeof vi.fn>;
+      fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+      expect(writeText.mock.lastCall![0]).not.toMatch(/MP4|WAV|storage/);
+      expect(screen.queryByRole('link', { name: /fix before recording/i })).toBeNull();
+    });
+
+    it('copies the site’s address, not the room’s, and says where to go when the copy is refused', async () => {
+      noFolders();
+      const writeText = navigator.clipboard.writeText as ReturnType<typeof vi.fn>;
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      render(
+        <>
+          <Announcer />
+          <Lobby slug={SLUG} onJoin={vi.fn()} />
+        </>
+      );
+      await ready();
+      const copy = screen.getByRole('button', { name: 'Copy openMeet address' });
+      fireEvent.click(copy);
+      expect(await screen.findByText('Go to the openMeet home page.')).toBeInTheDocument();
+      expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Go to the openMeet home page\.$/);
+      expect(screen.queryByText('Use the address bar.')).toBeNull();
+      fireEvent.click(copy);
+      expect(await screen.findByRole('button', { name: 'Address copied' })).toBeInTheDocument();
+      expect(writeText).toHaveBeenLastCalledWith(`${location.origin}/`);
+    });
+
+    it('promises no recording to a host with the microphone alone', async () => {
+      noFolders();
+      gum().mockResolvedValue(micStream());
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      expect(screen.getByText('You’ll join with your microphone only.')).toBeInTheDocument();
+    });
+  });
+
+  it('copies what the preview heard of the microphone', async () => {
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    fireEvent.click(await ready());
+    fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+    const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
+    expect(text.split('\n').slice(0, 2)).toEqual(['openMeet setup check', 'Problem: Mic is off.']);
+  });
+
+  it('copies that a microphone it had heard gives nothing any more', async () => {
+    let level = 0.3;
+    const restore = stubFastAudio(() => level);
+    try {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await screen.findByText('Mic OK');
+      level = 0;
+      await screen.findByText('No sound from your mic yet');
+      // An effect hands the line on to the checks, so on a busy computer they know it a moment later.
+      await waitFor(async () => {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+        });
+        const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
+        expect(text.split('\n')[1]).toBe('Problem: No sound detected.');
+      });
+    } finally {
+      restore();
+    }
+  });
+
   it('does not say it, and draws no mic status, while the camera and mic are blocked', async () => {
     gum().mockRejectedValue(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Camera and mic are blocked');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Camera or microphone is blocked');
     expect(badge()).toBeNull();
     // RecordingControls and CalendarInvite keep empty status regions mounted; no mic status is drawn.
     for (const status of screen.queryAllByRole('status')) expect(status).toBeEmptyDOMElement();
     expect(
       screen.queryByText(/Waiting for permission|Say something to check your mic|Mic OK|No sound from your mic yet/)
     ).toBeNull();
+  });
+
+  describe('a camera or microphone that does not open, and the microphone alone', () => {
+    const denied = () => Object.assign(new Error('no'), { name: 'NotAllowedError' });
+    const onlyMic = (c: MediaStreamConstraints) => c.video === false;
+    const button = (name: string) => screen.getByRole('button', { name });
+    /** A press leaves the focus on the button, as a mouse or a key does. */
+    const press = (name: string) => {
+      button(name).focus();
+      fireEvent.click(button(name));
+    };
+    const TITLE = 'Camera or microphone is blocked';
+    // The announcer's assertive region is an alert as well, so only a test about it mounts it.
+    const lobby = (announcer?: ReactNode) =>
+      render(
+        <>
+          <Lobby slug={SLUG} onJoin={vi.fn()} />
+          {announcer}
+        </>
+      );
+
+    it('says what is blocked and offers Try again and the microphone alone', async () => {
+      gum().mockRejectedValue(denied());
+      const { container } = lobby();
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(TITLE);
+      expect(alert).toHaveTextContent('Allow them in the address bar, then press Try again.');
+      expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual([
+        'Try again',
+        'Use microphone only',
+      ]);
+      // Dark on a light page too, as the tile it lies on.
+      expect(alert).toHaveClass('theme-dark');
+      expect(join()).toHaveAttribute('aria-disabled', 'true');
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('asks once for two presses of Try again, keeps the callout and the focus, and says a repeated refusal', async () => {
+      gum().mockRejectedValueOnce(denied());
+      lobby(<Announcer />);
+      await screen.findByText(TITLE);
+      let refuse!: (e: unknown) => void;
+      let open!: (s: MediaStream) => void;
+      gum().mockReturnValue(
+        new Promise<MediaStream>((resolve, reject) => {
+          open = resolve;
+          refuse = reject;
+        })
+      );
+      press('Try again');
+      press('Try again');
+      press('Use microphone only');
+      button('Try again').focus();
+      expect(gum()).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(TITLE)).toBeInTheDocument();
+      expect(button('Try again')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('Try again')).toHaveFocus();
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+
+      await act(async () => refuse(denied()));
+      expect(liveRegion('assertive')).toHaveTextContent(TITLE);
+      expect(button('Try again')).not.toHaveAttribute('aria-disabled');
+      expect(button('Try again')).toHaveFocus();
+
+      gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
+      press('Try again');
+      expect(join()).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => open(fakeStream()));
+      expect(screen.queryByText(TITLE, onScreen)).toBeNull();
+      expect(join()).not.toHaveAttribute('aria-disabled');
+      expect(button('Turn off microphone')).toHaveFocus();
+    });
+
+    it('names only the microphone when the speakers box is refused without a camera, and says the same answer again', async () => {
+      localStorage.setItem(`om_mic_only_${SLUG}`, '1');
+      try {
+        gum().mockResolvedValueOnce(micStream());
+        lobby(<Announcer />);
+        await ready();
+        gum().mockRejectedValue(denied());
+        fireEvent.click(screen.getByRole('checkbox', { name: 'I’m on speakers (reduce echo)' }));
+        expect(await screen.findByText('Microphone is blocked')).toBeInTheDocument();
+        expect(screen.queryByText(TITLE)).toBeNull();
+        expect(liveRegion('assertive')).toBeEmptyDOMElement();
+        press('Try again');
+        await waitFor(() => expect(liveRegion('assertive')).toHaveTextContent('Microphone is blocked'));
+      } finally {
+        localStorage.removeItem(`om_mic_only_${SLUG}`);
+      }
+    });
+
+    it('says a second refusal of the microphone alone, whose words under the preview do not change', async () => {
+      const REFUSED = 'Camera/microphone permission denied';
+      gum().mockRejectedValue(denied());
+      lobby(<Announcer />);
+      await screen.findByText(TITLE);
+      press('Use microphone only');
+      expect(await screen.findByText(REFUSED)).toHaveAttribute('role', 'alert');
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+      press('Use microphone only');
+      await waitFor(() => expect(liveRegion('assertive')).toHaveTextContent(REFUSED));
+      expect(gum()).toHaveBeenCalledTimes(3);
+    });
+
+    it('leaves a different refusal to the callout alone', async () => {
+      gum().mockRejectedValueOnce(denied());
+      lobby(<Announcer />);
+      await screen.findByText(TITLE);
+      gum().mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
+      press('Try again');
+      expect(await screen.findByText('Camera or mic is busy')).toBeInTheDocument();
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    });
+
+    it('keeps the callout when the microphone alone is refused too, and clears that alert once Try again works', async () => {
+      gum().mockRejectedValue(denied());
+      const { container } = lobby();
+      await screen.findByText(TITLE);
+      press('Use microphone only');
+      expect(await screen.findByText('Camera/microphone permission denied')).toHaveAttribute('role', 'alert');
+      expect(onlyMic(gum().mock.calls.at(-1)![0])).toBe(true);
+      expect(screen.getByText(TITLE)).toBeInTheDocument();
+      expect(button('Use microphone only')).not.toHaveAttribute('aria-disabled');
+      // The camera is still the choice: Try again asks for both.
+      expect(screen.getByText('Join opens once your camera and mic are on.')).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+
+      gum().mockResolvedValue(fakeStream());
+      press('Try again');
+      await ready();
+      expect(onlyMic(gum().mock.calls.at(-1)![0])).toBe(false);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('opens the microphone alone from the callout, says so on the tile, and hands the focus to Use camera', async () => {
+      gum().mockImplementation(async (c: MediaStreamConstraints) => {
+        if (onlyMic(c)) return micStream();
+        throw denied();
+      });
+      const { container } = lobby();
+      await screen.findByText(TITLE);
+      press('Use microphone only');
+      await ready();
+      expect(screen.queryByText(TITLE)).toBeNull();
+      expect(screen.getByText('Microphone only')).toBeInTheDocument();
+      expect(button('Use camera')).toHaveFocus();
+      expect(screen.queryByRole('button', { name: /turn (on|off) camera/i })).toBeNull();
+      expect(
+        screen.getByText(
+          'You’ll join with sound only: your audio (and any screen you share) can be recorded, with no camera picture.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use microphone only' })).toBeNull();
+      await act(async () => {});
+      expect(await axe(container)).toHaveNoViolations();
+
+      // Refused again: the microphone stays, and so does the way back.
+      press('Use camera');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Camera/microphone permission denied');
+      expect(screen.getByText('Microphone only')).toBeInTheDocument();
+      expect(button('Use camera')).not.toHaveAttribute('aria-disabled');
+      expect(button('Turn off microphone')).toBeInTheDocument();
+    });
+
+    it('offers the microphone alone quietly beside a working camera, and moves the focus with the button', async () => {
+      gum().mockImplementation(async (c: MediaStreamConstraints) => (onlyMic(c) ? micStream() : fakeStream()));
+      lobby();
+      await screen.findByLabelText('Camera');
+      expect(button('Use microphone only')).toHaveAccessibleDescription(
+        'No camera, or a slow computer? Join with microphone only.'
+      );
+      press('Use microphone only');
+      await waitFor(() => expect(button('Use camera')).toHaveFocus());
+
+      let open!: (s: MediaStream) => void;
+      gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
+      press('Use camera');
+      expect(join()).toHaveAttribute('aria-disabled', 'true');
+      expect(button('Use camera')).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => open(fakeStream()));
+      expect(join()).not.toHaveAttribute('aria-disabled');
+      expect(screen.queryByText('Microphone only')).toBeNull();
+      expect(button('Use microphone only')).toHaveFocus();
+    });
+
+    it('leaves the focus in the name field when the person went there while Try again waited', async () => {
+      gum().mockRejectedValueOnce(denied());
+      lobby();
+      await screen.findByText(TITLE);
+      let open!: (s: MediaStream) => void;
+      gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
+      press('Try again');
+      nameField().focus();
+      await act(async () => open(fakeStream()));
+      expect(screen.queryByText(TITLE)).toBeNull();
+      expect(nameField()).toHaveFocus();
+    });
+
+    it('asks for nothing more at Use microphone only while the browser asks for the first time', () => {
+      gum().mockReturnValue(new Promise(() => {}));
+      lobby();
+      press('Use microphone only');
+      expect(gum()).toHaveBeenCalledTimes(1);
+      expect(button('Use microphone only')).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('takes no focus from the name while the page starts with the microphone alone', async () => {
+      localStorage.setItem(`om_mic_only_${SLUG}`, '1');
+      try {
+        gum().mockResolvedValue(micStream());
+        lobby();
+        await ready();
+        expect(button('Use camera')).toBeInTheDocument();
+        expect(nameField()).toHaveFocus();
+      } finally {
+        localStorage.removeItem(`om_mic_only_${SLUG}`);
+      }
+    });
+
+    it('offers the way back to the camera when the microphone chosen before is refused now', async () => {
+      localStorage.setItem(`om_mic_only_${SLUG}`, '1');
+      try {
+        gum().mockRejectedValueOnce(denied());
+        lobby();
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('Microphone is blocked');
+        expect(alert).toHaveTextContent('Allow it in the address bar, then press Try again.');
+        expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', 'Use camera']);
+
+        gum().mockResolvedValueOnce(fakeStream());
+        press('Use camera');
+        await ready();
+        expect(onlyMic(gum().mock.calls.at(-1)![0])).toBe(false);
+        expect(button('Use microphone only')).toHaveFocus();
+      } finally {
+        localStorage.removeItem(`om_mic_only_${SLUG}`);
+      }
+    });
+
+    it('gives a guest only Try again in the callout, and the focus on the microphone when it works', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      gum().mockRejectedValueOnce(denied());
+      const { container } = lobby();
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveClass('theme-dark');
+      expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again']);
+      expect(button('Microphone only')).toHaveAttribute('aria-pressed', 'false');
+      expect(await axe(container)).toHaveNoViolations();
+      press('Try again');
+      await waitFor(() => expect(button('Turn off microphone')).toHaveFocus());
+    });
+
+    it('greys out a guest’s Microphone only while Try again waits for the answer', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      gum().mockRejectedValueOnce(denied());
+      lobby();
+      await screen.findByRole('alert');
+      expect(button('Microphone only')).not.toHaveAttribute('aria-disabled');
+      let open!: (s: MediaStream) => void;
+      gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
+      press('Try again');
+      expect(button('Microphone only')).toHaveAttribute('aria-disabled', 'true');
+      press('Microphone only');
+      expect(gum()).toHaveBeenCalledTimes(2);
+      await act(async () => open(fakeStream()));
+      expect(button('Microphone only')).not.toHaveAttribute('aria-disabled');
+      expect(button('Microphone only')).toBeEnabled();
+    });
+
+    it('greys out a guest’s Microphone only while its own press is answered, and does not disable it', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      lobby();
+      await ready();
+      gum().mockReturnValue(new Promise(() => {}));
+      press('Microphone only');
+      expect(button('Microphone only')).toHaveAttribute('aria-disabled', 'true');
+      // A disabled button would lose the focus in a browser.
+      expect(button('Microphone only')).toBeEnabled();
+    });
+  });
+
+  describe('a list of devices that comes after the preview', () => {
+    const SPEAKERS = 'I’m on speakers (reduce echo)';
+    const inUse = (kind: string, deviceId: string) => ({
+      kind,
+      enabled: true,
+      stop: vi.fn(),
+      getSettings: () => ({ deviceId }),
+    });
+    /** The second microphone, with the second camera unless the request leaves the camera out. */
+    const opened = (c: MediaStreamConstraints) => {
+      const mic = inUse('audio', 'mic2');
+      const cam = inUse('video', 'cam2');
+      const video = c.video === false ? [] : [cam];
+      return Object.assign(new EventTarget(), {
+        getTracks: () => [mic, ...video],
+        getAudioTracks: () => [mic],
+        getVideoTracks: () => video,
+      }) as unknown as MediaStream;
+    };
+    let arrive: () => Promise<void>;
+
+    beforeEach(() => {
+      let give!: (list: unknown) => void;
+      const held = new Promise((resolve) => (give = resolve));
+      (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockReturnValue(held);
+      arrive = () =>
+        act(async () =>
+          give([
+            { kind: 'videoinput', deviceId: 'cam1', label: 'Webcam' },
+            { kind: 'videoinput', deviceId: 'cam2', label: 'USB camera' },
+            { kind: 'audioinput', deviceId: 'mic1', label: 'Mic' },
+            { kind: 'audioinput', deviceId: 'mic2', label: 'USB mic' },
+          ])
+        );
+      gum().mockImplementation(async (c: MediaStreamConstraints) => opened(c));
+    });
+
+    it('leaves the camera out after Use microphone only', async () => {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
+      await screen.findByRole('button', { name: 'Use camera' });
+      await arrive();
+      fireEvent.click(screen.getByRole('checkbox', { name: SPEAKERS }));
+      await waitFor(() => expect(gum()).toHaveBeenCalledTimes(3));
+      expect(gum().mock.calls.at(-1)![0].video).toBe(false);
+      await ready();
+    });
+
+    it('fills the pickers in after a change made before it came', async () => {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      fireEvent.click(screen.getByRole('checkbox', { name: SPEAKERS }));
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: SPEAKERS })).toBeChecked());
+      await ready();
+      await arrive();
+      expect(screen.getByLabelText('Camera')).toHaveValue('cam2');
+      expect(screen.getByLabelText('Microphone')).toHaveValue('mic2');
+    });
+
+    it('shows the camera in use after Use camera', async () => {
+      localStorage.setItem(`om_mic_only_${SLUG}`, '1');
+      try {
+        render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Use camera' }));
+        await screen.findByRole('button', { name: 'Use microphone only' });
+        await arrive();
+        expect(screen.getByLabelText('Camera')).toHaveValue('cam2');
+      } finally {
+        localStorage.removeItem(`om_mic_only_${SLUG}`);
+      }
+    });
+
+    it('shows the microphone opened by Use microphone only when the list arrives meanwhile', async () => {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      let open!: (s: MediaStream) => void;
+      gum().mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
+      fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
+      await arrive();
+      await act(async () => open(opened({ video: false })));
+      expect(screen.getByLabelText('Microphone')).toHaveValue('mic2');
+    });
+
+    it('names the open capture’s size on the guest’s page', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      const sized = (width: number, height: number, deviceId: string) => {
+        const mic = inUse('audio', 'mic2');
+        const cam = {
+          kind: 'video',
+          enabled: true,
+          stop: vi.fn(),
+          getSettings: () => ({ deviceId, width, height, frameRate: 30 }),
+        };
+        return Object.assign(new EventTarget(), {
+          getTracks: () => [mic, cam],
+          getAudioTracks: () => [mic],
+          getVideoTracks: () => [cam],
+        }) as unknown as MediaStream;
+      };
+      gum()
+        .mockResolvedValueOnce(sized(640, 480, 'cam1'))
+        .mockResolvedValueOnce(sized(1280, 720, 'cam2'));
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      fireEvent.click(screen.getByRole('checkbox', { name: SPEAKERS }));
+      await screen.findByText(/Capturing 1280x720/);
+      await arrive();
+      expect(screen.getByText(/Capturing 1280x720/)).toBeInTheDocument();
+    });
   });
 
   it('copies the invite message, and the link without what follows it, and says each', async () => {
@@ -3368,7 +3962,7 @@ describe('Lobby: the host’s page', () => {
 
   it('has one mic test, beside the device pickers', async () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    const test = await screen.findByRole('button', { name: 'Test your mic' });
+    const test = await screen.findByRole('button', { name: 'Test mic' });
     expect(test.closest('#preflight')).toBeNull();
     const panel = document.getElementById('preflight')!;
     expect(test.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -3378,12 +3972,14 @@ describe('Lobby: the host’s page', () => {
     ['a host on the check page', true, { checkOnly: true }],
     ['a host on the record-alone page', true, { checkOnly: true, solo: true }],
     ['a guest', false, {}],
-  ])('offers one mic test to %s', async (_who, host, page) => {
+  ])('offers one mic test to %s, and copies what the preview heard', async (_who, host, page) => {
     if (!host) localStorage.removeItem(`om_host_${SLUG}`);
     render(<Lobby slug={SLUG} onJoin={vi.fn()} {...page} />);
-    await ready();
+    fireEvent.click(await ready());
+    fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+    expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0]).toContain('Problem: Mic is off.');
     expect(document.getElementById('preflight')).not.toBeNull();
-    expect(screen.queryAllByRole('button', { name: 'Test your mic' })).toHaveLength(1);
+    expect(screen.queryAllByRole('button', { name: 'Test mic' })).toHaveLength(1);
   });
 
   it('puts the preview, then the join column, then the pickers and the checklist', async () => {
@@ -3537,7 +4133,7 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(first).toHaveTextContent(OK);
     const meter = container.querySelector<HTMLElement>('[aria-hidden="true"] > [style]')!;
     expect(parseFloat(meter.style.width)).toBeCloseTo(2.8, 1);
-    level = 0;
+    level = 0.001; // a pause: quiet, but not the zeros of a dead microphone
     run(20_000);
     expect(first).toHaveTextContent(OK);
 
@@ -3554,6 +4150,38 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(line()).toHaveTextContent(SILENT);
     level = 0.0051;
     run(16);
+    expect(line()).toHaveTextContent(OK);
+  });
+
+  it('says there is no sound 10 seconds after a microphone that was heard goes dead, and takes it back', () => {
+    render(tile({ stream: streamOf(micTrack()) }));
+    level = 0.3;
+    run(500);
+    expect(line()).toHaveTextContent(OK);
+    level = 0;
+    run(9500);
+    expect(line()).toHaveTextContent(OK);
+    run(1000);
+    expect(line()).toHaveTextContent(SILENT);
+    level = 0.3;
+    run(16);
+    expect(line()).toHaveTextContent(OK);
+  });
+
+  it('counts no dead time while the microphone is off, and starts the count again after it', () => {
+    const mic = micTrack();
+    const stream = streamOf(mic);
+    const { rerender } = render(tile({ stream }));
+    level = 0.3;
+    run(500);
+    level = 0;
+    run(9000);
+    mic.enabled = false;
+    rerender(tile({ stream, micOn: false }));
+    run(100);
+    mic.enabled = true;
+    rerender(tile({ stream }));
+    run(5000);
     expect(line()).toHaveTextContent(OK);
   });
 
@@ -3586,12 +4214,36 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(line()).toHaveTextContent(SILENT);
   });
 
+  it('resets the dead-microphone count at each sound', () => {
+    const said: MicStatus[] = [];
+    render(tile({ stream: streamOf(micTrack()) }, (status) => said.push(status)));
+    for (let i = 0; i < 4; i++) {
+      level = 0.3;
+      run(300);
+      level = 0;
+      run(9000);
+    }
+    expect(said).toEqual(['waiting', 'ok']);
+  });
+
   it('does not count the time a hidden tab drew no frame', () => {
     render(tile({ stream: streamOf(micTrack()) }));
     run(100);
     vi.setSystemTime(Date.now() + 60_000);
     run(100);
     expect(line()).toHaveTextContent(SPEAK);
+  });
+
+  it('does not count the time a hidden tab drew no frame after a sound', () => {
+    render(tile({ stream: streamOf(micTrack()) }));
+    level = 0.3;
+    run(100);
+    expect(line()).toHaveTextContent(OK);
+    level = 0;
+    run(5000);
+    vi.setSystemTime(Date.now() + 60_000);
+    run(4000);
+    expect(line()).toHaveTextContent(OK);
   });
 
   it('puts a microphone that is off before one that was heard, and reports each change once', () => {
@@ -3647,8 +4299,82 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  describe('a microphone that is too loud', () => {
+    const LOUD = 'Too loud. Turn your microphone down.';
+    // The last sample a Float32Array can hold that is not above MIC_CLIP_PEAK: 0.98 itself rounds up in it.
+    const JUST_UNDER = MIC_CLIP_PEAK - 6e-8;
+    /** Shows a tile and collects each status it reports. */
+    const listen = () => {
+      const said: MicStatus[] = [];
+      const { container } = render(tile({ stream: streamOf(micTrack()) }, (status) => said.push(status)));
+      return { said, container };
+    };
+    /** Swings between the two levels, each held for 250 ms. */
+    const swing = (a: number, b: number, ms: number) => {
+      for (let at = 0; at < ms; at += 500) {
+        level = a;
+        run(250);
+        level = b;
+        run(250);
+      }
+    };
+
+    it('says so in the warning colour, and Mic OK again after 3 seconds without a clipped sample', async () => {
+      const { said, container } = listen();
+      level = JUST_UNDER;
+      run(100);
+      expect(line()).toHaveTextContent(OK);
+      expect(line()).not.toHaveClass('text-(--warn)');
+
+      level = 0.99;
+      run(16);
+      expect(line()).toHaveTextContent(LOUD);
+      expect(line()).toHaveClass('text-(--warn)');
+      level = 0.3;
+      run(2900);
+      expect(line()).toHaveTextContent(LOUD);
+      run(200);
+      expect(line()).toHaveTextContent(OK);
+      expect(said).toEqual(['waiting', 'ok', 'loud', 'ok']);
+      vi.useRealTimers();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it.each([
+      ['a clipping voice with pauses', 0.99, ['waiting', 'loud']],
+      ['an ordinary voice with pauses', 0.3, ['waiting', 'ok']],
+    ])('does not flicker for %s', (_voice, peak, expected) => {
+      const { said } = listen();
+      swing(peak, 0, 10_000);
+      expect(said).toEqual(expected);
+    });
+
+    it('goes back to Mic OK after a loud moment, and to no sound when nothing at all follows', () => {
+      const { said } = listen();
+      level = 0.99;
+      run(100);
+      level = 0;
+      run(3500);
+      expect(line()).toHaveTextContent(OK);
+      run(8000);
+      expect(line()).toHaveTextContent(SILENT);
+      expect(said).toEqual(['waiting', 'loud', 'ok', 'silent']);
+    });
+
+    it('reports nothing more once the browser stops analysing after a loud moment', () => {
+      const { said } = listen();
+      level = 0.99;
+      run(100);
+      audioState = 'suspended';
+      run(10_000);
+      level = 0.3;
+      run(10_000);
+      expect(said).toEqual(['waiting', 'loud']);
+    });
+  });
+
   it('draws no line under the alert of a preview that failed', () => {
-    render(tile({ previewError: { title: 'Camera and mic are blocked', body: 'Allow them.' } }));
+    render(tile({ previewError: { title: 'Camera or microphone is blocked', body: 'Allow them.' } }));
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
   });

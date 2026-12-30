@@ -94,7 +94,7 @@ describe('Lobby: microphone only', () => {
     const onJoin = vi.fn();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('press Microphone only');
+    expect(await screen.findByRole('alert')).toHaveTextContent('join with microphone only');
     expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
     expect(micOnlyButton()).toHaveAttribute('aria-pressed', 'false');
 

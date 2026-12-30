@@ -136,7 +136,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   recording folder (`call<n>_<id>.m4a`): a call-quality fallback for a guest
   track that stops arriving or ends short, listed in the session summary and in
   `sync_<id>.json`.
-- After the browser closes on a take, the lobby lists it as **Unsaved recording** and
+- After the browser closes on a take, the lobby says **Your last recording wasn’t saved** and
   **Save to folder** rebuilds the files and their sync file from the browser’s copy.
 - While a take runs the guests' bytes are also kept in this browser, so a crash
   loses at most the last seconds, and a take that cannot keep that copy, or loses
@@ -197,7 +197,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   lobby, and whether their echo cancellation is on.
 - The session summary and `sync.json` say which files were recorded with echo
   cancellation on, and a microphone switched during the call keeps that choice.
-- **Test your mic** in the lobby's readiness panel: five seconds of your own
+- **Test mic** in the lobby: five seconds of your own
   microphone are recorded, played back to you and deleted. The clip never leaves
   the browser.
 - A **check link** for a room (**Copy check link** in the host's lobby, or `?check=1`
@@ -362,6 +362,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   an hour on the closed row), **Room options** (title or company, name tag colour, logo,
   calendar entry and the single-key switch) and **More ways to join** (**Present only** and
   **Copy check link**).
+- The lobby says in one kind of notice what is wrong and what to do: a blocked camera or
+  microphone (**Try again** keeps the notice until the browser has answered), a last recording
+  that was not saved (first on the host's page, with **Save to folder** and **Delete**), and, for a
+  host, a browser that cannot save recordings, with **Copy openMeet address** and **Join without
+  recording**. The host's microphone-only mode is a chip on the preview with **Use camera** beside it.
+  Setup checks are shown only when one warns or fails; **Copy result** still copies them all, with
+  a line about the microphone. The line on the preview says when the microphone is too loud,
+  and when one that was heard goes dead. The mic
+  test's button is **Test mic**. The estimate of the recording folder's size per hour is gone.
 - **Choose your own link** on the home page opens in place without moving the headline, with
   the site's address before the input and the 30-day rule above the other hints. When a room
   cannot be created, the page says why: a taken or invalid name under the field, anything
@@ -520,7 +529,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   the box. It went to the top of the page while the microphone was opened again.
 - When the browser refuses a copy in the host's lobby, a narrow page no longer scrolls
   sideways: the button reads "Couldn’t copy" and what to do instead is on a line under it.
-- A **Test your mic** clip in the host's lobby does not play again after the microphone
+- A **Test mic** clip in the host's lobby does not play again after the microphone
   changes.
 - When a take cannot start, nothing goes on recording. If the file for your shared screen
   could not be opened, the page said so, but your camera and microphone went on being

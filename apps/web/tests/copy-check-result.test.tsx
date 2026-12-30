@@ -1,10 +1,12 @@
+import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CopyCheckResult } from '@/components/CopyCheckResult';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { resultText, type Check } from '@/lib/preflight';
 import { liveRegion, onScreen } from './helpers/announce';
+import { axe } from './helpers/axe';
 
 const CHECKS: Check[] = [
   { id: 'mic', level: 'ok', message: 'Mic is picking up sound.' },
@@ -32,8 +34,8 @@ afterEach(() => {
 });
 
 const COPIED =
-  'Result copied: the checks above and the names of your camera and microphone. Paste it into a message to send it.';
-const FAILED = 'Couldn’t copy. Select the checks above and copy them by hand.';
+  'Result copied: your setup checks and the names of your camera and microphone. Paste it into a message to send it.';
+const FAILED = 'Couldn’t copy. Press Copy result to try again.';
 
 const withRegions = (stream: MediaStream | null) => (
   <>
@@ -61,12 +63,12 @@ describe('CopyCheckResult', () => {
   it('copies the checks with the camera and microphone, and says what was copied', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
-    render(withRegions(streamWith({ mic: 'USB Mic', cam: 'Webcam' })));
+    const { container } = render(withRegions(streamWith({ mic: 'USB Mic', cam: 'Webcam' })));
     expect(liveRegion()).toBeEmptyDOMElement();
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
     expect(screen.queryByText(/^Result copied/)).toBeNull();
     const button = screen.getByRole('button', { name: 'Copy result' });
-    expect(button.className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    expect(button).toHaveClass('min-h-10');
 
     fireEvent.click(button);
     expect(writeText).toHaveBeenCalledWith(
@@ -76,6 +78,7 @@ describe('CopyCheckResult', () => {
     expect(line).not.toHaveAttribute('role');
     expect(liveRegion().textContent).toBe(COPIED);
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('leaves out a camera and a microphone that are not there', async () => {
@@ -151,6 +154,126 @@ describe('CopyCheckResult', () => {
 });
 
 describe('PreflightPanel', () => {
+  const NO_MP4 = 'This browser cannot record MP4. Use Google Chrome.';
+  const NO_WAV = 'No uncompressed WAV master in this browser.';
+  const callouts = () => document.querySelectorAll('#preflight [role="status"] > *');
+  const copied = (writeText: ReturnType<typeof vi.fn>) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+    return (writeText.mock.lastCall![0] as string).split('\n');
+  };
+  const panel = (props: Partial<ComponentProps<typeof PreflightPanel>> = {}) => (
+    <PreflightPanel
+      slug="xyz-abcd-pqr"
+      stream={streamWith()}
+      qualityId="720p"
+      bitrateId="standard"
+      isHost={false}
+      micStatus="ok"
+      {...props}
+    />
+  );
+  /** A browser where the storage, the recorders and the connection are as given. */
+  function browser({ mp4 = true, wav = true, quota = 1e12, candidate = 'relay' } = {}) {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const estimate = vi.fn().mockResolvedValue({ quota, usage: 0 });
+    vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText }, storage: { estimate } });
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => mp4 });
+    if (wav) vi.stubGlobal('MediaStreamTrackProcessor', class {});
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ iceServers: [] }))));
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        onicecandidate: ((e: { candidate: { type: string } | null }) => void) | null = null;
+        createDataChannel() {}
+        createOffer() { return Promise.resolve({}); }
+        setLocalDescription() {
+          setTimeout(() => {
+            if (candidate) this.onicecandidate?.({ candidate: { type: candidate } });
+            this.onicecandidate?.({ candidate: null });
+          });
+          return Promise.resolve();
+        }
+        close() {}
+      }
+    );
+    return { writeText, estimate };
+  }
+
+  it('draws nothing for checks that pass, and still copies every one of them', async () => {
+    const { writeText } = browser();
+    const onLevel = vi.fn();
+    const { container } = render(panel({ onLevel }));
+    await waitFor(() => expect(copied(writeText)).toHaveLength(7));
+    const lines = copied(writeText);
+    expect(lines.slice(0, 4)).toEqual([
+      'openMeet setup check',
+      'OK: Mic is picking up sound.',
+      'OK: This browser can record MP4.',
+      'OK: This browser can capture an uncompressed WAV master.',
+    ]);
+    expect(lines[4]).toMatch(/^OK: .* GB of browser storage available/);
+    expect(lines[5]).toBe('OK: Relay available — this call can connect from any network.');
+    expect(callouts()).toHaveLength(0);
+    // Not hidden: a region that was display: none is not reliably read out when its text arrives.
+    expect(container.querySelector('#preflight > [role="status"]')).toHaveClass('empty:sr-only');
+    expect(screen.queryByText(/This browser can record MP4/)).toBeNull();
+    expect(screen.queryByRole('meter')).toBeNull();
+    expect(screen.getByText(/Speakers leak into your mic and your recording/)).toBeInTheDocument();
+    expect(onLevel.mock.calls).toEqual([['ok']]);
+  });
+
+  it('draws a callout for each warning and each failure, and one that comes later lands in a region that was there before', async () => {
+    browser({ mp4: false, wav: false, candidate: '' });
+    const onLevel = vi.fn();
+    const { container } = render(panel({ onLevel }));
+    const region = container.querySelector('#preflight > [role="status"]')!;
+    // The connection's answer is the one that comes later.
+    expect(callouts()).toHaveLength(2);
+    await waitFor(() => expect(callouts()).toHaveLength(3));
+    expect(container.querySelector('#preflight > [role="status"]')).toBe(region);
+    const [mp4, wav, connection] = [...callouts()];
+    expect(mp4).toHaveTextContent('Fix before recording' + NO_MP4);
+    expect(mp4).toHaveClass('bg-rec-tint');
+    expect(wav).toHaveTextContent('Ready, with a warning' + NO_WAV);
+    expect(wav).toHaveClass('bg-warn-tint');
+    expect(connection).toHaveTextContent(/^Ready, with a warningCouldn’t reach the connection server/);
+    expect(onLevel).toHaveBeenLastCalledWith('fail');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('asks only about the connection where nothing can be recorded', async () => {
+    const { writeText, estimate } = browser({ mp4: false, wav: false });
+    const { rerender } = render(panel({ recording: false }));
+    await waitFor(() => expect(copied(writeText)).toHaveLength(4));
+    expect(copied(writeText).slice(1, 3)).toEqual([
+      'OK: Mic is picking up sound.',
+      'OK: Relay available — this call can connect from any network.',
+    ]);
+    expect(callouts()).toHaveLength(0);
+    expect(estimate).not.toHaveBeenCalled();
+    rerender(panel({ recording: true }));
+    await waitFor(() => expect(copied(writeText)).toHaveLength(7));
+  });
+
+  it('puts what the preview heard of the microphone into the copied text only', async () => {
+    const { writeText } = browser();
+    const onLevel = vi.fn();
+    const { rerender } = render(panel({ onLevel }));
+    await waitFor(() => expect(copied(writeText)).toHaveLength(7));
+    for (const [micStatus, line] of [
+      ['ok', 'OK: Mic is picking up sound.'],
+      ['silent', 'Problem: No sound detected.'],
+      ['off', 'Problem: Mic is off.'],
+      ['loud', 'Warning: Mic is too loud.'],
+      ['waiting', 'Warning: Mic not heard yet.'],
+    ] as const) {
+      rerender(panel({ onLevel, micStatus }));
+      expect(copied(writeText)[1]).toBe(line);
+      expect(callouts()).toHaveLength(0);
+    }
+    expect(onLevel.mock.calls).toEqual([['ok']]);
+  });
+
   it('copies the checks it shows', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { userAgent: 'test', clipboard: { writeText } });
@@ -161,18 +284,18 @@ describe('PreflightPanel', () => {
         qualityId="720p"
         bitrateId="standard"
         isHost={false}
+        micStatus="waiting"
       />
     );
-    // jsdom has no MP4 recorder and no Web Audio, so these two lines are on screen.
-    expect(screen.getByText('This browser cannot record MP4. Use Google Chrome.')).toBeInTheDocument();
-    expect(screen.getByText('Listening…')).toBeInTheDocument();
+    // jsdom has no MP4 recorder, so this line is on screen.
+    expect(screen.getByText(NO_MP4)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
     const text = writeText.mock.calls[0]![0] as string;
     const lines = text.split('\n');
     expect(lines[0]).toBe('openMeet setup check');
-    expect(lines).toContain('Warning: Listening…');
-    expect(lines).toContain('Problem: This browser cannot record MP4. Use Google Chrome.');
+    expect(lines).toContain('Warning: Mic not heard yet.');
+    expect(lines).toContain(`Problem: ${NO_MP4}`);
     expect(lines).toContain('Microphone: USB Mic');
     expect(lines).toContain('Camera: 1280x720 @ 30fps');
   });
