@@ -2056,7 +2056,9 @@ minute (`readingMinutes`).
   crash cut the take, so no finish signal for it was kept; the file itself is whole when the
   guest had stopped that share.
 - **The host's own camera file from before a reload can end a few seconds early.** It is copied
-  from the host's backup, which is written in two-second pieces, and it is listed as recorded on
+  from the host's backup, which requests key frames every two seconds on a one-second timer
+  (measured at 1080p30: the first picture lands after about 4 s, and a later crash loses about
+  0.3–2.0 s), and it is listed as recorded on
   this computer; the audio master beside it runs to the reload.
 - **A guest is not told that its running screen share is not being recorded after a resume;**
   only the host has that line. After a resume the host's timer starts again from 0:00.

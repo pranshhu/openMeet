@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
 import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
 import { openTakeJournal, findTakeJournals, deleteTakeJournal, isJournalFileName } from '@/lib/take-journal';
 import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
@@ -47,10 +48,12 @@ class FakeMR {
   ondataavailable: ((ev: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
   state = 'inactive';
+  timeslice: number | undefined;
   constructor() {
     FakeMR.last = this;
   }
-  start() {
+  start(timeslice?: number) {
+    this.timeslice = timeslice;
     this.state = 'recording';
   }
   stop() {
@@ -155,6 +158,72 @@ describe('BackupRecorder — RAM fallback', () => {
     });
     br.start();
     expect(await br.stop()).toBeNull();
+  });
+
+  it('requests key frames every CHUNK_TIMESLICE_MS and starts at half timeslice for a camera stream', () => {
+    let opts: (MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number }) | undefined;
+    const rec = new BackupRecorder({
+      stream: {
+        getVideoTracks: () => [{ getSettings: () => ({ width: 1920, height: 1080 }) }],
+      } as unknown as MediaStream,
+      mrFactory: (_s, o) => {
+        opts = o;
+        return new FakeMR() as unknown as MediaRecorder;
+      },
+    });
+    rec.start();
+    expect(opts?.videoKeyFrameIntervalDuration).toBe(CHUNK_TIMESLICE_MS);
+    expect(FakeMR.last?.timeslice).toBe(CHUNK_TIMESLICE_MS / 2);
+  });
+
+  it('omits videoKeyFrameIntervalDuration and keeps full timeslice for an audio-only stream', () => {
+    let opts: (MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number }) | undefined;
+    const rec = new BackupRecorder({
+      stream: {
+        getVideoTracks: () => [],
+      } as unknown as MediaStream,
+      mrFactory: (_s, o) => {
+        opts = o;
+        return new FakeMR() as unknown as MediaRecorder;
+      },
+    });
+    rec.start();
+    expect(opts && 'videoKeyFrameIntervalDuration' in opts).toBe(false);
+    expect(FakeMR.last?.timeslice).toBe(CHUNK_TIMESLICE_MS);
+  });
+
+  it('treats a stream without getVideoTracks as having video', () => {
+    let opts: (MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number }) | undefined;
+    const rec = new BackupRecorder({
+      stream: {} as MediaStream,
+      mrFactory: (_s, o) => {
+        opts = o;
+        return new FakeMR() as unknown as MediaRecorder;
+      },
+    });
+    rec.start();
+    expect(opts?.videoKeyFrameIntervalDuration).toBe(CHUNK_TIMESLICE_MS);
+    expect(FakeMR.last?.timeslice).toBe(CHUNK_TIMESLICE_MS / 2);
+  });
+
+  it('does not construct MediaRecorder for a WAV backup', () => {
+    const mrFactory = vi.fn(() => new FakeMR() as unknown as MediaRecorder);
+    const rec = new BackupRecorder({
+      mimeType: 'audio/wav',
+      mrFactory,
+    });
+    rec.start();
+    expect(mrFactory).not.toHaveBeenCalled();
+  });
+
+  it('does not construct MediaRecorder for a screen backup with no stream', () => {
+    const mrFactory = vi.fn(() => new FakeMR() as unknown as MediaRecorder);
+    const rec = new BackupRecorder({
+      mimeType: 'video/mp4;codecs=avc3.42E01F,mp4a.40.2',
+      mrFactory,
+    });
+    rec.start();
+    expect(mrFactory).not.toHaveBeenCalled();
   });
 });
 
