@@ -414,7 +414,8 @@ export class BackupRecorder {
 
     if (!this.opts.stream) return;
     const factory = this.opts.mrFactory ?? ((s, o) => new MediaRecorder(s, o));
-    const mr = factory(this.opts.stream, {
+    const hasVideo = this.opts.stream.getVideoTracks?.().length !== 0;
+    const mrOpts: MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number } = {
       mimeType: mimeForStream(this.opts.stream, this.opts.mimeType ?? RECORDING_MIME),
       // Sized like the file this backs up: the preset for the camera's real
       // resolution, at the level joined with. A backup at another bitrate is not
@@ -422,13 +423,16 @@ export class BackupRecorder {
       // two match.
       videoBitsPerSecond: cameraVideoBps(this.opts.stream.getVideoTracks?.()[0]),
       audioBitsPerSecond: this.opts.audioBitsPerSecond ?? RECORDING_AUDIO_BPS,
-    });
+      // Chrome hands over MP4 video only in whole groups between key frames, so a crash loses the open group.
+      ...(hasVideo ? { videoKeyFrameIntervalDuration: CHUNK_TIMESLICE_MS } : {}),
+    };
+    const mr = factory(this.opts.stream, mrOpts);
     this.mr = mr;
     mr.ondataavailable = (ev: BlobEvent) => {
       if (!ev.data || ev.data.size === 0) return;
       this.writeChunk(ev.data);
     };
-    mr.start(CHUNK_TIMESLICE_MS);
+    mr.start(hasVideo ? CHUNK_TIMESLICE_MS / 2 : CHUNK_TIMESLICE_MS);
   }
 
   /**

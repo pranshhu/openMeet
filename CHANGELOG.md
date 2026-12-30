@@ -440,6 +440,29 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- The lobby's line for joining with sound only now also names a screen you share.
+- A guest's shared screen is recorded once when their connection is rebuilt twice in quick
+  succession. A second recording could go on after the take had ended.
+- When saving a take fails while the file for a guest's camera or audio is still opening, no
+  empty file stays behind in the folder.
+- **End & save** no longer waits forever for a file that your folder does not open. After 10 seconds for
+  guests' camera and audio files, 10 for shared screens, and 10 for writing `sync.json` and the files beside
+  it, the save goes on. The page, the summary and `sync.json` name the guest whose camera or audio file is
+  missing.
+- When you stop presenting before the file for your screen has opened and present again, a later share
+  no longer writes over a screen file that was already saved.
+- A guest's file that arrives whole after a long silence, while the take is still being saved, is no
+  longer called cut short.
+- When you leave, or the room closes your tab, while a take is still starting, no take starts and your
+  folder keeps none of your own files from it. If you were already presenting and leave while your screen's
+  file is still opening, the take is saved instead, as when you leave during a take. Before, the page could go
+  from "You left the call" back to showing a recording that recorded nothing.
+- When one of your screen shares could not be saved and you are already presenting another one, the page says
+  "One of your screen shares wasn’t saved in this take." and goes on saying so. Before, it told you to
+  present again, and the message went as soon as the second share was being saved.
+- A problem with a guest's file of a take that is over no longer replaces the reason why a take could
+  not start, or shows up on the next take.
+- When you end a take before anybody was told that it began, the others are no longer told that it stopped.
 - Pressing Leave while the page is still connecting no longer joins the call afterwards.
 - A guest the host removes during a take no longer reads that everyone in the call can see
   their screen, and no longer counts the others. Nobody in the call goes on receiving their
@@ -452,6 +475,21 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - When the host comes back after a crash and starts a new take, a guest who was still
   recording sees the countdown and "Recording started." again, and an open shortcuts list
   closes.
+- People who join an empty room in the same moment are written to the database as one call, not
+  one each, and a person who closes the page while joining no longer leaves a call or a join
+  that never ends there.
+- A guest who joins in the moment the last person leaves can come back after the host has
+  locked the room. The room forgot them while it was still closing the call before.
+- **Present only** in the host's own browser no longer takes the call away from the tab that
+  hosts it, also in a copy of that tab. It joins beside the host and shares its screen, also
+  during a take, and no longer asks whether to take over. The lock, the passcode and the waiting
+  room count for it as for any guest. When no other tab hosts the call, it is the host, as before.
+  A Present-only page that was the host itself still takes its place back when its connection
+  returns.
+- When the host's place is taken by a second connection that then does not get into the room,
+  or joins as a producer, everyone is told that the take ended, and a guest who joins
+  afterwards is not recorded. Until now the room went on saying that a take was running, and
+  that guest recorded for nobody.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.

@@ -33,6 +33,9 @@ class FakeChannel {
   send(data: string | ArrayBuffer) {
     this.sent.push(data);
   }
+  close() {
+    this.readyState = 'closed';
+  }
 }
 
 // The real PeerConnection, so whenConnected() is the genuine implementation —
@@ -336,6 +339,79 @@ describe('rebindGuestRecordingWhenConnected with a screen share', () => {
     expect(h.screenRecorder).toBeDefined();
     expect(h.screenKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(pc.created[0]!.label).toBe(`recording-screen-1#${h.screenKey}`);
+  });
+
+  describe('when the connection is rebuilt again before the share is back', () => {
+    /** Counts the recorders that still run. */
+    function countRecorders() {
+      installMediaRecorder();
+      const started: { state: string }[] = [];
+      const proto = (globalThis as unknown as { MediaRecorder: { prototype: { start: () => void } } }).MediaRecorder
+        .prototype;
+      const start = proto.start;
+      proto.start = function (this: { state: string }) {
+        started.push(this);
+        start.call(this);
+      };
+      return () => started.filter((r) => r.state === 'recording').length;
+    }
+
+    it('records the share once, on the newest channel', async () => {
+      // Removal that must fail this test: the check, after the wait for the channel, that this start is still the newest one.
+      const running = countRecorders();
+      const [first, second] = [setup(), setup()];
+      const { h, screenSender } = stretch('rec-twice');
+      // "Send my recording later": the sender gives up, so the share goes on as a new stretch.
+      screenSender.defer();
+      const recordingRef = { current: h };
+      const screen = screenStream();
+      connect(first.pc);
+      connect(second.pc);
+
+      const one = rebindGuestRecordingWhenConnected(first.peer, recordingRef, screen);
+      await vi.waitFor(() => expect(first.pc.created).toHaveLength(1));
+      const two = rebindGuestRecordingWhenConnected(second.peer, recordingRef, screen);
+      await vi.waitFor(() => expect(second.pc.created).toHaveLength(1));
+      openChannel(first.pc.created[0]!);
+      await one;
+      openChannel(second.pc.created[0]!);
+      await two;
+
+      expect(running()).toBe(1);
+      expect(first.pc.created[0]!.readyState).toBe('closed');
+      expect(second.pc.created[0]!.readyState).toBe('open');
+      await stopScreenRecording(h);
+      expect(running()).toBe(0);
+    });
+
+    it('leaves the newer share alone when the first connection closes while its stop is still waited for', async () => {
+      // Removal that must fail this test: asking the connection for the channel before the key is set.
+      const running = countRecorders();
+      const [first, second] = [setup(), setup()];
+      const { h, screenSender, recorder } = stretch('rec-order');
+      screenSender.defer();
+      let stopped!: () => void;
+      recorder.stopAndFlush.mockReturnValue(new Promise<void>((r) => (stopped = r)));
+      const recordingRef = { current: h };
+      const screen = screenStream();
+      connect(first.pc);
+      connect(second.pc);
+
+      const one = rebindGuestRecordingWhenConnected(first.peer, recordingRef, screen).catch((e: Error) => e.message);
+      await vi.waitFor(() => expect(recorder.stopAndFlush).toHaveBeenCalled());
+      const two = rebindGuestRecordingWhenConnected(second.peer, recordingRef, screen);
+      await vi.waitFor(() => expect(second.pc.created).toHaveLength(1));
+      const key = h.screenKey;
+      first.peer.close();
+      stopped();
+      expect(await one).toBe('PeerConnection not started');
+      expect(second.pc.created[0]!.label).toBe(`recording-screen-1#${key}`);
+      expect(h.screenKey).toBe(key);
+
+      openChannel(second.pc.created[0]!);
+      await two;
+      expect(running()).toBe(1);
+    });
   });
 });
 

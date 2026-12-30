@@ -1747,8 +1747,14 @@ describe('Room DO — only a joined socket is in the room', () => {
     return heard.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
   }
 
-  async function enter(slug: string, displayName: string, extra: Record<string, unknown> = {}, cookie?: string) {
-    const ws = await openWs(slug, cookie);
+  async function enter(
+    slug: string,
+    displayName: string,
+    extra: Record<string, unknown> = {},
+    cookie?: string,
+    search?: string
+  ) {
+    const ws = await openWs(slug, cookie, search);
     const heard = collect(ws);
     const assigned = waitForRoleAssigned(ws);
     ws.send(JSON.stringify({ type: 'join', displayName, userAgent: 'ua', ...extra }));
@@ -1791,6 +1797,23 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   type Seat = { role: string; joined: boolean; left?: boolean };
 
+  type StoredSession = { sessionId: string | null; recording: boolean; locked: boolean; admitted: string[]; removed: string[] };
+
+  type SlowSocket = {
+    heard: ServerMessage[];
+    codes: number[];
+    say: (message: Record<string, unknown>) => Promise<void>;
+    join: (extra?: Record<string, unknown>) => Promise<void>;
+    drop: () => Promise<void>;
+  };
+  type SlowRoom = {
+    open: (cookie?: string, search?: string) => Promise<SlowSocket>;
+    release: () => void;
+    begun: (sql: string) => number;
+    done: (sql: string) => number;
+    stored: () => Promise<StoredSession | undefined>;
+  };
+
   /** Over the wire, a message that makes the Room throw would end the test run. */
   const handle = (slug: string, which: (p: Seat) => boolean, message: string) =>
     runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (instance, state) =>
@@ -1815,6 +1838,70 @@ describe('Room DO — only a joined socket is in the room', () => {
     await settle();
     expect({ threw, seated: ofType(heard, 'role-assigned').length }).toEqual({ threw: null, seated: 1 });
     return { ws, heard, me: ofType(heard, 'role-assigned')[0]! };
+  }
+
+  /**
+   * A second Room over the same state, whose database holds back every write
+   * that begins with `held` until `release`. The resident Room has its own
+   * `recording` and `sessionId`, so every socket of such a test goes through this one.
+   */
+  function withSlowWrites<T>(slug: string, held: string, run: (slow: SlowRoom) => Promise<T>): Promise<T> {
+    return runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), async (_instance, state) => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const begun: string[] = [];
+      const done: string[] = [];
+      const DB = {
+        prepare: (sql: string) => ({
+          bind: (...values: unknown[]) => {
+            const statement = env.DB.prepare(sql).bind(...values);
+            return {
+              first: () => statement.first(),
+              run: async () => {
+                begun.push(sql);
+                if (sql.startsWith(held)) await gate;
+                const result = await statement.run();
+                done.push(sql);
+                return result;
+              },
+            };
+          },
+        }),
+      };
+      const room = new Room(state, { ...env, DB } as unknown as typeof env);
+      await new Promise((r) => setTimeout(r, 50));
+
+      const open = async (cookie?: string, search = '') => {
+        const before = new Set(state.getWebSockets());
+        const res = await room.fetch(
+          new Request(`https://test/ws/r/${slug}${search}`, {
+            headers: { Upgrade: 'websocket', ...(cookie ? { Cookie: cookie } : {}) },
+          })
+        );
+        const client = res.webSocket!;
+        client.accept();
+        const heard = collect(client as unknown as WebSocket);
+        const codes: number[] = [];
+        client.addEventListener('close', (e) => codes.push(e.code));
+        const server = state.getWebSockets().find((ws) => !before.has(ws))!;
+        return {
+          heard,
+          codes,
+          say: (message: Record<string, unknown>) => room.webSocketMessage(server, JSON.stringify(message)),
+          join: (extra: Record<string, unknown> = {}) =>
+            room.webSocketMessage(server, JSON.stringify({ type: 'join', displayName: 'X', userAgent: 'ua', ...extra })),
+          drop: () => room.webSocketClose(server, 1006, '', false),
+        };
+      };
+      const count = (list: string[], sql: string) => list.filter((x) => x.startsWith(sql)).length;
+      return run({
+        open,
+        release,
+        begun: (sql) => count(begun, sql),
+        done: (sql) => count(done, sql),
+        stored: () => state.storage.get<StoredSession>('session'),
+      });
+    });
   }
 
   it('delivers nothing to a socket that never sent join', async () => {
@@ -2371,7 +2458,7 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   const storedSession = (slug: string) =>
     runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) =>
-      state.storage.get<{ sessionId: string | null; locked: boolean; admitted: string[]; removed: string[] }>('session')
+      state.storage.get<StoredSession>('session')
     );
 
   describe('a row the database refuses', () => {
@@ -3203,6 +3290,848 @@ describe('Room DO — only a joined socket is in the room', () => {
       await until(() => ofType(running.p.heard, 'peer-left').length > 0);
       expect(ofType(running.p.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
       [idle.a, idle.p, running.h, running.p].forEach((w) => w.ws.close());
+    });
+
+    /** Connect with the host cookie, and wait until `watcher` has heard that the old host left. */
+    async function replaceHost(slug: string, watcher: { heard: ServerMessage[] }) {
+      const ws = await openWs(slug, cookieOf(slug));
+      const heard = collect(ws);
+      const gone = waitForClose(ws);
+      await until(() => ofType(watcher.heard, 'peer-left').length > 0);
+      expect(ofType(watcher.heard, 'peer-left')).toHaveLength(1);
+      expect(ofType(watcher.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
+      return { ws, heard, gone };
+    }
+
+    const sendJoin = (ws: WebSocket, extra: Record<string, unknown> = {}) =>
+      ws.send(JSON.stringify({ type: 'join', displayName: 'H', userAgent: 'ua', ...extra }));
+
+    const endings = (w: { heard: ServerMessage[] }) => ofType(w.heard, 'peer-left').filter((m) => m.recordingEnded);
+
+    const sessionRow = (slug: string) =>
+      env.DB.prepare('SELECT ended_at, end_reason FROM sessions WHERE room_slug = ?')
+        .bind(slug)
+        .first<{ ended_at: number | null; end_reason: string | null }>();
+
+    /** Each was told once that the host is gone with its take, and nobody was sent a stop. */
+    const toldTakeEnded = (people: Array<{ heard: ServerMessage[] }>) => {
+      for (const w of people) {
+        expect(endings(w)).toEqual([expect.objectContaining({ role: 'host', recordingEnded: true })]);
+        expect(ofType(w.heard, 'recording-stop')).toEqual([]);
+      }
+    };
+
+    it('ends the take when the socket that replaced the host is refused for an invalid join', async () => {
+      const slug = 'hdr-invl-aaa';
+      const { a, p } = await room(slug);
+      const next = await replaceHost(slug, a);
+      sendJoin(next.ws, { displayName: 7 });
+      expect((await next.gone).code).toBe(4005);
+      await settle();
+
+      toldTakeEnded([a, p]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, late].forEach((w) => w.ws.close());
+    });
+
+    it('ends the take when the socket that replaced the host finds its seat taken', async () => {
+      const slug = 'hdr-full-aaa';
+      const { a, p } = await room(slug);
+      const b = await enter(slug, 'B');
+      const c = await enter(slug, 'C');
+      const next = await replaceHost(slug, a);
+      const d = await enter(slug, 'D');
+      sendJoin(next.ws);
+      expect(await next.gone).toEqual({ code: 4001, reason: 'room_full' });
+      await settle();
+
+      toldTakeEnded([a, b, c, d, p]);
+      const late = await enter(slug, 'L', { producer: true });
+      expect(late.me.recording).toBe(false);
+      [a, b, c, d, p, late].forEach((w) => w.ws.close());
+    });
+
+    it('ends the take when the socket that replaced the host joins as a producer', async () => {
+      const slug = 'hdr-prod-aaa';
+      const { a, p } = await room(slug);
+      const next = await replaceHost(slug, a);
+      const assigned = waitForRoleAssigned(next.ws);
+      sendJoin(next.ws, { producer: true });
+      expect(await assigned).toMatchObject({ role: 'producer', recording: false });
+      await settle();
+
+      toldTakeEnded([a, p]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, late].forEach((w) => w.ws.close());
+      await until(() => ofType(next.heard, 'peer-left').length === 3);
+      next.ws.close();
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      expect((await sessionRow(slug))?.end_reason).toBe('guest-left');
+    });
+
+    it('says it once when that socket is also refused, because both unrecorded slots are taken', async () => {
+      const slug = 'hdr-prod-bbb';
+      const { a, p } = await room(slug);
+      const q = await enter(slug, 'Q', { producer: true });
+      const next = await replaceHost(slug, a);
+      sendJoin(next.ws, { producer: true });
+      expect((await next.gone).code).toBe(4001);
+      await settle();
+
+      toldTakeEnded([a, p, q]);
+      expect((await sessionRow(slug))?.ended_at).toBeNull();
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, q, late].forEach((w) => w.ws.close());
+    });
+
+    it('ends the call when a host alone in a locked room is replaced by a socket that asks to be a producer', async () => {
+      const slug = 'hdr-lock-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      const h = await enter(slug, 'H', {}, cookieOf(slug));
+      h.ws.send(JSON.stringify({ type: 'room-access', locked: true }));
+      await until(() => ofType(h.heard, 'room-access').some((m) => m.locked));
+      const next = await openWs(slug, cookieOf(slug));
+      const gone = waitForClose(next);
+      await settle();
+      sendJoin(next, { producer: true });
+      expect(await gone).toEqual({ code: 4008, reason: 'locked' });
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      await settle();
+
+      expect((await sessionRow(slug))?.end_reason).toBe('host-left');
+      expect(await storedSession(slug)).toMatchObject({ sessionId: null, locked: false });
+    });
+
+    // The first try made it a producer; that it held the host's place is kept until it is seated.
+    it('ends the call when that socket is refused only after five wrong passcodes', async () => {
+      const slug = 'hdr-pass-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      const h = await enter(slug, 'H', {}, cookieOf(slug));
+      h.ws.send(JSON.stringify({ type: 'room-access', passcode: 'right-one' }));
+      await until(() => ofType(h.heard, 'room-access').some((m) => m.passcode));
+      const next = await openWs(slug, cookieOf(slug));
+      const heard = collect(next);
+      const gone = waitForClose(next);
+      await settle();
+      for (let i = 1; i <= 5; i++) {
+        sendJoin(next, { producer: true, passcode: 'wrong-one' });
+        if (i < 5) await until(() => ofType(heard, 'door').length === i);
+      }
+      expect(await gone).toEqual({ code: 4008, reason: 'passcode' });
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      await settle();
+
+      expect((await sessionRow(slug))?.end_reason).toBe('host-left');
+      expect((await storedSession(slug))?.sessionId).toBeNull();
+    });
+
+    it('ends the take when the socket that replaced the host closes without joining', async () => {
+      const slug = 'hdr-drop-aaa';
+      const { a, p } = await room(slug);
+      const next = await replaceHost(slug, a);
+      next.ws.close();
+      await until(() => ofType(a.heard, 'peer-left').length > 1);
+      await settle();
+
+      toldTakeEnded([a, p]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, late].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['an invalid join', 'hdr-quie-aaa', { displayName: 7 }, 4005],
+      ['a full room', 'hdr-quie-bbb', { producer: true }, 4001],
+    ])('announces nobody twice when no take runs and the socket is refused for %s', async (_, slug, extra, code) => {
+      const { h, a, p } = await room(slug, false);
+      const q = await enter(slug, 'Q', { producer: true });
+      const next = await replaceHost(slug, a);
+      sendJoin(next.ws, extra);
+      expect((await next.gone).code).toBe(code);
+      await settle();
+
+      for (const w of [a, p, q]) {
+        expect(ofType(w.heard, 'peer-left')).toEqual([
+          { type: 'peer-left', role: 'host', reason: 'disconnect', peerId: h.me.peerId },
+        ]);
+      }
+      [a, p, q].forEach((w) => w.ws.close());
+    });
+
+    it('ends the call when a host alone in the room is replaced by a socket that is refused', async () => {
+      const slug = 'hdr-lone-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await enter(slug, 'H', {}, cookieOf(slug));
+      const next = await openWs(slug, cookieOf(slug));
+      const gone = waitForClose(next);
+      await settle();
+      expect((await sessionRow(slug))?.ended_at).toBeNull();
+      sendJoin(next, { displayName: 7 });
+      expect((await gone).code).toBe(4005);
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      await settle();
+
+      expect((await sessionRow(slug))?.end_reason).toBe('host-left');
+      expect((await storedSession(slug))?.sessionId).toBeNull();
+    });
+
+    it('keeps the call open when the refused socket leaves two producers in the room', async () => {
+      const slug = 'hdr-lone-bbb';
+      await seedRoom(slug, `tok-${slug}`);
+      await enter(slug, 'H', {}, cookieOf(slug));
+      const p = await enter(slug, 'P', { producer: true });
+      const q = await enter(slug, 'Q', { producer: true });
+      const next = await replaceHost(slug, p);
+      sendJoin(next.ws, { producer: true });
+      expect((await next.gone).code).toBe(4001);
+      await settle();
+
+      expect((await sessionRow(slug))?.ended_at).toBeNull();
+      expect((await storedSession(slug))?.sessionId).not.toBeNull();
+      [p, q].forEach((w) => w.ws.close());
+    });
+
+    // The old host's own close is still being written while the new socket is refused.
+    describe('while the old host is still being written out', () => {
+      const held = 'UPDATE participants';
+      const take = { type: 'recording-started', recordingId: 'r-slow', kind: 'camera', filename: 'host_slow.mp4' };
+
+      async function lateProducer(slow: SlowRoom) {
+        const late = await slow.open();
+        await late.join({ producer: true });
+        await until(() => ofType(late.heard, 'role-assigned').length > 0);
+        return ofType(late.heard, 'role-assigned')[0]!;
+      }
+
+      it('ends the take once when a camera host is promoted and refused in a microphone-only room', async () => {
+        const slug = 'hds-toke-aaa';
+        const hostToken = `tok-${slug}`;
+        await seedRoom(slug, hostToken);
+        await withSlowWrites(slug, held, async (slow) => {
+          const h = await slow.open();
+          await h.join({ hostToken, audioOnly: true });
+          const guests: SlowSocket[] = [];
+          for (let i = 0; i < 4; i++) {
+            const g = await slow.open();
+            await g.join({ audioOnly: true });
+            guests.push(g);
+          }
+          await h.say(take);
+
+          const next = await slow.open();
+          const refused = next.join({ hostToken });
+          await until(() => next.codes.length > 0);
+          expect(next.codes).toEqual([4001]);
+          expect(slow.done(held)).toBe(0);
+          slow.release();
+          await refused;
+          await until(() => guests.every((g) => ofType(g.heard, 'peer-left').length > 0));
+          await settle();
+
+          toldTakeEnded(guests);
+          expect((await lateProducer(slow)).recording).toBe(false);
+        });
+      });
+
+      it.each([
+        ['is refused for an invalid join', 'hds-cook-aaa', { displayName: 7 }],
+        ['joins as a producer', 'hds-cook-bbb', { producer: true }],
+      ])('ends the take once when the socket that came by cookie %s', async (_, slug, extra) => {
+        await seedRoom(slug, `tok-${slug}`);
+        await withSlowWrites(slug, held, async (slow) => {
+          const h = await slow.open(cookieOf(slug));
+          await h.join();
+          const g = await slow.open();
+          await g.join();
+          await h.say(take);
+
+          const next = await slow.open(cookieOf(slug));
+          const answered = next.join(extra);
+          await settle();
+          expect(slow.begun(held)).toBe(1);
+          expect(slow.done(held)).toBe(0);
+          // Before the release: afterwards the old host's own close stores it too.
+          expect((await slow.stored())?.recording).toBe(false);
+          slow.release();
+          await answered;
+          await settle();
+
+          toldTakeEnded([g]);
+          expect((await lateProducer(slow)).recording).toBe(false);
+        });
+      });
+
+      it('keeps the lock and the removed tab when a stranger is refused before the host is back', async () => {
+        const slug = 'hds-lock-aaa';
+        await seedRoom(slug, `tok-${slug}`);
+        await withSlowWrites(slug, held, async (slow) => {
+          const h = await slow.open(cookieOf(slug));
+          await h.join();
+          const b = await slow.open();
+          await b.join({ clientId: 'tab-b' });
+          await until(() => ofType(b.heard, 'role-assigned').length > 0);
+          const removing = h.say({ type: 'peer-remove', peerId: ofType(b.heard, 'role-assigned')[0]!.peerId });
+          await until(() => slow.begun(held) === 1);
+          await h.say({ type: 'room-access', locked: true });
+          const dropping = h.drop();
+          await until(() => slow.begun(held) === 2);
+
+          const stranger = await slow.open();
+          const refused = stranger.join({ clientId: 'tab-x' });
+          await until(() => stranger.codes.length > 0);
+          expect(stranger.codes).toEqual([4008]);
+          const back = await slow.open(cookieOf(slug));
+          await back.join();
+          expect(slow.done(held)).toBe(0);
+          slow.release();
+          await Promise.all([removing, dropping, refused]);
+          await settle();
+
+          expect(await slow.stored()).toMatchObject({ locked: true, removed: ['tab-b'] });
+          const again = await slow.open();
+          await again.join({ clientId: 'tab-b' });
+          await until(() => again.codes.length > 0);
+          expect(again.codes).toEqual([4007]);
+          const rows = await env.DB.prepare('SELECT ended_at FROM sessions WHERE room_slug = ?').bind(slug).all();
+          expect(rows.results).toEqual([{ ended_at: null }]);
+          await back.drop();
+        });
+      });
+    });
+
+    it.each([
+      ['is refused', 'hdr-wake-aaa', true],
+      ['closes without a join', 'hdr-wake-bbb', false],
+    ])('keeps the stored call after a restart when a stranger %s', async (_, slug, joins) => {
+      await seedRoom(slug, `tok-${slug}`);
+      const stored = {
+        sessionId: `s-${slug}`,
+        recording: false,
+        recordingCount: 0,
+        notRecorded: ['tab-n'],
+        removed: ['tab-r'],
+        locked: true,
+        admitted: ['tab-n'],
+      };
+      await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) =>
+        state.storage.put('session', stored)
+      );
+      // A Room made over that storage, with nobody connected; no write is held back.
+      await withSlowWrites(slug, 'no write', async (slow) => {
+        const stranger = await slow.open();
+        if (joins) {
+          await stranger.join({ clientId: 'tab-x' });
+          await until(() => stranger.codes.length > 0);
+          expect(stranger.codes).toEqual([4008]);
+        } else {
+          await stranger.drop();
+        }
+        expect(await slow.stored()).toEqual(stored);
+      });
+    });
+  });
+
+  describe('a person who joins while the last call is still being written as ended', () => {
+    const held = 'UPDATE sessions SET ended_at';
+
+    /** Guest A was alone and left, its call is not written as ended yet, and guest B is seated. */
+    async function joinDuringTheEnd(slow: SlowRoom) {
+      const a = await slow.open();
+      await a.join({ clientId: 'tab-a' });
+      const first = (await slow.stored())!.sessionId;
+      expect(first).not.toBeNull();
+      const ended = a.drop();
+      await until(() => slow.begun(held) > 0);
+      const b = await slow.open();
+      await b.join({ clientId: 'tab-b' });
+      await until(() => ofType(b.heard, 'role-assigned').length > 0);
+      expect(slow.done(held)).toBe(0);
+      slow.release();
+      await ended;
+      return { first, b };
+    }
+
+    it('is remembered, in a call of its own', async () => {
+      const slug = 'end-join-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, held, async (slow) => {
+        const { first } = await joinDuringTheEnd(slow);
+        const stored = await slow.stored();
+        expect(stored?.admitted).toEqual(['tab-b']);
+        expect(stored?.sessionId).toEqual(expect.any(String));
+        expect(stored?.sessionId).not.toBe(first);
+
+        const rows = await env.DB.prepare('SELECT id, ended_at, end_reason FROM sessions WHERE room_slug = ?')
+          .bind(slug)
+          .all<{ id: string; ended_at: number | null; end_reason: string | null }>();
+        expect(rows.results).toHaveLength(2);
+        expect(rows.results.find((r) => r.id === first)).toMatchObject({
+          ended_at: expect.any(Number),
+          end_reason: 'guest-left',
+        });
+        expect(rows.results.find((r) => r.id === stored?.sessionId)?.ended_at).toBeNull();
+      });
+    });
+
+    it('can come back after the host has locked the room', async () => {
+      const slug = 'end-join-bbb';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      await withSlowWrites(slug, held, async (slow) => {
+        await joinDuringTheEnd(slow);
+        const h = await slow.open();
+        await h.join({ hostToken });
+        await h.say({ type: 'room-access', locked: true });
+        const back = await slow.open();
+        await back.join({ clientId: 'tab-b' });
+        await settle();
+        expect(back.codes).toEqual([]);
+        expect(ofType(back.heard, 'role-assigned')).toHaveLength(1);
+      });
+    });
+  });
+
+  describe('joins and closes while a call is being written', () => {
+    const sessionsOf = async (slug: string) =>
+      (
+        await env.DB.prepare('SELECT id, ended_at FROM sessions WHERE room_slug = ?')
+          .bind(slug)
+          .all<{ id: string; ended_at: number | null }>()
+      ).results;
+
+    const participantsOf = async (slug: string) =>
+      (
+        await env.DB.prepare(
+          'SELECT p.role, p.left_at FROM participants p JOIN sessions s ON s.id = p.session_id WHERE s.room_slug = ?'
+        )
+          .bind(slug)
+          .all<{ role: string; left_at: number | null }>()
+      ).results;
+
+    const seated = (w: SlowSocket) => ofType(w.heard, 'role-assigned').length > 0;
+
+    it('makes one call of four people who join an empty room together', async () => {
+      const slug = 'one-call-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const people: SlowSocket[] = [];
+        for (let i = 0; i < 4; i++) people.push(await slow.open());
+        const joins = people.map((w, i) => w.join(i === 0 ? { hostToken } : {}));
+        // Released only once all four are past it: earlier, they need not meet.
+        await until(() => slow.done('UPDATE rooms SET expires_at') === 4);
+        await settle();
+        slow.release();
+        await Promise.all(joins);
+        await until(() => people.every(seated));
+
+        expect(people.every(seated)).toBe(true);
+        expect(await sessionsOf(slug)).toHaveLength(1);
+        expect(await participantsOf(slug)).toHaveLength(4);
+      });
+    });
+
+    it('ends the call of a lone person who closes while its row is written', async () => {
+      const slug = 'one-gone-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('INSERT INTO sessions') > 0);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        expect(await sessionsOf(slug)).toEqual([{ id: expect.any(String), ended_at: expect.any(Number) }]);
+        expect((await slow.stored())?.sessionId).toBeNull();
+        expect(await participantsOf(slug)).toEqual([]);
+      });
+    });
+
+    it('keeps the call for a second person when the first closes while its row is written', async () => {
+      const slug = 'one-scnd-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const a = await slow.open();
+        const b = await slow.open();
+        const joins = [a.join(), b.join()];
+        await until(() => slow.done('UPDATE rooms SET expires_at') === 2);
+        await settle();
+        await a.drop();
+        slow.release();
+        await Promise.all(joins);
+        await until(() => seated(b));
+
+        expect(ofType(b.heard, 'role-assigned')).toEqual([expect.objectContaining({ peerCount: 1, peers: [] })]);
+        expect(await sessionsOf(slug)).toEqual([{ id: expect.any(String), ended_at: null }]);
+        expect(await participantsOf(slug)).toEqual([{ role: 'guest', left_at: null }]);
+      });
+    });
+
+    it('keeps the call for a host who has connected by cookie and not joined yet', async () => {
+      const slug = 'one-cook-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'INSERT INTO sessions', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('INSERT INTO sessions') > 0);
+        const h = await slow.open(`host_token__${slug}=tok-${slug}`);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        const [session, ...more] = await sessionsOf(slug);
+        expect(more).toEqual([]);
+        expect(session?.ended_at).toBeNull();
+        expect((await slow.stored())?.sessionId).toBe(session?.id);
+        await h.drop();
+      });
+    });
+
+    it('ends the call of a lone person who closes while the room is marked as used', async () => {
+      const slug = 'one-mark-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'UPDATE rooms SET consumed', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('UPDATE rooms SET consumed') > 0);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        expect(await sessionsOf(slug)).toEqual([{ id: expect.any(String), ended_at: expect.any(Number) }]);
+        expect(await participantsOf(slug)).toEqual([]);
+      });
+    });
+
+    it('seats a second person when the first closes while the room is marked as used', async () => {
+      const slug = 'one-mark-bbb';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'UPDATE rooms SET consumed', async (slow) => {
+        const a = await slow.open();
+        const b = await slow.open();
+        const joins = [a.join(), b.join()];
+        await until(() => slow.begun('UPDATE rooms SET consumed') > 0);
+        await settle();
+        await a.drop();
+        slow.release();
+        await Promise.all(joins);
+        await until(() => seated(b));
+
+        expect(ofType(b.heard, 'role-assigned')).toHaveLength(1);
+        expect((await sessionsOf(slug)).filter((row) => row.ended_at === null)).toHaveLength(1);
+        expect((await participantsOf(slug)).filter((row) => row.left_at === null)).toHaveLength(1);
+      });
+    });
+
+    it('writes when a person left who closed while their own row was written, and announces them to nobody', async () => {
+      const slug = 'one-part-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      const h = await enter(slug, 'H', { hostToken });
+      await withSlowWrites(slug, 'INSERT INTO participants', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('INSERT INTO participants') > 0);
+        await a.drop();
+        expect(slow.done('UPDATE participants')).toBe(1);
+        slow.release();
+        await joining;
+      });
+      await settle();
+
+      expect((await participantsOf(slug)).find((row) => row.role === 'guest')).toEqual({
+        role: 'guest',
+        left_at: expect.any(Number),
+      });
+      expect(ofType(h.heard, 'peer-joined')).toEqual([]);
+      h.ws.close();
+    });
+
+    it('starts no call for a person who closes before there is one', async () => {
+      const slug = 'one-none-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await withSlowWrites(slug, 'UPDATE rooms SET expires_at', async (slow) => {
+        const a = await slow.open();
+        const joining = a.join();
+        await until(() => slow.begun('UPDATE rooms SET expires_at') > 0);
+        await a.drop();
+        slow.release();
+        await joining;
+
+        expect(await sessionsOf(slug)).toEqual([]);
+      });
+    });
+  });
+
+  describe('a Present-only page in the host\'s own browser', () => {
+    const present = { companion: true, clientId: 'tab-p' };
+
+    const closesOf = (ws: WebSocket) => {
+      const codes: number[] = [];
+      ws.addEventListener('close', (e) => codes.push(e.code));
+      return codes;
+    };
+
+    /** A host with a take running and a guest. The host came by cookie, or with the token in its join. */
+    async function recordingRoom(slug: string, by: 'cookie' | 'token') {
+      const hostToken = `tok-${slug}`;
+      const cookie = `host_token__${slug}=${hostToken}`;
+      await seedRoom(slug, hostToken);
+      const asHost = { clientId: 'tab-h', ...(by === 'token' ? { hostToken } : {}) };
+      const h = await enter(slug, 'H', asHost, by === 'cookie' ? cookie : undefined);
+      const closed = closesOf(h.ws);
+      const g = await enter(slug, 'G', { clientId: 'tab-g' });
+      h.ws.send(started(`r-${slug}`));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+      return { h, g, closed, hostToken, cookie };
+    }
+
+    it.each([
+      ['by cookie', 'prs-cook-aaa', 'cookie'],
+      ['with the token', 'prs-toke-aaa', 'token'],
+    ] as const)('leaves the recording host alone when the host came %s', async (_, slug, by) => {
+      const { h, g, closed, hostToken, cookie } = await recordingRoom(slug, by);
+      const s = await enter(slug, 'S', { ...present, hostToken }, by === 'cookie' ? cookie : undefined, '?present=1');
+      await settle();
+
+      expect(closed).toEqual([]);
+      expect(s.me).toMatchObject({ role: 'guest', recording: true });
+      expect(ofType(h.heard, 'peer-joined').at(-1)).toMatchObject({
+        peerId: s.me.peerId,
+        role: 'guest',
+        companion: true,
+      });
+      expect(ofType(g.heard, 'peer-left')).toEqual([]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(true);
+      [h, g, s, late].forEach((w) => w.ws.close());
+    });
+
+    it('still replaces the host when the parameter is not exactly 1', async () => {
+      const { closed, cookie } = await recordingRoom('prs-zero-aaa', 'cookie');
+      const second = await openWs('prs-zero-aaa', cookie, '?present=0');
+      await until(() => closed.length > 0);
+      expect(closed).toEqual([4006]);
+      second.close();
+    });
+
+    it('is a producer when it asks for both, and leaves the host alone', async () => {
+      const slug = 'prs-both-aaa';
+      const { h, g, closed, hostToken, cookie } = await recordingRoom(slug, 'cookie');
+      const s = await enter(slug, 'S', { producer: true, companion: true, hostToken }, cookie, '?producer=1&present=1');
+      await settle();
+      expect(s.me.role).toBe('producer');
+      expect(closed).toEqual([]);
+      [h, g, s].forEach((w) => w.ws.close());
+    });
+
+    it('is the host when the room has no other, and its take reaches a later guest', async () => {
+      const slug = 'prs-only-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      const s = await enter(slug, 'S', { ...present, hostToken }, `host_token__${slug}=${hostToken}`, '?present=1');
+      expect(s.me.role).toBe('host');
+      s.ws.send(started('r-prs-only'));
+      await until(async () => (await storedSession(slug))?.recording === true);
+      const g = await enter(slug, 'G');
+      expect(g.me.recording).toBe(true);
+      [s, g].forEach((w) => w.ws.close());
+    });
+
+    it('comes back as the host of its own take while its old socket is still open', async () => {
+      const slug = 'prs-back-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      const old = await enter(slug, 'S', { ...present, hostToken }, undefined, '?present=1');
+      const gone = waitForClose(old.ws);
+      const g = await enter(slug, 'G');
+      old.ws.send(started('r-prs-back'));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+
+      const back = await enter(slug, 'S', { ...present, hostToken });
+      expect((await gone).code).toBe(4006);
+      expect(back.me).toMatchObject({ role: 'host', recording: true });
+      await settle();
+      expect(ofType(g.heard, 'peer-left').filter((m) => m.recordingEnded)).toEqual([]);
+      [back, g].forEach((w) => w.ws.close());
+    });
+
+    it('leaves the recording host alone in a copy of the host\'s tab, also when either comes back', async () => {
+      const slug = 'prs-copy-aaa';
+      const { g, closed, hostToken, cookie } = await recordingRoom(slug, 'cookie');
+      const asCopy = { companion: true, clientId: 'tab-h', hostToken };
+      const copy = await enter(slug, 'S', asCopy, cookie, '?present=1');
+      const copyClosed = closesOf(copy.ws);
+      await settle();
+      expect(closed).toEqual([]);
+      expect(copy.me).toMatchObject({ role: 'guest', recording: true });
+
+      const host = await enter(slug, 'H', { clientId: 'tab-h' }, cookie);
+      const hostClosed = closesOf(host.ws);
+      await settle();
+      expect(host.me).toMatchObject({ role: 'host', recording: true });
+      expect(closed).toEqual([4006]);
+      expect(copyClosed).toEqual([]);
+
+      const copyBack = await enter(slug, 'S', asCopy, cookie, '?present=1');
+      await settle();
+      expect(copyBack.me).toMatchObject({ role: 'guest', recording: true });
+      expect(copyClosed).toEqual([4006]);
+      expect(hostClosed).toEqual([]);
+      expect(ofType(g.heard, 'peer-left').filter((m) => m.recordingEnded)).toEqual([]);
+      [g, host, copyBack].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['by cookie', 'prs-copy-bbb', 'cookie'],
+      ['with the token', 'prs-copy-ccc', 'token'],
+    ] as const)('keeps its own take beside a copy of itself, also when it comes back %s', async (_, slug, by) => {
+      const hostToken = `tok-${slug}`;
+      const cookie = by === 'cookie' ? `host_token__${slug}=${hostToken}` : undefined;
+      await seedRoom(slug, hostToken);
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      const closed = closesOf(s.ws);
+      const g = await enter(slug, 'G', { clientId: 'tab-g' });
+      s.ws.send(started(`r-${slug}`));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+
+      const copy = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      const copyClosed = closesOf(copy.ws);
+      await settle();
+      expect(closed).toEqual([]);
+      expect(copy.me).toMatchObject({ role: 'guest', recording: true });
+
+      const back = await enter(slug, 'S', { ...present, hostToken }, cookie);
+      await settle();
+      expect(back.me).toMatchObject({ role: 'host', recording: true });
+      expect(closed).toEqual([4006]);
+      expect(copyClosed).toEqual([]);
+      expect(ofType(g.heard, 'peer-left').filter((m) => m.recordingEnded)).toEqual([]);
+      [g, copy, back].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['by cookie', 'prs-retu-aaa', 'cookie'],
+      ['with the token', 'prs-retu-bbb', 'token'],
+    ] as const)('is the host again after another host page joined while it was gone, back %s', async (_, slug, by) => {
+      const hostToken = `tok-${slug}`;
+      const cookie = `host_token__${slug}=${hostToken}`;
+      await seedRoom(slug, hostToken);
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      const g = await enter(slug, 'G', { clientId: 'tab-g' });
+      s.ws.send(started(`r-${slug}`));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+      s.ws.close();
+      await until(() => ofType(g.heard, 'peer-left').length > 0);
+      const other = await enter(slug, 'H', { clientId: 'tab-h' }, cookie);
+      const otherClosed = closesOf(other.ws);
+
+      const back = await enter(slug, 'S', { ...present, hostToken }, by === 'cookie' ? cookie : undefined);
+      await settle();
+      expect(back.me.role).toBe('host');
+      expect(otherClosed).toEqual([4006]);
+      [g, back].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['by cookie', 'prs-full-aaa', 'cookie'],
+      ['with the token', 'prs-full-bbb', 'token'],
+    ] as const)('is the host again when both unrecorded places are taken, back %s', async (_, slug, by) => {
+      const hostToken = `tok-${slug}`;
+      const cookie = `host_token__${slug}=${hostToken}`;
+      await seedRoom(slug, hostToken);
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      const g = await enter(slug, 'G', { clientId: 'tab-g' });
+      s.ws.close();
+      await until(() => ofType(g.heard, 'peer-left').length > 0);
+      const other = await enter(slug, 'H', { clientId: 'tab-h' }, cookie);
+      const otherClosed = closesOf(other.ws);
+      other.ws.send(started(`r-${slug}`));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+      const prod = await enter(slug, 'P', { producer: true, clientId: 'tab-prod' }, undefined, '?producer=1');
+      const comp = await enter(slug, 'C', { companion: true, clientId: 'tab-c' }, undefined, '?present=1');
+
+      const back = await openWs(slug, by === 'cookie' ? cookie : undefined);
+      const backClosed = closesOf(back);
+      const backResult = waitForRoleOrClose(back);
+      back.send(
+        JSON.stringify({
+          type: 'join',
+          displayName: 'S',
+          userAgent: 'ua',
+          ...present,
+          ...(by === 'token' ? { hostToken } : {}),
+        })
+      );
+      const res = await backResult;
+      await settle();
+      expect(res.kind === 'role-assigned' ? res.msg.role : res).toBe('host');
+      expect(otherClosed).toEqual([4006]);
+      expect(backClosed).toEqual([]);
+      if (res.kind === 'role-assigned') {
+        expect(res.msg.peers.filter((peer) => peer.role === 'host')).toEqual([]);
+      }
+      const hosts = await runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_i, state) =>
+        state.getWebSockets().filter((ws) => {
+          const a = ws.deserializeAttachment() as { role: string; left?: boolean };
+          return !a.left && a.role === 'host';
+        }).length
+      );
+      expect(hosts).toBe(1);
+
+      const third = await openWs(slug, undefined, by === 'cookie' ? '?producer=1' : '?present=1');
+      const thirdResult = waitForRoleOrClose(third);
+      third.send(
+        JSON.stringify({
+          type: 'join',
+          displayName: 'Third',
+          userAgent: 'ua',
+          clientId: 'tab-third',
+          ...(by === 'cookie' ? { producer: true } : { companion: true }),
+        })
+      );
+      expect(await thirdResult).toEqual({ kind: 'close', code: 4001, reason: 'room_full' });
+      [g.ws, prod.ws, comp.ws, back].forEach((w) => w.close());
+    });
+
+    it('stays a guest when it comes back from a network drop before the host does', async () => {
+      const slug = 'prs-frst-aaa';
+      const { h, g, hostToken, cookie } = await recordingRoom(slug, 'cookie');
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      h.ws.close();
+      await until(() => ofType(g.heard, 'peer-left').length > 0);
+
+      const back = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      let backClosed = false;
+      back.ws.addEventListener('close', () => (backClosed = true));
+      expect(back.me.role).toBe('guest');
+      const host = await enter(slug, 'H', {}, cookie);
+      await settle();
+      expect(host.me.role).toBe('host');
+      expect(backClosed).toBe(false);
+      [g, s, back, host].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['by cookie', 'prs-norm-aaa', 'cookie'],
+      ['with the token', 'prs-norm-bbb', 'token'],
+    ] as const)('does not stand in the way of the host coming back %s', async (_, slug, by) => {
+      const { g, closed, hostToken, cookie } = await recordingRoom(slug, by);
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      let presentClosed = false;
+      s.ws.addEventListener('close', () => (presentClosed = true));
+      const back = await enter(slug, 'H', by === 'token' ? { hostToken } : {}, by === 'cookie' ? cookie : undefined);
+      await until(() => closed.length > 0);
+      await settle();
+      expect(closed).toEqual([4006]);
+      expect(back.me).toMatchObject({ role: 'host', recording: true });
+      expect(presentClosed).toBe(false);
+      expect(ofType(g.heard, 'peer-left').filter((m) => m.recordingEnded)).toEqual([]);
+      [g, s, back].forEach((w) => w.ws.close());
     });
   });
 });

@@ -150,7 +150,8 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
   room, `?producer=1` → `join.producer`) is recvonly and never recorded; a companion (`?present=1`
   or lobby "Present only" → `join.companion`) joins to share its screen with no camera/mic, plays
   no remote audio, and shares the 2 unrecorded slots with producers (does not use a recorded seat;
-  role is still host/guest); `join.audioOnly` (a recorded seat that sends no camera for as long as
+  role is guest beside another host, host when it is the only one with the host token, producer when
+  `producer=1` wins); `join.audioOnly` (a recorded seat that sends no camera for as long as
   the socket is in the room) lifts the recorded cap from 4 to 8 when every recorded seat claimed it;
   the DO enforces the per-role caps at `join`. "Present only" is never
   offered to a producer: `?producer=1` wins over `?present=1`. `role-assigned` (peers)
@@ -237,12 +238,12 @@ wrong five times on one socket or twenty times in the room, reason `passcode`).
 
 ### Room Durable Object (`src/do/Room.ts`)
 One instance per slug. `fetch`: requires `/ws/r/` path (404) + `Upgrade: websocket` (426);
-looks up room (missing → accept then close `4002`, expired → `4003`); host auth via cookie or token presented in WS `join` (a handshake whose address carries `producer=1` is not read for the cookie, so a producer or view link opened in the host's own browser never replaces the host's tab); capacity guard (4 recorded, or 8 when the joining seat and every recorded seat already in the room joined with `audioOnly: true`, + 2 unrecorded producers/companions; the peer past capacity is closed with `4001`).
+looks up room (missing → accept then close `4002`, expired → `4003`); host auth via cookie or token presented in WS `join` (a handshake whose address carries `producer=1` or `present=1` is not read for the cookie, so a producer or view link or a Present-only page opened in the host's own browser never replaces the host's tab; the token of a page with `present=1` counts only when no host is connected and the tab was not seated as a guest in this session; once the Room has made such a page the host, the page leaves `present=1` out and comes back like any host tab); capacity guard (4 recorded, or 8 when the joining seat and every recorded seat already in the room joined with `audioOnly: true`, + 2 unrecorded producers/companions; the peer past capacity is closed with `4001`, except a Present-only page that is the host: it is seated also when both unrecorded places are taken).
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
   `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`,
-  `audioOnly`, `waiting`, `admitted`) lives in a `PeerAttachment` on each
+  `audioOnly`, `waiting`, `admitted`, `wasHost`) lives in a `PeerAttachment` on each
   WebSocket (`serializeAttachment`/`deserializeAttachment`, re-saved after every mutation), not an
   instance `Map`; `allPeers()` derives the live socket list from `state.getWebSockets()` (skipping
   sockets flagged `left: true`) instead, and `joinedPeers()` narrows it to the sockets whose `join`
@@ -252,7 +253,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting room (below), and is outside the room the same way; one flagged `left` (replaced, or after its own `leave`)
   has every message dropped. Every refusal in `join` (invalid, removed, locked,
   passcode, busy, full) flags the socket `left` before it closes it, so nothing the socket sent before or
-  after is acted on. `slug`/`hostToken`, `sessionId`/`recording`, and
+  after is acted on. That flag also makes `onClose` skip the socket, so `refuse` runs the rest of the
+  close itself (`settleClose`, below).
+  `slug`/`hostToken`, `sessionId`/`recording`, and
   `nextOrdinal` are cached on the instance for convenience but persisted to DO storage (keys
   `room`, `session`, `access`, `passFails`, `nextOrdinal`; `access` holds whether the waiting room
   is on and, when the host set a passcode, `passcodeHash` (the lowercase hex SHA-256 of
@@ -277,10 +280,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what stops a room that lapses mid-call from running on until everyone happens to leave —
   connect-time expiry alone only ever guards the *next* connection.
 - `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
-  join lazily creates `sessionId`, with `insertSession` and `markRoomConsumed`. Then comes
+  join lazily creates `sessionId`, with `insertSession`. Joins that meet in an empty room share one
+  row: the first keeps its write in `sessionStart` (in memory only) and the others await that. Once it
+  is written, a session whose people have all closed meanwhile is ended at once, unless a host has
+  connected and not joined yet. `markRoomConsumed` runs after that, for the first join alone and
+  outside `sessionStart`, so nobody else waits for it. Then comes
   `insertParticipant`, per peer, with an empty `display_name` and no `user_agent`: neither is stored.
   A row that D1 refuses is logged and the join goes on. Without a `sessions` row `sessionId` stays
-  null, and the next join tries again.
+  null, and the next join tries again: everybody who waited for that row is seated without one, which
+  touches no file. A socket that closes on the way stops its own join: it is
+  looked at before `sessionStart` (no session is begun for it), before `insertParticipant` (no row is
+  written) and after it (`left_at` is written then, because the close ran before the row existed).
   Several joins can be under way at once, and each pair is announced once. `announced` is false from
   `joined` until the socket's own `role-assigned` has gone out. `role-assigned` lists only peers for
   whom it is not false, and `peer-joined` reaches only those. `announced` is missing on a
@@ -344,7 +354,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
   When the last host's socket closes during a take the flag goes, and that `peer-left` carries
   `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
-  guests keep so that the host can resume. A host whose socket was replaced ends nothing.
+  guests keep so that the host can resume. A host whose socket was replaced ends nothing. The
+  socket that replaced it does, when it is refused in `join`, closes before it has joined, or joins
+  with `producer: true` and so gives up the host role: the same `peer-left` goes out for it, with
+  `role: 'host'`, although nobody was told that it joined.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -426,9 +439,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting room off lets in everyone who waits, the same way. The room's expiry `alarm()` closes a
   waiting socket like any other.
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
-  attachment's `left` flag: `markParticipantLeft`; if `joinedPeers().length===0 &&
-  !anyHostPresent()` → `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
-  any case the lock, the tab ids and the count of takes are cleared: a call has no `sessionId` when
+  attachment's `left` flag: `markParticipantLeft`, then `settleClose`, which `refuse` shares. That
+  tells the room (`peer-left`, and the take that ended with its last host) and, if the socket was
+  seated or was the last to hold the host's place (`wasHost` keeps that for one that then asked to be
+  a producer, until it is seated) and `joinedPeers().length===0 && !anyHostPresent()`, runs
+  `endEmptySession`. A stranger who is refused, or who closes without a `join`, ends nothing.
+  `endEmptySession` clears all seven
+  session fields (`sessionId`, `recording`, `recordingCount`, `notRecorded`, `removed`, `locked`,
+  `admitted`) and saves them first, so a person who joins meanwhile starts a session of their own and
+  is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
+  clearing without a `sessionId` too: a call has none when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not
@@ -1375,12 +1395,28 @@ folder forgotten before the undo, which can wait seconds for a recorder (`onFail
 over. No step of it can fail the page or replace that reason, and nothing the failed start's recorders,
 files and spare copies report later is shown or counts against the next take. A page the room has closed
 for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
+`startRecording` also undoes the start when the page left, was closed for good by the room (`onFatalClose`
+writes `phaseRef` at once for this) or was unmounted during `estimate()`, `startHostRecording` or
+`startScreenRecording`: it sends no `recording-started`, removes the host's own files of that start (camera, WAV
+and shared screen) with the few seconds they hold, and the page keeps the screen it was on. One check,
+`hasLeft`, answers whether the page has left. `startHostRecording` is handed it as `left`, because leaving ends
+the camera's tracks and the recorder then refuses them inside that function; both callers pass the answer to
+`undoHostStart` as `removeOwn`. A start that fails for any other reason removes no file. `handles.ending` still wins: a take that Leave
+ended and saved stays saved. A take that ends before it was announced sends no `recording-stop` either.
 `closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
 `filesClosed`: the channel of a guest's screen file that is still opening, or that comes later, is closed,
-and the file is closed and removed when it opens. `ending` is no such sign, because a take that is being
-saved still waits for its guests. A share that starts
+and the file is let go with `FileWriter.discard` when it opens: its stream is dropped, not closed, because a
+close would put an empty file over one saved under that name since, and the file is removed only if it is
+empty. A guest's camera or WAV file that opens after `filesClosed` is let go the same way, with no journal
+note and no binding; its channel is left open, because closing it would hold the guest's page for 30 s over
+what is still queued. `ending` is no such
+sign, because a take that is being saved still waits for its guests. A share that starts
 during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
-later share of that take records, and the folder is kept. The two sentences
+later share of that take records, and the folder is kept. When the host presents another share by then, or none
+(`screenStreamRef.current !== screen`), or the take is over, the page shows `EARLIER_SCREEN_NOT_SAVED`
+("One of your screen shares wasn’t saved in this take."), which a later share that records does not clear;
+once another take runs, nothing is said. A guest's file that is refused or fails after its take is over puts no
+message on the page. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only
 `startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
@@ -1572,11 +1608,12 @@ minute (`readingMinutes`).
   labels it "(WAV)") → **writes committed per-chunk files** (`NNNNNN.part`) to an OPFS directory
   (`openmeet-backup-<ts>-<slug>`, host `openmeet-backup-host-<ts>-<slug>`; disk-backed, no picker) so
   backups survive tab crashes. Every WAV master starts with an 80-byte header that keeps a
-  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB. Missing OPFS or `createWritable` is detected up front (RAM + warning).
-  backups survive tab crashes. A take a guest records alone (`SoloTake`) uses
-  `openmeet-backup-solo-<ts>-<slug>` (MP4) and `openmeet-backup-solo-audio-<ts>-<slug>` (WAV);
-  `parseBackupName` reads both, with `solo: true` (a key present only when true) and the same
-  `kind`, `startedMs`, `room` and `ext`, and a `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM + warning).
+  28-byte `JUNK` chunk after `WAVE`, which becomes `ds64` when the file passes 4 GiB. A take a
+  guest records alone (`SoloTake`) uses `openmeet-backup-solo-<ts>-<slug>` (MP4) and
+  `openmeet-backup-solo-audio-<ts>-<slug>` (WAV); `parseBackupName` reads both, with `solo: true`
+  (a key present only when true) and the same `kind`, `startedMs`, `room` and `ext`, and a
+  `solo-screen-` name is refused. Missing OPFS or `createWritable` is detected up front (RAM +
+  warning).
   Storage that has not answered five seconds after `start()` is treated the same way: the wait
   ends, the copy is held in RAM with that warning, and an answer that comes later is ignored
   and the directory it created is removed, so `stop()` and `whenOpen()` never wait on it for
@@ -1721,23 +1758,20 @@ minute (`readingMinutes`).
   is not open. A take that is ended because the host started another one takes none:
   `handleGuestRecordingStarted` (`useRoom`) stops its clock sync first, so the new capture
   does not wait for an answer that cannot come.
-  any file is not complete. Clock-sync needs the host to be
-  recording within ~8s of the guest, else it degrades (offset null → "align by waveform").
   The report's `flac` section and the summary's Editor commands give two `ffmpeg` commands
   for each WAV master the report lists (the `fileList` rows of kind `audio`: the host's, each
   guest's, and the host's file from before a reload): `encode` writes a FLAC beside the WAV
   (`flacCmd`) and `check` decodes both and prints one MD5 line for each, hashed as PCM at
   `WAV_BIT_DEPTH` (`flacCheckCmd`); equal lines mean the FLAC holds every sample. No page
   encodes or decodes FLAC: the masters, their backups and the crash copy stay WAV.
-  any file is not complete. A file recorded with no camera carries `audioOnly` in its file check
+  A file recorded with no camera carries `audioOnly` in its file check
   (`collectFileChecks`: the host's own from `RecordingHandles.audioOnly`, set when its
   recorder is built with a microphone and no video track; a guest's from `audioOnly: true`
   in that guest's `recording-finalized` on the camera channel, which the receiver keeps as
   `senderAudioOnly` and takes only as the boolean `true`). `buildSyncReport` lists it as
   kind `audio-only` ("Audio only, no camera" in the summary), names it under `audioOnly`
   in the sync file, and leaves it out of `combine` and `frameRate`; its remux and aligned
-  commands stay, since both copy streams as they are. Clock-sync needs the host to be
-  recording within ~8s of the guest, else it degrades (offset null → "align by waveform").
+  commands stay, since both copy streams as they are.
 - `notice-log.ts` `NoticeLog`: the host's record of who was told that a take was being
   recorded, written into `sync_<id>.json` as `recordingNotice` (`buildSyncReport` passes
   it through). `useRoom` makes one as `startRecording` announces the take, with everyone
@@ -1923,10 +1957,26 @@ minute (`readingMinutes`).
    channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
    whose connection was rebuilt sends the share again without waiting for the file. All openings together
    may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
-   is not answered before. Just before it closes the files, `endHostRecording` waits up to
-   10 s in all for files that are still opening, and for the rest of a share whose file opened late. A share
+   is not answered before. Once the host's own recorders have stopped, `endHostRecording` waits up to
+   10 s in all (`SCREEN_OPENING_TIMEOUT_MS`) for the call copies (`callCopies`) and for guests' camera and WAV
+   files that are still opening (`guestOpenings`). A late call copy is let go with `discard` and nothing is said
+   about it. `undoHostStart` does not wait for `guestOpenings` at all: a file that opens after `filesClosed` is
+   let go the same way. The screen files that are still opening get their own 10 s after that:
+   just before it closes the files, `endHostRecording` waits up to 10 s in all for them, and for the rest of a
+   share whose file opened late. A share
    whose file is not open by then is lost here: the host's page says so, and closes the channel, as it does
-   for every share it does not take. A channel that closes during the wait ends the wait for its file. A screen
+   for every share it does not take. A channel that closes during the wait ends the wait for its file. The side
+   files (`sync`, `chapters`, `chat`) get 10 s in all as well; when they are not written by then the page keeps
+   offering `sync.json` and `chapters.txt`, and the tab says it holds them.
+   After the wait for the shares `endHostRecording` says once, through `h.onWarn`, whose camera or WAV file is
+   missing (`lateFilesText`): "The folder did not open every file for <names> in time, so a file is missing or
+   incomplete here. They may still have it in their own backup." It names the guests whose file was not open when
+   the first 10 s ran out or is still opening now, by the name they have now, and leaves out a file whose finish
+   message has come. When a share was lost too, that sentence stands in front, because the page shows one message
+   at a time. The report has its own list: `guestFilesUnopened` holds every camera and WAV file that was asked for
+   since this page was loaded and is not in the folder, also one the folder refused, and `guestsMissingFiles`
+   turns it into the names that `buildSyncReport` gets as `missingFor`. A resumed take starts the set
+   empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
@@ -2041,9 +2091,11 @@ minute (`readingMinutes`).
 - **A room never has two hosts (newest verified host wins)** — when a connection
   proves the host token (cookie path in `fetch` or token path in `join`), it becomes host
   first, and every other peer whose role is host is closed with `4006` (`WS_CLOSE_REPLACED`,
-  `'replaced'`). This lets a reconnecting host or second tab take over. A take running in the
+  `'replaced'`). This lets a reconnecting host or second tab take over. A page whose address has
+  `present=1` does not take the seat from a host. A tab id, which a copied tab shares, never closes a
+  host's socket. A take running in the
   replaced tab is not torn down (`phaseOnFatalClose` holds the phase and asks for End & save), but
-  its files end there — see Known gaps. The Room itself never refuses a host. A second tab
+  its files end there — see Known gaps. The Room itself refuses a host only when every recorded seat is taken. A second tab
   is asked earlier, in its own lobby: while a host's take is live its tab holds a Web Lock
   (`lib/take-lock.ts`), and `Lobby` asks before it hands the stream to `join` while another tab
   holds it. It asks the same lock again before it saves or deletes an unsaved recording, because
@@ -2060,7 +2112,6 @@ minute (`readingMinutes`).
   so every later recording channel opens without renegotiation (the first data channel on a connection is
   the only one that renegotiates, and that renegotiation would collide with the host's track offer and wedge the channels).
   The same channel carries chat (`lib/peer-chat.ts`).
-- Time units: D1 timestamps are uniformly ms (TURN TTL stays seconds).
 - **Recording is Chromium + MP4 only (by design), and the codec is PROBED, never assumed.**
   Which codecs `MediaRecorder` can encode varies **by OS**, not by Chrome build. Measured on
   Chrome 151: **Linux has NO AAC-LC encoder — in the official `.deb` *and* the Chromium snap** —
@@ -2206,8 +2257,14 @@ minute (`readingMinutes`).
   the new tab takes the host seat (4006 to the old one); the old tab keeps its phase and
   shows "Press End & save to keep this recording", but its files stop at the takeover, and
   the rest of each guest's part exists only in that guest's backup. The new tab records
-  only from its own new take. The old tab opens no socket
-  again, so it does not take the seat back. After its End & save it still shows the
+  only from its own new take. A **Present only** tab asks nothing: beside a host the Room seats
+  it as a guest, and it ends nothing. The exception is a Present-only page that was the host
+  itself, lost its connection and comes back after another tab took the seat: it takes the seat
+  back like any host tab, and a take the other tab runs by then stops. A Present-only page that
+  was the only host and is reloaded while the Room still holds its old, dead socket, or after a
+  copy of it was seated in this call, is seated as a guest; opening the plain room link in that browser
+  makes it the host. The first tab, the one the seat was taken from, opens no socket again, so
+  it does not take the seat back. After its End & save it still shows the
   summary and offers **Record another take**, which would record that tab alone: nothing
   it sends reaches the room, and Leave call is the way on.
 - **A guest whose tab the room closed during a take waits after Stop and save.** When a
@@ -2225,8 +2282,11 @@ minute (`readingMinutes`).
   crash cut the take, so no finish signal for it was kept; the file itself is whole when the
   guest had stopped that share.
 - **The host's own camera file from before a reload can end a few seconds early.** It is copied
-  from the host's backup, which is written in two-second pieces, and it is listed as recorded on
-  this computer; the audio master beside it runs to the reload.
+  from the host's backup, unless the file in the folder reaches further, and it is listed as
+  recorded on this computer; the audio master beside it runs to the reload. The backup asks for a
+  key frame every two seconds and hands finished pieces to the browser's storage once a second, so
+  the picture after the last key frame is lost. Measured in Chrome at 1080p30: a crash in about
+  the first 4 s loses all of the picture, a later one about 0.3 to 2 s of it.
 - **A guest is not told that its running screen share is not being recorded after a resume;**
   only the host has that line. After a resume the host's timer starts again from 0:00.
 - **After a save or a delete from the lobby the guests are stopped only when the host joins.**
@@ -2380,15 +2440,12 @@ minute (`readingMinutes`).
   and the notice returns with the call.
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
-- **The producer, Present-only, microphone-only and view links are offered only to the host, in
-  the waiting room and in the call's top bar before a take.** The lobby and the take summary offer
-  the plain invite link alone, and during a take and after one the top bar has none of them.
-  Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host` or
-  `?view=stage`. A guest's view link is also in People, during a take as well.
-- **The producer, Present-only, microphone-only and record-alone links are offered only to the
-  host, in the waiting room and in the call's top bar before a take.** The lobby and the take
+- **The producer, Present-only, microphone-only, view and record-alone links are offered only to
+  the host, in the waiting room and in the call's top bar before a take.** The lobby and the take
   summary offer the plain invite link alone, and during a take and after one the top bar has none
-  of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1` or `?solo=1`.
+  of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host`,
+  `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well. The
+  stage view link is also in the host's **More** menu as **Use in OBS**, during a take as well.
 - **A speaker that goes away, or that the browser refuses, is forgotten.** The call goes
   back to the system default at once, and plugging the device in again does not bring the
   choice back. A producer joins without microphone permission; a browser that refuses a
@@ -2552,14 +2609,14 @@ minute (`readingMinutes`).
   the call".** The take is saved the same way and that screen offers the backup, but its
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
-- **A backup a removed participant was sending back stays stalled on the host.** The
-  removed person still has it, listed in the lobby of any ordinary room link.
+- **A backup a removed participant was sending back stays stalled on the host.** That person
+  still finds it in the lobby of any ordinary room link, unless the browser clears it.
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
 - **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting stays in that browser, and the
-  lobby of an ordinary room link lists it.
+  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room
+  link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2820,23 +2877,24 @@ minute (`readingMinutes`).
   the guest's own word: a guest that says it for a file with a picture gets that one file
   listed as audio only.
 - **A backup is offered by itself only after the host's stop.** A guest who leaves during a
-  take, whose tab the room closed, or whose take a new take ended, keeps the backup in its
-  lobby, with **Send to host**. A backup of which no chunk reached the disk (browser
-  storage unavailable, or a directory that took none) is in memory only and is not in the
-  lobby: the done line sends the guest to the download link and does not say to rejoin. The
-  end of a take says only whether the camera and the WAV arrived: a screen recording that
-  fell behind while those two arrived is not offered, and neither is a present-only
+  take, whose tab the room closed, or whose take a new take ended, has the backup listed in its
+  lobby with **Send to host**, unless the browser clears it. A backup of which no chunk reached
+  the disk (browser storage unavailable, or a directory that took none) is in memory only and is
+  not in the lobby: the done line sends the guest to the download link and does not say to
+  rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
+  that fell behind while those two arrived is not offered, and neither is a present-only
   device's. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.
 - **A guest with more than eight offers waiting is turned away.** After several takes the
   host has not answered, the next take's backups are refused and the guest reads that the
-  backup was not saved on the host's computer; they stay listed in that guest's lobby.
-- **A take sent later leaves the host with nothing of that guest until the backup is
-  saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty (or end
-  where the switch was turned on) and read Empty or Incomplete in the summary and the sync
-  file, with the advice to ask for the backup. The whole take is the returned backup,
+  backup was not saved on the host's computer; the lobby lists them until they are deleted or
+  the browser clears them.
+- **A take sent later leaves the host without that guest's full-quality files until the
+  backup is saved.** The host's `guest…mp4` and `.wav` for that guest stay in the folder empty
+  (or end where the switch was turned on) and read Empty or Incomplete in the summary and the
+  sync file, with the advice to ask for the backup. The whole take is the returned backup,
   `backup_<name>_…`, which the sync file does not list and whose own `.json` says to align
   it by waveform; the call-audio copy of that guest is on the host's timeline. If the guest
   leaves or closes the tab before the host has saved it, or the host answers **Not now**,
@@ -2954,7 +3012,7 @@ minute (`readingMinutes`).
   join again, which ends the host's part of a running take.
 - **While the host is away, a person who joins sees the plain look.** The people already there
   keep the last one.
-- **The waiting room and the lobby preview have the plain look.**
+- **The waiting room and the lobby preview have the plain look: no colour and no logo.**
 - **The look is the host's in one browser.** Another browser starts without it.
 - **A Worker deployed before `look` passes nothing on.** Guests then see the plain look.
 - **The logo passes through the signalling server like every `look`.** It is relayed and never
@@ -2962,7 +3020,6 @@ minute (`readingMinutes`).
 - **Someone who shares their entire screen shows the logo,** and that screen recording holds it.
   The logo is drawn by the page, so no recording of a camera or a microphone holds it.
 - **A notice at the top of the stage can cover the logo on a phone.**
-- **The waiting room has no logo.**
 - **A room's colour and logo stay in the host's browser after the room has expired.** The look
   is kept under `om_look_<slug>` in `localStorage` and is not removed with the room, so it
   stays until the site's data is cleared or the browser deletes it.

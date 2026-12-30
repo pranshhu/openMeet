@@ -4619,6 +4619,22 @@ describe('resuming a crashed take from inside the call', () => {
     });
   });
 
+  it('tells the guests that a resumed take has ended when it is saved', async () => {
+    // Removal that must fail this test: the record of who was told, which a resume makes as it announces the take again.
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    guestChannel('recording#R1');
+    vi.mocked(resumeHostRecording).mockResolvedValue(resumed);
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    expect(signalSent).toContainEqual({ type: 'recording-stop', recordingId: resumed.recordingId });
+  });
+
   it('starts one resume for two clicks, and no save under it', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
@@ -4734,6 +4750,7 @@ describe('resuming a crashed take from inside the call', () => {
     const waltCamera = ingest();
     const handles = {
       ...resumed,
+      dir: fakeDirectory().dir,
       receiver: veraCamera.receiver,
       channelRef: veraCamera.ref,
       guestSlots: new Map([['RV', 0], ['RW', 1]]),
