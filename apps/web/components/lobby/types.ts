@@ -1,7 +1,7 @@
 import type { Listening } from '@openmeet/protocol';
 import type { DeviceList } from '@/lib/media';
 import type { BitrateLevel, QualityPreset } from '@/lib/quality';
-import type { TakeJournal } from '@/lib/take-journal';
+import type { FinishedTakeJournal, TakeJournal } from '@/lib/take-journal';
 
 /** What the line on the preview's bottom edge says about the microphone. */
 export type MicStatus = 'waiting' | 'ok' | 'loud' | 'silent' | 'off';
@@ -26,12 +26,14 @@ export interface LobbyBackups {
   toSend: string[];
   chosen: BackupItem[];
   journals: TakeJournal[];
+  finishedJournals: FinishedTakeJournal[];
   saving: boolean;
   saveNote: SaveNote | null;
   toggleSend(fileName: string): void;
   removeBackup(fileName: string): Promise<void>;
   saveUnsaved(j: TakeJournal): Promise<void>;
   removeUnsaved(j: TakeJournal): Promise<void>;
+  removeFinished(j: FinishedTakeJournal): Promise<void>;
 }
 
 export interface LobbyCapture {

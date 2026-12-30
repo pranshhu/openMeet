@@ -9,14 +9,19 @@ function formatSize(bytes: number): string {
 }
 
 export function UnsavedRecordings({ kept }: { kept: LobbyBackups }): ReactNode {
-  const { journals, saving, saveNote, saveUnsaved, removeUnsaved } = kept;
+  const { journals, finishedJournals, saving, saveNote, saveUnsaved, removeUnsaved, removeFinished } = kept;
   const title =
     journals.length === 1 ? 'Your last recording wasn’t saved' : `${journals.length} recordings weren’t saved`;
   const any = journals.length > 0;
+  const finishedTitle = 'openMeet no longer needs this copy, but the browser could not delete it.';
+  const anyFinished = finishedJournals.length > 0;
   // Said once: a live region around the rows would read every button again after each change.
   useEffect(() => {
     if (any) announce(title);
   }, [any]);
+  useEffect(() => {
+    if (anyFinished) announce(finishedTitle);
+  }, [anyFinished]);
   return (
     <>
       {/* A host back after a browser crash has to see the interrupted take without scrolling, and only when
@@ -47,6 +52,32 @@ export function UnsavedRecordings({ kept }: { kept: LobbyBackups }): ReactNode {
                       disabled={saving}
                       onClick={() => void removeUnsaved(j)}
                       aria-label={`Delete unsaved recording from ${when}`}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Callout>
+      )}
+      {anyFinished && (
+        <Callout kind="warn" title={finishedTitle}>
+          <ul className="flex flex-col gap-4">
+            {finishedJournals.map((j) => {
+              const when = new Date(j.startedMs).toLocaleString();
+              return (
+                <li key={j.dirName}>
+                  <p className="font-mono text-sm/5">
+                    {when} · {formatSize(j.bytes)}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Button
+                      kind="ghost"
+                      disabled={saving}
+                      onClick={() => void removeFinished(j)}
+                      aria-label={`Delete copy from ${when}`}
                     >
                       Delete
                     </Button>

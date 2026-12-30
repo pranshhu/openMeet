@@ -11,8 +11,10 @@ import {
   closeAllWriters,
   startHostRecording,
   startScreenRecording,
+  undoHostStart,
   type RecordingHandles,
 } from '@/hooks/recording-controller';
+import { RECORDER_STOP_TIMEOUT_MS } from '@/lib/recorder';
 import { BackupRecorder, findBackups } from '@/lib/backup-recorder';
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
@@ -1486,5 +1488,31 @@ describe('startScreenRecording on its own', () => {
     shared.stop();
     await expect(started).resolves.toBeUndefined();
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('undoHostStart', () => {
+  it('finishes within RECORDER_STOP_TIMEOUT_MS when journal.finish never settles', async () => {
+    vi.useFakeTimers();
+    try {
+      const h: RecordingHandles = {
+        recordingId: 'rec-1',
+        journal: {
+          notes: { recordingId: 'rec-1', files: [] },
+          finish: () => new Promise<void>(() => {}),
+        } as unknown as RecordingHandles['journal'],
+      };
+      let done = false;
+      const undoing = undoHostStart(h).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(RECORDER_STOP_TIMEOUT_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await undoing;
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

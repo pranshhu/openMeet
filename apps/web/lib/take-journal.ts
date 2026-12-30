@@ -254,7 +254,7 @@ class JournalFileImpl implements JournalFile {
     const waiting = this.waiting;
     if (!waiting) return;
     this.waiting = null;
-    if (this.dead) {
+    if (this.dead || this.journal.state.finished) {
       this.runs = [];
       waiting.resolve();
       return;
@@ -268,10 +268,11 @@ class JournalFileImpl implements JournalFile {
   }
 
   private async writeRuns(nextIdx: number, hashState?: Sha256State): Promise<void> {
-    if (this.dead) return;
+    if (this.dead || this.journal.state.finished) return;
     const runs = this.runs;
     this.runs = [];
     for (const run of runs) {
+      if (this.journal.state.finished) return;
       const name = partName(this.seq, run.offset, nextIdx);
       if (!(await this.writePart(name, run))) {
         // A journal finished under this commit lost its directory on purpose:
@@ -303,6 +304,7 @@ class JournalFileImpl implements JournalFile {
         };
       });
     }
+    if (this.journal.state.finished) return;
     await this.journal.flushNotes();
   }
 
@@ -462,10 +464,10 @@ class TakeJournalImpl implements TakeJournal {
     } catch {
       // A marker that cannot be written leaves removal as the only cleanup.
     }
-    try {
-      await this.root.removeEntry?.(this.dirName, { recursive: true });
-    } catch {
-      // The marker stays for the next listing to drop the directory.
+    for (let attempt = 0; attempt <= 80; attempt++) {
+      const result = await removeFinishedDir(this.root, this.dir, this.dirName);
+      if (result !== 'locked' || attempt === 80) return;
+      await new Promise<void>((r) => setTimeout(r, 250));
     }
   }
 
@@ -692,6 +694,88 @@ async function hasPart(dir: OpfsDir): Promise<boolean> {
   return false;
 }
 
+/** Remove a finished take directory, restoring its mark if removal is refused so Resume never offers it. */
+async function removeFinishedDir(
+  rootDir: OpfsDir,
+  dir: OpfsDir,
+  dirName: string,
+): Promise<'gone' | 'locked' | 'other'> {
+  try {
+    await rootDir.removeEntry?.(dirName, { recursive: true });
+    return 'gone';
+  } catch (err) {
+    const name = (err as { name?: string } | null | undefined)?.name;
+    if (name === 'NotFoundError') return 'gone';
+    try {
+      await dir.getFileHandle(FINISHED_MARK, { create: true });
+    } catch {
+      // Best effort: the next listing tries again.
+    }
+    return name === 'NoModificationAllowedError' ? 'locked' : 'other';
+  }
+}
+
+export interface FinishedTakeJournal {
+  dirName: string;
+  room: string;
+  startedMs: number;
+  bytes: number;
+}
+
+/**
+ * Finished take journals that could not be deleted, newest first. Never opens
+ * `.probe` (a locked directory can refuse it) and never rejects.
+ */
+export async function findFinishedTakeJournals(root?: OpfsRootGetter): Promise<FinishedTakeJournal[]> {
+  const getRoot = root ?? defaultOpfsRoot();
+  if (!getRoot) return [];
+  let rootDir: OpfsDir;
+  try {
+    rootDir = await getRoot();
+  } catch {
+    return [];
+  }
+
+  const found: FinishedTakeJournal[] = [];
+  try {
+    for (const entry of await getDirEntries(rootDir)) {
+      if (!isDirectoryHandle(entry) || !entry.name) continue;
+      const match = TAKE_DIR_RE.exec(entry.name);
+      if (!match) continue;
+      if (!(await entry.getFileHandle(FINISHED_MARK).then(() => true, () => false))) continue;
+
+      if ((await removeFinishedDir(rootDir, entry, entry.name)) === 'gone') continue;
+
+      let bytes = 0;
+      try {
+        for (const sub of await getDirEntries(entry)) {
+          if (!isDirectoryHandle(sub)) continue;
+          try {
+            for (const part of await getDirEntries(sub)) {
+              if (isDirectoryHandle(part) || !part.name || !PART_RE.test(part.name)) continue;
+              try {
+                bytes += (await part.getFile()).size;
+              } catch {
+                // An unreadable part size contributes nothing.
+              }
+            }
+          } catch {
+            // An unreadable file directory contributes nothing.
+          }
+        }
+      } catch {
+        // Unreadable entries leave bytes at 0 (shown as 1 MB).
+      }
+      found.push({ dirName: entry.name, room: match[2]!, startedMs: Number(match[1]), bytes });
+    }
+  } catch {
+    return [];
+  }
+
+  found.sort((a, b) => b.startedMs - a.startedMs);
+  return found;
+}
+
 /**
  * Live take journals in OPFS, newest first. [] when OPFS is absent. A finished
  * journal, and one that holds neither a part nor a usable record, is deleted
@@ -716,7 +800,7 @@ export async function findTakeJournals(root?: OpfsRootGetter): Promise<TakeJourn
       const dirName = entry.name;
 
       if (await entry.getFileHandle(FINISHED_MARK).then(() => true, () => false)) {
-        await rootDir.removeEntry?.(dirName, { recursive: true }).catch(() => {});
+        await removeFinishedDir(rootDir, entry, dirName);
         continue;
       }
 
@@ -747,23 +831,21 @@ export async function findTakeJournals(root?: OpfsRootGetter): Promise<TakeJourn
   return found.map((item) => item.journal);
 }
 
-/** Remove one take journal by directory name. A name this app never wrote deletes nothing; the row goes away either way. */
+/** Remove one take journal by directory name. A name this app never wrote deletes nothing; errors other than a missing directory reject so the lobby keeps the row. */
 export async function deleteTakeJournal(dirName: string, root?: OpfsRootGetter): Promise<void> {
   const getRoot = root ?? defaultOpfsRoot();
   if (!getRoot) return;
-  let dir: OpfsDir;
-  try {
-    dir = await getRoot();
-  } catch {
-    return;
-  }
-  if (!dir || typeof dir.removeEntry !== 'function') return;
   if (!TAKE_DIR_RE.test(dirName)) return;
+
+  const dir = await getRoot();
+  if (!dir || typeof dir.removeEntry !== 'function') {
+    throw new Error('Browser storage is unavailable');
+  }
 
   try {
     await dir.removeEntry(dirName, { recursive: true });
-  } catch {
-    // A missing directory is success, and anything else is swallowed: the
-    // lobby row goes away either way.
+  } catch (err) {
+    if ((err as { name?: string } | null | undefined)?.name === 'NotFoundError') return;
+    throw err;
   }
 }

@@ -830,12 +830,20 @@ export async function undoHostStart(h: RecordingHandles, removeOwn = false): Pro
     h.hostRecorder?.stopAndFlush(),
     h.hostPcm?.stopAndFlush(),
   ]);
+  const finishJournal = () => {
+    if (journal?.notes.recordingId !== h.recordingId) return null;
+    let cancel = () => {};
+    const givenUp = new Promise<void>((r) => {
+      cancel = afterRunningTime(RECORDER_STOP_TIMEOUT_MS, r);
+    });
+    return Promise.race([journal.finish().finally(cancel), givenUp]);
+  };
   await Promise.allSettled([
     closeAllWriters(h),
     // A directory that was already there keeps its own take's notes, and is not this take's to remove.
     // shortcut: a directory of the same millisecond (a clock set back) whose notes cannot be read is taken for this take's and removed.
     // Have openTakeJournal refuse a directory that is already there when that is ever seen.
-    journal?.notes.recordingId === h.recordingId ? journal.finish() : null,
+    finishJournal(),
   ]);
   await copiesRemoved;
   await Promise.allSettled(own.map((w) => w?.fileName && h.dir?.removeEntry?.(w.fileName)));

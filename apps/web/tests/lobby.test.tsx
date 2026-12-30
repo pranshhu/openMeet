@@ -21,7 +21,7 @@ import {
 } from '@/lib/quality';
 import { formatBytes } from '@/lib/sync-report';
 import { chooseTitle, titleField } from '@/lib/name-tag';
-import type { TakeJournal } from '@/lib/take-journal';
+import type { FinishedTakeJournal, TakeJournal } from '@/lib/take-journal';
 import type { FsDirectoryHandle } from '@/lib/fs-writer';
 import { liveRegion, onScreen, spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
@@ -1078,6 +1078,151 @@ describe('Lobby', () => {
       expect(await screen.findByText(`${when} · 1 MB`)).toBeInTheDocument();
     } finally {
       findJournalsSpy.mockRestore();
+    }
+  });
+
+  it('lists a finished copy that could not be deleted with Delete only, even with no unsaved recordings', async () => {
+    const hostStartMs = 1759824000000;
+    const when = new Date(hostStartMs).toLocaleString();
+    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
+    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    try {
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const title = await screen.findByText('openMeet no longer needs this copy, but the browser could not delete it.');
+      expect(title).toBeInTheDocument();
+      const row = screen.getByText(`${when} · 1 MB`);
+      const buttons = within(row.closest('li')!).getAllByRole('button');
+      expect(buttons.map((b) => b.textContent)).toEqual(['Delete']);
+      expect(buttons[0]).toHaveAttribute('aria-label', `Delete copy from ${when}`);
+      expect(screen.queryByRole('button', { name: /save to folder/i })).not.toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
+    }
+  });
+
+  it('announces the undeletable copy title once and not again when Delete is pressed', async () => {
+    const hostStartMs = 1759824000000;
+    const when = new Date(hostStartMs).toLocaleString();
+    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
+    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const deleteSpy = vi
+      .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+      .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
+    const finishedTitle = 'openMeet no longer needs this copy, but the browser could not delete it.';
+    try {
+      render(<Announcer />);
+      const said = spoken();
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const btn = await screen.findByRole('button', { name: `Delete copy from ${when}` });
+      await waitFor(() => expect(said()).toEqual([finishedTitle]));
+      fireEvent.click(btn);
+      await screen.findByRole('alert');
+      expect(said()).toEqual([finishedTitle]);
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('keeps an undeletable copy and shows an alert when Delete rejects', async () => {
+    const hostStartMs = 1759824000000;
+    const when = new Date(hostStartMs).toLocaleString();
+    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
+    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const deleteSpy = vi
+      .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+      .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: `Delete copy from ${when}` }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe('This copy could not be deleted. Close other openMeet tabs, then try again.');
+      expect(screen.getByText(`${when} · 1 MB`)).toBeInTheDocument();
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('deletes an undeletable copy without a confirmation dialog when Delete succeeds', async () => {
+    const hostStartMs = 1759824000000;
+    const when = new Date(hostStartMs).toLocaleString();
+    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
+    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const deleteSpy = vi.spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal').mockResolvedValue(undefined);
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: `Delete copy from ${when}` }));
+      await waitFor(() => {
+        expect(deleteSpy).toHaveBeenCalledWith(JOURNAL_A);
+        expect(screen.queryByText(`${when} · 1 MB`)).not.toBeInTheDocument();
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('keeps the unsaved recording and shows an alert when Delete rejects', async () => {
+    const { when, findJournalsSpy } = await renderUnsaved();
+    const deleteSpy = vi
+      .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+      .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
+    try {
+      fireEvent.click(screen.getByRole('button', { name: `Delete unsaved recording from ${when}` }));
+      answer(await asked(DELETE_UNSAVED), 'Delete');
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe('This copy could not be deleted. Close other openMeet tabs, then try again.');
+      expect(screen.getByText(unsavedRow(when))).toBeInTheDocument();
+    } finally {
+      findJournalsSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('lists finished copies only after findTakeJournals settles, and hides them under a held take lock', async () => {
+    const order: string[] = [];
+    let releaseFirst!: (v: TakeJournal[]) => void;
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockImplementation(() => {
+      order.push('take-start');
+      return new Promise((r) => {
+        releaseFirst = (v) => {
+          order.push('take-end');
+          r(v);
+        };
+      });
+    });
+    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: 1759824000000, bytes: 1_000_000 };
+    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockImplementation(async () => {
+      order.push('finished-start');
+      return [copy];
+    });
+    const { request } = takeHeldElsewhere();
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      await settle();
+      expect(order).toEqual(['take-start']);
+      await act(async () => {
+        releaseFirst([]);
+      });
+      await waitFor(() => expect(findFinishedSpy).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(order).toEqual(['take-start', 'take-end', 'finished-start']);
+      expect(screen.queryByText('openMeet no longer needs this copy, but the browser could not delete it.')).not.toBeInTheDocument();
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
     }
   });
 
