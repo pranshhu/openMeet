@@ -867,7 +867,7 @@ async function ingestFor(
   const cached = h.guestReceivers?.get(key);
   if (cached) return cached;
   const dir = h.dir;
-  if (!dir || h.filesClosed) return null; // host isn't recording; nothing to write into
+  if (!dir) return null; // host isn't recording; nothing to write into
   // A resume left this file as the folder had it; opening a name would replace
   // it. The crash copy's note says which file the slot's kind has, whatever the
   // guest is called now.
@@ -1869,8 +1869,8 @@ function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
  * still opening when the wait for the others began, or they came later. The
  * openings get `SCREEN_OPENING_TIMEOUT_MS` in all, counted from the moment
  * nothing else is awaited, and the ones still not open then are given up.
- * For a guest who opens new shares again and again, End & save can take about 250 s: 120 s for the wait
- * before this one, 120 s for the late shares here, and the 10 s for the openings on top.
+ * For a guest who opens new shares again and again this can take about 130 s: 120 s for the late shares and
+ * the 10 s for the openings on top.
  */
 async function lateScreensArrived(h: RecordingHandles, known: ChunkReceiver[]): Promise<void> {
   const until = Date.now() + GUEST_TAIL_HARD_CAP_MS;
@@ -1945,16 +1945,10 @@ export async function endHostRecording(
   // folder that does not answer must not hold the save, so the call copies and
   // these files get one limit. The guests whose files are not open by then are
   // named at the end; a call copy that is late removes itself.
-  let timeUp = false;
-  let cancel = () => {};
-  const limit = new Promise<void>((resolve) => {
-    cancel = afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => {
-      timeUp = true;
-      resolve();
-    });
-  });
-  await Promise.race([limit, Promise.allSettled([callCopies, ...(h.guestOpenings?.values() ?? [])])]);
-  cancel();
+  const timeUp = await Promise.race([
+    Promise.allSettled([callCopies, ...(h.guestOpenings?.values() ?? [])]).then(() => false),
+    new Promise<true>((r) => afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => r(true))),
+  ]);
   const lateKeys = timeUp ? [...(h.guestOpenings?.keys() ?? [])] : [];
 
   const pReceivers = releaseGoneAndListPending(h);
@@ -2033,7 +2027,6 @@ export async function endHostRecording(
     }
   };
 
-  // Last, so that no share is given up while anything else is still awaited.
   await lateScreensArrived(h, liveScreens);
 
   // After that wait: a WAV that opened during it needs its header mended too.

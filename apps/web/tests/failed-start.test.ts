@@ -253,6 +253,15 @@ const present = (room: Room) => act(async () => void (await room.current.toggleS
 const record = (room: Room) => act(async () => void (await room.current.startRecording()));
 const end = (room: Room) => act(async () => void (await room.current.endRecording()));
 
+/** Lets time pass, on fake timers. */
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+/** The guest's page opens a channel, which arrives at the host's. */
+const channelOf = (label: string) => {
+  const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
+  act(() => channelArrives(channel));
+  return channel;
+};
+
 const recording = () => FakeMediaRecorder.all.filter((r) => r.state === 'recording').length;
 const announced = () => signalSent.filter((m) => m.type === 'recording-started').length;
 const openFiles = () => [...folder.files].filter(([, f]) => !f.closed).map(([name]) => name);
@@ -947,12 +956,6 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   const GUEST_FILE = /^guest-gita_/;
   /** The faked raw audio takes half a second to stop, which would count beside the limits here. */
   const withoutRawAudio = () => Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
-  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-  const channelOf = (label: string) => {
-    const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
-    act(() => channelArrives(channel));
-    return channel;
-  };
   it.each([
     { file: 'camera', label: 'recording#g-0' },
     { file: 'uncompressed audio', label: 'recording-audio#g-0' },
@@ -980,10 +983,10 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
   });
 
   it.each([
-    { file: 'camera', label: 'recording#g-0', bind: bindHostGuestChannel },
-    { file: 'uncompressed audio', label: 'recording-audio#g-0', bind: bindHostAudioChannel },
+    { file: 'camera', label: 'recording#g-0' },
+    { file: 'uncompressed audio', label: 'recording-audio#g-0' },
   ])('holds up no undo of a failed start, and is dropped and removed when it opens later ($file)', async ({ label }) => {
-    // Removal that must fail this test: waiting in undoHostStart for the guests' files that are opening.
+    // Change that must fail this test: making undoHostStart wait for the guests' files that are opening.
     const room = await hostWithFolder({ presenting: true, guest: true });
     const guestOpens = holdBack(GUEST_FILE);
     const screenAnswers = holdBack(SCREEN);
@@ -1134,7 +1137,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
     });
 
     it('uses the name the guest has now', async () => {
-      // Change that must fail this test: asking for the name the slot was bound with before the one the room lists.
+      // Change that must fail this test: making guestNameForKey prefer the name the slot was bound with.
       const room = await running();
       holdBack(GUEST_FILE);
       channelOf('recording#g-0');
@@ -1164,7 +1167,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
     });
 
     it('keeps the sound that still came, with a header that declares it, and the last word is about that guest', async () => {
-      // Removals that must fail this test: mending the header, or saying whose file is missing, before the wait for the shared screens.
+      // Change that must fail this test: making endHostRecording mend the header, or say whose file is missing, before the wait for the shared screens.
       const room = await running();
       const audioOpens = holdBack(/^guest-gita_[^_]+\.wav$/);
       holdBack(/^guest-gita_screen_/);
@@ -1260,12 +1263,6 @@ describe('a guest’s camera file that opens after another writer has saved one 
 });
 
 describe('what a guest’s file still reports about a take that is over', () => {
-  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-  const arrives = (label: string) => {
-    const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
-    act(() => channelArrives(channel));
-    return channel;
-  };
   // Removals that must fail these tests: the check in `fail` that its take is still the one on the page, and
   // handing `fail` to every channel of a guest.
   it.each([
@@ -1282,7 +1279,7 @@ describe('what a guest’s file still reports about a take that is over', () => 
     vi.useFakeTimers();
     act(() => void room.current.startRecording());
     await wait(100);
-    arrives(label);
+    channelOf(label);
     await act(async () => screenAnswers());
     await wait(100);
     expect(room.current.state.recordingError).toBe(GONE);
@@ -1310,7 +1307,7 @@ describe('what a guest’s file still reports about a take that is over', () => 
         if (refused) return failing;
         return { ...(await open(name, o)), createWritable: async () => ({ write: () => failing, abort: async () => {}, close: async () => {} }) };
       };
-      const channel = arrives('recording#g-0');
+      const channel = channelOf('recording#g-0');
       await act(flush);
       if (!refused) {
         const { frames } = await framesFor(new Uint8Array([1, 2, 3]));
@@ -1356,6 +1353,16 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       await flush();
     });
   };
+
+  it('says on the page that its file was refused while the take runs', async () => {
+    // Removal that must fail this test: the `.catch(fail)` behind bindHostScreenChannel.
+    const room = await hostWithFolder({ guest: true });
+    await record(room);
+    Object.assign(folder.mode, { refuse: GUEST_SCREEN, error: named('NoModificationAllowedError') });
+    await arrives('recording-screen#g-1');
+    expect(room.current.state.recordingError).toBe('Recording failed: NoModificationAllowedError says no');
+    expect(room.current.state.phase).toBe('recording');
+  });
 
   it('drops and removes it, and takes no byte, when it opens after a failed start was undone', async () => {
     const room = await hostWithFolder({ presenting: true, guest: true });

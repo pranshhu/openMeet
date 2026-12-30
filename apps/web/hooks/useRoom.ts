@@ -3605,20 +3605,15 @@ export function useRoom(slug: string) {
             } catch (e) {
               console.warn('openMeet: building chat log failed', e);
             }
-            // A folder that does not answer must not hold the save: the page keeps offering the files.
-            let cancel = () => {};
-            const limit = new Promise<boolean>((resolve) => {
-              cancel = afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => resolve(false));
-            });
+            // A folder that does not answer must not hold the save.
             sidecarsSaved = await Promise.race([
               writeTakeSidecars(h.dir, [
                 { name: takeName('sync', h.recordingId, take, 'json'), content: report.json },
                 { name: takeName('chapters', h.recordingId, take, 'txt'), content: report.chapters },
                 { name: takeName('chat', h.recordingId, take, 'txt'), content: chatLog },
               ]),
-              limit,
+              new Promise<false>((r) => afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => r(false))),
             ]);
-            cancel();
           }
 
           await patchPromise;
