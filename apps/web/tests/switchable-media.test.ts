@@ -35,6 +35,18 @@ function createMockStream(audioTrack?: MediaStreamTrack, videoTrack?: MediaStrea
   } as unknown as MediaStream;
 }
 
+function stubHeldGetUserMedia(userAgent = 'test-desktop') {
+  const answers: { arrives: (...tracks: MediaStreamTrack[]) => void; fails: (e: Error) => void }[] = [];
+  const getUserMedia = vi.fn(
+    (_constraints: MediaStreamConstraints) =>
+      new Promise<MediaStream>((resolve, reject) =>
+        answers.push({ arrives: (...tracks) => resolve(new MediaStream(tracks)), fails: reject })
+      )
+  );
+  vi.stubGlobal('navigator', { userAgent, mediaDevices: { getUserMedia } });
+  return { answers, getUserMedia };
+}
+
 describe('SwitchableMedia', () => {
   let originalAudioContext: unknown;
   let originalMSTG: unknown;
@@ -864,14 +876,7 @@ describe.each([
 ])('SwitchableMedia, %s: a device that arrives after stop()', (_name, stable) => {
   /** The lobby's devices, and a getUserMedia whose every answer waits for the test. */
   const waiting = (userAgent = 'test-desktop') => {
-    const answers: { arrives: (...tracks: MediaStreamTrack[]) => void; fails: (e: Error) => void }[] = [];
-    const getUserMedia = vi.fn(
-      () =>
-        new Promise<MediaStream>((resolve, reject) =>
-          answers.push({ arrives: (...tracks) => resolve(new MediaStream(tracks)), fails: reject })
-        )
-    );
-    vi.stubGlobal('navigator', { userAgent, mediaDevices: { getUserMedia } });
+    const { answers } = stubHeldGetUserMedia(userAgent);
     const onTrackReplaced = vi.fn();
     const lobby = new MediaStream([createMockTrack('audio', 'mic-1'), createMockTrack('video', 'cam-1')]);
     const sm = new SwitchableMedia(lobby, { onTrackReplaced });
@@ -957,5 +962,232 @@ describe.each([
 
     expect(again.stop).toHaveBeenCalled();
     expect(sm.currentCameraTrack?.id).toBe('cam-1');
+  });
+});
+
+describe('SwitchableMedia: overlapping camera and microphone changes', () => {
+  const waiting = (options: { stable?: boolean; userAgent?: string } = {}) => {
+    const { stable = true, userAgent = 'test-desktop' } = options;
+    if (stable) installStableGraph();
+    else vi.stubGlobal('MediaStreamTrackGenerator', undefined);
+
+    const { answers, getUserMedia } = stubHeldGetUserMedia(userAgent);
+    const cam1 = createMockTrack('video', 'cam-1');
+    const mic1 = createMockTrack('audio', 'mic-1');
+    const sm = new SwitchableMedia(new MediaStream([mic1, cam1]));
+    expect(sm.isFallback).toBe(!stable);
+    return { sm, cam1, mic1, answers, getUserMedia };
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('runs overlapping camera switches one at a time and stops every camera on stop() (stable stream)', async () => {
+    const { sm, cam1, answers, getUserMedia } = waiting();
+    const cam2 = createMockTrack('video', 'cam-2');
+    const cam3 = createMockTrack('video', 'cam-3');
+
+    const first = sm.switchCamera('cam-2');
+    const second = sm.switchCamera('cam-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.arrives(cam2);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    answers[1]!.arrives(cam3);
+    await Promise.all([first, second]);
+
+    sm.stop();
+    expect(cam1.stop).toHaveBeenCalled();
+    expect(cam2.stop).toHaveBeenCalled();
+    expect(cam3.stop).toHaveBeenCalled();
+    expect(sm.currentCameraTrack?.id).toBe('cam-3');
+  });
+
+  it('runs overlapping microphone switches one at a time and stops every microphone on stop() (stable stream)', async () => {
+    const { sm, mic1, answers, getUserMedia } = waiting();
+    const mic2 = createMockTrack('audio', 'mic-2');
+    const mic3 = createMockTrack('audio', 'mic-3');
+
+    const first = sm.switchMic('mic-2');
+    const second = sm.switchMic('mic-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.arrives(mic2);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    answers[1]!.arrives(mic3);
+    await Promise.all([first, second]);
+
+    sm.stop();
+    expect(mic1.stop).toHaveBeenCalled();
+    expect(mic2.stop).toHaveBeenCalled();
+    expect(mic3.stop).toHaveBeenCalled();
+    expect(sm.currentMicTrack?.id).toBe('mic-3');
+  });
+
+  it('restores the phone camera after a failed switch before starting a queued camera switch', async () => {
+    const { sm, cam1, answers, getUserMedia } = waiting({ userAgent: 'iPhone' });
+    const cam1Again = createMockTrack('video', 'cam-1-again');
+    const cam3 = createMockTrack('video', 'cam-3');
+
+    const failed = expect(sm.switchCamera('environment')).rejects.toThrow('no rear camera');
+    const second = sm.switchCamera('cam-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.fails(new Error('no rear camera'));
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    expect((getUserMedia.mock.calls[1]![0].video as MediaTrackConstraints).deviceId).toEqual({ exact: 'cam-1' });
+
+    answers[1]!.arrives(cam1Again);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
+    expect((getUserMedia.mock.calls[2]![0].video as MediaTrackConstraints).deviceId).toEqual({ exact: 'cam-3' });
+
+    answers[2]!.arrives(cam3);
+    await Promise.all([failed, second]);
+
+    sm.stop();
+    expect(cam1.stop).toHaveBeenCalled();
+    expect(cam1Again.stop).toHaveBeenCalled();
+    expect(cam3.stop).toHaveBeenCalled();
+    expect(sm.currentCameraTrack?.id).toBe('cam-3');
+  });
+
+  it('does not stall the camera queue after a desktop rejection', async () => {
+    const { sm, answers, getUserMedia } = waiting();
+    const cam3 = createMockTrack('video', 'cam-3');
+
+    const failed = expect(sm.switchCamera('cam-2')).rejects.toThrow('camera busy');
+    const second = sm.switchCamera('cam-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.fails(new Error('camera busy'));
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    answers[1]!.arrives(cam3);
+    await Promise.all([failed, second]);
+
+    expect(sm.currentCameraTrack?.id).toBe('cam-3');
+  });
+
+  it('does not stall the microphone queue after a rejection', async () => {
+    const { sm, answers, getUserMedia } = waiting();
+    const mic3 = createMockTrack('audio', 'mic-3');
+
+    const failed = expect(sm.switchMic('mic-2')).rejects.toThrow('mic busy');
+    const second = sm.switchMic('mic-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.fails(new Error('mic busy'));
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    answers[1]!.arrives(mic3);
+    await Promise.all([failed, second]);
+
+    expect(sm.currentMicTrack?.id).toBe('mic-3');
+  });
+
+  it('keeps camera and microphone queues separate so an unanswered mic prompt does not block the camera', async () => {
+    const { sm, answers, getUserMedia } = waiting();
+    const cam2 = createMockTrack('video', 'cam-2');
+
+    const micPending = sm.switchMic('mic-2');
+    const camPending = sm.switchCamera('cam-2');
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+
+    answers[1]!.arrives(cam2);
+    await camPending;
+    expect(sm.currentCameraTrack?.id).toBe('cam-2');
+
+    sm.stop();
+    answers[0]!.arrives(createMockTrack('audio', 'mic-2'));
+    await micPending;
+  });
+
+  it('runs overlapping fallback camera switches one at a time and stops every camera on stop()', async () => {
+    const { sm, cam1, answers, getUserMedia } = waiting({ stable: false });
+    const cam2 = createMockTrack('video', 'cam-2');
+    const cam3 = createMockTrack('video', 'cam-3');
+
+    const first = sm.switchCamera('cam-2');
+    const second = sm.switchCamera('cam-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.arrives(cam2);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    answers[1]!.arrives(cam3);
+    await Promise.all([first, second]);
+
+    sm.stop();
+    expect(cam1.stop).toHaveBeenCalled();
+    expect(cam2.stop).toHaveBeenCalled();
+    expect(cam3.stop).toHaveBeenCalled();
+    expect(sm.stream.getVideoTracks().map((t) => t.id)).toEqual(['cam-3']);
+    expect(sm.stream.getAudioTracks().map((t) => t.id)).toEqual(['mic-1']);
+  });
+
+  it('runs overlapping fallback microphone switches one at a time and stops every microphone on stop()', async () => {
+    const { sm, mic1, answers, getUserMedia } = waiting({ stable: false });
+    const mic2 = createMockTrack('audio', 'mic-2');
+    const mic3 = createMockTrack('audio', 'mic-3');
+
+    const first = sm.switchMic('mic-2');
+    const second = sm.switchMic('mic-3');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.arrives(mic2);
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    answers[1]!.arrives(mic3);
+    await Promise.all([first, second]);
+
+    sm.stop();
+    expect(mic1.stop).toHaveBeenCalled();
+    expect(mic2.stop).toHaveBeenCalled();
+    expect(mic3.stop).toHaveBeenCalled();
+    expect(sm.stream.getAudioTracks().map((t) => t.id)).toEqual(['mic-3']);
+    expect(sm.stream.getVideoTracks().map((t) => t.id)).toEqual(['cam-1']);
+  });
+
+  it('skips a queued camera switch when stop() runs before it starts', async () => {
+    const { sm, answers, getUserMedia } = waiting();
+    const cam2 = createMockTrack('video', 'cam-2');
+
+    const first = sm.switchCamera('cam-2');
+    const second = sm.switchCamera('cam-3');
+    sm.stop();
+    answers[0]!.arrives(cam2);
+    await first;
+
+    expect(cam2.stop).toHaveBeenCalled();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    await second;
+    expect(sm.currentCameraTrack?.id).toBe('cam-1');
+  });
+
+  it('does not call getUserMedia when stop() already ran before an idle switch', async () => {
+    const { sm, getUserMedia } = waiting();
+    sm.stop();
+
+    const cam = sm.switchCamera('cam-2');
+    const mic = sm.switchMic('mic-2');
+    expect(getUserMedia).not.toHaveBeenCalled();
+    await Promise.all([cam, mic]);
+  });
+
+  it('resolves a camera switch called after stop() while an earlier switch is still unanswered', async () => {
+    const { sm, answers, getUserMedia } = waiting();
+    const cam2 = createMockTrack('video', 'cam-2');
+
+    const first = sm.switchCamera('cam-2');
+    sm.stop();
+    let secondResolved = false;
+    const second = sm.switchCamera('cam-3').then(() => {
+      secondResolved = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(secondResolved).toBe(true);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    answers[0]!.arrives(cam2);
+    await Promise.all([first, second]);
+    expect(cam2.stop).toHaveBeenCalled();
   });
 });

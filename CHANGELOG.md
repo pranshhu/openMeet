@@ -15,9 +15,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
-  downloaded only on a site that uses them. When either is on, the lobby and the home page
-  footer say so, with a link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. PostHog is not told
+  which page a visitor came from. Their code is downloaded only on a site that uses them. When
+  either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
@@ -406,6 +406,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - The host's lobby is a dark page headed "Get ready to record". A line on the preview says
   whether your microphone is heard, **Copy invite message** and **Copy link only** stand under
   **Join now**, and **Join now** no longer waits for a name: pressed without one, it asks for it.
+- An uncaught render crash inside a room or anywhere else in the app shows a dark screen with
+  **Reload**, **Back to home**, and a closed **Details** section instead of Next's generic error
+  page. During a recording it says only what the page can know: camera and microphone have stopped,
+  a shared screen stops on reload, hosts should wait a few seconds before reloading so files can
+  finish closing, and the room's normal link lists any recording or safety copy still held.
 
 ### Fixed
 
@@ -466,6 +471,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   phone that presents its rear camera. The same happens when the call page fails and when the
   host removes you. If you are being recorded when the host removes you, they stay on until
   you press **Stop and save my recording** or leave.
+- Picking two cameras, or two microphones, quickly one after the other no longer leaves one of
+  them on after you leave the call.
 - When a take ends, a guest's camera and microphone stop being recorded at once, also while
   their shared screen is still being sent to the host. On a slow connection they were
   recorded until the screen had been sent, which could take minutes.
@@ -487,8 +494,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
   then missing from `sync_<id>.json`, and the tab kept asking before it closed. The page
   now says that the take is saved, the copy is listed, and the tab closes without asking.
-  When the question stays open for 50 seconds, a guest's WAV can still stop some seconds
-  early in a player, although the page calls it complete.
+- When "Leave site?" stayed open for 50 seconds while a take was being saved, a guest's WAV
+  could stop some seconds early in a player, although the page called it complete. It now
+  plays to the end: the save counts only the time in which the page runs.
+- When "Leave site?" came up just after a take ended, a WAV could get silence at its end,
+  one second for each second the question stayed open. The WAV now ends where the take
+  ended.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your

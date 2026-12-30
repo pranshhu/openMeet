@@ -141,7 +141,7 @@ const MAX_PASSCODE_TRIES_PER_SOCKET = 5;
 const MAX_PASSCODE_TRIES_PER_ROOM = 20;
 const PASSCODE_WINDOW_MS = 10 * 60_000;
 const MAX_LEAVE_REASON_LENGTH = 64;
-// A longer message is dropped unread; an offer after many ended screen shares approaches this.
+// A longer message is dropped unread; an offer reaches this after about 125 ended screen shares.
 const MAX_MESSAGE_LENGTH = 1_000_000;
 
 /**

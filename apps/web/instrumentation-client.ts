@@ -5,9 +5,9 @@
 // without a key downloads neither tool.
 import { scrub } from '@/lib/telemetry';
 
-// Any other address shows "This page doesn’t exist" and can hold a room code typed in the wrong
-// place, so nothing starts there. Its links load the next page anew, which starts the tools itself.
-const isPage = /^\/(r\/[^/].*)?$/.test(window.location.pathname);
+// Any other address can hold a room code typed in the wrong place, so nothing starts there. Its
+// links load the next page anew, which starts the tools itself.
+const isPage = /^\/(?:r\/[A-Za-z0-9-]+\/?)?$/.test(window.location.pathname);
 
 let captureTransition: typeof onRouterTransitionStart | undefined;
 
@@ -46,18 +46,23 @@ if (isPage && posthogToken) {
         // feature-flags request skips before_send altogether, and the app uses no flags.
         capture_heatmaps: false,
         advanced_disable_flags: true,
-        // No cookie. PostHog always stores the session's entry page (the room link) next to its
-        // anonymous id; local storage keeps both in this browser, where a cookie would send them
-        // back with every request to this site.
-        persistence: 'localStorage',
+        // Page views are all the operator needs.
+        capture_pageleave: false,
+        disableDeviceModel: true,
+        // No visitor id is kept in the browser. PostHog drops the events unless "cookieless
+        // tracking" is on in the project.
+        cookieless_mode: 'always',
         save_referrer: false,
         save_campaign_params: false,
         // The page's Content-Security-Policy runs scripts from this site only.
         disable_external_dependency_loading: true,
-        // A page view carries the tab title, which names the room.
+        // A page view carries the tab title, which names the room. posthog-js also takes the search
+        // engine and the search words from the referring page, whatever its options say.
         before_send: (event) => {
           if (!event) return event;
           delete event.properties.title;
+          delete event.properties.$search_engine;
+          delete event.properties.ph_keyword;
           return scrub(event);
         },
       });

@@ -41,18 +41,21 @@ is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 **Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
 (`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
 `NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
-replay, heatmaps, feature flags or cookie where local storage works) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
+replay, heatmaps, feature flags, page-leave events, device model, cookies or local storage) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
 Each is loaded with `import()` after the page, only when its key is set and only on `/` and
 `/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
-error or a call to the API before Sentry has loaded is not reported. Any other address shows
-"This page doesn’t exist", can hold a room code typed in the wrong place, and reports
-nothing. Every outgoing event passes through `scrub` in
-`lib/telemetry.ts`, which replaces room slugs, drops query strings, turns any other address
-on this site whose path does not start with `r`, `rooms`, `api`, `ws` or `_next` into
-`<origin>/[page]` (the next page sends it as the page the visitor came from), and blanks the
-`aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
-click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby
-and the home footer whenever either key is set. `withSentryConfig` in `next.config.ts`
+error or a call to the API before Sentry has loaded is not reported. Any other address can hold
+a room code typed in the wrong place, and reports nothing. Every outgoing event passes through
+`scrub` in `lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
+`/_next/static/`), drops query strings, turns any other path on this site other than `r/[slug]`,
+`rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/sponsors`, `api/health`,
+`ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
+`<origin>/[page]` (the next page sends it to Sentry only, as the page the visitor came from), and
+blanks the `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
+click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby,
+home footer, and 404 footer what is reported whenever either key is set, and otherwise renders
+a `Privacy` link to the data map (`DeskPage` passes `privacyLink={false}` because its footer
+already renders `Privacy`). `withSentryConfig` in `next.config.ts`
 uploads source maps only when the build has `SENTRY_AUTH_TOKEN`. The Worker reports nowhere.
 
 ---
@@ -470,6 +473,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   real slug resolved client-side and lowercased; `public/_redirects` rewrites every `/r/*` to that
   shell on Pages).
 - Unknown paths → `app/not-found.tsx` (exported as `out/404.html`).
+- Uncaught render errors → `app/r/[slug]/error.tsx` (the shared `CrashScreen` on `StatusScreen`,
+  `role="alert"` on the two paragraphs only so focusing `<h1>` does not read it twice, a closed
+  native `<details>` **Details** holding the error message and optional `digest` in monospace,
+  `window.location.reload()` instead of Next's `retry` because the old Room is still closing its
+  files, and guarded `Sentry.captureException`) and `app/global-error.tsx` (renders its own
+  `<html lang="en">` with Geist font variables, `globals.css`, and
+  `<title>Something went wrong · openMeet</title>`, mounts no `<Announcer />`, and catches errors
+  in `app/page.tsx`, `app/not-found.tsx`, `app/layout.tsx`, and `app/r/[slug]/layout.tsx`).
 - **The announcer** (`lib/announce.ts`, `components/Announcer.tsx`): `app/layout.tsx`, which stays a
   server component, renders `<Announcer />` inside `<body>` after `{children}`: two empty live
   regions that are always mounted, `#om-announce-polite` (`role="status"`) and
@@ -1514,7 +1525,10 @@ minute (`readingMinutes`).
   window holds at most 8 separate runs of bytes, so a sender that scatters its offsets further is
   acknowledged from the folder write for the runs the journal did not take; a journal that fails,
   or a commit that does not answer within 15 s, falls back to the folder-write ack for that file
-  with one warning, and the take goes on); `answerResume` replies
+  with one warning, and the take goes on); once the folder refused a piece of a live file, acks stay
+  one piece behind, so the guest goes on emptying its buffer and never sees its last piece
+  confirmed, until the host's page is reloaded: the resumed take does not know about the refused
+  piece; `answerResume` replies
   `resume_offset{lastByte,lastIdx}` and runs on every channel bind, so an attached guest learns
   where the file ends without having to ask.
 - `fs-writer.ts` `FileWriter`: `openIn(dir, name)` inside the one folder from
@@ -1876,7 +1890,8 @@ minute (`readingMinutes`).
    FileWriter at offset; acks every 5 fragments/10s (with a journal attached, after each journal
    commit instead); backpressure via watermarks.
    Stop: host sends `recording-stop` FIRST, then `endHostRecording` waits (≤45s without progress per
-   file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`) for each guest's
+   file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`, both in running
+   time, `afterRunningTime`, so a page that "Leave site?" holds does not use them up) for each guest's
    `recording-finalized` before closing writers — closing early truncates the guest's tail, and a
    guest that keeps sending cannot hold the save open. A guest screen segment whose channel is
    still open is waited for the same way; one whose channel has closed is not, and its writer was
@@ -2068,6 +2083,8 @@ minute (`readingMinutes`).
   cancel only when every gap is counted. A surplus is remembered for up to one second
   (`MAX_SURPLUS_FRAMES`). Silence added where nothing was missing is therefore bounded by the
   largest lateness the timestamps reach, so the WAV does not outgrow the take on a page that stalls.
+  Once `stopAndFlush` was called nothing is padded: a frame that comes after a gap is dropped, and
+  after the final header every frame is.
 - **Stable stream for mid-take device switching (`lib/switchable-media.ts`)**:
   Removing or adding a track on a `MediaStream` that a running `MediaRecorder` is recording throws
   `InvalidModificationError` and kills the take. Furthermore, Chrome's AAC MP4 muxer and our `PcmRecorder`
@@ -2111,6 +2128,9 @@ minute (`readingMinutes`).
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
+  - Camera changes run one at a time and so do microphone changes; the two do not wait for each
+    other. A change asked for after `stop()` opens nothing; while a permission question is
+    unanswered, the next change of the same kind waits.
   - **iOS Safari fallback**: where `MediaStreamTrackGenerator` is missing, raw tracks are kept directly,
     switching uses `PeerConnection.replaceCameraTrack` / `replaceAudioTrack` on senders (finding camera sender
     by current track to avoid colliding with screen share senders), and mid-take switching is refused with
