@@ -343,7 +343,7 @@ export class BackupRecorder {
   private stoppedResult: Blob | null | undefined = undefined;
   private stopPromise: Promise<Blob | null> | null = null;
   private resolveFlush?: () => void;
-  readonly flushDone = new Promise<void>((r) => {
+  private readonly flushDone = new Promise<void>((r) => {
     this.resolveFlush = r;
   });
 

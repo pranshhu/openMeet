@@ -6803,13 +6803,14 @@ describe('the countdown before a take', () => {
     expect(vi.getTimerCount()).toBe(before);
   });
 
-  it('shows no countdown over a take that is already running', async () => {
+  it('shows the countdown over a take this page still records: the host counts only when that one is over', async () => {
     const result = await joinGuest();
     await hostStartsTake();
     act(() => {
       emitSignal('recording-countdown', countdown(3));
     });
-    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
     await stopTake();
   });
 

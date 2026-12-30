@@ -633,6 +633,7 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
         stopped.push(`${name} Backup`);
         return null;
       },
+      whenFlushed: vi.fn().mockResolvedValue(undefined),
     });
     const channel = (name: string) => ({
       readyState: 'open',

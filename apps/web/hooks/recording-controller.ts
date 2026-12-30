@@ -2045,23 +2045,20 @@ export async function endGuestRecording(
   // answers, must not keep the others recording after the take has ended.
   const screenStopped = stopScreenRecording(h, resolveScreenFlushed);
   const flushed = Promise.all([h.guestRecorder?.stopAndFlush(), h.guestPcm?.stopAndFlush()]);
-  const backupStop = h.backup ? h.backup.stop() : Promise.resolve(null);
-  const wavBackupStop = h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null);
   // Settled, not awaited, so a backup that fails to stop is still reported only
   // after the host was told the file is final.
-  const stopped = Promise.allSettled([backupStop, wavBackupStop, screenStopped]);
+  const stopped = Promise.allSettled([
+    h.backup ? h.backup.stop() : Promise.resolve(null),
+    h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
+    screenStopped,
+  ]);
   if (onCaptured) {
-    const backupFlushed = h.backup
-      ? typeof h.backup.whenFlushed === 'function'
-        ? h.backup.whenFlushed()
-        : backupStop
-      : Promise.resolve();
-    const wavBackupFlushed = h.wavBackup
-      ? typeof h.wavBackup.whenFlushed === 'function'
-        ? h.wavBackup.whenFlushed()
-        : wavBackupStop
-      : Promise.resolve();
-    void Promise.allSettled([flushed, screenFlushed, backupFlushed, wavBackupFlushed]).then(fireCaptured);
+    void Promise.allSettled([
+      flushed,
+      screenFlushed,
+      h.backup?.whenFlushed(),
+      h.wavBackup?.whenFlushed(),
+    ]).then(fireCaptured);
   }
   // Same reason as the host path: drain() must not start until the last chunk
   // has actually been handed to the sender, or the tail is silently dropped.
