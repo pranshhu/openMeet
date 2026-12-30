@@ -587,8 +587,8 @@ Also not covered automatically. Needs 3 browser profiles.
   left the call",** and its **Rejoin** ends on "The host removed you from this call".
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent. A backup they were sending back stays
-  stalled on the host, and a Present-only device removed during a take gets no
-  download link.
+  stalled on the host, and a Present-only device removed during a take gets a
+  download link only for a screen that is not whole in its browser's storage.
 - **A room name is never freed.** Once a named room has expired its link reads "Room
   not found or expired", and choosing the same name again reads "That name is taken.
   Try another one."

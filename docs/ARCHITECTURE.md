@@ -2625,9 +2625,9 @@ minute (`readingMinutes`).
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
-- **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room
-  link until it is deleted or the browser clears it.
+- **A present-only device removed during a take gets a download link only for a screen that is not
+  whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
+  in the lobby of an ordinary room link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
