@@ -241,7 +241,6 @@ async function joinAsHost(result: Room, opts: { presenting?: boolean; guest?: bo
   });
   if (opts.presenting) await present(result);
 }
-/** The room says who is in it. */
 const roomTells = (guest: boolean | string | undefined) =>
   act(async () => {
     const peers = guest ? [{ ...GUEST, ...(typeof guest === 'string' ? { displayName: guest } : {}) }] : [];
@@ -253,9 +252,7 @@ const present = (room: Room) => act(async () => void (await room.current.toggleS
 const record = (room: Room) => act(async () => void (await room.current.startRecording()));
 const end = (room: Room) => act(async () => void (await room.current.endRecording()));
 
-/** Lets time pass, on fake timers. */
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-/** The guest's page opens a channel, which arrives at the host's. */
 const channelOf = (label: string) => {
   const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
   act(() => channelArrives(channel));
@@ -529,7 +526,6 @@ describe('a take that cannot start', () => {
     set();
     FakeMediaRecorder.answersStop = false;
     vi.useFakeTimers();
-    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
     const press = async () => {
       act(() => void room.current.recordWithCountdown());
       await wait(0);
@@ -549,7 +545,6 @@ describe('a take that cannot start', () => {
     set();
     FakeMediaRecorder.answersAfter = 7000;
     vi.useFakeTimers();
-    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
     let started = Promise.resolve();
     act(() => void (started = room.current.startRecording()));
     await wait(6000);
@@ -952,6 +947,19 @@ describe('a shared screen that cannot be saved while a take runs', () => {
   });
 });
 
+it('stops asking the host to press End & save once the take is saved', async () => {
+  // Removal that must fail this test: clearing, in the host's part of endTake, what asks to keep the take.
+  const room = await hostWithFolder();
+  await record(room);
+  await act(async () => fatalClose(4003, 'expired'));
+  expect(room.current.state.recordingError).toBe(
+    'The connection to the room ended. Press End & save to keep this recording.'
+  );
+  await end(room);
+  expect(room.current.state.phase).toBe('done');
+  expect(room.current.state.recordingError).toBeNull();
+});
+
 describe('a guest’s camera or uncompressed audio whose file is slow to open', () => {
   const GUEST_FILE = /^guest-gita_/;
   /** The faked raw audio takes half a second to stop, which would count beside the limits here. */
@@ -1015,7 +1023,6 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       'The folder did not open every file for Gita in time, so a file is missing or incomplete here. They may still have it in their own backup.';
     const LOST_SHARE =
       'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
-    /** The guest sends a whole file and says so. */
     const sends = async (channel: ReturnType<typeof channelOf>) => {
       const { frames, sha256 } = await framesFor(new Uint8Array([1, 2, 3]));
       for (const frame of frames) channel.deliver(frame);
@@ -1083,17 +1090,20 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       expect(room.current.state.summary?.integrity.text).not.toContain('Gita');
     });
 
-    it('names nobody when the camera file opened late and all of it still came', async () => {
+    it('names nobody when the camera and audio files opened late and all of them still came', async () => {
+      // Removal that must fail this test: asking `guestReceivers`, or for the camera of slot 0, in cameWhole.
       const room = await running();
-      const cameraOpens = holdBack(/^guest-gita_[^_]+\.mp4$/);
+      const filesOpen = holdBack(/^guest-gita_[^_]+\.(mp4|wav)$/);
       const screenOpens = holdBack(/^guest-gita_screen_/);
       const camera = channelOf('recording#g-0');
+      const audio = channelOf('recording-audio#g-0');
       const share = channelOf('recording-screen#g-1');
       act(() => void room.current.endRecording());
       await wait(12_000);
-      await act(async () => cameraOpens());
+      await act(async () => filesOpen());
       await wait(0);
       await sends(camera);
+      await sends(audio);
       await wait(3_000);
       expect(room.current.state.phase).toBe('finalizing');
       await act(async () => screenOpens());
@@ -1102,6 +1112,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       await wait(1_000);
       expect(room.current.state.phase).toBe('done');
       expect(room.current.state.summary?.fileList.filter((f) => /^guest/.test(f.name)).map((f) => f.verdict?.status)).toEqual([
+        'complete',
         'complete',
         'complete',
       ]);
@@ -1336,11 +1347,8 @@ describe('a guest’s shared screen whose file is slow to open', () => {
   const GUEST_SCREEN = /^guest-gita_screen_/;
   const guestFile = () => [...folder.files].find(([name]) => GUEST_SCREEN.test(name))?.[1];
   const arrives = async (label: string) => {
-    const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
-    await act(async () => {
-      channelArrives(channel);
-      await flush();
-    });
+    const channel = channelOf(label);
+    await act(flush);
     return channel;
   };
   /** The guest sends `bytes` as a whole recording. */
@@ -1362,6 +1370,17 @@ describe('a guest’s shared screen whose file is slow to open', () => {
     await arrives('recording-screen#g-1');
     expect(room.current.state.recordingError).toBe('Recording failed: NoModificationAllowedError says no');
     expect(room.current.state.phase).toBe('recording');
+  });
+
+  it('keeps it when the page is gone before the host’s own screen file opens, and removes only the host’s files', async () => {
+    // Removal that must fail this test: picking the host's files out of `screenWriters` in undoHostStart.
+    const room = await hostWithFolder({ presenting: true, guest: true });
+    const fileAnswers = await startThatWaits(room);
+    await sends(await arrives('recording-screen#g-1'), new Uint8Array([1, 2, 3]));
+    unmount();
+    await fileAnswers();
+    expect(guestFile()).toEqual({ bytes: new Uint8Array([1, 2, 3]), closed: true });
+    expect([...folder.files.keys()].filter((n) => n.startsWith('host'))).toEqual([]);
   });
 
   it('drops and removes it, and takes no byte, when it opens after a failed start was undone', async () => {
@@ -1456,5 +1475,16 @@ describe('startScreenRecording on its own', () => {
       stop.mockRestore();
     }
     expect(openFiles()).toEqual([]);
+  });
+
+  it('ends without an error when the share has ended and its empty file cannot be removed', async () => {
+    // Removal that must fail this test: the `.catch` behind `writer.discard`.
+    const remove = vi.spyOn(folder.dir, 'removeEntry').mockRejectedValue(named('NoModificationAllowedError'));
+    const shared = track('video');
+    const screen = new FakeStream([shared]) as unknown as MediaStream;
+    const started = startScreenRecording({ recordingId: 'rec-1', dir: folder.dir }, screen, 'host', null);
+    shared.stop();
+    await expect(started).resolves.toBeUndefined();
+    expect(remove).toHaveBeenCalledTimes(1);
   });
 });

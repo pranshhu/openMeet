@@ -1650,7 +1650,7 @@ function finishCallCopy(h: RecordingHandles, c: CallCopy): Promise<void> {
       await c.writer.close();
     }
     // Nothing was recorded: leave no empty file behind.
-    if (!c.writer.size && c.writer.fileName) await h.dir?.removeEntry?.(c.writer.fileName);
+    if (!c.writer.size) await h.dir?.removeEntry?.(c.writer.fileName);
   })().catch((e: unknown) => {
     c.failed = true;
     warnCallCopy(e);
@@ -1943,8 +1943,8 @@ export async function endHostRecording(
   // A guest file still opening gets its writer and receiver only when the open
   // settles; collecting before that would leave it unclosed and unwaited. A
   // folder that does not answer must not hold the save, so the call copies and
-  // these files get one limit. The guests whose files are not open by then are
-  // named at the end; a call copy that is late removes itself.
+  // these files get one limit. Whose file is missing is worked out at the end;
+  // a call copy that is late removes itself.
   const timeUp = await Promise.race([
     Promise.allSettled([callCopies, ...(h.guestOpenings?.values() ?? [])]).then(() => false),
     new Promise<true>((r) => afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => r(true))),
