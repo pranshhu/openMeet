@@ -114,7 +114,7 @@ metadata are kept, with no end date, and the
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
   **M** marker, **N** marker with a note, and for the host **Alt+R** to record and
   **Alt+S** to end and save; **Keyboard shortcuts** in the call's **More** menu lists them, and a
-  switch in that list or a tick box in the lobby turns the single keys off for people who use
+  switch in that list or a switch in the lobby turns the single keys off for people who use
   speech input
 - A rundown for the host: list the show's segments, step through them during a take,
   and each one becomes a chapter marker with its name
@@ -124,16 +124,17 @@ metadata are kept, with no end date, and the
 - Multiple takes in one session, without a second folder prompt
 - Take a break with **End & save**: the take so far is saved and closed, nothing is recorded
   during the break, and **Record another take** records the next part in the same folder
-- A **check link** for each room (**Copy check link** in the host's lobby): a guest
-  tests camera, microphone and connection days ahead, on the green room's own checks,
-  without joining
+- A **check link** for each room (**Copy check link** under **More ways to join** in the host's
+  lobby): a guest tests camera, microphone and connection days ahead, on the green room's own
+  checks, without joining
 - Green room: mic level, codec, free disk and TURN reachability checked before joining
 - **Test your mic** in the green room: five seconds of your own microphone, played
   back to you and then deleted
 - A framing guide in the lobby: a rule-of-thirds grid over your preview, on your own
   screen only and never in a recording (computers)
-- **Add to calendar** in the host's lobby: a calendar file (.ics) or a Google Calendar
-  entry for the session, with the room link and a short checklist for the guest
+- **Room options** in the host's lobby makes a calendar file (.ics), a Google Calendar entry,
+  or an Outlook entry for the session, with the room link and a short checklist for the guest
+  (pressing Google or Outlook sends the room link and the times to that company)
 - A host can choose the room's link on the home page (`/r/my-show/`). New guests wait
   until the host lets them in, and the link lasts while it is used at least once every
   30 days.

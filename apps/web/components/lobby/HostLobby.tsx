@@ -1,11 +1,8 @@
 'use client';
 
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { MAX_TITLE_LENGTH, WAV_SAMPLE_RATE } from '@openmeet/protocol';
+import { MAX_TITLE_LENGTH } from '@openmeet/protocol';
 import { NO_CAMERA } from '@/lib/media';
-import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
-import { isHighFrameRate } from '@/lib/quality';
-import { isScreenShareSupported } from '@/lib/screen';
 import { isRecordingSupported } from '@/lib/recorder';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { inviteMessage } from '@/lib/calendar-invite';
@@ -17,17 +14,20 @@ import { Logo } from '@/components/Logo';
 import { MicTest } from '@/components/MicTest';
 import { CalendarInvite } from '@/components/CalendarInvite';
 import { ShowLook } from '@/components/ShowLook';
+import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
 import { Button, type ButtonKind, type ButtonSize } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
+import { Disclosure } from '@/components/ui/Disclosure';
+import { Field } from '@/components/ui/Field';
 import { RecBadge } from '@/components/ui/RecBadge';
 import type { LobbyBodyProps } from './types';
 import { NameField } from './NameField';
-import { CheckLinkCopy } from './InviteLinks';
 import { SingleKeysSwitch } from './SingleKeysSwitch';
 import { ListeningField } from './ListeningField';
 import { PreviewTile } from './PreviewTile';
 import { DevicePickers } from './DevicePickers';
+import { RecordingSettings } from './RecordingSettings';
 import { BackupsPanel } from './BackupsPanel';
 import { UnsavedRecordings } from './UnsavedRecordings';
 
@@ -73,17 +73,10 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
     reopening,
     pendingCam,
     camId,
-    actual,
     shownQuality,
     shownBitrate,
-    shownFrameRate,
     deliveredFps,
-    otherFps,
-    wideForPortrait,
-    channels,
-    echoOn,
   } = capture;
-  const canShareScreen = isScreenShareSupported();
   // Kept for this tab, so a reload from a status screen does not ask again.
   const [name, setName] = useState(recallName);
   // Typed per visit: nothing keeps it for the next one.
@@ -135,7 +128,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               Copy<span className="sr-only"> room link</span>
             </CopyButton>
           </div>
-          <form className="flex flex-col gap-4" onSubmit={join}>
+          <form id="join" className="flex flex-col gap-4" onSubmit={join}>
             <NameField
               name={name}
               onName={(value) => {
@@ -146,19 +139,6 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               error={joinPressedWithoutName && NAME_MISSING}
               autoFocus
               inputRef={nameInput}
-            />
-            <label htmlFor="lobby-title" className="sr-only">
-              Your title, optional
-            </label>
-            <input
-              id="lobby-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Title or company (optional)"
-              maxLength={MAX_TITLE_LENGTH}
-              autoComplete="organization-title"
-              enterKeyHint="go"
-              className="h-12 w-full rounded-lg border border-edge bg-control px-4 text-sm/5 outline-hidden focus:border-ring focus:ring-1 focus:ring-ring pointer-coarse:text-base/6"
             />
             <ListeningField isHost={isHost} capture={capture} />
             <div className="flex flex-col gap-2">
@@ -192,34 +172,38 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               Copy link only
             </CopyButton>
           </div>
+          <UnsavedRecordings kept={kept} />
+          <RecordingSettings capture={capture} />
+          <Disclosure title="Room options" summary="Name tag, logo, calendar">
+            <h2 className="text-xs/4 font-semibold tracking-wider text-fg-2 uppercase">Name tag</h2>
+            <Field label="Title or company">
+              {(control) => (
+                <input
+                  {...control}
+                  form="join"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Title or company (optional)"
+                  maxLength={MAX_TITLE_LENGTH}
+                  autoComplete="organization-title"
+                  enterKeyHint="go"
+                  className="h-full min-w-0 flex-1 bg-transparent outline-hidden"
+                />
+              )}
+            </Field>
+            <ShowLook slug={slug} />
+            <hr className="border-hairline" />
+            <h2 className="text-xs/4 font-semibold tracking-wider text-fg-2 uppercase">Calendar</h2>
+            <CalendarInvite slug={slug} />
+            <hr className="border-hairline" />
+            <SingleKeysSwitch />
+          </Disclosure>
+          <MoreWaysToJoin checkLink presentOnly={{ disabled: noName, onPress: () => void onPresentOnly(name) }} />
           {/* Read BEFORE joining: this browser is where everyone's recording ends up. */}
           <p className="text-base/6 text-fg-2">
             Recordings save to this computer. Everyone sees a notice when recording starts.
           </p>
-          {/* A quiet alternative, not a twin of Join: picked by mistake, it joins unrecorded. What it does
-              is said on screen, not only in a tooltip a phone never shows. */}
-          {canShareScreen && (
-            <div className="flex flex-col items-center text-center">
-              <Button
-                kind="ghost"
-                disabled={noName}
-                onClick={() => void onPresentOnly(name)}
-                aria-describedby="present-only-hint"
-              >
-                Present only
-              </Button>
-              <span id="present-only-hint" className="text-xs text-fg-2">
-                Joins from this device only to share a screen, with no camera or mic.
-              </span>
-            </div>
-          )}
-          <CheckLinkCopy />
           <BackupsPanel slug={slug} isHost={isHost} solo={false} kept={kept} />
-          <UnsavedRecordings kept={kept} />
-          <SingleKeysSwitch />
-          <ShowLook slug={slug} />
-          {/* Last in the panel: nothing a host needs after a crash moves down for it. */}
-          <CalendarInvite slug={slug} />
         </div>
 
         {/* Devices + preflight. After the join column in the DOM, so a phone's
@@ -229,6 +213,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           <DevicePickers
             solo={false}
             capture={capture}
+            recordingSelects={false}
             micTest={
               // The test's colours are made for white.
               <div className="theme-light rounded-2xl bg-surface px-4 pt-2 text-sm/5 empty:hidden">
@@ -236,35 +221,6 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               </div>
             }
           />
-          {actual && (
-            <p className="mt-2 text-center text-xs text-fg-2">
-              Capturing {actual} · audio{' '}
-              {/* Only the WAV master is uncompressed; without it audio is the MP4's. */}
-              {isPcmCaptureSupported()
-                ? `${WAV_SAMPLE_RATE / 1000}kHz/24-bit ${channels === 2 ? 'stereo' : 'mono'} uncompressed`
-                : '(compressed)'}
-              {echoOn && ' · echo cancellation on'}
-            </p>
-          )}
-          {wideForPortrait && (
-            <p role="status" className="mt-1 text-center text-xs text-warn">
-              This camera gave a wide picture, not a portrait one.
-            </p>
-          )}
-          {otherFps !== null && (
-            <p role="status" className="mt-1 text-center text-xs text-warn">
-              This camera gives {otherFps} fps at this quality, not {shownFrameRate}.
-            </p>
-          )}
-          {isHighFrameRate(deliveredFps) && (
-            <p
-              role="status"
-              className="mt-2 rounded-2xl bg-warn-tint px-4 py-3 text-left text-sm leading-relaxed text-warn"
-            >
-              50 and 60 fps need a faster computer and make the video files larger. If the picture
-              stutters, pick a lower frame rate.
-            </p>
-          )}
           {stream && (
             <div className="mt-3">
               <PreflightPanel

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 import { setSingleKeys, singleKeysOn } from '@/hooks/use-single-keys';
+import { axe } from './helpers/axe';
 
 // The preview tile listens to its stream, so the stream is an EventTarget.
 function fakeStream(): MediaStream {
@@ -16,8 +17,8 @@ function fakeStream(): MediaStream {
   }) as unknown as MediaStream;
 }
 
-const HINT = 'A, V, C, T, M, N and ? in the call. Turn off if you use voice control or dictation.';
-const box = () => screen.getByRole('checkbox', { name: 'Single-key shortcuts' });
+const HINT = 'A, V, C, T, M, N and ? work on their own. Turn this off if you use voice control or dictation.';
+const box = () => screen.getByRole('switch', { name: 'Single-key shortcuts' });
 /** Lets the lobby's own reads (backups, unsaved takes, the preview) finish. */
 const settle = () => act(async () => {});
 
@@ -47,12 +48,13 @@ describe('Lobby: the switch for the single keys', () => {
       [{ producer: true }, 'Join as a producer'],
       [{ present: true }, 'Ready to present?'],
     ] as const) {
-      const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
+      const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
       await settle();
       expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
       expect(box()).toBeChecked();
-      expect(box().closest('label')).toHaveClass('min-h-11');
+      expect(box().closest('label')!.parentElement!.parentElement).toHaveClass('[&_label]:min-h-11');
       expect(box()).toHaveAccessibleDescription(HINT);
+      expect(await axe(container)).toHaveNoViolations();
       unmount();
     }
   });
@@ -83,6 +85,6 @@ describe('Lobby: the switch for the single keys', () => {
     render(<Lobby slug="abc-defg-hij" onJoin={vi.fn()} checkOnly />);
     await settle();
     expect(screen.getByText('Check your setup')).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: 'Single-key shortcuts' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Single-key shortcuts' })).toBeNull();
   });
 });
