@@ -75,6 +75,15 @@ describe('CallStage: the M key and a dialog', () => {
     expect(onMark).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('marks once when M is held down', () => {
+    const onMark = vi.fn();
+    render(<CallStage {...baseProps} phase="recording" onMark={onMark} />);
+    fireEvent.keyDown(document.body, { key: 'm' });
+    fireEvent.keyDown(document.body, { key: 'm', repeat: true });
+    fireEvent.keyDown(document.body, { key: 'M', repeat: true });
+    expect(onMark).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('CallStage chat unread indicator', () => {

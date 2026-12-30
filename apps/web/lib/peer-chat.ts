@@ -12,7 +12,6 @@ export const MAX_CHAT_SENT = 20;
 /** The lines it takes. More than 20, because lines held up on the way arrive together, and one that the sender shows as delivered must not be dropped. */
 export const MAX_CHAT_TAKEN = 40;
 
-/** The times in `times` that lie less than ten seconds before `now`. */
 export const lastTenSeconds = (times: readonly number[], now: number) => times.filter((at) => within(at, now, 10_000));
 
 export type PeerChatFrame = { type: 'hello' } | { type: 'chat'; text: string; private: boolean };

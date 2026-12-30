@@ -151,9 +151,8 @@ export const MAX_CHAT_MESSAGE_LENGTH = 4000;
 
 /**
  * The longest label a chapter marker carries: a typed note, or a media board
- * pad's name. The Room and the host drop a longer label that another participant
- * sends, and the crash copy's reader drops the whole marker, so nothing longer
- * may enter.
+ * pad's name. The Room and the host empty a longer label and keep the marker;
+ * the reader of the crash copy drops the whole marker.
  */
 export const MAX_MARKER_LABEL_LENGTH = 200;
 

@@ -609,7 +609,7 @@ export function CallStage({
       if (e.key !== 'm' && e.key !== 'M') return;
       // The single keys can be switched off; the choice is asked as the key arrives.
       if (!singleKeysOn()) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (modalOpen()) return;

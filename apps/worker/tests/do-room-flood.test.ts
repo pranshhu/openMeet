@@ -18,7 +18,6 @@ async function until(cond: () => boolean): Promise<void> {
   expect(cond()).toBe(true);
 }
 
-// Joins the room and keeps everything the socket is sent, so a test can count it.
 async function enter(slug: string, displayName: string, extra: Record<string, unknown> = {}) {
   const res = await SELF.fetch(`https://test/ws/r/${slug}`, { headers: { Upgrade: 'websocket' } });
   expect(res.status).toBe(101);
@@ -79,39 +78,74 @@ describe('Room DO: what one person can send in ten seconds', () => {
     const { host, guest } = await hostAndGuest('fld-tens-aaa');
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
-    const burst = async () => {
-      times(25, () => guest.send({ type: 'chat', text: 'x', ts: 1 }));
+    const burst = async (n: number) => {
+      times(n, () => guest.send({ type: 'chat', text: 'x', ts: 1 }));
       await afterEverything(guest, host);
       return host.of('chat').length;
     };
-    expect(await burst()).toBe(20);
+    expect(await burst(5)).toBe(5);
+    clock.mockReturnValue(start + 9_000);
+    expect(await burst(20)).toBe(20);
     clock.mockReturnValue(start + 9_999);
-    expect(await burst()).toBe(20);
+    expect(await burst(5)).toBe(20);
     clock.mockReturnValue(start + 10_000);
-    expect(await burst()).toBe(40);
+    expect(await burst(25)).toBe(40);
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
-  it('passes on at most 2,000,000 characters of connection setup, and a small message after a large one was dropped', async () => {
+  it('does not count chat sent before join against the allowance', async () => {
+    await seedRoom('fld-prej-aaa', 'tok-fld-prej-aaa');
+    const host = await enter('fld-prej-aaa', 'H', { hostToken: 'tok-fld-prej-aaa' });
+    const res = await SELF.fetch('https://test/ws/r/fld-prej-aaa', { headers: { Upgrade: 'websocket' } });
+    expect(res.status).toBe(101);
+    const ws = res.webSocket! as unknown as WebSocket & { accept(): void };
+    ws.accept();
+    const heard: Heard[] = [];
+    ws.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string) as Heard));
+    const send = (msg: Record<string, unknown>) => ws.send(JSON.stringify(msg));
+    const of = (type: ServerMessage['type']) => heard.filter((m) => m.type === type);
+    times(25, () => send({ type: 'chat', text: 'before', ts: 1 }));
+    send({ type: 'join', displayName: 'G', userAgent: 'ua' });
+    await until(() => of('role-assigned').length > 0);
+    times(25, (i) => send({ type: 'chat', text: `after ${i}`, ts: i }));
+    await afterEverything({ ws, heard, send, of, peerId: of('role-assigned')[0]!.peerId as string }, host);
+    expect(host.of('chat').map((m) => m.text)).toEqual(Array.from({ length: 20 }, (_, i) => `after ${i}`));
+    [host.ws, ws].forEach((w) => w.close());
+  });
+
+  it('lets a full call reconnect with offers, candidates and answers within ten seconds', async () => {
+    const { host, guest } = await hostAndGuest('fld-recn-aaa');
+    times(9, () => guest.send({ type: 'webrtc-offer', to: host.peerId, sdp: 'o' }));
+    times(1_224, () => guest.send({ type: 'ice-candidate', to: host.peerId, candidate: {} }));
+    times(9, () => guest.send({ type: 'webrtc-answer', to: host.peerId, sdp: 'a' }));
+    guest.send({ type: 'webrtc-offer', to: host.peerId, sdp: 'o-last' });
+    guest.send({ type: 'webrtc-answer', to: host.peerId, sdp: 'a-last' });
+    guest.send({ type: 'marker', label: 'done' });
+    await until(() => host.of('marker').length > 0);
+    expect([host.of('webrtc-offer').length, host.of('webrtc-answer').length]).toEqual([10, 10]);
+    [host.ws, guest.ws].forEach((w) => w.close());
+  });
+
+  it('passes on at most 8,000,000 characters of connection setup, and a small message after a large one was dropped', async () => {
     const { host, guest } = await hostAndGuest('fld-offr-aaa');
-    times(20, () => guest.send({ type: 'webrtc-offer', to: host.peerId, sdp: 's'.repeat(300_000) }));
+    times(12, () => guest.send({ type: 'webrtc-offer', to: host.peerId, sdp: 's'.repeat(900_000) }));
     guest.send({ type: 'webrtc-offer', to: host.peerId, sdp: 'small' });
     await afterEverything(guest, host);
-    expect(host.of('webrtc-offer').map((m) => (m.sdp as string).length)).toEqual([...Array(6).fill(300_000), 5]);
+    expect(host.of('webrtc-offer').map((m) => (m.sdp as string).length)).toEqual([...Array(8).fill(900_000), 5]);
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
-  it('does not read a message longer than 320,000 characters', async () => {
+  it('does not read a message longer than 1,000,000 characters', async () => {
     const { host, guest } = await hostAndGuest('fld-long-aaa');
     const raw = (length: number) => {
       const empty = JSON.stringify({ type: 'webrtc-offer', sdp: '' }).length;
       return JSON.stringify({ type: 'webrtc-offer', sdp: 's'.repeat(length - empty) });
     };
-    expect(raw(320_000)).toHaveLength(320_000);
-    guest.ws.send(raw(320_001));
+    expect(raw(1_000_000)).toHaveLength(1_000_000);
+    guest.ws.send(raw(1_000_001));
     await afterEverything(guest, host);
     expect(host.of('webrtc-offer')).toHaveLength(0);
-    guest.ws.send(raw(320_000));
+    guest.ws.send(raw(1_000_000));
     await afterEverything(guest, host);
     expect(host.of('webrtc-offer')).toHaveLength(1);
     [host.ws, guest.ws].forEach((w) => w.close());
@@ -150,13 +184,13 @@ describe('Room DO: what one person can send in ten seconds', () => {
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
-  it('counts the characters of the whole message in each allowance, and at most 1,000 connection messages', async () => {
+  it('counts the characters of the whole message in each allowance, and at most 3,000 connection messages', async () => {
     const { host, guest } = await hostAndGuest('fld-size-aaa');
     const pad = 'p'.repeat(99_000);
     times(3, () => host.send({ type: 'chat', text: 'x', ts: 1, pad }));
     times(3, () => host.send({ type: 'marker', label: 'm', pad }));
     times(42, () => host.send({ type: 'look', pad: pad.repeat(3) }));
-    times(1_001, () => host.send({ type: 'ice-candidate', candidate: {} }));
+    times(3_001, () => host.send({ type: 'ice-candidate', candidate: {} }));
     host.send({ type: 'recording-stop', recordingId: 'last' });
     await until(() => guest.of('recording-stop').length > 0);
     expect([
@@ -164,7 +198,7 @@ describe('Room DO: what one person can send in ten seconds', () => {
       guest.of('marker').length,
       guest.of('look').length,
       guest.of('ice-candidate').length,
-    ]).toEqual([2, 2, 13, 1_000]);
+    ]).toEqual([2, 2, 13, 3_000]);
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
@@ -185,7 +219,7 @@ describe('Room DO: what one person can send in ten seconds', () => {
   it('never drops the countdown, the start and the stop of a host who used up every allowance', async () => {
     const { host, guest } = await hostAndGuest('fld-host-aaa');
     const second = await enter('fld-host-aaa', 'G2');
-    times(1_001, () => host.send({ type: 'ice-candidate', candidate: {} }));
+    times(3_001, () => host.send({ type: 'ice-candidate', candidate: {} }));
     times(31, () => host.send({ type: 'look' }));
     times(21, () => host.send({ type: 'chat', text: 'x', ts: 1 }));
     times(201, () => host.send({ type: 'presence', micOn: true, camOn: true, screenSharing: false }));
@@ -199,6 +233,23 @@ describe('Room DO: what one person can send in ten seconds', () => {
       expect(g.of('recording-stop')).toMatchObject([{ recordingId: 'take' }]);
     }
     [host.ws, guest.ws, second.ws].forEach((w) => w.close());
+  });
+
+  it("never drops the host's mute, lock or remove after everything else is used up", async () => {
+    const { host, guest } = await hostAndGuest('fld-ctrl-aaa');
+    let closed = false;
+    guest.ws.addEventListener('close', () => {
+      closed = true;
+    });
+    times(201, () => host.send({ type: 'presence', micOn: true, camOn: true, screenSharing: false }));
+    host.send({ type: 'peer-mute', peerId: guest.peerId });
+    host.send({ type: 'room-access', locked: true });
+    await afterEverything(host, guest);
+    expect(guest.of('peer-mute')).toHaveLength(1);
+    expect(host.of('room-access').some((m) => m.locked === true)).toBe(true);
+    host.send({ type: 'peer-remove', peerId: guest.peerId });
+    await until(() => closed);
+    host.ws.close();
   });
 
   it('drops nothing of a full room that comes back at once, with the largest logo and the longest script', async () => {

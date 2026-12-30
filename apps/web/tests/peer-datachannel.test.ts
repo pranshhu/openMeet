@@ -383,30 +383,36 @@ describe('PeerConnection control channel chat', () => {
       const { peer, pc } = make({ onChat });
       const first = made(peer, pc);
       const second = new FakeChannel('control');
+      const priv = JSON.stringify({ type: 'chat', text: 'hi', private: true });
       pc.ondatachannel!({ channel: second });
       for (let i = 0; i < 50; i++) {
-        first.receive(chat);
-        second.receive(chat);
+        first.receive(i % 2 === 0 ? chat : priv);
+        second.receive(i % 2 === 0 ? priv : chat);
       }
       expect(onChat).toHaveBeenCalledTimes(40);
+      expect(onChat.mock.calls.filter(([line]) => (line as { private: boolean }).private)).toHaveLength(20);
     });
 
-    it('takes a line again ten seconds later, and counts no hello and no frame it refuses', () => {
+    it('takes lines again as each line taken grows ten seconds old, and counts no hello and no frame it refuses', () => {
       const onChat = vi.fn();
       const clock = vi.spyOn(Date, 'now').mockReturnValue(T0);
       const { channel } = connected({ onChat });
+      const receive = (n: number, ms: number) => {
+        clock.mockReturnValue(T0 + ms);
+        const before = onChat.mock.calls.length;
+        for (let i = 0; i < n; i++) channel.receive(chat);
+        return onChat.mock.calls.length - before;
+      };
       for (let i = 0; i < 100; i++) {
         channel.receive(hello);
         channel.receive('not json');
       }
-      for (let i = 0; i < 100; i++) channel.receive(chat);
-      expect(onChat).toHaveBeenCalledTimes(40);
-      clock.mockReturnValue(T0 + 9_999);
-      channel.receive(chat);
-      expect(onChat).toHaveBeenCalledTimes(40);
-      clock.mockReturnValue(T0 + 10_000);
-      channel.receive(chat);
-      expect(onChat).toHaveBeenCalledTimes(41);
+      expect(receive(10, 0)).toBe(10);
+      expect(receive(100, 9_000)).toBe(30);
+      expect(receive(10, 9_999)).toBe(0);
+      expect(receive(100, 10_000)).toBe(10);
+      expect(receive(10, 18_999)).toBe(0);
+      expect(receive(100, 19_000)).toBe(30);
     });
 
     it('is not blocked by a computer clock that is set back', () => {

@@ -290,15 +290,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 
   | Allowance | Types | Messages | Characters |
   |---|---|---|---|
-  | Connecting | `webrtc-offer`, `webrtc-answer`, `ice-candidate` | 1,000 | 2,000,000 |
+  | Connecting | `webrtc-offer`, `webrtc-answer`, `ice-candidate` | 3,000 | 8,000,000 |
   | Look and script | `look`, `script` | 30 | 4,000,000 |
   | Chat | `chat` and `private-message` together | 20 | 200,000 |
   | Everything else | every other type, also one the Room does not know | 200 | 200,000 |
 
-  Never counted and so never dropped: the host's `recording-started`, `recording-stop` and
-  `recording-countdown` (from anyone else they count in "Everything else"), and `leave`, `join` and
-  `ping` from anyone. Before any of this, a message longer than 320,000 characters
-  (`MAX_MESSAGE_LENGTH`) is dropped unread, whatever its type; no openMeet page sends one. The
+  Never counted and so never dropped: the host's `recording-started`, `recording-stop`,
+  `recording-countdown`, `peer-remove`, `room-access`, `admit`, `peer-mute`, `peer-help` and
+  `peer-recorded` (from anyone else they count in "Everything else"), and `leave`, `join` and
+  `ping` from anyone. Before any of this, a message longer than 1,000,000 characters
+  (`MAX_MESSAGE_LENGTH`) is dropped unread, whatever its type; an openMeet page reaches that only
+  after about 120 screen shares with sound on one unbroken connection. The
   counters live in the memory of the object, one record for each socket (`spent`, a `WeakMap`), not
   in the attachment and not in storage: the object sleeps after ten seconds without a message at the
   earliest, and by then every window has passed.
@@ -2543,8 +2545,15 @@ minute (`readingMinutes`).
 - **The allowances count what a page sends, also when somebody else made it send.** The host's page
   sends its look, presence and capability again for each join, and a page answers each offer. So a
   changed page that joins again and again, or sends many offers, can use up another person's
-  allowance, and somebody who joins in those ten seconds may miss the logo or not connect to that
-  person.
+  allowance. Somebody who joins in those ten seconds may miss the logo; the others may see a wrong
+  microphone, camera or hand until that person changes something again or somebody joins; that
+  person's markers and reactions are lost; and a screen that person starts to share, or the
+  connection to somebody who joins just then, may not come about until one of the two joins again.
+- **Ended screen shares stay in later offers.** An offer reaches the 1,000,000-character limit
+  (`MAX_MESSAGE_LENGTH`) after about 120 screen shares with sound on one unbroken connection. In a
+  call of ten, the 8,000,000-character allowance for connecting is reached after about 50 shares
+  when one is stopped and the next started within ten seconds. In either case the offer is dropped
+  and that viewer does not see the share until one of the two joins again.
 - **On a direct connection only chat lines are counted,** not other frames.
 - **After an interruption the record of who was told keeps no times from before it.** The
   log is held in memory. A resumed take's `recordingNotice` starts at the resume and

@@ -141,9 +141,8 @@ const MAX_PASSCODE_TRIES_PER_SOCKET = 5;
 const MAX_PASSCODE_TRIES_PER_ROOM = 20;
 const PASSCODE_WINDOW_MS = 10 * 60_000;
 const MAX_LEAVE_REASON_LENGTH = 64;
-// A longer message is dropped unread. The largest honest one is a script of
-// MAX_SCRIPT_LENGTH in which every character is escaped, about 300,000.
-const MAX_MESSAGE_LENGTH = 320_000;
+// A longer message is dropped unread: an offer after many ended screen shares approaches this; the longest script is far below.
+const MAX_MESSAGE_LENGTH = 1_000_000;
 
 /**
  * What one person can send in ten seconds, in messages and in characters of the
@@ -153,14 +152,14 @@ const MAX_MESSAGE_LENGTH = 320_000;
  */
 const ALLOWANCE_WINDOW_MS = 10_000;
 const ALLOWANCES = {
-  connecting: { messages: 1_000, characters: 2_000_000 },
+  connecting: { messages: 3_000, characters: 8_000_000 },
   lookAndScript: { messages: 30, characters: 4_000_000 },
   chat: { messages: 20, characters: 200_000 },
   rest: { messages: 200, characters: 200_000 },
 };
 type Allowance = keyof typeof ALLOWANCES;
 
-/** The allowance a message counts in, or null for one that is never counted and so never dropped. */
+/** The allowance a message counts in, or null for one that is never counted. */
 function allowanceOf(type: ClientMessage['type'], role: Role): Allowance | null {
   switch (type) {
     case 'join':
@@ -170,6 +169,12 @@ function allowanceOf(type: ClientMessage['type'], role: Role): Allowance | null 
     case 'recording-started':
     case 'recording-stop':
     case 'recording-countdown':
+    case 'peer-remove':
+    case 'room-access':
+    case 'admit':
+    case 'peer-mute':
+    case 'peer-help':
+    case 'peer-recorded':
       return role === 'host' ? null : 'rest';
     case 'webrtc-offer':
     case 'webrtc-answer':
@@ -191,7 +196,6 @@ function truncate(s: string, max: number): string {
   return s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 }
 
-/** `v` when it is a text of at most `max` UTF-16 units, otherwise an empty text. */
 function textWithin(v: unknown, max: number): string {
   return typeof v === 'string' && v.length <= max ? v : '';
 }
@@ -481,7 +485,6 @@ export class Room implements DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Count one message of this socket, or say that it does not fit: then it uses up nothing. */
   private spend(ws: WebSocket, allowance: Allowance, characters: number): boolean {
     const now = Date.now();
     const spent = this.spent.get(ws) ?? {};

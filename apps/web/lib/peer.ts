@@ -103,7 +103,6 @@ export class PeerConnection {
   private tookReceivedControl = false;
   /** The page at the other end has said it reads chat on this connection. */
   private farReadsChat = false;
-  /** When each chat line of the last ten seconds was sent, and taken on either channel. */
   private chatSentAt: number[] = [];
   private chatTakenAt: number[] = [];
 
