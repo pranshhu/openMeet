@@ -1912,7 +1912,7 @@ minute (`readingMinutes`).
    take ended before the recorders had started, the camera and WAV channels it had asked for say
    `stream-abandoned` (`giveUpGuestChannel`), so the host's save does not wait for them. A guest still
    closing an earlier take holds the next one in `nextTakeRef`, which a stop, a `role-assigned` that
-   says no take runs, being set as not recorded, leaving or a terminal close empties. A take ends
+   says no take runs or that this guest is not recorded, being set as not recorded, leaving or a terminal close empties. A take ends
    once: a second `endRecording` gets the promise of the first.
    A take needs no guest: with nobody connected `startRecording` records the host's own
    tracks, no guest file is created, and a guest who

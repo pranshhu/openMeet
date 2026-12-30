@@ -1841,7 +1841,7 @@ export function useRoom(slug: string) {
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
         // The end of the take that waits to start here was missed.
-        if (!m.recording) nextTakeRef.current = null;
+        if (!m.recording || m.notRecorded === true) nextTakeRef.current = null;
         myPeerIdRef.current = m.peerId;
         myOrdinalRef.current = m.ordinal;
         notRecordedRef.current = m.notRecorded === true;
@@ -2164,7 +2164,9 @@ export function useRoom(slug: string) {
         if (m.peerId === myPeerIdRef.current) {
           notRecordedRef.current = notRecorded;
           if (notRecorded) nextTakeRef.current = null;
-          setState((s) => ({ ...s, notRecorded }));
+          const clear = notRecorded && hostLeftTakeRef.current;
+          if (clear) hostLeftTakeRef.current = false;
+          setState((s) => ({ ...s, notRecorded, ...(clear ? { peerRecording: false } : {}) }));
           // The Room lets the setting through after a host reload, while this
           // browser may still be capturing the interrupted take. This screen
           // says "not recorded" from here on, so that capture ends here too,
