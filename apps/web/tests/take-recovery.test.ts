@@ -1358,6 +1358,145 @@ describe('saving a take from its crash copy', () => {
   });
 });
 
+describe('which host camera file reaches further, the one in the folder or the backup', () => {
+  type Bytes = Uint8Array<ArrayBuffer>;
+  const joined = (...parts: Bytes[]): Bytes => {
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      all.set(p, at);
+      at += p.length;
+    }
+    return all;
+  };
+  const u32 = (...values: number[]): Bytes => {
+    const bytes = new Uint8Array(values.length * 4);
+    values.forEach((v, i) => new DataView(bytes.buffer).setUint32(i * 4, v));
+    return bytes;
+  };
+  const box = (type: string, ...content: Bytes[]): Bytes => {
+    const body = joined(...content);
+    return joined(u32(body.length + 8), new TextEncoder().encode(type) as Bytes, body);
+  };
+
+  const HEADER = joined(box('ftyp', new Uint8Array(16)), box('moov', new Uint8Array(100)));
+  /** Every sample lasts 1000 units, and a fragment has two unless it says otherwise. */
+  const moof = (start: number, { samples = 2, wide = true, lengths = true } = {}): Bytes =>
+    box(
+      'moof',
+      box('mfhd', u32(0, 1)),
+      box(
+        'traf',
+        box('tfhd', u32(0, 1)),
+        box('tfdt', wide ? u32(0x01000000, 0, start) : u32(0, start)),
+        // Data offset, first sample's flags, then each sample's length (when it has one) and size.
+        box(
+          'trun',
+          u32(lengths ? 0x305 : 0x205, samples, 0, 0),
+          ...Array.from({ length: samples }, () => (lengths ? u32(1000, 7) : u32(7)))
+        )
+      )
+    );
+  const mdat = (size: number): Bytes => box('mdat', new Uint8Array(size));
+  /** `n` fragments of 2000 units, each with `media` bytes of picture and sound. */
+  const mp4 = (n: number, media: number, opts: { wide?: boolean; lengths?: boolean } = {}): Bytes =>
+    joined(HEADER, ...Array.from({ length: n }, (_, i) => joined(moof(i * 2000, opts), mdat(media))));
+
+  /** Copies `backup` into a folder that holds `inFolder`, and says which of the two the folder has afterwards. */
+  async function copied(inFolder: Bytes, backup: Bytes, kind: 'camera' | 'wav' = 'camera') {
+    const file = kind === 'wav' ? 'host_r.wav' : 'host_r.mp4';
+    const root = new FakeDir('root');
+    // In two pieces, the way a backup is stored.
+    root.entries.set(BACKUP_DIR, backupDir(BACKUP_DIR, [backup.slice(0, 10), backup.slice(10)]));
+    const { journal } = fakeJournal(notesWith(), {}, root);
+    const folder = new DiskFolder();
+    folder.files.set(file, inFolder);
+
+    const result = await copyBackupInto(journal, folder as unknown as FsDirectoryHandle, { dir: BACKUP_DIR, file, kind });
+
+    const stays = result.source === 'kept';
+    expect(result).toEqual({ name: file, bytes: (stays ? inFolder : backup).length, source: stays ? 'kept' : 'backup' });
+    expect(folder.opened).toEqual(stays ? [] : [file]);
+    expect(folder.files.get(file)).toEqual(stays ? inFolder : backup);
+    return result.source;
+  }
+
+  it('keeps the file in the folder when it holds more of the take, also when it is the smaller one', async () => {
+    expect(await copied(mp4(3, 100), mp4(2, 900))).toBe('kept');
+  });
+
+  it('copies the backup when it holds more of the take, also when it is the smaller one', async () => {
+    expect(await copied(mp4(2, 900), mp4(3, 100))).toBe('backup');
+  });
+
+  it('keeps the file in the folder when both reach equally far and the backup is larger', async () => {
+    expect(await copied(mp4(3, 100), mp4(3, 900))).toBe('kept');
+  });
+
+  it.each([
+    ['its media', 1],
+    ['its description', 900 + 8 + 1],
+  ])('does not count a last fragment that is cut short in %s', async (_where, missing) => {
+    const whole = mp4(3, 900);
+    const cut = whole.slice(0, whole.length - missing);
+
+    expect(await copied(cut, mp4(3, 100))).toBe('backup');
+    // What is left still counts: a backup of two fragments reaches no further.
+    expect(await copied(cut, mp4(2, 5000))).toBe('kept');
+  });
+
+  it('reads a file that is only a header as holding nothing', async () => {
+    const onlyHeader = joined(HEADER, box('free', new Uint8Array(5000)));
+
+    expect(await copied(onlyHeader, mp4(1, 100))).toBe('backup');
+    expect(await copied(mp4(1, 100), onlyHeader)).toBe('kept');
+  });
+
+  it('counts how long the last fragment is, not only where it starts', async () => {
+    const ending = (samples: number, media: number) => joined(mp4(1, 100), moof(2000, { samples }), mdat(media));
+
+    expect(await copied(ending(3, 100), ending(2, 900))).toBe('kept');
+    expect(await copied(ending(2, 900), ending(3, 100))).toBe('backup');
+  });
+
+  it('reads a 32-bit start time and a 64-bit one alike', async () => {
+    const [narrow, wide] = [{ wide: false }, { wide: true }];
+
+    expect(await copied(mp4(3, 100, narrow), mp4(3, 900, wide))).toBe('kept');
+    expect(await copied(mp4(3, 100, wide), mp4(3, 900, narrow))).toBe('kept');
+    expect(await copied(mp4(2, 900, narrow), mp4(3, 100, wide))).toBe('backup');
+    expect(await copied(mp4(2, 900, wide), mp4(3, 100, narrow))).toBe('backup');
+  });
+
+  it.each([
+    ['is no MP4', new Uint8Array(2000)],
+    ['does not say how long its samples are', mp4(9, 100, { lengths: false })],
+  ])('goes by size when one of the files %s', async (_what, unreadable) => {
+    expect(await copied(unreadable, mp4(1, 5000))).toBe('backup');
+    expect(await copied(unreadable, mp4(3, 10))).toBe('kept');
+    expect(await copied(mp4(1, 5000), unreadable)).toBe('kept');
+    expect(await copied(mp4(3, 10), unreadable)).toBe('backup');
+  });
+
+  it('goes by size when the folder gives a length and no bytes', async () => {
+    const backup = mp4(3, 100);
+    const root = new FakeDir('root');
+    root.entries.set(BACKUP_DIR, backupDir(BACKUP_DIR, [backup]));
+    const { journal } = fakeJournal(notesWith(), {}, root);
+    const entry = { dir: BACKUP_DIR, file: 'host_r.mp4', kind: 'camera' as const };
+    const sourceFor = async (size: number) =>
+      (await copyBackupInto(journal, folderOf(fakeFolder({ 'host_r.mp4': { size } })), entry)).source;
+
+    expect(await sourceFor(backup.length)).toBe('kept');
+    expect(await sourceFor(backup.length - 1)).toBe('backup');
+  });
+
+  it('goes by size for the audio master, whatever its bytes look like', async () => {
+    expect(await copied(mp4(3, 100), mp4(2, 900), 'wav')).toBe('backup');
+    expect(await copied(mp4(2, 900), mp4(3, 100), 'wav')).toBe('kept');
+  });
+});
+
 describe('the record of who was told, in a take saved from its crash copy', () => {
   it('lists each guest whose camera channel had been bound, and no times', async () => {
     const notes = notesWith({
