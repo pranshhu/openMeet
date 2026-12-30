@@ -234,12 +234,12 @@ wrong five times on one socket or twenty times in the room, reason `passcode`).
 
 ### Room Durable Object (`src/do/Room.ts`)
 One instance per slug. `fetch`: requires `/ws/r/` path (404) + `Upgrade: websocket` (426);
-looks up room (missing → accept then close `4002`, expired → `4003`); host auth via cookie or token presented in WS `join` (a handshake whose address carries `producer=1` or `present=1` is not read for the cookie, so a producer or view link or a Present-only page opened in the host's own browser never replaces the host's tab; the token in a Present-only page's `join` counts only when no other host is connected and the tab was not seated as a guest in this session); capacity guard (4 recorded, or 8 when the joining seat and every recorded seat already in the room joined with `audioOnly: true`, + 2 unrecorded producers/companions; the peer past capacity is closed with `4001`).
+looks up room (missing → accept then close `4002`, expired → `4003`); host auth via cookie or token presented in WS `join` (a handshake whose address carries `producer=1` or `present=1` is not read for the cookie, so a producer or view link or a Present-only page opened in the host's own browser never replaces the host's tab; the token of a page with `present=1` counts only when no host is connected and the tab was not seated as a guest in this session; once the Room has made such a page the host, the page leaves `present=1` out and comes back like any host tab); capacity guard (4 recorded, or 8 when the joining seat and every recorded seat already in the room joined with `audioOnly: true`, + 2 unrecorded producers/companions; the peer past capacity is closed with `4001`).
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
   `userAgent`, `joined`, `announced`, `peerId`, `ordinal`, `participantId`, `clientId`, `companion`,
-  `audioOnly`, `waiting`, `admitted`) lives in a `PeerAttachment` on each
+  `audioOnly`, `waiting`, `admitted`, `wasHost`) lives in a `PeerAttachment` on each
   WebSocket (`serializeAttachment`/`deserializeAttachment`, re-saved after every mutation), not an
   instance `Map`; `allPeers()` derives the live socket list from `state.getWebSockets()` (skipping
   sockets flagged `left: true`) instead, and `joinedPeers()` narrows it to the sockets whose `join`
@@ -249,8 +249,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting room (below), and is outside the room the same way; one flagged `left` (replaced, or after its own `leave`)
   has every message dropped. Every refusal in `join` (invalid, removed, locked,
   passcode, busy, full) flags the socket `left` before it closes it, so nothing the socket sent before or
-  after is acted on. That flag also makes `onClose` skip the socket, so when a refusal leaves no host, or an
-  open session with nobody in it, `refuse` runs the rest of the close itself (`settleClose`, below).
+  after is acted on. That flag also makes `onClose` skip the socket, so `refuse` runs the rest of the
+  close itself (`settleClose`, below).
   `slug`/`hostToken`, `sessionId`/`recording`, and
   `nextOrdinal` are cached on the instance for convenience but persisted to DO storage (keys
   `room`, `session`, `access`, `passFails`, `nextOrdinal`; `access` holds whether the waiting room
@@ -283,7 +283,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   outside `sessionStart`, so nobody else waits for it. Then comes
   `insertParticipant`, per peer, with an empty `display_name` and no `user_agent`: neither is stored.
   A row that D1 refuses is logged and the join goes on. Without a `sessions` row `sessionId` stays
-  null, and the next join tries again. A socket that closes on the way stops its own join: it is
+  null, and the next join tries again: everybody who waited for that row is seated without one, which
+  touches no file. A socket that closes on the way stops its own join: it is
   looked at before `sessionStart` (no session is begun for it), before `insertParticipant` (no row is
   written) and after it (`left_at` is written then, because the close ran before the row existed).
   Several joins can be under way at once, and each pair is announced once. `announced` is false from
@@ -435,8 +436,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting socket like any other.
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
   attachment's `left` flag: `markParticipantLeft`, then `settleClose`, which `refuse` shares. That
-  tells the room (`peer-left`, and the take that ended with its last host) and, if
-  `joinedPeers().length===0 && !anyHostPresent()`, runs `endEmptySession`. That clears all seven
+  tells the room (`peer-left`, and the take that ended with its last host) and, if the socket was
+  seated or was the last to hold the host's place (`wasHost` keeps that for one that then asked to be
+  a producer, until it is seated) and `joinedPeers().length===0 && !anyHostPresent()`, runs
+  `endEmptySession`. A stranger who is refused, or who closes without a `join`, ends nothing.
+  `endEmptySession` clears all seven
   session fields (`sessionId`, `recording`, `recordingCount`, `notRecorded`, `removed`, `locked`,
   `admitted`) and saves them first, so a person who joins meanwhile starts a session of their own and
   is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
@@ -2021,7 +2025,9 @@ minute (`readingMinutes`).
 - **A room never has two hosts (newest verified host wins)** — when a connection
   proves the host token (cookie path in `fetch` or token path in `join`), it becomes host
   first, and every other peer whose role is host is closed with `4006` (`WS_CLOSE_REPLACED`,
-  `'replaced'`). This lets a reconnecting host or second tab take over. A take running in the
+  `'replaced'`). This lets a reconnecting host or second tab take over. A page whose address has
+  `present=1` does not take the seat from a host. A tab id, which a copied tab shares, never closes a
+  host's socket. A take running in the
   replaced tab is not torn down (`phaseOnFatalClose` holds the phase and asks for End & save), but
   its files end there — see Known gaps. The Room itself never refuses a host. A second tab
   is asked earlier, in its own lobby: while a host's take is live its tab holds a Web Lock
@@ -2187,7 +2193,9 @@ minute (`readingMinutes`).
   shows "Press End & save to keep this recording", but its files stop at the takeover, and
   the rest of each guest's part exists only in that guest's backup. The new tab records
   only from its own new take. A **Present only** tab asks nothing and ends nothing: beside a host
-  the Room seats it as a guest. The old tab opens no socket
+  the Room seats it as a guest. A Present-only page that was the only host and is reloaded while
+  the Room still holds its old, dead socket is seated as a guest too; opening the plain room link
+  in that browser makes it the host. The old tab opens no socket
   again, so it does not take the seat back. After its End & save it still shows the
   summary and offers **Record another take**, which would record that tab alone: nothing
   it sends reaches the room, and Leave call is the way on.

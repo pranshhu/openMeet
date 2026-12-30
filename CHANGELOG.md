@@ -420,8 +420,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - A guest who joins in the moment the last person leaves can come back after the host has
   locked the room. The room forgot them while it was still closing the call before.
 - **Present only** in the host's own browser no longer takes the call away from the tab that
-  hosts it. It joins beside the host and shares its screen, also during a take, and no longer
-  asks whether to take over. When no other tab hosts the call, it is the host, as before.
+  hosts it, also in a copy of that tab. It joins beside the host and shares its screen, also
+  during a take, and no longer asks whether to take over. The lock, the passcode and the waiting
+  room count for it as for any guest. When no other tab hosts the call, it is the host, as before.
 - When the host's place is taken by a second connection that then does not get into the room,
   or joins as a producer, everyone is told that the take ended, and a guest who joins
   afterwards is not recorded. Until now the room went on saying that a take was running, and
