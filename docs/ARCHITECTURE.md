@@ -546,7 +546,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
   three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
   waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
-  taken from the link until the Room gives one) / CallStage, plus dark
+  taken from the link until the Room gives one; while it connects, a page that is neither present-only nor
+  at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
   with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),

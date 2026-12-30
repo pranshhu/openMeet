@@ -8,6 +8,7 @@ import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isRecordingSupported } from '@/lib/recorder';
 import { isScreenShareSupported } from '@/lib/screen';
 import { holdTakeLock } from '@/lib/take-lock';
+import { getHostToken } from '@/lib/host-token';
 import { downloadNamesFor } from '@/lib/file-names';
 import { isStagePeer } from '@/lib/stage-peers';
 import { parseViewLink, viewName } from '@/lib/view-link';
@@ -411,8 +412,16 @@ export function RoomView({ slug }: { slug: string }) {
           ),
         }
       : {};
-  // The Room gives a role only once it seats this tab: at the door and while connecting the page goes by its link.
-  const waitingRole = state.role ?? (producer ? 'producer' : 'guest');
+  // The Room gives a role only once it seats this tab: until then the page goes by its link, and while
+  // connecting also by the host's key in this browser. A present-only page and one at the door joined as a guest.
+  // Drawing only: an old key gives no rights, which all go by `state.role`.
+  const waitingRole =
+    state.role ??
+    (producer
+      ? 'producer'
+      : !state.companion && !state.door && getHostToken(slug, { promote: false })
+        ? 'host'
+        : 'guest');
   // The room asks for a passcode before it seats anyone: one field, and no
   // spinner, as nothing is connecting yet.
   if (

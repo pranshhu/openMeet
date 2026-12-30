@@ -432,6 +432,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A host who opens their own room no longer sees the guest's badge, "The host may record this
+  call", while the page connects.
 - Closing the tab asks first while a guest's backup waits for the host or is being sent. The
   offer went away with the tab and nothing said so.
 - A guest whose backup of one take exists only in the tab is still asked before the tab closes

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { CallStage } from '@/components/CallStage';
+import { clearHostToken, storeHostToken } from '@/lib/host-token';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { AT_1405, AT_1420, baseProps, guestFile, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
@@ -993,6 +994,49 @@ describe('the recording badge across screens', () => {
     } finally {
       window.history.replaceState({}, '', '/');
     }
+  });
+
+  describe('in a browser that holds the host’s key to the room', () => {
+    const connecting = { phase: 'connecting', role: null, door: null, companion: false, localStream: empty };
+    beforeEach(() => void storeHostToken('abc-defg-hij', 'host-token'));
+    afterEach(() => {
+      localStorage.clear();
+      window.history.replaceState({}, '', '/');
+    });
+
+    it('draws the host’s own connecting screen, with the invite link and no guest badge', () => {
+      Object.assign(state, connecting);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+      expect(screen.queryByText('The host may record this call')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a present-only page', { companion: true }],
+      ['a page the host has to let in', { door: 'waiting' }],
+      ['a page that is asked for the passcode', { door: 'passcode' }],
+    ])('keeps the badge on %s, which joins as a guest', (_what, over) => {
+      Object.assign(state, connecting, over);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    });
+
+    it('keeps a producer link a producer', () => {
+      window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
+      Object.assign(state, connecting);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.queryByText('The host may record this call')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    });
+
+    it('keeps the badge on a page with no key of its own', () => {
+      clearHostToken('abc-defg-hij');
+      Object.assign(state, connecting);
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByText('The host may record this call')).toBeInTheDocument();
+    });
   });
 
   it('draws no badge on a host’s own waiting screen, nor after everyone left', () => {
