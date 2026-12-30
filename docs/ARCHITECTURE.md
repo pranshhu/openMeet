@@ -2051,7 +2051,10 @@ minute (`readingMinutes`).
   round trip later. When the guest stops presenting or the take ends in that time, the host has at most
   what came before the connection was lost: it is in the folder, marked as ended early, if the first file
   opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
-  screen backup holds all of it.
+  screen backup holds all of it. The host is told nothing when the newer channel came but brought
+  nothing, because End & save came first or the connection dropped again. The sharer is not told either:
+  the page can read "Sent to the host.", which speaks of the camera and the WAV master only. It does not
+  say, though, that the backup can be deleted.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
