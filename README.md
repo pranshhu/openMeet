@@ -2,10 +2,11 @@
 
 Studio-quality remote recording that never uploads your footage.
 
-Each person's camera and microphone are recorded locally at full quality and streamed
-peer-to-peer to the **host's own disk**. No media server, no cloud bucket, no upload
-step, no storage bill — the recording exists on the host's machine and nowhere else.
-Self-hostable on a free Cloudflare account. MIT licensed.
+Each person's camera, microphone and shared screen are recorded locally at full quality
+and streamed peer-to-peer to the **host's own disk**. No media server, no cloud bucket,
+no upload step, no storage bill — no server keeps a recording. Files are saved on the
+host's disk; each browser also keeps temporary safety copies until they are deleted or
+the browser clears them. Self-hostable on a free Cloudflare account. MIT licensed.
 
 > **Requires a Chromium browser** — Chrome, Edge, Arc or Opera on desktop (Brave works as host only after enabling brave://flags/#file-system-access-api).
 > The host needs the File System Access API to write files, and every recorded
@@ -46,7 +47,7 @@ demo may still run one, and names it has stored stay until they are deleted (see
 [data map](docs/privacy/data-map.md#kept-by-this-sites-server)).
 
 It's one shared public instance on Cloudflare's free-tier limits, so it can hit them.
-For real work, [run your own](#get-your-own-instance). The sponsor wall on its landing
+For real work, [run your own](#get-your-own-instance). The sponsor strip on its landing
 page funds the project.
 
 ---
@@ -133,15 +134,14 @@ metadata are kept, with no end date, and the
   screen only and never in a recording (computers)
 - **Add to calendar** in the host's lobby: a calendar file (.ics) or a Google Calendar
   entry for the session, with the room link and a short checklist for the guest
-- Chat that goes directly between the browsers in the call, with a pop-up for each new
-  message while the panel is closed, presence, and screen share; a photo or a video file can be presented too (phones present those or
 - A host can choose the room's link on the home page (`/r/my-show/`). New guests wait
   until the host lets them in, and the link lasts while it is used at least once every
   30 days.
-- Chat with a pop-up for each new message while the panel is closed, presence, and
-  screen share; a photo or a video file can be presented too (phones present those or
-  the rear camera), and so can a deck of slides, a set of pictures or one PDF, turned
-  with Previous and Next or the arrow keys, and several people can present at once
+- Chat that goes directly between the browsers in the call, with a pop-up for each new
+  message while the panel is closed, presence, and screen share; a photo or a video file
+  can be presented too (phones present those or the rear camera), and so can a deck of
+  slides, a set of pictures or one PDF, turned with Previous and Next or the arrow keys,
+  and several people can present at once
 - **Send a file to the host** from chat (a headshot, a bio, slides): the host is asked
   first, and a file it accepts goes peer-to-peer into the recording folder
 - Private messages: with three or more in the call, a chat message can go to one
@@ -201,8 +201,8 @@ metadata are kept, with no end date, and the
 - `chapters.txt` if anyone dropped markers
 
 **Optional**
-- A sponsor wall on the landing page, backed by your own Polar account. Off unless
-  you configure it — see [Sponsor wall](#sponsor-wall-optional)
+- A sponsor strip on the landing page, backed by your own Polar account. Off unless
+  you configure it — see [Sponsor strip](#sponsor-strip-optional)
 
 ---
 
@@ -388,17 +388,15 @@ pnpm --filter @openmeet/worker exec wrangler secret put TURN_API_TOKEN   # the T
 …or bring your own, which removes the last metered dependency — see
 [Self-hosted TURN](#self-hosted-turn) below.
 
-### Sponsor wall (optional)
+### Sponsor strip (optional)
 
 Off by default. Until it's configured, the landing page is the plain one: the
 headline, **New Room**, and a link to the source. Nothing is fetched from Polar.
 
-Turned on, the landing page gets a second column: a treemap of the sponsors you've
-approved, each tile's area proportional to what they've paid and showing their logo
-or name (linked to their site if they gave one), and the unclaimed area linking to
-your checkout. It runs on **your own** [Polar](https://polar.sh) account, so the money
-goes to you. To reword the wall's text, edit `apps/web/components/SponsorWall.tsx`
-and `apps/web/app/page.tsx`.
+Turned on, the landing page gets one quiet row under the page: the logo or name of
+every sponsor you've approved, all the same size, the highest total first, each linked
+to their site if they gave one, then a "Sponsor openMeet" link to your checkout. It
+runs on **your own** [Polar](https://polar.sh) account, so the money goes to you.
 
 To turn it on:
 
@@ -417,23 +415,22 @@ To turn it on:
    ```
 4. **Redeploy the Worker:** `pnpm --filter @openmeet/worker run deploy`.
 
-The wall stays off until all three values are set. After that:
+The strip stays off until all three values are set. After that:
 
 - **Nobody appears until you approve them.** In Polar, set `sponsor_approved` to
   `true` in the customer's metadata.
 - **A sponsor needs at least $25 in total**, across their paid orders for the
   product, net of refunds.
-- **Changes can take up to about 20 minutes to show** — the Worker caches the wall for
+- **Changes can take up to about 20 minutes to show** — the Worker caches the list for
   10 minutes, and a returning visitor's browser can keep its copy another 10.
 - **The Worker never passes on emails or amounts** — only each sponsor's name,
-  links and relative tile size.
-- **The wall and footer link read "Sponsor openMeet".** To collect under your own
-  name, change that text in `apps/web/app/page.tsx` and
-  `apps/web/components/SponsorWall.tsx`.
+  links and the order (highest total first).
 - To test against Polar's sandbox, set `POLAR_API_BASE = "https://sandbox-api.polar.sh"`
   in `[vars]` and use a sandbox token.
+- **The strip's words**, with "Sponsor openMeet", are in
+  `apps/web/components/SponsorStrip.tsx`; change them there to collect under your own name.
 
-**Privacy:** with the wall on, every visitor's browser loads each sponsor's logo
+**Privacy:** with the strip on, every visitor's browser loads each sponsor's logo
 straight from the URL the sponsor gave (with no referrer), so that host sees the
 visitor's IP address. Look at a sponsor's logo URL before you approve them.
 
@@ -456,16 +453,18 @@ error or a call to the server's API in the first moments of a page, before that 
 loaded, is not reported. Sentry
 is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
 `title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
-with click capture, heatmaps, session replay and feature flags off, keeps its anonymous
-visitor id in the browser's local storage rather than a cookie, and records the visitor's IP
-address unless "Discard client IP data" is on in its project settings.
+with click capture, heatmaps, session replay, feature flags, page-leave events and device model
+off, and stores nothing in the browser. It counts each day's visitors on its own server with a
+daily hash. Switch on "cookieless tracking" in PostHog's project settings first, or PostHog
+throws every page view away. PostHog receives the visitor's IP address with each request, uses
+it for the daily hash and does not store it. It is not told which page a visitor came from.
 
 For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
 `SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
 
-With either on, the lobby (under the recording notice where there is one) and the home
-page footer tell visitors what is reported and link to
-[docs/privacy/data-map.md](docs/privacy/data-map.md), which lists what each one stores.
+The lobbies (under the recording notice where there is one), the home page footer, and the
+404 footer always link to [docs/privacy/data-map.md](docs/privacy/data-map.md) (as `Privacy`
+when neither key is set); when either key is on, they also tell visitors what is reported.
 Neither asks for consent, so check that this is enough where you run the instance.
 
 ### Ready sounds of your own (optional)
@@ -609,15 +608,21 @@ that person decides on their own screen. For a device the participant picks it f
 their own list; the host is not shown the participant's devices.
 
 The host can also remove a participant from **People**. That person is told the host
-removed them. What they recorded before the removal stays in the host's folder and
-ends there; the rest is in their own browser's backup. If a take was running, their
-browser can keep recording into that backup until they press **Stop and save**; their
-page then offers any camera and sound as a download. What that browser could store is
-also listed there, in the lobby of any ordinary room link.
+removed them. What reached the host before the removal stays in the host's folder and
+ends there; the rest is in that person's own browser backup, if the browser could store
+it and has not cleared it. If they chose **Send my recording later**, their camera and
+sound files stay empty on the host (or end where the switch was turned on, after
+anything already on its way), a shared screen held back from its start leaves no file,
+and the whole take is in that backup. The host still has its copy of their live call
+audio up to the removal. If a take was running, their browser can keep recording into
+that backup until they press **Stop and save**; their page then offers any camera and
+sound as a download. What that browser could store is also listed there, in the lobby of
+any ordinary room link.
 
 The host can also tick **Lock the room** in **People**. Nobody new can join until it is
 unticked; the people already in the call can reconnect. The lock ends with the session,
 and it does not remove anyone who is already in the call.
+
 Each take's `sync_<id>.json` holds a record of who was told (`recordingNotice`): when the
 host's browser announced the take, everyone the room listed then or who joined while it
 ran, and for each of them the moment their own recording channel reached the host. A
@@ -823,12 +828,6 @@ Known gaps, listed below:
   where it is recorded either way. In that one take pads are also recorded in mono
   unless you chose Stereo, and on Safari or an iPhone they are recorded only from the
   next take. The WAV master is mic-only by design.
-- **Clock sync needs the host to be recording within ~8 s of the guest.** Otherwise
-  `sync.json` has no offset and says to align the tracks by waveform.
-- **The media board, if first opened during a take, isn't in that take's MP4.** A
-  running recorder can't swap its audio track, so pads still play live and drop chapter
-  markers, but their audio reaches the MP4 only from the next take. The WAV master is
-  mic-only by design.
 - **Clock sync needs one answer from the host while the guest is recording.** A guest's
   browser keeps asking until it gets one. If none comes before that guest's recording
   ends (the host never recorded meanwhile, or the link is too slow for an answer within

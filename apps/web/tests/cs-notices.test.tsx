@@ -346,6 +346,33 @@ describe('what each person is told when a take starts', () => {
       vi.useRealTimers();
     }
   });
+
+  it('shows and speaks Recording started. again when roomRecordingSeq increments while roomRecording stays true', async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(withRegions({ ...guest, roomRecording: false, roomRecordingSeq: 0 }));
+      const said = spoken('assertive');
+      const shown = () => notices('toast').find((n) => n.textContent === GUEST) ?? null;
+
+      rerender(withRegions({ ...guest, roomRecording: true, roomRecordingSeq: 0 }));
+      expect(shown()).toBeInTheDocument();
+      expect(said()).toHaveLength(1);
+
+      act(() => void vi.advanceTimersByTime(8000));
+      expect(shown()).toBeNull();
+      await laterTick();
+
+      rerender(withRegions({ ...guest, roomRecording: true, roomRecordingSeq: 0 }));
+      expect(shown()).toBeNull();
+      expect(said()).toHaveLength(1);
+
+      rerender(withRegions({ ...guest, roomRecording: true, roomRecordingSeq: 1 }));
+      expect(shown()).toBeInTheDocument();
+      expect(said()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('CallStage chat preview pop-up and title updates', () => {

@@ -6,7 +6,8 @@ import {
 } from '@openmeet/protocol';
 import { PcmRecorder, isPcmCaptureSupported, type FrameSource } from './pcm-recorder';
 import { cameraVideoBps } from './quality';
-import { mimeForStream } from './recorder';
+import { mimeForStream, RECORDER_STOP_TIMEOUT_MS } from './recorder';
+import { afterRunningTime } from './running-time';
 import { resizeWavHeader, WAV_HEAD_MAX_BYTES } from './wav';
 
 type MrFactory = (stream: MediaStream, opts: MediaRecorderOptions) => MediaRecorder;
@@ -341,6 +342,10 @@ export class BackupRecorder {
   private warnedStorageFailure = false;
   private stoppedResult: Blob | null | undefined = undefined;
   private stopPromise: Promise<Blob | null> | null = null;
+  private resolveFlush?: () => void;
+  private readonly flushDone = new Promise<void>((r) => {
+    this.resolveFlush = r;
+  });
 
   constructor(opts: BackupRecorderOpts) {
     this.opts = opts;
@@ -364,6 +369,11 @@ export class BackupRecorder {
   /** Resolves when the storage probe finished, whether or not storage was usable. */
   whenOpen(): Promise<void> {
     return (this.openPromise ?? Promise.resolve()).catch(() => {});
+  }
+
+  /** Resolves once the recorder has flushed or RECORDER_STOP_TIMEOUT_MS elapsed; stop() still waits for the last piece. */
+  whenFlushed(): Promise<void> {
+    return this.flushDone;
   }
 
   isWav(): boolean {
@@ -404,7 +414,8 @@ export class BackupRecorder {
 
     if (!this.opts.stream) return;
     const factory = this.opts.mrFactory ?? ((s, o) => new MediaRecorder(s, o));
-    const mr = factory(this.opts.stream, {
+    const hasVideo = this.opts.stream.getVideoTracks?.().length !== 0;
+    const mrOpts: MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number } = {
       mimeType: mimeForStream(this.opts.stream, this.opts.mimeType ?? RECORDING_MIME),
       // Sized like the file this backs up: the preset for the camera's real
       // resolution, at the level joined with. A backup at another bitrate is not
@@ -412,13 +423,16 @@ export class BackupRecorder {
       // two match.
       videoBitsPerSecond: cameraVideoBps(this.opts.stream.getVideoTracks?.()[0]),
       audioBitsPerSecond: this.opts.audioBitsPerSecond ?? RECORDING_AUDIO_BPS,
-    });
+      // Chrome hands over MP4 video only in whole groups between key frames, so a crash loses the open group.
+      ...(hasVideo ? { videoKeyFrameIntervalDuration: CHUNK_TIMESLICE_MS } : {}),
+    };
+    const mr = factory(this.opts.stream, mrOpts);
     this.mr = mr;
     mr.ondataavailable = (ev: BlobEvent) => {
       if (!ev.data || ev.data.size === 0) return;
       this.writeChunk(ev.data);
     };
-    mr.start(CHUNK_TIMESLICE_MS);
+    mr.start(hasVideo ? CHUNK_TIMESLICE_MS / 2 : CHUNK_TIMESLICE_MS);
   }
 
   /**
@@ -435,15 +449,21 @@ export class BackupRecorder {
       return this.stopPromise;
     }
     this.stopPromise = (async () => {
-      const mr = this.mr;
-      if (mr && mr.state !== 'inactive') {
-        await new Promise<void>((resolve) => {
-          mr.onstop = () => resolve();
-          mr.stop();
-        });
-      }
-      if (this.pcm) {
-        await this.pcm.stopAndFlush();
+      const cancel = afterRunningTime(RECORDER_STOP_TIMEOUT_MS, () => this.resolveFlush?.());
+      try {
+        const mr = this.mr;
+        if (mr && mr.state !== 'inactive') {
+          await new Promise<void>((resolve) => {
+            mr.onstop = () => resolve();
+            mr.stop();
+          });
+        }
+        if (this.pcm) {
+          await this.pcm.stopAndFlush();
+        }
+      } finally {
+        cancel();
+        this.resolveFlush?.();
       }
       // The final ondataavailable fires before onstop; awaiting writeTail captures it.
       await this.openPromise?.catch(() => {});

@@ -647,6 +647,18 @@ describe('CallStage: shortcut keys', () => {
       rerender(<CallStage {...guest} countdownEndsAt={null} />);
       expect(document.querySelector('dialog[open]')).not.toBeNull();
     });
+
+    it('closes when roomRecordingSeq increments while roomRecording stays true', () => {
+      const { rerender } = render(<CallStage {...guest} roomRecording roomRecordingSeq={0} />);
+      press('?', { shiftKey: true });
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+
+      rerender(<CallStage {...guest} roomRecording roomRecordingSeq={0} />);
+      expect(document.querySelector('dialog[open]')).not.toBeNull();
+
+      rerender(<CallStage {...guest} roomRecording roomRecordingSeq={1} />);
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
   });
 
   it('still drops one marker for M, not two', () => {

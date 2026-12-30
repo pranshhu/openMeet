@@ -12,12 +12,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- The home page shows the newest room you made in this browser, with **Back to your room**,
+  until that room expires. Anyone who uses the same browser profile sees its name there.
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent, and the page "This page doesn’t exist" reports nothing. Their code is
-  downloaded only on a site that uses them. When either is on, the lobby and the home page
-  footer say so, with a link to what is sent.
+  everything sent, and the page "This page doesn’t exist" reports nothing. PostHog is not told
+  which page a visitor came from. Their code is downloaded only on a site that uses them. When
+  either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
@@ -352,6 +354,22 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Choose your own link** on the home page opens in place without moving the headline, with
+  the site's address before the input and the 30-day rule above the other hints. When a room
+  cannot be created, the page says why: a taken or invalid name under the field, anything
+  else in a notice with **Try again**. While a room is being created, the button says
+  "Creating your room…" and a second press does nothing.
+- The home page no longer makes a room in a browser that cannot host it (no folder picker,
+  or blocked site storage). It explains why, and a browser without the folder picker can
+  copy the home page's address. Before the page is left, it checks that the host token was
+  stored.
+- Sponsors on the home page stand in one quiet strip under the page instead of a wall beside
+  it: every tile is the same size, the highest total first, with a **Sponsor openMeet** link.
+  With no sponsors yet it says that $25 or more puts a logo there. A window narrower than
+  640 px shows the strip only to someone who comes back from the checkout, and then only a
+  thank-you line.
+- The home page says "Up to 4 on camera, or 8 on microphone only" and "Video, plus studio
+  audio in Chrome, Edge or Arc", in place of two lines that promised more than openMeet does.
 - **Record** and **End & save** are pills with their words on them at every width, and the
   marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
   folder the take is saved to, with **Change**, and says that a countdown comes first.
@@ -414,6 +432,19 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- The lobby's line for joining with sound only now also names a screen you share.
+- Pressing Leave while the page is still connecting no longer joins the call afterwards.
+- A guest the host removes during a take no longer reads that everyone in the call can see
+  their screen, and no longer counts the others. Nobody in the call goes on receiving their
+  camera, microphone or shared screen. If saving their recording then fails, all three are
+  turned off.
+- A guest who leaves during a take has their camera, microphone and shared screen turned off
+  as soon as the last piece is recorded, not only when everything has been sent.
+- A guest set as not recorded, after the host dropped out during a take, no longer keeps the
+  recording mark or starts the next take.
+- When the host comes back after a crash and starts a new take, a guest who was still
+  recording sees the countdown and "Recording started." again, and an open shortcuts list
+  closes.
 - People who join an empty room in the same moment are written to the database as one call, not
   one each, and a person who closes the page while joining no longer leaves a call or a join
   that never ends there.
@@ -723,6 +754,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Security
 
+- `GET /api/sponsors` no longer sends `weight` or `available`, the numbers from which each
+  sponsor's amount could be worked out. The order stays: highest total first.
 - The room now limits how much one person can send, which slows a flood of messages down but
   does not end it: a person who joins again starts from zero. Each person can send at most 20
   chat messages in ten seconds to each person in the call, and your page tells you which ones

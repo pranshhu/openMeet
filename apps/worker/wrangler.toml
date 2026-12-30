@@ -44,7 +44,7 @@ simple = { limit = 20, period = 60 }
 # Local dev overrides it for localhost — see the `dev` script in package.json.
 PAGES_ORIGIN = "https://REPLACE-WITH-YOUR-PROJECT.pages.dev"
 
-# Optional sponsor wall on the landing page, backed by your own Polar account.
+# Optional sponsor strip on the landing page, backed by your own Polar account.
 # It stays off until POLAR_PRODUCT_ID, SPONSOR_CHECKOUT_URL and the
 # POLAR_ACCESS_TOKEN secret are all set. POLAR_API_BASE defaults to
 # https://api.polar.sh when empty.

@@ -1,5 +1,4 @@
 {
-  "app/page.tsx": [3, 0],
   "components/CalendarInvite.tsx": [14, 1],
   "components/CallStage.tsx": [13, 1],
   "components/ChatPanel.tsx": [13, 3],
@@ -11,7 +10,6 @@
   "components/MarkerNote.tsx": [5, 3],
   "components/MediaBoardPanel.tsx": [9, 3],
   "components/MicTest.tsx": [4, 0],
-  "components/NamedRoom.tsx": [9, 0],
   "components/PeoplePanel.tsx": [7, 2],
   "components/PreflightPanel.tsx": [12, 0],
   "components/RecordingNotice.tsx": [1, 0],

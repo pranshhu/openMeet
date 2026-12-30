@@ -1,9 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
+import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
 import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
 import { openTakeJournal, findTakeJournals, deleteTakeJournal, isJournalFileName } from '@/lib/take-journal';
 import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { presetById } from '@/lib/quality';
+import { RECORDER_STOP_TIMEOUT_MS } from '@/lib/recorder';
 import type { FrameSource, PcmFrame } from '@/lib/pcm-recorder';
 import { FakeDirectoryHandle, FakeFileHandle, FillingDirectoryHandle, FullDirectoryHandle, heldStorage } from './fake-opfs';
 
@@ -47,10 +49,12 @@ class FakeMR {
   ondataavailable: ((ev: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
   state = 'inactive';
+  timeslice: number | undefined;
   constructor() {
     FakeMR.last = this;
   }
-  start() {
+  start(timeslice?: number) {
+    this.timeslice = timeslice;
     this.state = 'recording';
   }
   stop() {
@@ -155,6 +159,73 @@ describe('BackupRecorder — RAM fallback', () => {
     });
     br.start();
     expect(await br.stop()).toBeNull();
+  });
+
+  it('requests key frames every CHUNK_TIMESLICE_MS and starts at half timeslice for a camera stream', () => {
+    let opts: (MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number }) | undefined;
+    const rec = new BackupRecorder({
+      stream: {
+        getVideoTracks: () => [{ getSettings: () => ({ width: 1920, height: 1080 }) }],
+      } as unknown as MediaStream,
+      mrFactory: (_s, o) => {
+        opts = o;
+        return new FakeMR() as unknown as MediaRecorder;
+      },
+    });
+    rec.start();
+    expect(opts?.videoKeyFrameIntervalDuration).toBe(CHUNK_TIMESLICE_MS);
+    expect(FakeMR.last?.timeslice).toBe(CHUNK_TIMESLICE_MS / 2);
+  });
+
+  it('omits videoKeyFrameIntervalDuration and keeps full timeslice for an audio-only stream', () => {
+    let opts: (MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number }) | undefined;
+    const rec = new BackupRecorder({
+      stream: {
+        getVideoTracks: () => [],
+      } as unknown as MediaStream,
+      mrFactory: (_s, o) => {
+        opts = o;
+        return new FakeMR() as unknown as MediaRecorder;
+      },
+    });
+    rec.start();
+    expect(opts && 'videoKeyFrameIntervalDuration' in opts).toBe(false);
+    expect(FakeMR.last?.timeslice).toBe(CHUNK_TIMESLICE_MS);
+  });
+
+  it('treats a stream without getVideoTracks as having video', () => {
+    let opts: (MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number }) | undefined;
+    const rec = new BackupRecorder({
+      stream: {} as MediaStream,
+      mrFactory: (_s, o) => {
+        opts = o;
+        return new FakeMR() as unknown as MediaRecorder;
+      },
+    });
+    rec.start();
+    expect(opts?.videoKeyFrameIntervalDuration).toBe(CHUNK_TIMESLICE_MS);
+    expect(FakeMR.last?.timeslice).toBe(CHUNK_TIMESLICE_MS / 2);
+  });
+
+  it('does not construct MediaRecorder for a WAV backup', () => {
+    const mrFactory = vi.fn(() => new FakeMR() as unknown as MediaRecorder);
+    const rec = new BackupRecorder({
+      stream: { getAudioTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream,
+      mimeType: 'audio/wav',
+      mrFactory,
+    });
+    rec.start();
+    expect(mrFactory).not.toHaveBeenCalled();
+  });
+
+  it('does not construct MediaRecorder for a screen backup with no stream', () => {
+    const mrFactory = vi.fn(() => new FakeMR() as unknown as MediaRecorder);
+    const rec = new BackupRecorder({
+      mimeType: 'video/mp4;codecs=avc3.42E01F,mp4a.40.2',
+      mrFactory,
+    });
+    rec.start();
+    expect(mrFactory).not.toHaveBeenCalled();
   });
 });
 
@@ -2552,5 +2623,148 @@ describe('a take recorded alone', () => {
   it('reads the room out of both solo names', () => {
     expect(backupRoom(`openmeet-backup-solo-1790381338441-${ROOM}.mp4`)).toBe(ROOM);
     expect(backupRoom(`openmeet-backup-solo-audio-1790381338441-${ROOM}.wav`)).toBe(ROOM);
+  });
+});
+
+describe('BackupRecorder.whenFlushed', () => {
+  it('resolves after RECORDER_STOP_TIMEOUT_MS while stop keeps waiting and captures the late piece', async () => {
+    vi.useFakeTimers();
+    try {
+      let lastMr!: {
+        state: string;
+        ondataavailable: ((ev: { data: Blob }) => void) | null;
+        onstop: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      const mrFactory = () => {
+        lastMr = {
+          state: 'inactive',
+          ondataavailable: null,
+          onstop: null,
+          start() {
+            this.state = 'recording';
+          },
+          stop() {
+            this.state = 'inactive';
+          },
+        };
+        return lastMr as unknown as MediaRecorder;
+      };
+      const br = new BackupRecorder({
+        stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+        mrFactory,
+        opfsRoot: async () => {
+          throw new Error('no opfs');
+        },
+      });
+      br.start();
+      lastMr.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2])]) });
+
+      let flushed = false;
+      let stopped = false;
+      void br.whenFlushed().then(() => (flushed = true));
+      const stopPromise = br.stop().then((blob) => {
+        stopped = true;
+        return blob;
+      });
+
+      await vi.advanceTimersByTimeAsync(RECORDER_STOP_TIMEOUT_MS - 1);
+      expect(flushed).toBe(false);
+      expect(stopped).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(flushed).toBe(true);
+      expect(stopped).toBe(false);
+
+      // Restore real timers so jsdom's FileReader-backed arrayBuffer() runs normally.
+      vi.useRealTimers();
+      lastMr.ondataavailable?.({ data: new Blob([new Uint8Array([3, 4, 5])]) });
+      lastMr.onstop?.();
+      const file = await stopPromise;
+      expect(stopped).toBe(true);
+      expect(file).not.toBeNull();
+      expect(Array.from(new Uint8Array(await file!.arrayBuffer()))).toEqual([1, 2, 3, 4, 5]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resolves whenFlushed when the recorder’s stop throws', async () => {
+    const br = new BackupRecorder({
+      stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+      mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+      opfsRoot: async () => {
+        throw new Error('no opfs');
+      },
+    });
+    br.start();
+    FakeMR.last!.stop = () => {
+      throw new Error('encoder died');
+    };
+    let flushed = false;
+    void br.whenFlushed().then(() => (flushed = true));
+    await expect(br.stop()).rejects.toThrow('encoder died');
+    expect(flushed).toBe(true);
+  });
+
+  it('resolves whenFlushed while storage open or OPFS assembly is still stuck', async () => {
+    const stuckOpen = new BackupRecorder({
+      stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+      mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+      opfsRoot: () => new Promise(() => {}),
+    });
+    stuckOpen.start();
+    FakeMR.last!.emit(4);
+    let openFlushed = false;
+    let openStopped = false;
+    void stuckOpen.whenFlushed().then(() => (openFlushed = true));
+    void stuckOpen.stop().then(() => (openStopped = true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(openFlushed).toBe(true);
+    expect(openStopped).toBe(false);
+
+    const root = new FakeDirectoryHandle('root');
+    const origGetDir = root.getDirectoryHandle.bind(root);
+    let releaseValues!: () => void;
+    let firstValues = true;
+    const br = new BackupRecorder({
+      stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+      mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+      opfsRoot: async () => ({
+        getFileHandle: root.getFileHandle.bind(root),
+        getDirectoryHandle: async (name: string, opts?: { create?: boolean }) => {
+          const dir = await origGetDir(name, opts);
+          const origValues = dir.values.bind(dir);
+          dir.values = async function* () {
+            if (firstValues) {
+              firstValues = false;
+              await new Promise<void>((r) => (releaseValues = r));
+            }
+            yield* origValues();
+          };
+          return dir;
+        },
+      }),
+    });
+    br.start();
+    FakeMR.last!.emit(4);
+    await br.whenOpen();
+
+    let flushed = false;
+    let stopped = false;
+    void br.whenFlushed().then(() => (flushed = true));
+    const stopPromise = br.stop().then((blob) => {
+      stopped = true;
+      return blob;
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    expect(flushed).toBe(true);
+    expect(stopped).toBe(false);
+
+    releaseValues();
+    const blob = await stopPromise;
+    expect(blob).not.toBeNull();
   });
 });
