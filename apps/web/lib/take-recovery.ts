@@ -75,7 +75,7 @@ async function mp4Seconds(file: Blob): Promise<number | null> {
       const type = head.getUint32(4);
       const size = head.getUint32(0) === 1 ? Number(head.getBigUint64(8)) : head.getUint32(0);
       if (at === 0 && type !== FTYP) return null;
-      if (type === MDAT && !moof) return null; // not from MediaRecorder: go by size
+      if (type === MDAT && !moof) return null; // not from MediaRecorder: go by size, also when its media is cut short or has size 0
       if (size < 8 || at + size > file.size) break; // cut short, or a hole
       if (type === MOOV) moov = [at, at + size];
       if (type === MOOF) moof = [at, at + size];
@@ -86,7 +86,8 @@ async function mp4Seconds(file: Blob): Promise<number | null> {
     if (!moov) return null;
 
     const head = await read(...moov);
-    // The track number in tkhd and the units a second in mdhd lie at the same place.
+    // The track number in tkhd and the units a second in mdhd lie at the same
+    // place; version 1 has 64-bit dates before them.
     const field = (start: number) => head.getUint32(start + (head.getUint8(start) === 1 ? 20 : 12));
     const rates = new Map<number, number>();
     for (const trak of boxes(head, TRAK, 8, head.byteLength)) {
