@@ -1354,6 +1354,11 @@ folder forgotten before the undo, which can wait seconds for a recorder (`onFail
 over. No step of it can fail the page or replace that reason, and nothing the failed start's recorders,
 files and spare copies report later is shown or counts against the next take. A page the room has closed
 for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
+`startRecording` also undoes the start when the page left, was closed for good by the room (`onFatalClose`
+writes `phaseRef` at once for this) or was unmounted during `estimate()`, `startHostRecording` or
+`startScreenRecording`: it sends no `recording-started`, removes the host's own files of that start with the few
+seconds they hold, and the page keeps the screen it was on. `handles.ending` still wins: a take that Leave
+ended and saved stays saved. A take that ends before it was announced sends no `recording-stop` either.
 `closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
 `filesClosed`: the channel of a guest's screen file that is still opening, or that comes later, is closed,
 and the file is closed and removed when it opens. A guest's camera or WAV file that opens after
@@ -1361,7 +1366,11 @@ and the file is closed and removed when it opens. A guest's camera or WAV file t
 because closing it would hold the guest's page for 30 s over what is still queued. `ending` is no such
 sign, because a take that is being saved still waits for its guests. A share that starts
 during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
-later share of that take records, and the folder is kept. The two sentences
+later share of that take records, and the folder is kept. When the host presents another share by then, or none
+(`screenStreamRef.current !== screen`), or the take is over, the page shows `EARLIER_SCREEN_NOT_SAVED`
+("One of your screen shares wasn’t saved in this take."), which a later share that records does not clear;
+once another take runs, nothing is said. A guest's file that is refused or fails after its take is over puts no
+message on the page. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only
 `startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a

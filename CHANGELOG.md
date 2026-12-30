@@ -427,6 +427,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   no longer writes over a screen file that was already saved.
 - A guest's file that arrives whole after a long silence, while the take is still being saved, is no
   longer called cut short.
+- When you leave, or the room closes your tab, while a take is still starting, no take starts and your
+  folder keeps none of your own files from it. The page could go from "You left the call" back to showing a
+  recording that recorded nothing.
+- When one of your screen shares could not be saved and you are already presenting another one, the page says
+  "One of your screen shares wasn’t saved in this take." and goes on saying so. It told you to present
+  again, and the message went as soon as the second share was being saved.
+- A problem with a guest's file of a take that is over no longer replaces the reason why a take could
+  not start, or shows up on the next take.
+- When you end a take before anybody was told that it began, the others are no longer told that it stopped.
 - Pressing Leave while the page is still connecting no longer joins the call afterwards.
 - A guest the host removes during a take no longer reads that everyone in the call can see
   their screen, and no longer counts the others. Nobody in the call goes on receiving their

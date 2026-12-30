@@ -211,8 +211,17 @@ const GUEST = { peerId: 'p-guest', ordinal: 2, role: 'guest', displayName: 'Gita
 
 type Room = { current: ReturnType<typeof useRoom> };
 
+/** Takes the page away, as going to another page of the site does. */
+let unmount: () => void = () => {};
+
 async function hostWithFolder(opts: { presenting?: boolean; guest?: boolean } = {}): Promise<Room> {
-  const { result } = renderHook(() => useRoom(ROOM));
+  const { result, unmount: gone } = renderHook(() => useRoom(ROOM));
+  unmount = gone;
+  await joinAsHost(result, opts);
+  return result;
+}
+async function joinAsHost(result: Room, opts: { presenting?: boolean; guest?: boolean } = {}) {
+  signalHandlers = {};
   await act(async () => {
     await result.current.join(new FakeStream([track('audio'), track('video')]) as unknown as MediaStream, 'Hana');
   });
@@ -225,7 +234,6 @@ async function hostWithFolder(opts: { presenting?: boolean; guest?: boolean } = 
     await result.current.chooseFolder();
   });
   if (opts.presenting) await present(result);
-  return result;
 }
 const present = (room: Room) => act(async () => void (await room.current.toggleScreenShare()));
 const record = (room: Room) => act(async () => void (await room.current.startRecording()));
@@ -618,6 +626,148 @@ describe('a take that cannot start', () => {
   });
 });
 
+describe('a take that ends or is left before anybody was told of it', () => {
+  it.each([
+    { by: 'Leave', ends: (room: Room) => room.current.leave() },
+    { by: 'End & save', ends: (room: Room) => room.current.endRecording() },
+  ])('tells nobody that it stopped ($by)', async ({ ends }) => {
+    // Removal that must fail this test: sending the stop only for a take that was announced.
+    const room = await hostWithFolder({ presenting: true });
+    const fileAnswers = await startThatWaits(room);
+    await act(async () => void (await ends(room)));
+    await fileAnswers();
+    expect(announced()).toBe(0);
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([]);
+    expect(room.current.state.takes.map((t) => t.take)).toEqual([1]);
+  });
+
+  const HOST_CAMERA = /^host-hana_[^_]+\.mp4$/;
+  const hostFiles = () => [...folder.files.keys()].filter((n) => /^host/.test(n));
+
+  /** Record is pressed while the browser still has to answer; the returned function gives the answer. */
+  async function pressedRecord(room: Room, answer: () => void) {
+    let started = Promise.resolve();
+    await act(async () => {
+      started = room.current.startRecording();
+      await flush();
+    });
+    return () =>
+      act(async () => {
+        answer();
+        await started;
+      });
+  }
+  function expectNoTrace() {
+    expect(recording()).toBe(0);
+    expect(pcmReaders.filter((r) => !r.cancelled)).toEqual([]);
+    expect(announced()).toBe(0);
+    expect(stored()).toEqual(EARLIER);
+    expect(openFiles()).toEqual([]);
+  }
+
+  it('stays left, and leaves nothing behind, when Leave comes while the camera’s file opens', async () => {
+    // Removal that must fail this test: removing the host's own files when the page left.
+    const room = await hostWithFolder({ guest: true });
+    const fileAnswers = await pressedRecord(room, holdBack(HOST_CAMERA));
+    await act(async () => void (await room.current.leave()));
+    await fileAnswers();
+    expectNoTrace();
+    expect(hostFiles()).toEqual([]);
+    expect(room.current.state.phase).toBe('left');
+    expect(room.current.state.recordingError).toBeNull();
+
+    await joinAsHost(room);
+    await expectNextTakeIsTheFirst(room, 0);
+  });
+
+  it('opens no file when Leave comes while the browser still counts its free space', async () => {
+    // Removal that must fail this test: asking whether the page left, before startHostRecording.
+    const room = await hostWithFolder();
+    let answer: () => void = () => {};
+    const estimate = new Promise<StorageEstimate>((r) => (answer = () => r({ quota: 1e12, usage: 0 })));
+    Object.assign(navigator.storage, { estimate: () => estimate });
+    const counted = await pressedRecord(room, answer);
+    await act(async () => void (await room.current.leave()));
+    await counted();
+    expectNoTrace();
+    expect(folder.dir.calls).toEqual([]);
+    expect(room.current.state.phase).toBe('left');
+
+    await joinAsHost(room);
+    await expectNextTakeIsTheFirst(room, 0);
+  });
+
+  it('stays closed, and lets go of everything, when the room closes this tab while the shared screen’s file opens', async () => {
+    // Removals that must fail this test: writing the phase as the room closes the tab, and asking for it after startScreenRecording.
+    const room = await hostWithFolder({ presenting: true, guest: true });
+    const [screen] = (await vi.mocked(getScreenStream).mock.results[0]!.value).getTracks();
+    const answer = holdBack(SCREEN);
+    let started = Promise.resolve();
+    await act(async () => {
+      started = room.current.startRecording();
+      await vi.waitFor(() => expect(recording()).toBe(2));
+    });
+    // In one step, so that the page has not been drawn again when the file opens.
+    await act(async () => {
+      fatalClose(4006, 'replaced');
+      answer();
+      await started;
+    });
+    expectNoTrace();
+    expect(hostFiles()).toEqual([]);
+    expect(room.current.state.phase).toBe('replaced');
+    expect(room.current.state.recordingError).toBeNull();
+    expect(new Set(released)).toEqual(new Set(['signal', 'connection', 'camera and microphone']));
+    expect(screen.stop).toHaveBeenCalled();
+  });
+
+  it('opens no file for the shared screen when the room closes this tab while the camera’s file opens', async () => {
+    // Removal that must fail this test: asking whether the page left, after startHostRecording.
+    const room = await hostWithFolder({ presenting: true });
+    const answer = holdBack(HOST_CAMERA);
+    let started = Promise.resolve();
+    await act(async () => {
+      started = room.current.startRecording();
+      await flush();
+    });
+    // In one step, so that the shared screen is still there when the file opens.
+    await act(async () => {
+      fatalClose(4006, 'replaced');
+      answer();
+      await started;
+    });
+    expectNoTrace();
+    expect(folder.dir.calls.filter(({ name }) => SCREEN.test(name))).toEqual([]);
+    expect(hostFiles()).toEqual([]);
+    expect(room.current.state.phase).toBe('replaced');
+  });
+
+  it('records nothing on a page that is gone when the camera’s file opens', async () => {
+    const room = await hostWithFolder();
+    const fileAnswers = await pressedRecord(room, holdBack(HOST_CAMERA));
+    unmount();
+    await fileAnswers();
+    expectNoTrace();
+  });
+
+  it('records nothing on a page that is gone when the shared screen’s file opens', async () => {
+    const room = await hostWithFolder({ presenting: true });
+    const fileAnswers = await startThatWaits(room);
+    unmount();
+    await fileAnswers();
+    expectNoTrace();
+  });
+
+  it('removes no file from the folder when the start failed for another reason', async () => {
+    // Removal that must fail this test: removing the host's files only when the page left.
+    const room = await hostWithFolder({ presenting: true });
+    Object.assign(folder.mode, { refuse: SCREEN, error: named('TimeoutError') });
+    await record(room);
+    expect(folder.dir.removed).toEqual([]);
+    expect(hostFiles()).toHaveLength(2);
+  });
+});
+
 describe('a shared screen that cannot be saved while a take runs', () => {
   it.each([{ error: 'NotFoundError' }, { error: 'NoModificationAllowedError' }])(
     'stops nothing and forgets no folder ($error)',
@@ -647,6 +797,74 @@ describe('a shared screen that cannot be saved while a take runs', () => {
       expect(folder.closes.filter((n) => SCREEN.test(n))).toHaveLength(1);
     }
   );
+
+  describe('when it was not the share that is on now', () => {
+    const FIRST = /^host-hana_screen_[^_]+\.mp4$/;
+    const SECOND = /^host-hana_screen_[^_]+_2\.mp4$/;
+    const EARLIER_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
+    /** A take whose first share waits for its file; the returned function refuses that file. */
+    async function firstShareWaits() {
+      vi.mocked(getScreenStream).mockImplementation(
+        async () => new FakeStream([track('video')]) as unknown as MediaStream
+      );
+      const room = await hostWithFolder();
+      await record(room);
+      const answer = holdBack(FIRST);
+      await present(room);
+      const refuse = () =>
+        act(async () => {
+          Object.assign(folder.mode, { refuse: FIRST, error: named('NotFoundError') });
+          answer();
+          await flush();
+        });
+      return { room, refuse };
+    }
+
+    it('says that one share was lost, and goes on saying so, while the second is recorded', async () => {
+      // Removal that must fail this test: telling the share that is on from an earlier one.
+      const { room, refuse } = await firstShareWaits();
+      await present(room);
+      await present(room);
+      expect(recording()).toBe(3);
+      await refuse();
+      expect(room.current.state.recordingError).toBe(EARLIER_NOT_SAVED);
+      expect(recording()).toBe(3);
+    });
+
+    it('still says so once the second share, whose file was opening too, is recorded', async () => {
+      const { room, refuse } = await firstShareWaits();
+      await present(room);
+      const secondOpens = holdBack(SECOND);
+      await present(room);
+      await refuse();
+      expect(room.current.state.recordingError).toBe(EARLIER_NOT_SAVED);
+      await act(async () => {
+        secondOpens();
+        await flush();
+      });
+      expect(recording()).toBe(3);
+      expect(room.current.state.recordingError).toBe(EARLIER_NOT_SAVED);
+    });
+
+    it('says so after the take was saved', async () => {
+      const { room, refuse } = await firstShareWaits();
+      await end(room);
+      await refuse();
+      expect(room.current.state.recordingError).toBe(EARLIER_NOT_SAVED);
+    });
+
+    it('says nothing on the next take, which records the same share', async () => {
+      // Removal that must fail this test: saying nothing when another take runs.
+      const { room, refuse } = await firstShareWaits();
+      await end(room);
+      await record(room);
+      expect(room.current.state.take).toBe(2);
+      expect(recording()).toBe(3);
+      await refuse();
+      expect(room.current.state.recordingError).toBeNull();
+      expect(recording()).toBe(3);
+    });
+  });
 
   /** A take whose shared screen was refused; the host has stopped presenting, and the folder takes files again. */
   async function refusedOnce() {
@@ -865,6 +1083,82 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
     expect(h.guestSlots).toBeUndefined();
     expect(channel.readyState).toBe('open');
   });
+});
+
+describe('what a guest’s file still reports about a take that is over', () => {
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const arrives = (label: string) => {
+    const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
+    act(() => channelArrives(channel));
+    return channel;
+  };
+  // Removals that must fail these tests: the check in `fail` that its take is still the one on the page, and
+  // handing `fail` to every channel of a guest.
+  it.each([
+    { file: 'camera', label: 'recording#g-0' },
+    { file: 'uncompressed audio', label: 'recording-audio#g-0' },
+    { file: 'shared screen', label: 'recording-screen#g-1' },
+  ])('leaves the reason why a start failed, when its file is refused meanwhile ($file)', async ({ label }) => {
+    const room = await hostWithFolder({ presenting: true, guest: true });
+    const guestAnswers = holdBack(/^guest-gita_/);
+    const screenAnswers = holdBack(SCREEN);
+    Object.assign(folder.mode, { refuse: SCREEN, error: named('NotFoundError') });
+    // The undo waits 5 s for the recorders.
+    FakeMediaRecorder.answersStop = false;
+    vi.useFakeTimers();
+    act(() => void room.current.startRecording());
+    await wait(100);
+    arrives(label);
+    await act(async () => screenAnswers());
+    await wait(100);
+    expect(room.current.state.recordingError).toBe(GONE);
+
+    Object.assign(folder.mode, { refuse: /^guest-gita_/, error: named('NoModificationAllowedError') });
+    await act(async () => guestAnswers());
+    await wait(100);
+    expect(room.current.state.recordingError).toBe(GONE);
+    await wait(20_000);
+    expect(room.current.state.recordingError).toBe(GONE);
+  });
+
+  it.each([{ late: 'its file is refused' }, { late: 'a piece of it cannot be written' }])(
+    'says nothing on the next take when $late only then',
+    async ({ late }) => {
+      const room = await hostWithFolder({ presenting: true, guest: true });
+      await record(room);
+      const refused = late === 'its file is refused';
+      let fails: () => void = () => {};
+      const failing = new Promise<never>((_, reject) => (fails = () => reject(named('NoModificationAllowedError'))));
+      failing.catch(() => {});
+      const open = folder.dir.getFileHandle;
+      folder.dir.getFileHandle = async (name, o) => {
+        if (!/^guest-gita_/.test(name)) return open(name, o);
+        if (refused) return failing;
+        return { ...(await open(name, o)), createWritable: async () => ({ write: () => failing, close: async () => {} }) };
+      };
+      const channel = arrives('recording#g-0');
+      await act(flush);
+      if (!refused) {
+        const { frames } = await framesFor(new Uint8Array([1, 2, 3]));
+        for (const frame of frames) channel.deliver(frame);
+      }
+      // The shared screen's file does not close: the save fails at once and waits for nobody.
+      folder.mode.gone = true;
+      await end(room);
+      expect(room.current.state.phase).toBe('done');
+      folder.mode.gone = false;
+      await record(room);
+      expect(room.current.state.phase).toBe('recording');
+      expect(room.current.state.recordingError).toBeNull();
+
+      await act(async () => {
+        fails();
+        await flush();
+      });
+      expect(room.current.state.recordingError).toBeNull();
+      await end(room);
+    }
+  );
 });
 
 describe('a guest’s shared screen whose file is slow to open', () => {
