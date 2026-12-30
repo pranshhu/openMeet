@@ -11,13 +11,13 @@ const THANKS = 'Thank you! Sponsors who give $25 or more appear here once approv
 const EMPTY = 'openMeet is free. Sponsor it with $25 or more and your logo appears here.';
 const LONG_NAME = 'The Extraordinarily Long Winded Podcast Network of Nova Scot';
 
-// Not sorted by weight, so a strip that sorts them shows another order.
+// Not alphabetical, so a strip that re-sorts them shows another order.
 const FIVE = [
-  { name: 'Northwind', url: 'https://northwind.example', logo: 'https://northwind.example/logo.png', weight: 0.05 },
-  { name: 'Harbor Lane', url: 'https://harbor.example', logo: null, weight: 0.5 },
-  { name: 'Copper Kettle', url: null, logo: 'https://copper.example/logo.svg', weight: 0.025 },
-  { name: LONG_NAME, url: 'https://long.example', logo: null, weight: 0.2 },
-  { name: 'Tin Can Radio', url: null, logo: null, weight: 0.1 },
+  { name: 'Northwind', url: 'https://northwind.example', logo: 'https://northwind.example/logo.png' },
+  { name: 'Harbor Lane', url: 'https://harbor.example', logo: null },
+  { name: 'Copper Kettle', url: null, logo: 'https://copper.example/logo.svg' },
+  { name: LONG_NAME, url: 'https://long.example', logo: null },
+  { name: 'Tin Can Radio', url: null, logo: null },
 ];
 
 describe('Landing page', () => {
@@ -35,7 +35,7 @@ describe('Landing page', () => {
   async function showStrip(sponsors: (typeof FIVE)[number][], search = '') {
     (window as any).location = new URL(`http://localhost:3000/${search}`);
     vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ checkoutUrl: CHECKOUT, sponsors, available: 0.125 }), { status: 200 })
+      new Response(JSON.stringify({ checkoutUrl: CHECKOUT, sponsors }), { status: 200 })
     );
     const { container } = render(<Landing />);
     const strip = await screen.findByRole('region', { name: 'Sponsors' });
@@ -48,7 +48,6 @@ describe('Landing page', () => {
         JSON.stringify({
           checkoutUrl: null,
           sponsors: [],
-          available: 1,
         }),
         { status: 200 }
       )
@@ -147,7 +146,7 @@ describe('Landing page', () => {
 
   it('a logo loads lazily with no referrer, and one that fails becomes the name', async () => {
     const { container } = await showStrip([
-      { name: 'Acme', url: 'https://acme.com', logo: 'https://acme.com/bad.png', weight: 0.6 },
+      { name: 'Acme', url: 'https://acme.com', logo: 'https://acme.com/bad.png' },
     ]);
     const img = screen.getByRole('img', { name: 'Acme' });
     expect(img).toHaveAttribute('src', 'https://acme.com/bad.png');
@@ -162,9 +161,9 @@ describe('Landing page', () => {
 
   it('a tile links to the site of the sponsor, and is a plain box without one', async () => {
     const { container, strip } = await showStrip([
-      { name: 'Acme', url: 'https://acme.com', logo: null, weight: 0.6 },
-      { name: 'Secret Sponsor', url: null, logo: null, weight: 0.2 },
-      { name: 'Quiet Logo', url: null, logo: 'https://quiet.example/logo.png', weight: 0.1 },
+      { name: 'Acme', url: 'https://acme.com', logo: null },
+      { name: 'Secret Sponsor', url: null, logo: null },
+      { name: 'Quiet Logo', url: null, logo: 'https://quiet.example/logo.png' },
     ]);
     const link = within(strip).getByRole('link', { name: 'Sponsor: Acme' });
     expect(link).toHaveAttribute('href', 'https://acme.com');
@@ -195,7 +194,7 @@ describe('Landing page without sponsors', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [], available: 1 }), { status: 200 }))
+      vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 }))
     );
     delete (window as any).location;
     (window as any).location = { href: '/', search: '' };
@@ -287,7 +286,7 @@ describe('Choose your own link', () => {
   async function showPage(roomReply: () => Response | Promise<Response> = () => new Response('{}', { status: 500 })) {
     (fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
       String(url).includes('/api/sponsors')
-        ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [], available: 1 }), { status: 200 })
+        ? new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })
         : roomReply()
     );
     const { container } = render(<Landing />);
@@ -402,7 +401,7 @@ describe('Choose your own link', () => {
 
 describe('Error-reporting notice in the footer', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [], available: 1 }), { status: 200 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ checkoutUrl: null, sponsors: [] }), { status: 200 })));
   });
 
   afterEach(() => {

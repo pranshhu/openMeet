@@ -424,8 +424,7 @@ The strip stays off until all three values are set. After that:
 - **Changes can take up to about 20 minutes to show** — the Worker caches the list for
   10 minutes, and a returning visitor's browser can keep its copy another 10.
 - **The Worker never passes on emails or amounts** — only each sponsor's name,
-  links and the order (highest total first; normalized `weight` and `available` stay in
-  the JSON until a separate server change removes them).
+  links and the order (highest total first).
 - To test against Polar's sandbox, set `POLAR_API_BASE = "https://sandbox-api.polar.sh"`
   in `[vars]` and use a sandbox token.
 - **The strip's words**, with "Sponsor openMeet", are in

@@ -79,8 +79,7 @@ describe('api client', () => {
   it('getSponsors fetches /api/sponsors and returns sponsors data', async () => {
     const mockData = {
       checkoutUrl: 'https://buy.polar.sh/sample',
-      sponsors: [{ name: 'Acme', url: 'https://acme.com', logo: null, weight: 0.5 }],
-      available: 0.5,
+      sponsors: [{ name: 'Acme', url: 'https://acme.com', logo: null }],
     };
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       new Response(JSON.stringify(mockData), { status: 200 })
