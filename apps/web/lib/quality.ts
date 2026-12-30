@@ -63,9 +63,13 @@ export function recordingFolderBytesPerHour(p: QualityPreset, peers = MAX_RECORD
   return bytesPerHour(p, 2) * peers;
 }
 
-export function formatPerHour(p: QualityPreset, channels = 1): string {
+export function sizePerHour(p: QualityPreset, channels = 1): string {
   const gb = bytesPerHour(p, channels) / 1e9;
-  return gb >= 1 ? `~${gb.toFixed(1)} GB/hr` : `~${Math.round(gb * 1000)} MB/hr`;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1000)} MB`;
+}
+
+export function formatPerHour(p: QualityPreset, channels = 1): string {
+  return `~${sizePerHour(p, channels)}/hr`;
 }
 
 /**

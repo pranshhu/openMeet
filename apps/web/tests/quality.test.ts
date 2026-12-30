@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { RECORDING_AUDIO_BPS, STREAM_BACKLOG_CAP_BYTES } from '@openmeet/protocol';
 import {
   QUALITY_PRESETS, presetById, presetForTrack, supportedPresets, supportedFrameRates,
-  bytesPerHour, formatPerHour, describeTrack, DEFAULT_QUALITY_ID,
+  bytesPerHour, formatPerHour, sizePerHour, describeTrack, DEFAULT_QUALITY_ID,
   cleanFps, frameRateFrom,
   DEFAULT_BITRATE_ID, atBitrate, bitrateLevels, cameraVideoBps, chooseBitrate,
   BITRATE_LEVELS, MAX_VIDEO_BPS, isHighFrameRate, presetAt,
@@ -31,6 +31,19 @@ describe('quality presets', () => {
     const videoOnly = (p.videoBps / 8) * 3600;
     expect(bytesPerHour(p)).toBeGreaterThan(videoOnly + 500e6);
     expect(formatPerHour(p)).toMatch(/GB\/hr/);
+  });
+
+  it('formats sizes per hour as GB or MB and wraps them in formatPerHour', () => {
+    const p = presetById('1080p');
+    const micOnly = { ...p, videoBps: 0 };
+    expect(sizePerHour(p)).toBe('2.8 GB');
+    expect(sizePerHour(p, 2)).toBe('3.4 GB');
+    expect(sizePerHour(micOnly)).toBe('590 MB');
+    expect(sizePerHour(micOnly, 2)).toBe('1.1 GB');
+    expect(formatPerHour(p)).toBe(`~${sizePerHour(p)}/hr`);
+    expect(formatPerHour(p, 2)).toBe(`~${sizePerHour(p, 2)}/hr`);
+    expect(formatPerHour(micOnly)).toBe(`~${sizePerHour(micOnly)}/hr`);
+    expect(formatPerHour(micOnly, 2)).toBe(`~${sizePerHour(micOnly, 2)}/hr`);
   });
 });
 
