@@ -477,8 +477,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   failed: MediaRecorder did not stop" about a take that was fine. The call audio copy was
   then missing from `sync_<id>.json`, and the tab kept asking before it closed. The page
   now says that the take is saved, the copy is listed, and the tab closes without asking.
-  When the question stays open for 50 seconds, a guest's WAV can still stop some seconds
-  early in a player, although the page calls it complete.
+- When "Leave site?" stayed open for 50 seconds while a take was being saved, a guest's WAV
+  could stop some seconds early in a player, although the page called it complete. It now
+  plays to the end: the save counts only the time in which the page runs.
+- When "Leave site?" came up just after a take ended, a WAV could get silence at its end,
+  one second for each second the question stayed open. The WAV now ends where the take
+  ended.
 - On a phone, turning your camera off while you presented the rear camera put you back on
   camera when you stopped presenting, while your own screen said that the camera was off.
   It stays off now, and a camera turned on while presenting comes on when you stop. Your
