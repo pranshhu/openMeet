@@ -19,6 +19,26 @@ export interface TurnCred {
   ttl: number;
 }
 
+export const NOT_A_SLUG = 'Use 3 to 32 lowercase letters, digits or hyphens, starting and ending with a letter or digit.';
+
+export type CreateProblem = { at: 'link' | 'page'; title: string; text?: string | undefined };
+
+export function createProblem(error: unknown): CreateProblem {
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? (error as { status?: unknown }).status
+      : undefined;
+  if (status === 409) return { at: 'link', title: 'That name is taken. Try another one.' };
+  if (status === 400) return { at: 'link', title: NOT_A_SLUG };
+  if (status === 429) {
+    return { at: 'page', title: 'Too many new rooms from this network', text: 'Try again in a minute.' };
+  }
+  if (error instanceof TypeError && status === undefined) {
+    return { at: 'page', title: 'Can’t reach openMeet right now', text: 'Check your connection and try again.' };
+  }
+  return { at: 'page', title: 'Could not create the room', text: 'Try again.' };
+}
+
 export async function createRoom(name?: string): Promise<CreateRoomResult> {
   const res = await fetch(`${API_BASE}/api/rooms`, {
     method: 'POST',

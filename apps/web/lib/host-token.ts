@@ -11,11 +11,26 @@
  */
 const key = (slug: string) => `om_host_${slug}`;
 
-export function storeHostToken(slug: string, token: string): void {
+export function canStoreHostToken(): boolean {
+  try {
+    // As long as the longest om_host_ key with its token, so a full storage fails here and not after the room is made.
+    const probe = '1'.repeat(100);
+    localStorage.removeItem('om_probe');
+    localStorage.setItem('om_probe', probe);
+    const kept = localStorage.getItem('om_probe') === probe;
+    localStorage.removeItem('om_probe');
+    return kept;
+  } catch {
+    return false;
+  }
+}
+
+export function storeHostToken(slug: string, token: string): boolean {
   try {
     localStorage.setItem(key(slug), token);
+    return localStorage.getItem(key(slug)) === token;
   } catch {
-    /* storage unavailable (private mode etc.) — host auth degrades to none */
+    return false;
   }
 }
 

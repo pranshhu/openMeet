@@ -1,22 +1,27 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { storeHostToken, getHostToken, clearHostToken } from '@/lib/host-token';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { canStoreHostToken, storeHostToken, getHostToken, clearHostToken } from '@/lib/host-token';
 
 beforeEach(() => {
   localStorage.clear();
   try { sessionStorage.clear(); } catch { /* not present in this env */ }
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe('host token storage', () => {
   // Rooms are reusable, so "host" has to survive closing the tab. With
   // sessionStorage the creator silently became a guest in their own room.
   it('persists across tabs, not just the creating one', () => {
-    storeHostToken('abc-defg-hij', 'tok123');
+    expect(storeHostToken('abc-defg-hij', 'tok123')).toBe(true);
     expect(getHostToken('abc-defg-hij')).toBe('tok123');
     expect(localStorage.getItem('om_host_abc-defg-hij')).toBe('tok123');
   });
 
   it('keeps rooms separate', () => {
-    storeHostToken('room-one', 'tok-one');
+    expect(storeHostToken('room-one', 'tok-one')).toBe(true);
     expect(getHostToken('room-two')).toBeNull();
   });
 
@@ -36,16 +41,12 @@ describe('host token storage', () => {
     const local = new Map<string, string>();
     vi.stubGlobal('localStorage', store(local));
     vi.stubGlobal('sessionStorage', store(new Map([['om_host_leg-acyy-bbb', 'legacy-tok']])));
-    try {
-      expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
-      expect(getHostToken('room-none', { promote: false })).toBeNull();
-      expect([...local]).toEqual([]);
-      expect(getHostToken('leg-acyy-bbb')).toBe('legacy-tok');
-      expect([...local]).toEqual([['om_host_leg-acyy-bbb', 'legacy-tok']]);
-      expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
+    expect(getHostToken('room-none', { promote: false })).toBeNull();
+    expect([...local]).toEqual([]);
+    expect(getHostToken('leg-acyy-bbb')).toBe('legacy-tok');
+    expect([...local]).toEqual([['om_host_leg-acyy-bbb', 'legacy-tok']]);
+    expect(getHostToken('leg-acyy-bbb', { promote: false })).toBe('legacy-tok');
   });
 
   it('clears from both stores', () => {
@@ -53,5 +54,53 @@ describe('host token storage', () => {
     sessionStorage.setItem('om_host_x', 'a');
     clearHostToken('x');
     expect(getHostToken('x')).toBeNull();
+  });
+
+  it('canStoreHostToken returns true and leaves no om_probe key behind', () => {
+    expect(canStoreHostToken()).toBe(true);
+    expect(localStorage.getItem('om_probe')).toBeNull();
+  });
+
+  it('canStoreHostToken returns false when setItem throws', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    expect(canStoreHostToken()).toBe(false);
+  });
+
+  it('canStoreHostToken returns false when removeItem throws', () => {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    expect(canStoreHostToken()).toBe(false);
+  });
+
+  it('canStoreHostToken returns false on a silent no-op write', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {});
+    expect(canStoreHostToken()).toBe(false);
+  });
+
+  it('canStoreHostToken returns false when setItem throws only for values longer than 60 characters', () => {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (v.length > 60) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, k, v);
+    });
+    expect(canStoreHostToken()).toBe(false);
+  });
+
+  it('storeHostToken returns false when setItem throws', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    expect(storeHostToken('my-show', 'tok-1')).toBe(false);
+  });
+
+  it('storeHostToken returns false on a silent no-op write, even with an older token under that slug', () => {
+    localStorage.setItem('om_host_my-show', 'old-tok');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {});
+    expect(storeHostToken('my-show', 'new-tok')).toBe(false);
+    expect(localStorage.getItem('om_host_my-show')).toBe('old-tok');
+    expect(storeHostToken('other-show', 'new-tok')).toBe(false);
   });
 });
