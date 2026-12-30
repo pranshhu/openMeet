@@ -420,15 +420,16 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   empty file stays behind in the folder.
 - **End & save** no longer waits forever for a file that your folder does not open. After 10 seconds for
   guests' camera and audio files, 10 for shared screens, and 10 for writing `sync.json` and the files beside
-  it, the save goes on. The page, the summary and `sync.json` name the guest whose file is missing.
+  it, the save goes on. The page, the summary and `sync.json` name the guest whose camera or audio file is
+  missing.
 - When you stop presenting before the file for your screen has opened and present again, a later share
   no longer writes over a screen file that was already saved.
 - A guest's file that arrives whole after a long silence, while the take is still being saved, is no
   longer called cut short.
 - When you leave, or the room closes your tab, while a take is still starting, no take starts and your
   folder keeps none of your own files from it. If you were already presenting and leave while your screen's
-  file is still opening, the take is saved instead, as when you leave during a take. The page could go from
-  "You left the call" back to showing a recording that recorded nothing.
+  file is still opening, the take is saved instead, as when you leave during a take. Before, the page could go
+  from "You left the call" back to showing a recording that recorded nothing.
 - When one of your screen shares could not be saved and you are already presenting another one, the page says
   "One of your screen shares wasn’t saved in this take." and goes on saying so. Before, it told you to
   present again, and the message went as soon as the second share was being saved.

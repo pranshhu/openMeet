@@ -3317,12 +3317,10 @@ export function useRoom(slug: string) {
         hostStartRef.current = null;
       }
       if (!failed) fail(e);
-      // Read before `release`, which counts as leaving, and before any wait.
-      const gone = hasLeft();
       // The room closed this tab during the start, and the effect that lets go then kept what the start still used.
       // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
       if (FINAL_PHASES.includes(phaseRef.current)) release();
-      if (handles) await undoHostStart(handles, gone);
+      if (handles) await undoHostStart(handles, hasLeft());
     }
   }, [beginGuestRecording, setFolder, slug]);
 

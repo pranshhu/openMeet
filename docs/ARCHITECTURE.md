@@ -1935,9 +1935,9 @@ minute (`readingMinutes`).
    the first 10 s ran out or is still opening now, by the name they have now, and leaves out a file whose finish
    message has come. When a share was lost too, that sentence stands in front, because the page shows one message
    at a time. The report has its own list: `guestFilesUnopened` holds every camera and WAV file that was asked for
-   and is not in the folder, also one the folder refused, and `guestsMissingFiles` turns it into the names that
-   `buildSyncReport` gets as `missingFor`. Any name there makes `integrity` not ok, with the same sentence, in the
-   summary and in `sync.json`. A screen
+   since this page was loaded and is not in the folder, also one the folder refused, and `guestsMissingFiles`
+   turns it into the names that `buildSyncReport` gets as `missingFor`. A resumed take starts the set
+   empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
