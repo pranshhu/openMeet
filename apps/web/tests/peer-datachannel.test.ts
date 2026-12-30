@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { PeerConnection } from '@/lib/peer';
 import {
   DATA_CHANNEL_BACKUP,
@@ -327,5 +327,121 @@ describe('PeerConnection control channel chat', () => {
     expect(peer.sendChat('hi', false)).toBe(true);
     expect(old.sent).toEqual([]);
     expect(fresh.sent).toEqual([hello, JSON.stringify({ type: 'chat', text: 'hi' })]);
+  });
+
+  describe('at most so many lines in any ten seconds', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const T0 = 1_790_000_000_000;
+    const chat = JSON.stringify({ type: 'chat', text: 'hi' });
+    const calls = (n: number, send: () => boolean) => Array.from({ length: n }, send).filter(Boolean).length;
+    const connected = (opts: Record<string, unknown> = {}) => {
+      const { peer, pc } = make(opts);
+      const channel = received(peer, pc);
+      channel.open();
+      channel.receive(hello);
+      channel.sent.length = 0;
+      return { peer, pc, channel };
+    };
+
+    it('sends 20 of 100 lines, for everyone and private together, and says which', () => {
+      const { peer, channel } = connected();
+      const answers = Array.from({ length: 100 }, (_, i) => peer.sendChat('hi', i % 2 === 1));
+      expect(answers.map(Number).join('')).toBe('1'.repeat(20) + '0'.repeat(80));
+      expect(channel.sent).toHaveLength(20);
+    });
+
+    it('sends again as each line sent grows ten seconds old, not all at a time', () => {
+      const { peer } = connected();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(T0);
+      const at = (ms: number) => {
+        clock.mockReturnValue(T0 + ms);
+        return calls(100, () => peer.sendChat('hi', false));
+      };
+      expect(calls(5, () => peer.sendChat('hi', false))).toBe(5);
+      expect(at(9_000)).toBe(15);
+      expect(at(9_999)).toBe(0);
+      expect(at(10_000)).toBe(5);
+      expect(at(18_999)).toBe(0);
+      expect(at(19_000)).toBe(15);
+    });
+
+    it('does not count a line that was not sent', () => {
+      const { peer, pc } = make();
+      const channel = received(peer, pc);
+      expect(calls(30, () => peer.sendChat('hi', false))).toBe(0);
+      channel.open();
+      expect(calls(30, () => peer.sendChat('hi', false))).toBe(0);
+      channel.receive(hello);
+      channel.throwOnSend = true;
+      expect(calls(30, () => peer.sendChat('hi', false))).toBe(0);
+      channel.throwOnSend = false;
+      expect(calls(30, () => peer.sendChat('hi', false))).toBe(20);
+    });
+
+    it('takes 40 of 100 lines, also when they come on two channels', () => {
+      const onChat = vi.fn();
+      const { peer, pc } = make({ onChat });
+      const first = made(peer, pc);
+      const second = new FakeChannel('control');
+      pc.ondatachannel!({ channel: second });
+      for (let i = 0; i < 50; i++) {
+        first.receive(chat);
+        second.receive(chat);
+      }
+      expect(onChat).toHaveBeenCalledTimes(40);
+    });
+
+    it('takes a line again ten seconds later, and counts no hello and no frame it refuses', () => {
+      const onChat = vi.fn();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(T0);
+      const { channel } = connected({ onChat });
+      for (let i = 0; i < 100; i++) {
+        channel.receive(hello);
+        channel.receive('not json');
+      }
+      for (let i = 0; i < 100; i++) channel.receive(chat);
+      expect(onChat).toHaveBeenCalledTimes(40);
+      clock.mockReturnValue(T0 + 9_999);
+      channel.receive(chat);
+      expect(onChat).toHaveBeenCalledTimes(40);
+      clock.mockReturnValue(T0 + 10_000);
+      channel.receive(chat);
+      expect(onChat).toHaveBeenCalledTimes(41);
+    });
+
+    it('is not blocked by a computer clock that is set back', () => {
+      const onChat = vi.fn();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(T0);
+      const { peer, channel } = connected({ onChat });
+      expect(calls(21, () => peer.sendChat('hi', false))).toBe(20);
+      for (let i = 0; i < 41; i++) channel.receive(chat);
+      expect(onChat).toHaveBeenCalledTimes(40);
+      clock.mockReturnValue(T0 - 3_600_000);
+      expect(peer.sendChat('hi', false)).toBe(true);
+      channel.receive(chat);
+      expect(onChat).toHaveBeenCalledTimes(41);
+    });
+
+    it('starts both counts again after close', () => {
+      const onChat = vi.fn();
+      const { peer, pc, channel } = connected({ onChat });
+      calls(20, () => peer.sendChat('hi', false));
+      for (let i = 0; i < 40; i++) channel.receive(chat);
+      peer.close();
+      const fresh = received(peer, pc);
+      fresh.open();
+      fresh.receive(hello);
+      expect(calls(100, () => peer.sendChat('hi', false))).toBe(20);
+      for (let i = 0; i < 100; i++) fresh.receive(chat);
+      expect(onChat).toHaveBeenCalledTimes(80);
+    });
+
+    it('delivers one line each to 7 people in turn, three times: each connection counts for itself', () => {
+      const people = Array.from({ length: 7 }, () => connected());
+      for (let round = 0; round < 3; round++) {
+        for (const { peer } of people) expect(peer.sendChat('hi', true)).toBe(true);
+      }
+      expect(people.map(({ channel }) => channel.sent.length)).toEqual(Array(7).fill(3));
+    });
   });
 });

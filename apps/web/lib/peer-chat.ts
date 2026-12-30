@@ -1,3 +1,4 @@
+import { within } from './reactions';
 import { MAX_CHAT_MESSAGE_LENGTH } from './sync-report';
 
 /** First frame each side sends on a `control` channel: it says this page reads chat from it. */
@@ -5,6 +6,14 @@ export const PEER_CHAT_HELLO = '{"type":"hello"}';
 
 /** The longest frame read: a line of MAX_CHAT_MESSAGE_LENGTH units, every unit escaped. */
 export const MAX_PEER_CHAT_FRAME = 32_768;
+
+/** The lines one connection sends in any ten seconds. The Room lets as many through. */
+export const MAX_CHAT_SENT = 20;
+/** The lines it takes. More than 20, because lines held up on the way arrive together, and one that the sender shows as delivered must not be dropped. */
+export const MAX_CHAT_TAKEN = 40;
+
+/** The times in `times` that lie less than ten seconds before `now`. */
+export const lastTenSeconds = (times: readonly number[], now: number) => times.filter((at) => within(at, now, 10_000));
 
 export type PeerChatFrame = { type: 'hello' } | { type: 'chat'; text: string; private: boolean };
 

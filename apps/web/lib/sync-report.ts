@@ -4,6 +4,8 @@ import { cleanFps } from './quality';
 import { programMix, type ProgramMix } from './program-mix';
 import type { NoticeRecord } from './notice-log';
 
+export { MAX_CHAT_MESSAGE_LENGTH, MAX_MARKER_LABEL_LENGTH } from '@openmeet/protocol';
+
 export interface ChapterMarker {
   /** Milliseconds from the host's recording start. */
   atMs: number;
@@ -275,15 +277,6 @@ export function buildChapters(markers: ChapterMarker[]): string {
   if ((sorted[0] as ChapterMarker).atMs >= 1000) lines.unshift('0:00 Start');
   return lines.join('\n') + '\n';
 }
-
-export const MAX_CHAT_MESSAGE_LENGTH = 4000;
-
-/**
- * The longest label a chapter marker carries: a typed note, or a media board
- * pad's name. The host drops a longer label that another participant sends, and
- * the crash copy's reader drops the whole marker, so nothing longer may enter.
- */
-export const MAX_MARKER_LABEL_LENGTH = 200;
 
 /** Plain chat log of the take: [m:ss] role Name: text. */
 export function buildChatLog(

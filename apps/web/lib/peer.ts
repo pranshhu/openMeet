@@ -6,7 +6,14 @@ import type {
   ServerWebrtcOffer,
 } from '@openmeet/protocol';
 import { sendEncoding, type SendKind } from './send-quality';
-import { encodePeerChat, PEER_CHAT_HELLO, readPeerChat } from './peer-chat';
+import {
+  encodePeerChat,
+  lastTenSeconds,
+  MAX_CHAT_SENT,
+  MAX_CHAT_TAKEN,
+  PEER_CHAT_HELLO,
+  readPeerChat,
+} from './peer-chat';
 import {
   DATA_CHANNEL_BACKUP,
   DATA_CHANNEL_RECORDING,
@@ -96,6 +103,9 @@ export class PeerConnection {
   private tookReceivedControl = false;
   /** The page at the other end has said it reads chat on this connection. */
   private farReadsChat = false;
+  /** When each chat line of the last ten seconds was sent, and taken on either channel. */
+  private chatSentAt: number[] = [];
+  private chatTakenAt: number[] = [];
 
   constructor(opts: PeerOpts) {
     this.opts = opts;
@@ -452,7 +462,13 @@ export class PeerConnection {
     channel.addEventListener('message', (ev) => {
       const frame = readPeerChat((ev as MessageEvent).data);
       if (frame?.type === 'hello') this.farReadsChat = true;
-      else if (frame?.type === 'chat') this.opts.onChat?.({ text: frame.text, private: frame.private });
+      else if (frame?.type === 'chat') {
+        const now = Date.now();
+        const taken = lastTenSeconds(this.chatTakenAt, now);
+        if (taken.length >= MAX_CHAT_TAKEN) return;
+        this.chatTakenAt = [...taken, now];
+        this.opts.onChat?.({ text: frame.text, private: frame.private });
+      }
     });
     const hello = () => {
       try {
@@ -469,13 +485,18 @@ export class PeerConnection {
   /**
    * Send a chat line to the page at the other end, for everyone or for that
    * person alone. False when nothing was sent: the channel is not open, the far
-   * page has not said hello, or the send failed. A line is never held back.
+   * page has not said hello, MAX_CHAT_SENT lines went out in the last ten
+   * seconds, or the send failed. A line is never held back.
    */
   sendChat(text: string, isPrivate: boolean): boolean {
     const channel = this.controlChannel;
     if (!channel || channel.readyState !== 'open' || !this.farReadsChat) return false;
+    const now = Date.now();
+    const sent = lastTenSeconds(this.chatSentAt, now);
+    if (sent.length >= MAX_CHAT_SENT) return false;
     try {
       channel.send(encodePeerChat(text, isPrivate));
+      this.chatSentAt = [...sent, now];
       return true;
     } catch {
       return false;
@@ -629,6 +650,8 @@ export class PeerConnection {
     this.controlChannel = null;
     this.tookReceivedControl = false;
     this.farReadsChat = false;
+    this.chatSentAt = [];
+    this.chatTakenAt = [];
   }
 
   private requirePc(): RTCPeerConnection {

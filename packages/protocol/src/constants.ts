@@ -147,6 +147,16 @@ export const MAX_AUDIO_ONLY_PEERS = 8;
  */
 export const MAX_SCRIPT_LENGTH = 50_000;
 
+export const MAX_CHAT_MESSAGE_LENGTH = 4000;
+
+/**
+ * The longest label a chapter marker carries: a typed note, or a media board
+ * pad's name. The Room and the host drop a longer label that another participant
+ * sends, and the crash copy's reader drops the whole marker, so nothing longer
+ * may enter.
+ */
+export const MAX_MARKER_LABEL_LENGTH = 200;
+
 /**
  * The longest title a person can give under their name, in UTF-16 units
  * (`String.length`). A longer one is dropped, never cut.

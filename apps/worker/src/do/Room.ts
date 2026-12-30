@@ -1,6 +1,8 @@
 import {
   BROWSER_NOTES,
   MAX_AUDIO_ONLY_PEERS,
+  MAX_CHAT_MESSAGE_LENGTH,
+  MAX_MARKER_LABEL_LENGTH,
   MAX_PASSCODE_LENGTH,
   MAX_RECORDED_PEERS,
   MAX_SCRIPT_LENGTH,
@@ -138,10 +140,60 @@ const MAX_WAITING = 8;
 const MAX_PASSCODE_TRIES_PER_SOCKET = 5;
 const MAX_PASSCODE_TRIES_PER_ROOM = 20;
 const PASSCODE_WINDOW_MS = 10 * 60_000;
+const MAX_LEAVE_REASON_LENGTH = 64;
+// A longer message is dropped unread. The largest honest one is a script of
+// MAX_SCRIPT_LENGTH in which every character is escaped, about 300,000.
+const MAX_MESSAGE_LENGTH = 320_000;
+
+/**
+ * What one person can send in ten seconds, in messages and in characters of the
+ * raw messages. A window starts at the first message counted in it. Using up one
+ * allowance takes nothing from another, so nothing can keep two people from
+ * connecting but connection setup itself.
+ */
+const ALLOWANCE_WINDOW_MS = 10_000;
+const ALLOWANCES = {
+  connecting: { messages: 1_000, characters: 2_000_000 },
+  lookAndScript: { messages: 30, characters: 4_000_000 },
+  chat: { messages: 20, characters: 200_000 },
+  rest: { messages: 200, characters: 200_000 },
+};
+type Allowance = keyof typeof ALLOWANCES;
+
+/** The allowance a message counts in, or null for one that is never counted and so never dropped. */
+function allowanceOf(type: ClientMessage['type'], role: Role): Allowance | null {
+  switch (type) {
+    case 'join':
+    case 'ping':
+    case 'leave':
+      return null;
+    case 'recording-started':
+    case 'recording-stop':
+    case 'recording-countdown':
+      return role === 'host' ? null : 'rest';
+    case 'webrtc-offer':
+    case 'webrtc-answer':
+    case 'ice-candidate':
+      return 'connecting';
+    case 'look':
+    case 'script':
+      return 'lookAndScript';
+    case 'chat':
+    case 'private-message':
+      return 'chat';
+    default:
+      return 'rest';
+  }
+}
 
 /** Cut to `max` UTF-16 units, dropping the half of a surrogate pair a cut can leave behind. */
 function truncate(s: string, max: number): string {
   return s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+/** `v` when it is a text of at most `max` UTF-16 units, otherwise an empty text. */
+function textWithin(v: unknown, max: number): string {
+  return typeof v === 'string' && v.length <= max ? v : '';
 }
 
 export class Room implements DurableObject {
@@ -175,6 +227,12 @@ export class Room implements DurableObject {
   private passcodeHash: string | null = null;
   private hostToken: string | null = null;
   private nextOrdinal = 0;
+  // In memory only: the Room sleeps after ten seconds without a message at the
+  // earliest, and by then every window here has passed.
+  private readonly spent = new WeakMap<
+    WebSocket,
+    Partial<Record<Allowance, { since: number; messages: number; characters: number }>>
+  >();
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -423,11 +481,26 @@ export class Room implements DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** Count one message of this socket, or say that it does not fit: then it uses up nothing. */
+  private spend(ws: WebSocket, allowance: Allowance, characters: number): boolean {
+    const now = Date.now();
+    const spent = this.spent.get(ws) ?? {};
+    const last = spent[allowance];
+    const open = last && now - last.since < ALLOWANCE_WINDOW_MS ? last : { since: now, messages: 0, characters: 0 };
+    const max = ALLOWANCES[allowance];
+    if (open.messages + 1 > max.messages || open.characters + characters > max.characters) return false;
+    open.messages += 1;
+    open.characters += characters;
+    this.spent.set(ws, { ...spent, [allowance]: open });
+    return true;
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) return;
     const p = this.peer(ws);
     let parsed: ClientMessage;
     try {
-      parsed = JSON.parse(typeof message === 'string' ? message : '') as ClientMessage;
+      parsed = JSON.parse(message) as ClientMessage;
     } catch {
       return;
     }
@@ -440,6 +513,8 @@ export class Room implements DurableObject {
     // so one refused at the cap or replaced could otherwise go on talking.
     if (p.left) return;
     if (!p.joined && parsed.type !== 'join' && parsed.type !== 'ping') return;
+    const allowance = allowanceOf(parsed.type, p.role);
+    if (allowance && !this.spend(ws, allowance, message.length)) return;
 
     switch (parsed.type) {
       case 'join':
@@ -696,10 +771,11 @@ export class Room implements DurableObject {
         });
         break;
       case 'chat':
+        if (typeof parsed.text !== 'string' || parsed.text.length > MAX_CHAT_MESSAGE_LENGTH) break;
         this.broadcastExcept(ws, {
           type: 'chat',
           text: parsed.text,
-          ts: parsed.ts,
+          ts: Number.isFinite(parsed.ts) ? parsed.ts : Date.now(),
           from: p.role,
           fromPeerId: p.peerId,
           ...(p.displayName ? { fromName: p.displayName } : {}),
@@ -710,6 +786,7 @@ export class Room implements DurableObject {
         // relays around it, it goes to that socket alone and never falls
         // back to the room: a `to` that is not another joined peer's id
         // matches nobody, and the message is dropped.
+        if (typeof parsed.text !== 'string' || parsed.text.length > MAX_CHAT_MESSAGE_LENGTH) break;
         const target = this.joinedPeers().find(({ ws: tws, p: pp }) => tws !== ws && pp.peerId === parsed.to);
         if (!target) break;
         this.send(target.ws, {
@@ -724,9 +801,9 @@ export class Room implements DurableObject {
       case 'presence':
         this.broadcastExcept(ws, {
           type: 'presence',
-          micOn: parsed.micOn,
-          camOn: parsed.camOn,
-          screenSharing: parsed.screenSharing,
+          micOn: parsed.micOn === true,
+          camOn: parsed.camOn === true,
+          screenSharing: parsed.screenSharing === true,
           // A raised hand travels only as a real `true`: the field is the
           // sender's, and every other screen draws what is passed on here.
           ...(parsed.handRaised === true ? { handRaised: true } : {}),
@@ -754,10 +831,11 @@ export class Room implements DurableObject {
         break;
       case 'marker':
         // Relayed, never persisted — the host owns the marker list and writes it
-        // into the recording's sync sidecar.
+        // into the recording's sync sidecar. A label that does not fit is left
+        // empty, as the host's page does, so the moment itself is not lost.
         this.broadcastExcept(ws, {
           type: 'marker',
-          label: parsed.label,
+          label: textWithin(parsed.label, MAX_MARKER_LABEL_LENGTH),
           from: p.role,
           fromPeerId: p.peerId,
           ...(p.displayName ? { fromName: p.displayName } : {}),
@@ -766,7 +844,10 @@ export class Room implements DurableObject {
       case 'leave':
         // onClose announces it, with the leaver's reason, and marks the socket
         // left — so the close callback that follows doesn't announce it again.
-        await this.onClose(ws, parsed.reason);
+        await this.onClose(
+          ws,
+          typeof parsed.reason === 'string' ? truncate(parsed.reason, MAX_LEAVE_REASON_LENGTH) : undefined
+        );
         try {
           ws.close(1000, 'graceful');
         } catch {
@@ -784,7 +865,7 @@ export class Room implements DurableObject {
         }
         this.broadcastExcept(ws, {
           type: 'recording-started',
-          recordingId: parsed.recordingId,
+          recordingId: textWithin(parsed.recordingId, MAX_RECORDING_ID_LENGTH),
           from: p.role,
         });
         // Persist a recordings row so D1 reflects the in-progress capture.
@@ -841,7 +922,7 @@ export class Room implements DurableObject {
         }
         this.broadcastExcept(ws, {
           type: 'recording-stop',
-          recordingId: parsed.recordingId,
+          recordingId: textWithin(parsed.recordingId, MAX_RECORDING_ID_LENGTH),
           from: p.role,
         });
         break;
@@ -883,8 +964,8 @@ export class Room implements DurableObject {
         // won't be captured, and why.
         this.broadcastExcept(ws, {
           type: 'recording-capability',
-          mp4: parsed.mp4,
-          wav: parsed.wav,
+          mp4: parsed.mp4 === true,
+          wav: parsed.wav === true,
           ...((BROWSER_NOTES as readonly unknown[]).includes(parsed.note) ? { note: parsed.note } : {}),
           ...(isListening(parsed.listening) ? { listening: parsed.listening } : {}),
           from: p.role,

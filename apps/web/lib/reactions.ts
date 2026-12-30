@@ -13,7 +13,7 @@ export const OWN_REACTION = 'self';
 export type ShownReactions = ReadonlyMap<string, { reaction: Reaction; at: number }>;
 
 /** `at` is less than `ms` before `now`. A clock that was set back makes nothing recent. */
-const within = (at: number, now: number, ms: number) => now >= at && now - at < ms;
+export const within = (at: number, now: number, ms: number) => now >= at && now - at < ms;
 
 /**
  * Take one reaction for the tile `key` into `held`, and say whether it was

@@ -162,6 +162,16 @@ they're already known:
   the lock ends with the session, and a tab that was seated can reconnect. It removes no one
   who is already in the call. With the waiting room on, a new tab is held until the host lets
   it in; anyone with the link can fill its eight places with names of their choosing.
+- **The limits on how much one person can send slow a flood down; they do not end it.** The
+  room passes on only so many messages, and so much text, from one person in ten seconds, and
+  each page sends at most 20 chat lines in ten seconds to one person and takes at most 40. What
+  stays open: a person who joins again starts from zero, and nothing limits how often someone
+  joins. The limits count what a page sends, also when somebody else made it send, so a changed
+  page that joins again and again, or asks again and again for a connection, can use up another
+  person's share; somebody who joins in those ten seconds may miss the logo or not connect to
+  that person. On the direct connection between two browsers only chat lines are counted, and no
+  other data. And while an update is rolled out, a page loaded before it is not told that a line
+  above the limit was dropped.
 
 ## Scope
 
