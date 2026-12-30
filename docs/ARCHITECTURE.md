@@ -830,7 +830,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
   held back while a take records or saves. A saved verdict goes by itself when a take starts or
   an offer arrives after it, so its count is never read as part of the next offer; an offer
-  that was already there when it was saved leaves it on screen.
+  that was already there when it was saved leaves it on screen. A guest reads that the backup may be
+  deleted only when the latest send of every backup is saved, dismissed rows included, and
+  `state.backupUnsent` is false.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
   the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
@@ -1219,8 +1221,8 @@ connection takes, which does nothing after a terminal close. A `reconnect` ask i
 down when `role-assigned` arrives again on a socket the page opened again by itself; a
 `microphone` or `camera` ask stays.
 `removePeer(peerId)` only sends `peer-remove`; the host's state follows the Room's `peer-left`.
-`setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one, kept
-only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
+`setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one and
+again after a terminal close, kept only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
 not get never shows; it also takes `waitingRoom` and `passcode` (a string, or `null` to remove it),
 and `state.access` holds `waitingRoom`, `passcode` (true only for `true`) and the
 people at the door, read by `readRoomAccess` (the first eight with a usable `peerId`, names cut
@@ -1266,7 +1268,15 @@ stretch's, only those whose directory opened in browser storage, eight at most),
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of the advice to rejoin.
+the host." in place of the advice to rejoin. `state.backupUnsent` turns true when a take
+that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
+or all of them when the take ended another way. A shared screen counts by itself,
+whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
+it stops until the host has confirmed its last piece, and a stretch left there
+that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
+has ended. `backupUnsent` is then false again, unless something else of that take or another take of
+this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
+the WAV master only.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -1285,8 +1295,24 @@ never throws and opens no picker while a count, a start, a take, a resume or a r
 `setFolder` is the one writer of `dirRef` and `folderName` (the folder's own name, or "your folder"
 when it has none); a resume and an accepted backup set the folder through it too. A take that cannot
 start because its folder is refused or gone (`LOST_FOLDER`) clears both, so the next Record asks
-again; a full disk or a codec error keeps them. A take that `startHostRecording` refuses gives its
-number back.
+again; a full disk or a codec error keeps them. A take that cannot start gives its
+number back and leaves nothing running: `undoHostStart` stops every recorder it started, closes
+every file it opened and removes its crash copy and its spare copies, by the names its own handles
+hold, never by a search. `startHostRecording` calls it for a failure of its own and `startRecording`
+for one after it, such as a shared screen whose file cannot be opened. The reason is shown and the
+folder forgotten before the undo, which can wait seconds for a recorder (`onFail` tells it for
+`startHostRecording`, whose rejection comes after the undo); Record takes no press until the undo is
+over. No step of it can fail the page or replace that reason, and nothing the failed start's recorders,
+files and spare copies report later is shown or counts against the next take. A page the room has closed
+for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
+`closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
+`filesClosed`: the channel of a guest's screen file that is still opening, or that comes later, is closed,
+and the file is closed and removed when it opens. `ending` is no such sign, because a take that is being
+saved still waits for its guests. A share that starts
+during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
+later share of that take records, and the folder is kept. The two sentences
+that send the host back to Record for a folder come from `folderErrorMessage`, which only
+`startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
 press while a folder is being chosen, or while a take runs, does nothing): it counts
 `RECORD_COUNTDOWN_S` seconds (`CallStage`
@@ -1811,7 +1837,16 @@ minute (`readingMinutes`).
    guest that keeps sending cannot hold the save open. A guest screen segment whose channel is
    still open is waited for the same way; one whose channel has closed is not, and its writer was
    closed by that event, except that a keyed screen file which had bytes and no finish message is
-   kept open for the sharer's return and closed with the other files. A channel that closes during the wait ends the wait for its file. A screen
+   kept open for the sharer's return and closed with the other files.
+   `bindHostScreenChannel` keeps what arrives on a screen channel while its file opens
+   (`screenOpenings`), feeds it to the file in order, and counts the share's start from the moment the
+   channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
+   whose connection was rebuilt sends the share again without waiting for the file. All openings together
+   may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
+   is not answered before. Just before it closes the files, `endHostRecording` waits up to
+   10 s in all for files that are still opening, and for the rest of a share whose file opened late. A share
+   whose file is not open by then is lost here: the host's page says so, and closes the channel, as it does
+   for every share it does not take. A channel that closes during the wait ends the wait for its file. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
@@ -1823,6 +1858,10 @@ minute (`readingMinutes`).
    reads incomplete, its own backup holding the rest.
    `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
    sending, so a shared screen that is slow to send keeps nothing recording.
+   A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
+   its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
+   up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for
+   it, and Leave ends it, because Leave closes the connections.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
@@ -2048,6 +2087,15 @@ minute (`readingMinutes`).
   longer holds because it started another take or reloaded and resumed, and a ninth file waiting
   in one take end the file there and read incomplete on the host; the sharer's screen backup holds
   all of it.
+- **A share that ends just as its connection is rebuilt can be lost while its first file is still opening.**
+  The guest's page sends nothing on the new channel before that is open and the host has answered, one
+  round trip later. When the guest stops presenting or the take ends in that time, the host has at most
+  what came before the connection was lost: it is in the folder, marked as ended early, if the first file
+  opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
+  screen backup holds all of it. The host is told nothing when the newer channel came but brought
+  nothing, because End & save came first or the connection dropped again. The sharer is not told either:
+  the page can read "Sent to the host.", which speaks of the camera and the WAV master only. It does not
+  say, though, that the backup can be deleted.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for

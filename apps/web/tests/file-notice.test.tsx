@@ -92,7 +92,7 @@ describe('FileNotice, on the host', () => {
     expect(container.innerHTML).toBe('');
     unmount();
 
-    const among = render(<BackupNotice role="host" transfers={[file()]} takeActive={false} />);
+    const among = render(<BackupNotice role="host" transfers={[file()]} takeActive={false} unsent={false} />);
     expect(among.container.innerHTML).toBe('');
   });
 

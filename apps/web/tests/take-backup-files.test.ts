@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MAX_BACKUP_OFFERS_PER_PEER, takeBackupFiles } from '@/hooks/backup-return';
 
 const ROOM = 'abc-defg-hij';
@@ -12,6 +12,23 @@ describe('takeBackupFiles', () => {
     const screens = [1, 2].map((n) => ({ stop: async () => file(screenName(n)) }));
     const out = await takeBackupFiles(file(CAMERA), file(WAV), screens);
     expect(out.map((f) => f.name)).toEqual([CAMERA, WAV, screenName(1), screenName(2)]);
+  });
+
+  it.each([
+    ['one that is only in memory', [{ stop: async () => new Blob(['x']) }]],
+    ['a ninth one', Array.from({ length: 7 }, (_, n) => ({ stop: async () => file(screenName(n)) }))],
+  ])('says that %s is left out', async (_what, screens) => {
+    const onUnsent = vi.fn();
+    await takeBackupFiles(file(CAMERA), file(WAV), screens, onUnsent);
+    expect(onUnsent).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing is left out when all eight are offered, and an empty one holds nothing to offer', async () => {
+    const onUnsent = vi.fn();
+    const screens = Array.from({ length: 6 }, (_, n) => ({ stop: async () => file(screenName(n)) }));
+    const empty = { stop: async () => file(screenName(9), 0) };
+    expect(await takeBackupFiles(file(CAMERA), file(WAV), [...screens, empty], onUnsent)).toHaveLength(8);
+    expect(onUnsent).not.toHaveBeenCalled();
   });
 
   it('leaves out a backup kept in memory, an empty one, a missing one and a file that is no backup', async () => {

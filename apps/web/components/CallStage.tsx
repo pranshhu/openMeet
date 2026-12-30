@@ -127,6 +127,7 @@ export function CallStage({
   onReact,
   unprotectedRecording,
   backupTransfers,
+  backupUnsent = false,
   onAcceptBackups,
   onDeclineBackups,
   onDismissBackup,
@@ -274,6 +275,8 @@ export function CallStage({
   unprotectedRecording?: boolean;
   /** Returned backups: what the guests are sending back, and the host's answer. */
   backupTransfers?: BackupTransfer[];
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
+  backupUnsent?: boolean;
   onAcceptBackups?: () => void;
   onDeclineBackups?: () => void;
   /** The host gave up on a dead returned backup. */
@@ -972,6 +975,7 @@ export function CallStage({
               deviceError={deviceError}
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
+              backupUnsent={backupUnsent}
               isTakeActive={isTakeActive}
               onAcceptBackups={onAcceptBackups}
               onDeclineBackups={onDeclineBackups}
