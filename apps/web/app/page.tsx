@@ -4,10 +4,15 @@ import { useState, useEffect } from 'react';
 import { createRoom, getSponsors } from '@/lib/api';
 import type { SponsorsResponse } from '@/lib/api';
 import { storeHostToken } from '@/lib/host-token';
-import { Logo } from '@/components/Logo';
 import { NamedRoom } from '@/components/NamedRoom';
 import { SponsorWall } from '@/components/SponsorWall';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { ProductFrame } from '@/components/landing/ProductFrame';
+import { Button } from '@/components/ui/Button';
+import { DeskPage } from '@/components/ui/DeskPage';
+
+const CHIP =
+  'min-h-8 items-center rounded-lg border border-hairline px-3 py-1 font-mono text-sm/5 font-medium text-fg-2';
 
 export default function Landing() {
   const [busy, setBusy] = useState(false);
@@ -54,53 +59,33 @@ export default function Landing() {
   // Plain landing page when sponsors are not configured
   if (!sponsorsData || !sponsorsData.checkoutUrl) {
     return (
-      <div className="flex min-h-screen flex-col bg-white text-[#202124]">
-        <header className="px-6 py-5 sm:px-10">
-          <Logo tone="light" />
-        </header>
-
-        <main className="flex flex-1 items-center px-6 sm:px-10">
-          <div className="mx-auto w-full max-w-2xl text-center sm:mx-0 sm:max-w-xl sm:text-left">
-            <h1 className="text-4xl font-normal leading-[1.15] tracking-tight text-[#202124] sm:text-[3.25rem]">
-              Studio-quality remote recording
+      <DeskPage>
+        {/* self-start: main centres its child, so opening Choose your own link would move the headline. */}
+        <div className="flex w-full max-w-[736px] flex-col gap-8 self-start pt-4 pb-8 xl:max-w-[1344px] xl:flex-row xl:gap-12 xl:pt-[max(2rem,calc((100dvh-37.5rem)/2))]">
+          <div className="flex max-w-[560px] flex-col gap-6 xl:w-[560px] xl:shrink-0">
+            <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] sm:text-[length:var(--fs-56)] sm:leading-[var(--lh-56)] sm:tracking-[-0.025em]">
+              Studio-quality remote recording that never uploads your footage
             </h1>
-            <p className="mt-5 text-lg leading-relaxed text-[#5f6368]">
-              Record studio-quality remote interviews in the browser. Each person’s track is captured
-              locally and saved straight to the host’s disk — zero cloud storage.
+            <p className="text-base/6 text-fg-2 sm:text-xl/7">
+              Each person is recorded in their own browser at full quality and saved straight to your computer. Free, no
+              account.
             </p>
-
-            <div className="mt-9 flex flex-col items-center gap-4 sm:flex-row sm:items-center">
-              <button
-                onClick={onNewRoom}
-                disabled={busy}
-                className="inline-flex items-center gap-2 rounded-full bg-[#0b57d0] px-7 py-3.5 text-[15px] font-medium text-white shadow-sm transition-colors hover:bg-[#0842a0] disabled:opacity-50"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z" />
-                </svg>
-                {busy ? 'Creating…' : 'New Room'}
-              </button>
-              <span className="text-sm text-[#5f6368]">Share the link — up to four people recorded.</span>
+            <div>
+              <Button size="lg" loading={busy} loadingLabel="Creating…" onClick={onNewRoom}>
+                New Room
+              </Button>
+              <NamedRoom />
+              {error && <p className="mt-5 text-sm text-rec">{error}</p>}
             </div>
-            <NamedRoom />
-
-            {error && <p className="mt-5 text-sm text-[#ea4335]">{error}</p>}
+            <ul className="flex flex-wrap gap-2">
+              <li className={`inline-flex ${CHIP}`}>Up to 4 people recorded</li>
+              <li className={`inline-flex ${CHIP}`}>Video + studio audio for each person</li>
+              <li className={`hidden sm:inline-flex ${CHIP}`}>Host from Chrome, Edge or Arc on a computer</li>
+            </ul>
           </div>
-        </main>
-
-        <footer className="px-6 py-5 text-xs text-[#5f6368] sm:px-10">
-          <a
-            href="https://github.com/pranshhu/openMeet"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#5f6368] hover:underline"
-          >
-            open-source
-          </a>
-          {' · self-hostable · MIT licensed'}
-          <TelemetryNotice short className="mt-1" />
-        </footer>
-      </div>
+          <ProductFrame />
+        </div>
+      </DeskPage>
     );
   }
 

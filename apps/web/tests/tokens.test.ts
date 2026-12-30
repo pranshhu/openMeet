@@ -391,7 +391,7 @@ describe('cascade contracts that jsdom cannot see in a browser', () => {
     });
   });
 
-  it('paints the page dark for a screen that joined .theme-dark, never for a dialog that did', () => {
+  it('paints the page dark for a screen that joined .theme-dark, never for a dialog or a part of a light page that did', () => {
     const rule = everyRule().find((r) => r.head.startsWith('html:has('));
     expect(rule?.decls['background-color']).toBe('var(--stage-0)');
     const paints = (markup: string) => {
@@ -403,6 +403,7 @@ describe('cascade contracts that jsdom cannot see in a browser', () => {
     expect(paints('<dialog class="theme-dark"></dialog>')).toBe(false);
     expect(paints('<div role="dialog" class="theme-dark"></div>')).toBe(false);
     expect(paints('<div class="theme-light"></div>')).toBe(false);
+    expect(paints('<div class="theme-light"><main><div class="theme-dark"></div></main></div>')).toBe(false);
     document.body.innerHTML = '';
   });
 });
