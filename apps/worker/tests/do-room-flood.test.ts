@@ -150,6 +150,24 @@ describe('Room DO: what one person can send in ten seconds', () => {
     [host.ws, guest.ws].forEach((w) => w.close());
   });
 
+  it('counts the characters of the whole message in each allowance, and at most 1,000 connection messages', async () => {
+    const { host, guest } = await hostAndGuest('fld-size-aaa');
+    const pad = 'p'.repeat(99_000);
+    times(3, () => host.send({ type: 'chat', text: 'x', ts: 1, pad }));
+    times(3, () => host.send({ type: 'marker', label: 'm', pad }));
+    times(42, () => host.send({ type: 'look', pad: pad.repeat(3) }));
+    times(1_001, () => host.send({ type: 'ice-candidate', candidate: {} }));
+    host.send({ type: 'recording-stop', recordingId: 'last' });
+    await until(() => guest.of('recording-stop').length > 0);
+    expect([
+      guest.of('chat').length,
+      guest.of('marker').length,
+      guest.of('look').length,
+      guest.of('ice-candidate').length,
+    ]).toEqual([2, 2, 13, 1_000]);
+    [host.ws, guest.ws].forEach((w) => w.close());
+  });
+
   it('still connects, and still lets go, a guest who flooded chat and markers', async () => {
     const { host, guest } = await hostAndGuest('fld-conn-aaa');
     times(100, () => guest.send({ type: 'chat', text: 'x', ts: 1 }));
