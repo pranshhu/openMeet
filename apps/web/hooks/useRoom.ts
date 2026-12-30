@@ -2361,6 +2361,7 @@ export function useRoom(slug: string) {
 
   const setMic = useCallback(
     (on: boolean) => {
+      if (releasedRef.current) return;
       switchableMediaRef.current?.setAudioEnabled(on);
       mediaRef.current?.setAudioEnabled(on);
       micOnRef.current = on;
@@ -2381,6 +2382,7 @@ export function useRoom(slug: string) {
         keepCamAfterShare(on);
         return;
       }
+      if (releasedRef.current) return;
       switchableMediaRef.current?.setVideoEnabled(on);
       mediaRef.current?.setVideoEnabled(on);
       camOnRef.current = on;
@@ -2992,6 +2994,7 @@ export function useRoom(slug: string) {
 
   const toggleScreenShare = useCallback(
     async (source?: PresentSource): Promise<string | null> => {
+      if (releasedRef.current) return null;
       const peer = peerRef.current;
       // A guest's screen recording travels over its connection to the host.
       // The host writes its own to the folder, so it can present with nobody
@@ -3336,7 +3339,28 @@ export function useRoom(slug: string) {
             hostLeftTakeRef.current = false;
             setState((s) => ({ ...s, peerRecording: false }));
           }
-          const { drained, backup, wavBackup } = await endGuestRecording(h);
+          const fromLeave = typeof opts === 'object' && opts.from === 'leave';
+          const { drained, backup, wavBackup } = await endGuestRecording(
+            h,
+            fromLeave
+              ? () => {
+                  // `stopCaptures` is declared below, so it cannot be named in the list of dependencies; it never changes.
+                  stopCaptures();
+                  // What the others hear is the sounds board's mix once there is a board.
+                  boardRef.current?.outputTrack?.stop();
+                  micOnRef.current = false;
+                  camOnRef.current = false;
+                  sendPresence();
+                  setState((s) => ({
+                    ...s,
+                    screenSharing: false,
+                    presentingRearCamera: false,
+                    localScreenStream: null,
+                    slides: null,
+                  }));
+                }
+              : undefined
+          );
           // Never marked finalized: a guest can't know the host's file was
           // committed (a host tab that dies before End & save loses its copy), so
           // this backup stays until the guest deletes it.

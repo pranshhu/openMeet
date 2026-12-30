@@ -1896,7 +1896,10 @@ minute (`readingMinutes`).
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
    `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
-   sending, so a shared screen that is slow to send keeps nothing recording.
+   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, its optional
+   `onCaptured` callback stops local camera, microphone, and screen tracks and sends presence once
+   every recorder flush finishes (that wait is capped at `RECORDER_STOP_TIMEOUT_MS`; the Backup's own
+   stop is not), while data channels stay open for draining.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
    up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for

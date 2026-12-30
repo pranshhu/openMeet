@@ -118,6 +118,55 @@ describe('screen recording', () => {
   it('stop is a no-op when nothing is recording', async () => {
     const h: RecordingHandles = { recordingId: 'rec3' };
     await expect(stopScreenRecording(h)).resolves.toBeUndefined();
+    const onFlushed = vi.fn();
+    await stopScreenRecording(h, onFlushed);
+    expect(onFlushed).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls stopAndFlush once and fires onFlushed after it resolves, before backup stop and drain', async () => {
+    const order: string[] = [];
+    let finishFlush!: () => void;
+    const stopAndFlush = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFlush = () => {
+            order.push('flush');
+            resolve();
+          };
+        })
+    );
+    const h: RecordingHandles = {
+      recordingId: 'rec-flush-order',
+      screenRecorder: { stopAndFlush } as never,
+      screenBackup: {
+        stop: async () => {
+          order.push('sb.stop');
+          return null;
+        },
+      } as never,
+      screenChannel: { readyState: 'open', send: vi.fn(), close: vi.fn() } as never,
+      screenSender: {
+        drain: async () => {
+          order.push('drain');
+          return true;
+        },
+        digestHex: async () => 'abc',
+        isAbandoned: false,
+        hasQueuedChunks: false,
+        lastSentIdx: 1,
+        lastAckedIdx: 1,
+      } as never,
+    };
+
+    const done = stopScreenRecording(h, () => order.push('onFlushed'));
+    expect(stopAndFlush).toHaveBeenCalledTimes(1);
+    expect(order).toEqual([]);
+
+    finishFlush();
+    await done;
+
+    expect(stopAndFlush).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['flush', 'onFlushed', 'sb.stop', 'drain']);
   });
 
   it('creates and starts a screen backup on the sharer, and stops it on stopScreenRecording', async () => {

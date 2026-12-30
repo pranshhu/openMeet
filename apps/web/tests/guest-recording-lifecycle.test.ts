@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
 import { useRoom, MAX_RELAYED_MARKERS } from '@/hooks/useRoom';
+import { MediaManager } from '@/lib/media';
 import { PeerConnection } from '@/lib/peer';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { startGuestRecording, endGuestRecording, startHostRecording, endHostRecording, startScreenRecording, collectFileChecks, syncCallCopies, resumeHostRecording, bindHostGuestChannel, bindHostAudioChannel, bindHostScreenChannel, type RecordingHandles } from '@/hooks/recording-controller';
@@ -62,6 +63,8 @@ vi.mock('@/lib/peer', () => ({
     addTransceiver: vi.fn(),
     restartIce: vi.fn(),
     addTrack: vi.fn(),
+    removeTrack: vi.fn(),
+    replaceAudioTrack: vi.fn(),
     connectionState: 'connected',
     rawConnection: null,
     setPeerCount: vi.fn(),
@@ -7300,5 +7303,123 @@ describe('what a page says about a folder, a codec and a door it does not have',
     });
     expect(result.current.state.phase).toBe('done');
     expect(result.current.state.access).toBeNull();
+  });
+
+  it('stops camera, mic, screen share, and sounds board once recorders flush on Leave while drain is still pending', async () => {
+    const screenTrack = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
+    const screenStream = Object.assign(new EventTarget(), {
+      id: 'screen-stream',
+      getTracks: () => [screenTrack],
+      getVideoTracks: () => [screenTrack],
+      getAudioTracks: () => [],
+    }) as unknown as MediaStream;
+    const getDisplayMedia = vi.fn().mockResolvedValue(screenStream);
+    const origMediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getDisplayMedia },
+      configurable: true,
+    });
+    const outputTrack = { kind: 'audio', id: 'mixed', stop: vi.fn() };
+    const origAudioContext = (globalThis as any).AudioContext;
+    (globalThis as any).AudioContext = class {
+      createMediaStreamDestination() {
+        return { stream: { getAudioTracks: () => [outputTrack], getTracks: () => [outputTrack] } };
+      }
+      createMediaStreamSource() {
+        return { connect: vi.fn() };
+      }
+      close = vi.fn();
+    };
+    const origPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+    try {
+      const { result } = renderHook(() => useRoom('xyz-test-room'));
+      const audioTrack = { kind: 'audio', id: 'a1', enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
+      const videoTrack = { kind: 'video', id: 'v1', enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
+      const fakeStream = {
+        getTracks: () => [audioTrack, videoTrack],
+        getAudioTracks: () => [audioTrack],
+        getVideoTracks: () => [videoTrack],
+      } as unknown as MediaStream;
+      await act(async () => {
+        await result.current.join(fakeStream, 'Guest Alice');
+      });
+      act(() => {
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-guest',
+          ordinal: 2,
+          peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+          recording: false,
+        });
+      });
+      await act(async () => {
+        emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId: 'rec-x', kind: 'camera', filename: 'host_rec-x.mp4' });
+      });
+      await act(async () => {
+        expect(result.current.openMediaBoard()).not.toBeNull();
+        await result.current.toggleScreenShare();
+      });
+      expect(result.current.state.screenSharing).toBe(true);
+      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+
+      let capturedCb: (() => void) | undefined;
+      let finishEnd!: (v: { drained: boolean; backup: Blob | null; wavBackup?: Blob | null }) => void;
+      vi.mocked(endGuestRecording).mockImplementationOnce(
+        (_h, onCaptured) =>
+          new Promise((resolve) => {
+            capturedCb = onCaptured;
+            finishEnd = resolve;
+          })
+      );
+
+      let leavePromise!: Promise<void>;
+      act(() => {
+        leavePromise = result.current.leave();
+      });
+      expect(result.current.state.phase).toBe('finalizing');
+      expect(capturedCb).toBeTypeOf('function');
+
+      const sentBefore = signalSent.length;
+      await act(async () => {
+        capturedCb?.();
+      });
+      expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).toHaveBeenCalled();
+      expect(screenTrack.stop).toHaveBeenCalled();
+      expect(outputTrack.stop).toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(false);
+      expect(result.current.state.localScreenStream).toBeNull();
+      expect(result.current.state.phase).toBe('finalizing');
+      expect(signalSent.some((m) => m.type === 'leave')).toBe(false);
+      expect(signalSent.slice(sentBefore)).toContainEqual({
+        type: 'presence',
+        micOn: false,
+        camOn: false,
+        screenSharing: false,
+      });
+
+      const presenceBefore = signalSent.filter((m) => m.type === 'presence').length;
+      await act(async () => {
+        await result.current.toggleScreenShare();
+        result.current.setMic(true);
+      });
+      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(signalSent.filter((m) => m.type === 'presence').length).toBe(presenceBefore);
+
+      await act(async () => {
+        finishEnd({ drained: true, backup: null });
+        await leavePromise;
+      });
+      expect(signalSent.some((m) => m.type === 'leave')).toBe(true);
+      expect(result.current.state.phase).toBe('left');
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: origMediaDevices,
+        configurable: true,
+      });
+      (globalThis as any).AudioContext = origAudioContext;
+      HTMLMediaElement.prototype.play = origPlay;
+    }
   });
 });

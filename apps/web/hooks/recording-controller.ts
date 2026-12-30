@@ -2019,22 +2019,50 @@ export async function endHostRecording(
 }
 
 export async function endGuestRecording(
-  h: RecordingHandles
+  h: RecordingHandles,
+  onCaptured?: () => void
 ): Promise<{ drained: boolean; backup: Blob | null; wavBackup?: Blob | null }> {
   // The recording is over for this guest, so its clock sync stops asking.
   h.clockSync?.stop();
+  let captured = false;
+  const fireCaptured = () => {
+    if (captured || !onCaptured) return;
+    captured = true;
+    try {
+      onCaptured();
+    } catch {
+      // Teardown must never hide a Backup error or keep finalize from returning.
+    }
+  };
+  let resolveScreenFlushed: (() => void) | undefined;
+  const screenFlushed = onCaptured
+    ? new Promise<void>((resolve) => {
+        resolveScreenFlushed = resolve;
+      })
+    : Promise.resolve();
   // Everything that records this person is told to stop before anything here
   // waits: a shared screen that cannot be sent, or a recorder that never
   // answers, must not keep the others recording after the take has ended.
-  const screenStopped = stopScreenRecording(h);
+  const screenStopped = stopScreenRecording(h, resolveScreenFlushed);
   const flushed = Promise.all([h.guestRecorder?.stopAndFlush(), h.guestPcm?.stopAndFlush()]);
+  const backupStop = h.backup ? h.backup.stop() : Promise.resolve(null);
+  const wavBackupStop = h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null);
   // Settled, not awaited, so a backup that fails to stop is still reported only
   // after the host was told the file is final.
-  const stopped = Promise.allSettled([
-    h.backup ? h.backup.stop() : Promise.resolve(null),
-    h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
-    screenStopped,
-  ]);
+  const stopped = Promise.allSettled([backupStop, wavBackupStop, screenStopped]);
+  if (onCaptured) {
+    const backupFlushed = h.backup
+      ? typeof h.backup.whenFlushed === 'function'
+        ? h.backup.whenFlushed()
+        : backupStop
+      : Promise.resolve();
+    const wavBackupFlushed = h.wavBackup
+      ? typeof h.wavBackup.whenFlushed === 'function'
+        ? h.wavBackup.whenFlushed()
+        : wavBackupStop
+      : Promise.resolve();
+    void Promise.allSettled([flushed, screenFlushed, backupFlushed, wavBackupFlushed]).then(fireCaptured);
+  }
   // Same reason as the host path: drain() must not start until the last chunk
   // has actually been handed to the sender, or the tail is silently dropped.
   // For the WAV that is the final PCM batch AND the rewritten header.
@@ -2071,6 +2099,7 @@ export async function endGuestRecording(
     );
   }
   const [backup, wavBackup, screen] = await stopped;
+  fireCaptured();
   if (backup.status === 'rejected') throw backup.reason;
   if (wavBackup.status === 'rejected') throw wavBackup.reason;
   if (screen.status === 'rejected') throw screen.reason;
@@ -2329,17 +2358,24 @@ export async function startScreenRecording(
  * it keeps the channel open, and the stretch stays in `screenUnsent` until the
  * word has come.
  */
-export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
+export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () => void): Promise<void> {
   const rec = h.screenRecorder;
   const sb = h.screenBackup;
-  if (!rec && !sb) return;
+  if (!rec && !sb) {
+    onFlushed?.();
+    return;
+  }
   // This stretch's own: another share can start, and fill the fields, during any wait below.
   const { screenSender: sender, screenChannel: channel, screenWriter: writer } = h;
   h.screenRecorder = undefined;
   h.screenBackup = undefined;
   // Noted before anything is waited for: the take can end while this stretch is still being sent.
   if (sb) (h.screenUnsent ??= new Set()).add(sb);
-  await rec?.stopAndFlush();
+  try {
+    await rec?.stopAndFlush();
+  } finally {
+    onFlushed?.();
+  }
   // The recorder feeds the Backup, which now holds the last piece: it stops
   // here, not after the send. A failure is reported at the end.
   const backupStopped = sb?.stop();
