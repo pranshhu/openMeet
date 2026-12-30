@@ -4734,6 +4734,7 @@ describe('resuming a crashed take from inside the call', () => {
     const waltCamera = ingest();
     const handles = {
       ...resumed,
+      dir: fakeDirectory().dir,
       receiver: veraCamera.receiver,
       channelRef: veraCamera.ref,
       guestSlots: new Map([['RV', 0], ['RW', 1]]),

@@ -5,7 +5,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
-import { startHostRecording, startScreenRecording } from '@/hooks/recording-controller';
+import {
+  bindHostAudioChannel,
+  bindHostGuestChannel,
+  closeAllWriters,
+  startHostRecording,
+  startScreenRecording,
+  type RecordingHandles,
+} from '@/hooks/recording-controller';
 import { BackupRecorder, findBackups } from '@/lib/backup-recorder';
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
@@ -680,6 +687,77 @@ describe('a shared screen that cannot be saved while a take runs', () => {
     await present(room);
     expect(recording()).toBe(3);
     expect(room.current.state.recordingError).toBe(other);
+  });
+});
+
+describe('a guest’s camera or uncompressed audio whose file is slow to open', () => {
+  const GUEST_FILE = /^guest-gita_/;
+  const arrives = async (label: string) => {
+    const channel = Object.assign(fakeChannel(label), { addEventListener: vi.fn() });
+    await act(async () => {
+      channelArrives(channel);
+      await flush();
+    });
+    return channel;
+  };
+  it.each([
+    { file: 'camera', label: 'recording#g-0' },
+    { file: 'uncompressed audio', label: 'recording-audio#g-0' },
+  ])('closes and removes it when it opens after a save that failed has closed the files ($file)', async ({ label }) => {
+    // Removal that must fail this test: the check, once the file is open, that the take's files are closed.
+    const room = await hostWithFolder({ presenting: true, guest: true });
+    await record(room);
+    const guestOpens = holdBack(GUEST_FILE);
+    const channel = await arrives(label);
+    // The shared screen's file does not close, so nothing waits for the guest's.
+    folder.mode.gone = true;
+    await end(room);
+    expect(room.current.state.phase).toBe('done');
+    folder.mode.gone = false;
+
+    await act(async () => {
+      guestOpens();
+      await flush();
+    });
+    expect(folder.closes.filter((n) => GUEST_FILE.test(n))).toHaveLength(1);
+    expect([...folder.files.keys()].filter((n) => GUEST_FILE.test(n))).toEqual([]);
+    // Closed, it would keep the guest's page waiting for bytes it can no longer send.
+    expect(channel.readyState).toBe('open');
+    expect(channel.onmessage).toBeNull();
+  });
+
+  it.each([
+    { file: 'camera', label: 'recording#g-0', bind: bindHostGuestChannel },
+    { file: 'uncompressed audio', label: 'recording-audio#g-0', bind: bindHostAudioChannel },
+  ])('gives it no note in the crash copy and no receiver then ($file)', async ({ label, bind }) => {
+    // Removal that must fail this test: making that check before the note is written.
+    const opens = holdBack(GUEST_FILE);
+    const channel = fakeChannel(label);
+    const note = vi.fn();
+    const journal = { notes: { files: [] }, note, file: () => ({ dead: false }) } as never;
+    const h: RecordingHandles = { recordingId: 'rec-1', dir: folder.dir, journal };
+    const bound = bind(channel, h, 'p-guest', undefined, 'Gita');
+    await closeAllWriters(h);
+    opens();
+    await bound;
+    expect([...folder.files.keys()]).toEqual([]);
+    expect(note).not.toHaveBeenCalled();
+    expect(h.receiver ?? h.wavReceiver).toBeUndefined();
+    expect(channel.onmessage).toBeNull();
+    expect(channel.readyState).toBe('open');
+  });
+
+  it.each([
+    { file: 'camera', label: 'recording#g-0', bind: bindHostGuestChannel },
+    { file: 'uncompressed audio', label: 'recording-audio#g-0', bind: bindHostAudioChannel },
+  ])('opens no file, and leaves the channel open, when its channel comes after that ($file)', async ({ label, bind }) => {
+    // Removal that must fail this test: the check at the head of the two bind functions.
+    const channel = fakeChannel(label);
+    const h: RecordingHandles = { recordingId: 'rec-1', dir: folder.dir, filesClosed: true };
+    await bind(channel, h, 'p-guest', undefined, 'Gita');
+    expect([...folder.files.keys()]).toEqual([]);
+    expect(h.guestSlots).toBeUndefined();
+    expect(channel.readyState).toBe('open');
   });
 });
 

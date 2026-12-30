@@ -1356,8 +1356,10 @@ files and spare copies report later is shown or counts against the next take. A 
 for good (`replaced`, say) lets go of its tracks and connections once the start has failed.
 `closeAllWriters` closes a take's files, for the undo and for a take that ends, and sets
 `filesClosed`: the channel of a guest's screen file that is still opening, or that comes later, is closed,
-and the file is closed and removed when it opens. `ending` is no such sign, because a take that is being
-saved still waits for its guests. A share that starts
+and the file is closed and removed when it opens. A guest's camera or WAV file that opens after
+`filesClosed` is closed and removed too, with no journal note and no binding; its channel is left open,
+because closing it would hold the guest's page for 30 s over what is still queued. `ending` is no such
+sign, because a take that is being saved still waits for its guests. A share that starts
 during a running take and cannot be saved stops nothing: the page says so (`SCREEN_NOT_SAVED`) until a
 later share of that take records, and the folder is kept. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only

@@ -244,7 +244,7 @@ export interface RecordingHandles {
    * arrive in a burst; sharing the first open keeps a burst from opening a
    * writer per channel over the same file.
    */
-  guestOpenings?: Map<string, Promise<GuestIngest>>;
+  guestOpenings?: Map<string, Promise<GuestIngest | null>>;
   /** Files opened for guests 2+, so endHostRecording can close them. */
   extraWriters?: FileWriter[];
   hostPcm?: PcmRecorder;
@@ -835,7 +835,9 @@ export async function undoHostStart(h: RecordingHandles): Promise<void> {
  * guest at once, so that had gone from "needs three deliberate clicks" to the
  * default outcome of a three-person room.
  *
- * Returns null when the host has no directory yet — i.e. isn't recording.
+ * Returns null when the host has no directory yet — i.e. isn't recording —
+ * and when the take's files are closed (`h.filesClosed`): a file that opens
+ * after that is closed and removed.
  */
 async function ingestFor(
   h: RecordingHandles,
@@ -853,7 +855,7 @@ async function ingestFor(
   const cached = h.guestReceivers?.get(key);
   if (cached) return cached;
   const dir = h.dir;
-  if (!dir) return null; // host isn't recording; nothing to write into
+  if (!dir || h.filesClosed) return null; // host isn't recording; nothing to write into
   // A resume left this file as the folder had it; opening a name would replace
   // it. The crash copy's note says which file the slot's kind has, whatever the
   // guest is called now.
@@ -863,9 +865,15 @@ async function ingestFor(
   const openings = (h.guestOpenings ??= new Map());
   const inFlight = openings.get(key);
   if (inFlight) return inFlight;
-  const open = (async (): Promise<GuestIngest> => {
+  const open = (async (): Promise<GuestIngest | null> => {
     const writer = new FileWriter();
     await writer.openIn(dir, guestName(slot, h.recordingId, h.take ?? 1, ext, h.slotNames?.get(slot)));
+    // The channel stays open: closed, it would hold the guest's page for 30 s over what is still queued.
+    if (h.filesClosed) {
+      await writer.close();
+      await dir.removeEntry?.(writer.fileName);
+      return null;
+    }
     const name = writer.fileName;
     const cappedWho = who ? who.slice(0, 200) : undefined;
     h.journal?.note((n) => {
@@ -1264,6 +1272,7 @@ export async function bindHostAudioChannel(
   // text, and the key is held, compared and written into the notes for the
   // whole take, so one of another shape is not a key.
   if (!GUEST_KEY_RE.test(key)) return;
+  if (!h.dir || h.filesClosed) return;
   const slot = claimGuestSlot(h, key, peerId, onError);
   if (slot === null) return;
   h.slotPeerIds ??= new Map();
@@ -1291,6 +1300,7 @@ export async function bindHostGuestChannel(
   const key = recordingChannelKind(channel.label).key ?? peerId;
   // Same bound as bindHostAudioChannel — see there.
   if (!GUEST_KEY_RE.test(key)) return;
+  if (!h.dir || h.filesClosed) return;
   const slot = claimGuestSlot(h, key, peerId, onError);
   if (slot === null) return;
   h.slotPeerIds ??= new Map();
