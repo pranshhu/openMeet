@@ -238,12 +238,12 @@ export function Lobby({
     if (!name.trim()) return;
     try {
       const screenStream = await getScreenStream();
-      // After the picker, not before it: the picker needs the click's user
-      // activation, and a dialog left open outlasts that.
-      if (!(await okToTakeSeat())) {
+      // No question about another tab's take: beside a host the Room seats this page as a guest.
+      if (joiningRef.current) {
         screenStream.getTracks().forEach((t) => t.stop());
         return;
       }
+      joiningRef.current = true;
       handedOffRef.current = true;
       mmRef.current?.stop();
       stream?.getTracks().forEach((t) => t.stop());

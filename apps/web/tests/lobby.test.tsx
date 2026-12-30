@@ -1827,57 +1827,62 @@ describe('Lobby', () => {
     expect(onJoin.mock.calls[0]!.slice(0, 2)).toEqual([stream, 'Alice']);
   });
 
-  it('Present only asks after the screen picker, and gives the screen back on a no', async () => {
-    const { stream } = takeHeldElsewhere();
+  function sharedScreen() {
     const track = { kind: 'video', stop: vi.fn() };
-    const getDisplayMedia = vi.fn().mockResolvedValue({
-      getTracks: () => [track],
-      getVideoTracks: () => [track],
-      getAudioTracks: () => [],
-    });
-    navigator.mediaDevices.getDisplayMedia = getDisplayMedia;
-    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+    return { track, getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [] };
+  }
+
+  it('Present only joins at once while another tab records this room, with no question', async () => {
+    const { stream } = takeHeldElsewhere();
+    const shared = sharedScreen();
+    navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValue(shared);
     const onJoin = vi.fn();
-    try {
-      const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
-      await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toBeDisabled());
-      fireEvent.click(screen.getByRole('button', { name: /present only/i }));
-      const question = await asked(TAKEOVER);
-      expect(getDisplayMedia.mock.invocationCallOrder[0]!).toBeLessThan(showModal.mock.invocationCallOrder[0]!);
-      expect(await axe(container)).toHaveNoViolations();
-      answer(question, 'Cancel');
-      await settle();
-      expect(onJoin).not.toHaveBeenCalled();
-      expect(track.stop).toHaveBeenCalled();
-      // The camera preview is still live, and still the lobby's to turn off.
-      for (const t of stream.getTracks()) expect(t.stop).not.toHaveBeenCalled();
-      unmount();
-      for (const t of stream.getTracks()) expect(t.stop).toHaveBeenCalled();
-    } finally {
-      showModal.mockRestore();
-    }
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: /present only/i }));
+    await settle();
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Bob', true, shared);
+    expect(shared.track.stop).not.toHaveBeenCalled();
+    // The camera preview is not taken along.
+    for (const t of stream.getTracks()) expect(t.stop).toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('asks on the ?present=1 page too, and gives the screen back on a no', async () => {
+  it('joins at once on the ?present=1 page too', async () => {
     takeHeldElsewhere();
-    const track = { kind: 'video', stop: vi.fn() };
-    navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValue({
-      getTracks: () => [track],
-      getVideoTracks: () => [track],
-      getAudioTracks: () => [],
-    });
+    const shared = sharedScreen();
+    navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValue(shared);
     const onJoin = vi.fn();
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} present />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
     fireEvent.click(screen.getByRole('button', { name: /share screen/i }));
-    const question = await asked(TAKEOVER);
-    expect(await axe(container)).toHaveNoViolations();
-    answer(question, 'Cancel');
     await settle();
+
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(track.stop).toHaveBeenCalled();
-    expect(onJoin).not.toHaveBeenCalled();
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Bob', true, shared);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('joins once when Present only is pressed twice, and gives the second screen back', async () => {
+    const [first, second] = [sharedScreen(), sharedScreen()];
+    navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const onJoin = vi.fn();
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} present />);
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
+    const share = screen.getByRole('button', { name: /share screen/i });
+    fireEvent.click(share);
+    fireEvent.click(share);
+    await settle();
+
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(onJoin.mock.calls[0]![3]).toBe(first);
+    expect(first.track.stop).not.toHaveBeenCalled();
+    expect(second.track.stop).toHaveBeenCalled();
   });
 
   it('does not ask a producer', async () => {

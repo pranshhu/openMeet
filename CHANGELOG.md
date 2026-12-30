@@ -12,6 +12,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- The home page shows the newest room you made in this browser, with **Back to your room**,
+  until that room expires. Anyone who uses the same browser profile sees its name there.
 - Optional error reporting to your own Sentry project and page-view analytics to your own
   PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
@@ -352,6 +354,22 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Choose your own link** on the home page opens in place without moving the headline, with
+  the site's address before the input and the 30-day rule above the other hints. When a room
+  cannot be created, the page says why: a taken or invalid name under the field, anything
+  else in a notice with **Try again**. While a room is being created, the button says
+  "Creating your room…" and a second press does nothing.
+- The home page no longer makes a room in a browser that cannot host it (no folder picker,
+  or blocked site storage). It explains why, and a browser without the folder picker can
+  copy the home page's address. Before the page is left, it checks that the host token was
+  stored.
+- Sponsors on the home page stand in one quiet strip under the page instead of a wall beside
+  it: every tile is the same size, the highest total first, with a **Sponsor openMeet** link.
+  With no sponsors yet it says that $25 or more puts a logo there. A window narrower than
+  640 px shows the strip only to someone who comes back from the checkout, and then only a
+  thank-you line.
+- The home page says "Up to 4 on camera, or 8 on microphone only" and "Video, plus studio
+  audio in Chrome, Edge or Arc", in place of two lines that promised more than openMeet does.
 - **Record** and **End & save** are pills with their words on them at every width, and the
   marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
   folder the take is saved to, with **Change**, and says that a countdown comes first.
@@ -414,6 +432,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- The lobby's line for joining with sound only now also names a screen you share.
 - A guest's shared screen is recorded once when their connection is rebuilt twice in quick
   succession. A second recording could go on after the take had ended.
 - When saving a take fails while the file for a guest's camera or audio is still opening, no
@@ -448,6 +467,21 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - When the host comes back after a crash and starts a new take, a guest who was still
   recording sees the countdown and "Recording started." again, and an open shortcuts list
   closes.
+- People who join an empty room in the same moment are written to the database as one call, not
+  one each, and a person who closes the page while joining no longer leaves a call or a join
+  that never ends there.
+- A guest who joins in the moment the last person leaves can come back after the host has
+  locked the room. The room forgot them while it was still closing the call before.
+- **Present only** in the host's own browser no longer takes the call away from the tab that
+  hosts it, also in a copy of that tab. It joins beside the host and shares its screen, also
+  during a take, and no longer asks whether to take over. The lock, the passcode and the waiting
+  room count for it as for any guest. When no other tab hosts the call, it is the host, as before.
+  A Present-only page that was the host itself still takes its place back when its connection
+  returns.
+- When the host's place is taken by a second connection that then does not get into the room,
+  or joins as a producer, everyone is told that the take ended, and a guest who joins
+  afterwards is not recorded. Until now the room went on saying that a take was running, and
+  that guest recorded for nobody.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.
@@ -742,6 +776,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Security
 
+- `GET /api/sponsors` no longer sends `weight` or `available`, the numbers from which each
+  sponsor's amount could be worked out. The order stays: highest total first.
 - The room now limits how much one person can send, which slows a flood of messages down but
   does not end it: a person who joins again starts from zero. Each person can send at most 20
   chat messages in ten seconds to each person in the call, and your page tells you which ones

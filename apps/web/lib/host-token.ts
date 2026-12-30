@@ -9,13 +9,55 @@
  * Not a cookie: cross-origin deploys (*.pages.dev + *.workers.dev) can't share
  * them. Scope is origin + browser, which is exactly "this person's machine".
  */
-const key = (slug: string) => `om_host_${slug}`;
+import { isRoomSlug } from '@openmeet/protocol';
 
-export function storeHostToken(slug: string, token: string): void {
+const key = (slug: string) => `om_host_${slug}`;
+const LAST_HOST_KEY = 'om_last_host';
+
+export function canStoreHostToken(): boolean {
+  try {
+    // As long as the longest om_host_ key with its token, so a full storage fails here and not after the room is made.
+    const probe = '1'.repeat(100);
+    localStorage.removeItem('om_probe');
+    localStorage.setItem('om_probe', probe);
+    const kept = localStorage.getItem('om_probe') === probe;
+    localStorage.removeItem('om_probe');
+    return kept;
+  } catch {
+    return false;
+  }
+}
+
+export function storeHostToken(slug: string, token: string): boolean {
   try {
     localStorage.setItem(key(slug), token);
+    if (localStorage.getItem(key(slug)) !== token) return false;
   } catch {
-    /* storage unavailable (private mode etc.) — host auth degrades to none */
+    return false;
+  }
+  try {
+    localStorage.setItem(LAST_HOST_KEY, slug);
+  } catch {
+    /* a missing pointer costs the card, never the room */
+  }
+  return true;
+}
+
+export function getLastHostRoom(): string | null {
+  try {
+    const slug = localStorage.getItem(LAST_HOST_KEY);
+    if (slug === null || !isRoomSlug(slug)) return null;
+    return getHostToken(slug, { promote: false }) !== null ? slug : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLastHostRoom(): void {
+  try {
+    localStorage.removeItem(LAST_HOST_KEY);
+  } catch {
+    /* nothing to clear */
   }
 }
 
