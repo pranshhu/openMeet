@@ -634,12 +634,15 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the new one is open (the box is `aria-disabled` meanwhile, so it keeps the focus), and stays down
   with Try again when it cannot be opened. The camera, microphone,
   quality and frame-rate pickers are off for as long as the preview is down, so only Try again and
-  **Microphone only** open a capture then. **Microphone only** is off while a preview is being
-  opened and none has failed (`!stream && !previewError`), and Try again does nothing while
+  **Microphone only** open a capture then (in the host's callout **Use microphone only** and **Use
+  camera**). **Microphone only** is off while a preview is being
+  opened and none has failed (`!stream && !previewError`), and it is `aria-disabled` while another
+  capture is being opened, so it keeps the focus after its own press. Try again does nothing while
   `reopeningRef` is set and sets it itself (`retryPreview`; the first preview, which nobody
   pressed for, does not), so neither asks for a capture beside one on its way. The callout stays up,
   with Try again `aria-disabled` and still focused, until the answer is there; when it is the same
-  refusal again the words do not change, so its title goes through `announce`. A change of camera,
+  refusal again the words do not change, so its title goes through `announce`, as does the line under
+  the preview when a change fails twice in the same words. A change of camera,
   microphone, quality, frame rate or echo cancellation made while another is being opened is not
   taken (`reopeningRef`), so a second capture is never asked for meanwhile. In the host's **Recording
   settings** the focus then goes back to the choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
@@ -656,7 +659,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   told so, because the host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
   as a warn `Callout` with Try again, and in `HostLobby` with **Use microphone only** (or **Use
   camera** when the microphone alone was asked for) beside it; the words come from `previewProblem`,
-  which says "Microphone is blocked" when only that was asked for. A producer's lobby opens no camera or mic and joins with a zero-track stream.
+  which says "Microphone is blocked" when only that was asked for. The callout and the tile share one
+  grid cell, so the box is as high as the callout needs, never lower than the tile, and a phone shows
+  every button without scrolling inside it. A producer's lobby opens no camera or mic and joins with a zero-track stream.
   **Microphone only**, a button under the preview, opens the microphone alone
   (`chooseMicOnly` calls `reacquire` with the camera choice `NO_CAMERA`, for which
   `cameraConstraints` returns `false`), so a person with no camera, or with one that is
@@ -664,20 +669,23 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   camera as well. While the preview holds no video track it shows the person's initial, and
   the camera toggle, the framing guide and the camera, quality, bitrate and frame-rate
   pickers are hidden. With no preview at all (the microphone is being opened again) the mode
-  is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed and
-  the placeholder reads "Allow microphone". `HostLobby` passes `hostLobby` to `PreviewTile`, which
+  is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed (on
+  the pages that have it; the host's has none) and the placeholder reads "Allow microphone". `HostLobby` passes `hostLobby` to `PreviewTile`, which
   then draws the mode on the tile, a chip **Microphone only** with **Use camera** beside it and a line
   under it, and offers a quiet **Use microphone only** under a working preview. Each of these buttons goes away
   when it is pressed, so the focus moves to the one that takes its place; after Try again it moves to the
   preview's microphone button. Where the host's browser cannot record MP4 or has no folder access
   (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
-  where recording works, with **Copy openMeet address**; **Join without recording** takes the place of
+  where recording works, with **Copy openMeet address** (its title is said once through `announce`, and
+  it is in no live region, which would read it again when the button's words change); **Join without recording** takes the place of
   **Join now**; **Recording settings**, the "Ready to record" badge and the line about where recordings
   go are left out. A browser in which only the folder access is missing also reads which Brave flag to
   turn on, because Brave does not say that it is Brave.
   The strip along the preview's bottom edge says whether the microphone is heard (`MicStatus`, an
   `AnalyserNode` in `PreviewTile`): "Waiting for permission", "Say something to check your mic", then
-  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes, "Too loud.
+  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes or 10 s of
+  digital silence have passed (`MIC_DEAD_PEAK` and `MIC_SILENT_AFTER_MS`, the numbers of the watch in a
+  call), which bring "No sound from your mic yet" until the next sound, "Too loud.
   Turn your microphone down." from a frame above `MIC_CLIP_PEAK` until 3 s have passed without one, or "No sound
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
   switched off, muted or ended. A suspended `AudioContext` says nothing and a hidden tab counts no silence. The
