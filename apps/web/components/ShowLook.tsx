@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { LOOK_ACCENTS, isLookAccent, type LookAccent } from '@openmeet/protocol';
+import { LOOK_ACCENTS, type LookAccent } from '@openmeet/protocol';
 import { ACCENT_HEX, logoFrom, lookFrom, readLook, saveLook } from '@/lib/look';
 import { Icon } from '@/components/Icon';
 
@@ -69,16 +69,10 @@ export function ShowLook({ slug }: { slug: string }) {
                   checked={checked}
                   aria-label={s.label}
                   aria-describedby="show-look-hint"
-                  onChange={() => change({ accent: isLookAccent(s.value) ? s.value : undefined })}
+                  onChange={() => change({ accent: s.value || undefined })}
                   style={s.value === '' ? undefined : { backgroundColor: ACCENT_HEX[s.value] }}
-                  className={`size-8 cursor-pointer appearance-none rounded-full forced-color-adjust-none ${
-                    isNone
-                      ? checked
-                        ? 'border-2 border-fg bg-control ring-2 ring-gap ring-inset'
-                        : 'border border-edge bg-control'
-                      : checked
-                        ? 'border-2 border-fg ring-2 ring-gap ring-inset'
-                        : 'border-2 border-transparent'
+                  className={`size-8 cursor-pointer appearance-none rounded-full bg-control forced-color-adjust-none ${
+                    checked ? 'border-2 border-fg ring-2 ring-gap ring-inset' : isNone ? 'border border-edge' : ''
                   }`}
                 />
                 {checked && (

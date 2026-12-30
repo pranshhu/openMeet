@@ -157,7 +157,6 @@ describe('CalendarInvite', () => {
         <CalendarInvite slug="xyz-abcd-pqr" />
       </div>
     );
-    // Rendering without focusing Session start asks the server nothing.
     expect(getRoom).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull();
     expect(input()).toHaveAttribute('type', 'datetime-local');
@@ -243,7 +242,11 @@ describe('CalendarInvite', () => {
   });
 
   it('makes no entry for a session that would end after the room closes', async () => {
-    render(<CalendarInvite slug="xyz-abcd-pqr" />);
+    const { container } = render(
+      <div className="theme-dark">
+        <CalendarInvite slug="xyz-abcd-pqr" />
+      </div>
+    );
     fireEvent.focus(input());
     await openUntil(CLOSES);
 
@@ -255,8 +258,10 @@ describe('CalendarInvite', () => {
     expect(screen.queryByRole('link')).toBeNull();
 
     pick('2026-10-20T14:30');
+    expect(getRoom).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getAllByRole('link')).toHaveLength(3);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('makes no entry when the server gives no closing time, and retries on date change', async () => {
@@ -323,7 +328,6 @@ describe('Lobby: calendar entry', () => {
   });
 
   it('offers it to the browser that holds the host token inside closed Room options, loading on focus', async () => {
-    // Renders as Host.
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('heading', { name: 'Get ready to record' });
@@ -334,12 +338,10 @@ describe('Lobby: calendar entry', () => {
     expect(screen.getByRole('button', { name: 'Copy invite message' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
 
-    // Opening Room options makes no request until Session start gets focus.
     fireEvent.click(roomOptions.querySelector('summary')!);
     expect(roomOptions.open).toBe(true);
     expect(getRoom).not.toHaveBeenCalled();
 
-    // Focusing Session start asks about the room this lobby is for; changing date after failure retries.
     vi.mocked(getRoom).mockResolvedValueOnce(null);
     fireEvent.focus(sessionStart);
     expect(getRoom).toHaveBeenCalledWith('xyz-abcd-pqr');
@@ -354,8 +356,7 @@ describe('Lobby: calendar entry', () => {
     await waitFor(() => expect(getRoom).toHaveBeenCalledTimes(2));
   });
 
-  it('does not offer it on the check page, which joins no call', async () => {
-    // Renders as Host on the check page.
+  it('does not offer it on the host’s check page, which joins no call', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
     await screen.findByRole('heading', { name: 'Check your setup' });
@@ -365,7 +366,6 @@ describe('Lobby: calendar entry', () => {
   });
 
   it('does not offer it to a guest', async () => {
-    // Renders as Guest.
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('button', { name: 'Copy invite link' });
     // The host check runs in an effect; let it and the preview settle.

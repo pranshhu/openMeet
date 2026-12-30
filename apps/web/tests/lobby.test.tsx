@@ -143,8 +143,7 @@ describe('Lobby', () => {
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
   });
 
-  it('sizes the storage and folder figures for the remembered bitrate', async () => {
-    // Renders as Host.
+  it('sizes the storage and folder figures for the remembered bitrate on the host’s page', async () => {
     localStorage.setItem('om_bitrate', 'max');
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
@@ -539,6 +538,20 @@ describe('Lobby', () => {
     } finally {
       findBackupsSpy.mockRestore();
       findJournalsSpy.mockRestore();
+    }
+  });
+
+  it('puts the unsaved recording before the closed rows on the host’s page', async () => {
+    localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+    const { findJournalsSpy, container } = await renderUnsaved();
+    try {
+      const unsaved = screen.getByRole('heading', { name: 'Unsaved recording' });
+      const settings = screen.getByText('Recording settings').closest('summary')!;
+      expect(unsaved.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      findJournalsSpy.mockRestore();
+      localStorage.removeItem('om_host_xyz-abcd-pqr');
     }
   });
 
@@ -1152,8 +1165,7 @@ describe('Lobby', () => {
     expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
   });
 
-  it('says how to build the check link by hand when the browser refuses it', async () => {
-    // Renders as Host.
+  it('tells the host how to build the check link by hand when the browser refuses it', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
       Object.assign(navigator, { clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
@@ -2471,7 +2483,7 @@ describe('Lobby', () => {
       expect(notice.className).toMatch(/text-\[#7a4f01\]/);
     });
 
-    describe('size figures', () => {
+    describe('size figures on the host’s page', () => {
       // A camera of the given size that delivers `frameRate`.
       const cam = (width: number, height: number, frameRate: number) => {
         const audio = { kind: 'audio', enabled: true, stop: vi.fn(), getSettings: () => ({ sampleRate: 48000 }) };
@@ -2514,7 +2526,6 @@ describe('Lobby', () => {
       });
 
       it('grows every figure for a camera that delivers 60 fps', async () => {
-        // Renders as Host.
         const estimate = lobbyWith(cam(1280, 720, 60));
         const p = presetAt(presetById('720p'), 60);
 
@@ -2534,7 +2545,6 @@ describe('Lobby', () => {
       });
 
       it('leaves every figure as it was for a camera that delivers 30 fps', async () => {
-        // Renders as Host.
         lobbyWith(cam(1280, 720, 30));
         const p = presetById('720p');
 
@@ -2553,7 +2563,6 @@ describe('Lobby', () => {
       });
 
       it('follows the delivered rate when the camera changes', async () => {
-        // Renders as Host.
         lobbyWith(cam(1280, 720, 30));
         await shown(diskCheck(20e9, 0, presetById('720p')).message);
 
@@ -2568,7 +2577,6 @@ describe('Lobby', () => {
       });
 
       it('applies the bitrate level before the frame rate, as the recorder does', async () => {
-        // Renders as Host.
         localStorage.setItem('om_quality', '1440p');
         localStorage.setItem('om_bitrate', 'max');
         lobbyWith(cam(2560, 1440, 60));
@@ -2830,7 +2838,6 @@ describe('Lobby: the host picks a name tag colour', () => {
   });
 
   it('has seven colour swatches for the host in closed Room options, with the hint under it', async () => {
-    // Renders as Host.
     const { container } = render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} />);
     const group = await screen.findByRole('radiogroup', { name: 'Name tag colour' });
     expect(group.closest('details')!.open).toBe(false);
@@ -2848,6 +2855,13 @@ describe('Lobby: the host picks a name tag colour', () => {
     expect(
       screen.getByText('Everyone in the call sees these. To change them, leave and join again.')
     ).toBeInTheDocument();
+    expect(radios[0]!.name).not.toBe('');
+    expect(new Set(radios.map((r) => r.name)).size).toBe(1);
+    for (const radio of radios) {
+      expect(radio).toHaveAccessibleDescription(
+        'Everyone in the call sees these. To change them, leave and join again.'
+      );
+    }
     expect(radios[0]!.closest('label')).toHaveClass('p-1.5');
     const nameTag = screen.getByRole('heading', { name: 'Name tag' });
     const calendar = screen.getByRole('heading', { name: 'Calendar' });
@@ -2856,7 +2870,6 @@ describe('Lobby: the host picks a name tag colour', () => {
   });
 
   it('has none for a guest and none on the check page', async () => {
-    // Renders as Guest, then Host on the check page.
     const guest = render(<Lobby slug="xyz-other-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('button', { name: /turn off microphone/i });
     expect(screen.queryByRole('radiogroup', { name: 'Name tag colour' })).toBeNull();
@@ -2868,7 +2881,6 @@ describe('Lobby: the host picks a name tag colour', () => {
   });
 
   it('saves the colour chosen for that room at once, and shows it again next time', async () => {
-    // Renders as Host.
     const first = render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} />);
     const group = await screen.findByRole('radiogroup', { name: 'Name tag colour' });
     fireEvent.click(within(group).getByRole('radio', { name: 'Red' }));
@@ -2917,7 +2929,7 @@ describe('Lobby: the host adds a logo', () => {
     vi.unstubAllGlobals();
   });
 
-  it('has an Add a logo button for the host, under the colour select, and none for a guest', async () => {
+  it('has an Add a logo button for the host, under the colour swatches, and none for a guest', async () => {
     const guest = render(<Lobby slug="xyz-other-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('button', { name: /turn off microphone/i });
     expect(screen.queryByLabelText('Add a logo')).toBeNull();
@@ -3291,7 +3303,6 @@ describe('Lobby: the host’s page', () => {
   );
 
   it('keeps Present only off while the name is blank', async () => {
-    // Renders as Host.
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
     const present = screen.getByRole('button', { name: 'Present only' });
@@ -3305,7 +3316,6 @@ describe('Lobby: the host’s page', () => {
   });
 
   it('starts all three host disclosures closed and passes axe with all three open', async () => {
-    // Renders as Host.
     const { container } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
     const titles = ['Recording settings', 'Room options', 'More ways to join'];
@@ -3325,7 +3335,6 @@ describe('Lobby: the host’s page', () => {
   });
 
   it('keeps the host title tied to form="join" across closing Room options and submits or focuses name', async () => {
-    // Renders as Host.
     const onJoin = vi.fn();
     render(<Lobby slug={SLUG} onJoin={onJoin} />);
     await ready();
@@ -3337,13 +3346,11 @@ describe('Lobby: the host’s page', () => {
     expect(title.form).toBe(name.form);
     expect(title.required).toBe(false);
 
-    // Submitting blank name focuses the name input with its error.
     fireEvent.submit(title.form!);
     expect(name).toHaveFocus();
     expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
     expect(onJoin).not.toHaveBeenCalled();
 
-    // Typing a title, closing Room options, and submitting keeps and sends the title.
     fireEvent.click(roomOptions.querySelector('summary')!);
     fireEvent.change(title, { target: { value: '  Host, My Show ' } });
     fireEvent.click(roomOptions.querySelector('summary')!);

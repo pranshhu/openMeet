@@ -13,18 +13,18 @@ export function MoreWaysToJoin({
   checkLink?: boolean | undefined;
   presentOnly?: { disabled: boolean; onPress: () => void } | undefined;
 }): ReactNode {
-  const showPresent = Boolean(presentOnly && isScreenShareSupported());
-  if (!checkLink && !showPresent) return null;
+  const present = isScreenShareSupported() ? presentOnly : undefined;
+  if (!checkLink && !present) return null;
   return (
     <Disclosure title="More ways to join">
-      {showPresent && presentOnly && (
+      {present && (
         /* A quiet alternative, not a twin of Join: picked by mistake, it joins unrecorded. What it does
            is said on screen, not only in a tooltip a phone never shows. */
         <div className="flex flex-col items-center text-center">
           <Button
             kind="ghost"
-            disabled={presentOnly.disabled}
-            onClick={presentOnly.onPress}
+            disabled={present.disabled}
+            onClick={present.onPress}
             aria-describedby="present-only-hint"
           >
             Present only

@@ -1,7 +1,8 @@
 /**
  * The calendar entry a host makes for a session in a room: a calendar file and
- * the address that fills in Google Calendar's own form. Both are built in the
- * page from the room's link and a start time. The room knows nothing of it.
+ * the addresses that fill in Google Calendar's and Outlook's own forms. All are
+ * built in the page from the room's link and a start time. The room knows
+ * nothing of it.
  */
 
 /** How long the entry lasts. A calendar can change it; the room link works at any hour. */
@@ -32,7 +33,7 @@ export function inviteMessage(link: string): string {
   return inviteText(link, 'Join here:');
 }
 
-// 2026-10-20T15:00:00.000Z becomes 20261020T150000Z, the UTC form both calendars read.
+// 2026-10-20T15:00:00.000Z becomes 20261020T150000Z, the UTC form that the file and Google Calendar read.
 const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
 // A text value keeps a backslash, a semicolon and a comma behind a backslash,

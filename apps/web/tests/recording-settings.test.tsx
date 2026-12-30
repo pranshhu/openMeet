@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { RecordingControls, RecordingSettings } from '@/components/lobby/RecordingSettings';
 import { DevicePickers } from '@/components/lobby/DevicePickers';
@@ -65,6 +65,8 @@ function fakeCapture(overrides: Partial<LobbyCapture> = {}): LobbyCapture {
 }
 
 describe('RecordingSettings', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('summarises default 1080p mono capture and starts closed, passing axe closed and open', async () => {
     const capture = fakeCapture();
     const { container } = render(
@@ -81,6 +83,7 @@ describe('RecordingSettings', () => {
       screen.getByText('Your recording takes about 2.8 GB an hour. Each guest sets their own quality.')
     ).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByText(/^Capturing 1920x1080 @ 30fps/)).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
 
     fireEvent.click(summary);
@@ -171,9 +174,21 @@ describe('RecordingSettings', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Audio' })).toBeNull();
   });
 
-  it('forwards changes to capture callbacks and disables controls without stream or when live', () => {
+  it('forwards changes to capture callbacks and disables controls without stream or when live', async () => {
     const capture = fakeCapture({ canStereo: true });
-    const { rerender } = render(<RecordingControls capture={capture} isHost />);
+    const page = (c: LobbyCapture) => (
+      <div className="theme-dark">
+        <RecordingControls capture={c} isHost />
+      </div>
+    );
+    const allOff = () => {
+      for (const group of ['Quality', 'Frame rate', 'Shape']) {
+        for (const radio of within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio')) {
+          expect(radio).toBeDisabled();
+        }
+      }
+    };
+    const { container, rerender } = render(page(capture));
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Quality' })).getByRole('radio', { name: '720p' }));
     expect(capture.changeQuality).toHaveBeenCalledWith('720p');
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Frame rate' })).getByRole('radio', { name: '60 fps' }));
@@ -185,16 +200,26 @@ describe('RecordingSettings', () => {
     fireEvent.change(screen.getByLabelText('Recording bitrate'), { target: { value: 'high' } });
     expect(capture.changeBitrate).toHaveBeenCalledWith('high');
 
-    rerender(<RecordingControls capture={fakeCapture({ stream: null })} isHost />);
-    for (const group of ['Quality', 'Frame rate', 'Shape']) {
-      for (const radio of within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio')) {
-        expect(radio).toBeDisabled();
-      }
-    }
+    rerender(page(fakeCapture({ stream: null })));
+    allOff();
     expect(screen.getByLabelText('Recording bitrate')).not.toBeDisabled();
 
-    rerender(<RecordingControls capture={fakeCapture({ live: true })} isHost />);
+    rerender(page(fakeCapture({ live: true })));
+    allOff();
     expect(screen.getByLabelText('Recording bitrate')).toBeDisabled();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no Shape on a phone, where the way it is held decides it', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' });
+    const { container } = render(
+      <div className="theme-dark">
+        <RecordingControls capture={fakeCapture()} isHost />
+      </div>
+    );
+    expect(screen.getByRole('radiogroup', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

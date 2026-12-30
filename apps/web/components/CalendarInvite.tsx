@@ -58,7 +58,7 @@ export function CalendarInvite({ slug }: { slug: string }) {
       {/* Always mounted so a screen reader announces the server's answer when it arrives. */}
       <p
         role="status"
-        className={`text-sm/5 leading-relaxed ${closesAt === 'failed' ? 'text-rec' : 'text-fg-2'}`}
+        className={`text-sm/5 ${closesAt === 'failed' ? 'text-rec' : 'text-fg-2'}`}
       >
         {closesAt === 'idle'
           ? ''
@@ -70,7 +70,7 @@ export function CalendarInvite({ slug }: { slug: string }) {
       </p>
       {tooLate && (
         // Inserted, not toggled, so a screen reader announces it.
-        <p role="alert" className="text-sm/5 leading-relaxed text-rec">
+        <p role="alert" className="text-sm/5 text-rec">
           That is after this room closes. Pick an earlier time, or join the room once: it then stays
           open for 30 days from that call.
         </p>
@@ -108,7 +108,7 @@ export function CalendarInvite({ slug }: { slug: string }) {
           </Button>
         </div>
       )}
-      <p className="text-sm/5 leading-relaxed text-fg-2">
+      <p className="text-sm/5 text-fg-2">
         The calendar entry lasts one hour and holds the room link. Anyone who can read it has the link.
         On the day, open the room in this browser: you are its host only here.
       </p>
