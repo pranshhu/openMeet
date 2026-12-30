@@ -1393,19 +1393,18 @@ describe('which host camera file reaches further, the one in the folder or the b
     );
   };
   const HEADER = header([[1, 1000]]);
-  /** Where a track starts in a fragment, how many samples it has there, and the length and size of each. */
   interface TrackRun {
     track?: number;
     start: number;
     samples?: number;
-    length?: number;
-    size?: number;
+    sampleLength?: number;
+    sampleSize?: number;
   }
   const moof = (runs: TrackRun[], { wide = true, lengths = true } = {}): Bytes =>
     box(
       'moof',
       box('mfhd', u32(0, 1)),
-      ...runs.map(({ track = 1, start, samples = 2, length = 1000, size = 7 }) =>
+      ...runs.map(({ track = 1, start, samples = 2, sampleLength = 1000, sampleSize = 7 }) =>
         box(
           'traf',
           box('tfhd', u32(0, track)),
@@ -1414,7 +1413,7 @@ describe('which host camera file reaches further, the one in the folder or the b
           box(
             'trun',
             u32(lengths ? 0x305 : 0x205, samples, 0, 0),
-            ...Array.from({ length: samples }, () => (lengths ? u32(length, size) : u32(size)))
+            ...Array.from({ length: samples }, () => (lengths ? u32(sampleLength, sampleSize) : u32(sampleSize)))
           )
         )
       )
@@ -1484,15 +1483,15 @@ describe('which host camera file reaches further, the one in the folder or the b
   });
 
   describe('when one recorder wrote sound first and the other picture first', () => {
-    // 499,200 units of sound at 48,000 a second are 10.4 s; 480,000 of picture at 30,000 are 16 s.
+    // 499,200 units of sound at 48,000 a second are 10.4 s; 480,000 of picture at 30,000 are 16 s, after sound that stopped at 9 s.
     const soundFirst = joined(
       header([[1, 48000], [2, 30000]]),
-      moof([{ track: 1, start: 384000, length: 57600 }, { track: 2, start: 240000, length: 36000 }]),
+      moof([{ track: 1, start: 384000, sampleLength: 57600 }, { track: 2, start: 240000, sampleLength: 36000 }]),
       mdat(900)
     );
     const pictureFirst = joined(
       header([[1, 30000], [2, 48000]]),
-      moof([{ track: 1, start: 420000, length: 30000 }, { track: 2, start: 672000, length: 48000 }]),
+      moof([{ track: 1, start: 420000, sampleLength: 30000 }, { track: 2, start: 336000, sampleLength: 48000 }]),
       mdat(100)
     );
 
@@ -1508,9 +1507,9 @@ describe('which host camera file reaches further, the one in the folder or the b
   it('counts the picture of a last fragment whose sound has no samples', async () => {
     const tracks = header([[1, 48000], [2, 30000]]);
     const second = (n: number) =>
-      moof([{ track: 1, start: n * 48000, length: 24000 }, { track: 2, start: n * 30000, length: 15000 }]);
+      moof([{ track: 1, start: n * 48000, sampleLength: 24000 }, { track: 2, start: n * 30000, sampleLength: 15000 }]);
     const noSound = { track: 1, start: 0, samples: 0 };
-    const picture = { track: 2, start: 60000, length: 15000 };
+    const picture = { track: 2, start: 60000, sampleLength: 15000 };
     const endingWith = (...last: TrackRun[]) =>
       joined(tracks, second(0), mdat(100), second(1), mdat(100), moof(last), mdat(100));
     const two = joined(tracks, second(0), mdat(900), second(1), mdat(900));
@@ -1528,7 +1527,7 @@ describe('which host camera file reaches further, the one in the folder or the b
   });
 
   it("does not read a sample's size as its length", async () => {
-    const bigSamples = joined(HEADER, moof([{ start: 0, size: 900_000 }]), mdat(900));
+    const bigSamples = joined(HEADER, moof([{ start: 0, sampleSize: 900_000 }]), mdat(900));
 
     expect(await sourceAfterCopy(bigSamples, mp4(2, 100))).toBe('backup');
   });
@@ -1547,6 +1546,7 @@ describe('which host camera file reaches further, the one in the folder or the b
     ['does not say how long its samples are', mp4(9, 100, { lengths: false })],
     ['has a fragment of a track its header does not name', joined(HEADER, moof([{ track: 2, start: 0 }]), mdat(1000))],
     ['has a last fragment without a track', joined(HEADER, moof([]), mdat(1000))],
+    ['has a track with 0 units a second', joined(header([[1, 0]]), moof([{ start: 0 }]), mdat(1000))],
   ])('goes by size when one of the files %s', async (_what, unreadable) => {
     expect(await sourceAfterCopy(unreadable, mp4(1, 5000))).toBe('backup');
     expect(await sourceAfterCopy(unreadable, mp4(3, 10))).toBe('kept');
