@@ -28,7 +28,7 @@ export interface ChatMessage {
   /** On a private line this tab sent: who it went to, by id and by the Room's role. */
   toPeerId?: string;
   toRole?: Role;
-  /** On a line this tab sent: the people it was not handed to. */
+  /** On a line this tab sent: the people it was not handed to. Empty when it went to nobody, because the host removed this page. */
   notDeliveredTo?: { peerId: string; role: Role }[];
 }
 
@@ -146,6 +146,8 @@ export interface SyncReportInput {
     | undefined;
   /** Who was told this take was being recorded, as far as the host's page could know. */
   recordingNotice?: NoticeRecord | undefined;
+  /** Guests of whom a file is not in the folder at all, so no row can say so. */
+  missingFor?: readonly string[] | undefined;
 }
 
 export interface SummaryFile {
@@ -428,6 +430,10 @@ function frameRateEntry(file: string, kind: 'camera' | 'screen', reported?: numb
     conform: conformCmd(file, trackFps ?? RECORDING_FRAME_RATE),
   };
 }
+
+/** What the page and the report say about guests whose files did not open. */
+export const lateFilesText = (names: readonly string[]): string =>
+  `The folder did not open every file for ${names.join(', ')} in time, so a file is missing or incomplete here. They may still have it in their own backup.`;
 
 /** Integrity verdict for the transferred guest track. */
 export function integrityVerdict(sent?: string, written?: string): { ok: boolean; text: string } {
@@ -801,13 +807,14 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
   }
 
   const flagged = fileList.filter((f) => f.verdict?.status !== 'complete').length;
-  const overallIntegrity =
-    flagged === 0
-      ? { ok: true, text: 'Every file is complete.' }
-      : {
-          ok: false,
-          text: `Not every file is complete and verified (${flagged} of ${fileList.length}). Each file's verdict says why.`,
-        };
+  const missing = [...new Set((input.missingFor ?? []).map((name) => whoOf(name, 'a guest')))];
+  const problems = [
+    ...(flagged > 0
+      ? [`Not every file is complete and verified (${flagged} of ${fileList.length}). Each file's verdict says why.`]
+      : []),
+    ...(missing.length > 0 ? [lateFilesText(missing)] : []),
+  ];
+  const overallIntegrity = { ok: problems.length === 0, text: problems.join(' ') || 'Every file is complete.' };
   if (!overallIntegrity.ok) warnings.push(overallIntegrity.text);
 
   const screenRemuxCommands = screenFiles.map((f, i) => ({

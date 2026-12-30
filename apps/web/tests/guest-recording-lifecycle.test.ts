@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
 import { useRoom, MAX_RELAYED_MARKERS } from '@/hooks/useRoom';
+import { MediaManager } from '@/lib/media';
 import { PeerConnection } from '@/lib/peer';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { startGuestRecording, endGuestRecording, startHostRecording, endHostRecording, startScreenRecording, collectFileChecks, syncCallCopies, resumeHostRecording, bindHostGuestChannel, bindHostAudioChannel, bindHostScreenChannel, type RecordingHandles } from '@/hooks/recording-controller';
@@ -10,6 +11,7 @@ import { saveRecoveredTake } from '@/lib/take-recovery';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
 import { pickRecordingMime } from '@/lib/recorder';
 import { SignalClient } from '@/lib/signal';
+import * as screenLib from '@/lib/screen';
 import { patchRecording } from '@/lib/api';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
@@ -62,6 +64,8 @@ vi.mock('@/lib/peer', () => ({
     addTransceiver: vi.fn(),
     restartIce: vi.fn(),
     addTrack: vi.fn(),
+    removeTrack: vi.fn(),
+    replaceAudioTrack: vi.fn(),
     connectionState: 'connected',
     rawConnection: null,
     setPeerCount: vi.fn(),
@@ -4627,6 +4631,22 @@ describe('resuming a crashed take from inside the call', () => {
     });
   });
 
+  it('tells the guests that a resumed take has ended when it is saved', async () => {
+    // Removal that must fail this test: the record of who was told, which a resume makes as it announces the take again.
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    guestChannel('recording#R1');
+    vi.mocked(resumeHostRecording).mockResolvedValue(resumed);
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    expect(signalSent).toContainEqual({ type: 'recording-stop', recordingId: resumed.recordingId });
+  });
+
   it('starts one resume for two clicks, and no save under it', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
@@ -4742,6 +4762,7 @@ describe('resuming a crashed take from inside the call', () => {
     const waltCamera = ingest();
     const handles = {
       ...resumed,
+      dir: fakeDirectory().dir,
       receiver: veraCamera.receiver,
       channelRef: veraCamera.ref,
       guestSlots: new Map([['RV', 0], ['RW', 1]]),
@@ -5899,7 +5920,7 @@ describe('a take whose host dropped out of the room', () => {
     expect(result.current.state.peerRecording).toBe(true);
   });
 
-  it('goes on for a guest who is still recording it, badge and all', async () => {
+  it('goes on for a guest who is still recording it, badge and all, and shows the countdown for a new take', async () => {
     const { result } = await pageOf('recorded guest');
     await started('take-1');
     hostLeft();
@@ -5907,8 +5928,60 @@ describe('a take whose host dropped out of the room', () => {
     countdown();
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.peerRecording).toBe(true);
-    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
     expect(vi.mocked(endGuestRecording)).not.toHaveBeenCalled();
+
+    await started('take-2');
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.peerRecordingSeq).toBe(1);
+  });
+
+  it('keeps peerRecordingSeq at 0 when the host resumes the same take id', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await started('take-1');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.peerRecordingSeq).toBe(0);
+  });
+
+  it.each(['left-out guest', 'present-only device'] as const)(
+    'keeps peerRecordingSeq at 0 for a %s when the same take id is re-announced',
+    async (who) => {
+      const { result } = await pageOf(who);
+      await started('take-1');
+      hostBack();
+      hostLeft({});
+      await started('take-1');
+      expect(result.current.state.peerRecording).toBe(true);
+      expect(result.current.state.peerRecordingSeq).toBe(0);
+    }
+  );
+
+  it('clears the countdown while keeping the REC badge when the host drops mid-countdown on a recording guest', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    countdown();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
+
+    hostLeft();
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
+  });
+
+  it('keeps peerRecordingSeq at 0 for a producer when a new take starts after the host left', async () => {
+    const { result } = await pageOf('producer');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await started('take-2');
+    expect(result.current.state.peerRecording).toBe(true);
+    expect(result.current.state.peerRecordingSeq).toBe(0);
   });
 
   it('is believed over by a recording guest once it is left out, who is told of the next take when ticked again', async () => {
@@ -5927,6 +6000,16 @@ describe('a take whose host dropped out of the room', () => {
     expect(result.current.state.peerRecording).toBe(true);
     expect(result.current.state.phase).toBe('recording');
     expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on for a recording guest whom the host sets as recorded after it dropped out', async () => {
+    const { result } = await pageOf('recorded guest');
+    await started('take-1');
+    hostLeft();
+    hostBack();
+    await setRecorded(true);
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.peerRecording).toBe(true);
   });
 
   it('is believed over by a recording guest who leaves', async () => {
@@ -6760,13 +6843,14 @@ describe('the countdown before a take', () => {
     expect(vi.getTimerCount()).toBe(before);
   });
 
-  it('shows no countdown over a take that is already running', async () => {
+  it('shows the countdown over a take this page still records: the host counts only when that one is over', async () => {
     const result = await joinGuest();
     await hostStartsTake();
     act(() => {
       emitSignal('recording-countdown', countdown(3));
     });
-    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(result.current.state.countdownEndsAt).not.toBeNull();
+    expect(result.current.state.peerRecording).toBe(true);
     await stopTake();
   });
 
@@ -7312,5 +7396,168 @@ describe('what a page says about a folder, a codec and a door it does not have',
     });
     expect(result.current.state.phase).toBe('done');
     expect(result.current.state.access).toBeNull();
+  });
+
+  /** A picked photo that is ready to present: jsdom draws none. */
+  function pickedPhoto() {
+    const track = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
+    const stream = Object.assign(new EventTarget(), {
+      id: 'screen-stream',
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+      getAudioTracks: () => [],
+    }) as unknown as MediaStream;
+    const present = vi.spyOn(screenLib, 'presentFile').mockResolvedValue({ stream, stop: () => track.stop() });
+    return { file: new File(['x'], 'photo.png', { type: 'image/png' }), track, stream, present };
+  }
+
+  // Only a removed page lets go here: anyone else is still in the call.
+  it.each(['guest', 'host'])('keeps the devices, the connections and the share of a %s whose save fails', async (role) => {
+    const { file, stream, present } = pickedPhoto();
+    try {
+      const isHost = role === 'host';
+      if (isHost) {
+        const hostWriter = { fileName: 'host_rec-host-1.mp4', size: 1, close: vi.fn() };
+        vi.mocked(startHostRecording).mockResolvedValueOnce({ recordingId: 'rec-host-1', hostWriter } as never);
+      }
+      const result = await joinGuest(
+        isHost ? { ...HOST, peers: [{ peerId: 'p-bob', ordinal: 2, role: 'guest', displayName: 'Bob' }] } : {}
+      );
+      await act(async () => {
+        await result.current.toggleScreenShare(file);
+      });
+      if (isHost) await act(() => result.current.startRecording());
+      else await hostStartsTake();
+      expect(result.current.state.phase).toBe('recording');
+
+      vi.mocked(isHost ? endHostRecording : endGuestRecording).mockRejectedValueOnce(new Error('disk full'));
+      if (isHost) await act(() => result.current.endRecording());
+      else await stopTake();
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.recordingError).toContain('(disk full)');
+
+      expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).not.toHaveBeenCalled();
+      const connections = vi.mocked(PeerConnection).mock.results;
+      expect(connections).toHaveLength(1);
+      expect(connections[0]!.value.close).not.toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(true);
+      expect(result.current.state.localScreenStream).toBe(stream);
+    } finally {
+      present.mockRestore();
+    }
+  });
+
+  it('stops camera, mic, screen share, and sounds board once recorders flush on Leave while drain is still pending', async () => {
+    const { file, track: screenTrack, stream: screenStream, present } = pickedPhoto();
+    const getDisplayMedia = vi.fn().mockResolvedValue(screenStream);
+    const origMediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getDisplayMedia },
+      configurable: true,
+    });
+    const outputTrack = { kind: 'audio', id: 'mixed', stop: vi.fn() };
+    const origAudioContext = (globalThis as any).AudioContext;
+    (globalThis as any).AudioContext = class {
+      createMediaStreamDestination() {
+        return { stream: { getAudioTracks: () => [outputTrack], getTracks: () => [outputTrack] } };
+      }
+      createMediaStreamSource() {
+        return { connect: vi.fn() };
+      }
+      close = vi.fn();
+    };
+    const origPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+    try {
+      const { result } = renderHook(() => useRoom('xyz-test-room'));
+      const audioTrack = { kind: 'audio', id: 'a1', enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
+      const videoTrack = { kind: 'video', id: 'v1', enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
+      const fakeStream = {
+        getTracks: () => [audioTrack, videoTrack],
+        getAudioTracks: () => [audioTrack],
+        getVideoTracks: () => [videoTrack],
+      } as unknown as MediaStream;
+      await act(async () => {
+        await result.current.join(fakeStream, 'Guest Alice');
+      });
+      act(() => {
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-guest',
+          ordinal: 2,
+          peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+          recording: false,
+        });
+      });
+      await act(async () => {
+        emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId: 'rec-x', kind: 'camera', filename: 'host_rec-x.mp4' });
+      });
+      await act(async () => {
+        expect(result.current.openMediaBoard()).not.toBeNull();
+        await result.current.toggleScreenShare(file);
+      });
+      expect(result.current.state.screenSharing).toBe(true);
+      expect(result.current.state.localScreenStream).toBe(screenStream);
+
+      let capturedCb: (() => void) | undefined;
+      let finishEnd!: (v: { drained: boolean; backup: Blob | null; wavBackup?: Blob | null }) => void;
+      vi.mocked(endGuestRecording).mockImplementationOnce(
+        (_h, onCaptured) =>
+          new Promise((resolve) => {
+            capturedCb = onCaptured;
+            finishEnd = resolve;
+          })
+      );
+
+      let leavePromise!: Promise<void>;
+      act(() => {
+        leavePromise = result.current.leave();
+      });
+      expect(result.current.state.phase).toBe('finalizing');
+      expect(capturedCb).toBeTypeOf('function');
+
+      const sentBefore = signalSent.length;
+      await act(async () => {
+        capturedCb?.();
+      });
+      expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).toHaveBeenCalled();
+      expect(screenTrack.stop).toHaveBeenCalled();
+      expect(outputTrack.stop).toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(false);
+      expect(result.current.state.localScreenStream).toBeNull();
+      expect(result.current.state.phase).toBe('finalizing');
+      expect(signalSent.some((m) => m.type === 'leave')).toBe(false);
+      expect(signalSent.slice(sentBefore)).toContainEqual({
+        type: 'presence',
+        micOn: false,
+        camOn: false,
+        screenSharing: false,
+      });
+
+      const presenceBefore = signalSent.filter((m) => m.type === 'presence').length;
+      await act(async () => {
+        await result.current.toggleScreenShare();
+        result.current.setMic(true);
+        result.current.setCam(true);
+      });
+      expect(getDisplayMedia).not.toHaveBeenCalled();
+      expect(signalSent.filter((m) => m.type === 'presence').length).toBe(presenceBefore);
+
+      await act(async () => {
+        finishEnd({ drained: true, backup: null });
+        await leavePromise;
+      });
+      expect(signalSent.some((m) => m.type === 'leave')).toBe(true);
+      expect(result.current.state.phase).toBe('left');
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: origMediaDevices,
+        configurable: true,
+      });
+      (globalThis as any).AudioContext = origAudioContext;
+      HTMLMediaElement.prototype.play = origPlay;
+      present.mockRestore();
+    }
   });
 });

@@ -41,7 +41,6 @@ describe('GET /api/sponsors', () => {
     expect(body).toEqual({
       checkoutUrl: null,
       sponsors: [],
-      available: 1,
     });
   });
 
@@ -55,7 +54,7 @@ describe('GET /api/sponsors', () => {
         SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/c1',
       }
     );
-    expect(await resNoToken.json()).toEqual({ checkoutUrl: null, sponsors: [], available: 1 });
+    expect(await resNoToken.json()).toEqual({ checkoutUrl: null, sponsors: [] });
 
     // Missing product id
     const resNoProd = await app.fetch(
@@ -66,7 +65,7 @@ describe('GET /api/sponsors', () => {
         SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/c1',
       }
     );
-    expect(await resNoProd.json()).toEqual({ checkoutUrl: null, sponsors: [], available: 1 });
+    expect(await resNoProd.json()).toEqual({ checkoutUrl: null, sponsors: [] });
 
     // Missing checkout url
     const resNoUrl = await app.fetch(
@@ -77,7 +76,7 @@ describe('GET /api/sponsors', () => {
         POLAR_PRODUCT_ID: 'prod_123',
       }
     );
-    expect(await resNoUrl.json()).toEqual({ checkoutUrl: null, sponsors: [], available: 1 });
+    expect(await resNoUrl.json()).toEqual({ checkoutUrl: null, sponsors: [] });
   });
 
   it('only approved customers >= $25 appear', async () => {
@@ -202,9 +201,8 @@ describe('GET /api/sponsors', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.sponsors).toHaveLength(1);
-    expect(body.sponsors[0].name).toBe('Multi Order');
-    // Total is 3000 cents. Under $1000 floor (100,000 cents): weight = 3000 / 100000 = 0.03
-    expect(body.sponsors[0].weight).toBeCloseTo(0.03);
+    expect(body.sponsors[0]).toEqual({ name: 'Multi Order', url: null, logo: null });
+    expect(body).not.toHaveProperty('available');
   });
 
   it('refunds subtract', async () => {
@@ -364,93 +362,6 @@ describe('GET /api/sponsors', () => {
     expect(body.sponsors[0].name).toBe('A'.repeat(60));
   });
 
-  it('weights + available sum to 1 and available >= 0.2', async () => {
-    const testEnv = {
-      ...env,
-      POLAR_ACCESS_TOKEN: 'test_token',
-      POLAR_PRODUCT_ID: 'prod_123',
-      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
-    };
-
-    // Total: 200,000 cents ($2,000). capacity = 200,000 * 1.25 = 250,000.
-    // Sponsor 1: 150,000 / 250,000 = 0.6
-    // Sponsor 2: 50,000 / 250,000 = 0.2
-    // available = 1 - 0.8 = 0.2
-    intercept((p) => p.includes('/v1/orders/'), 200, {
-      items: [
-        {
-          id: 'ord_1',
-          status: 'paid',
-          net_amount: 150000,
-          customer_id: 'cust_1',
-          customer: {
-            id: 'cust_1',
-            metadata: { sponsor_approved: true },
-          },
-          created_at: '2026-01-01T00:00:00Z',
-          custom_field_data: { sponsor_name: 'Big Sponsor' },
-        },
-        {
-          id: 'ord_2',
-          status: 'paid',
-          net_amount: 50000,
-          customer_id: 'cust_2',
-          customer: {
-            id: 'cust_2',
-            metadata: { sponsor_approved: true },
-          },
-          created_at: '2026-01-01T00:00:00Z',
-          custom_field_data: { sponsor_name: 'Medium Sponsor' },
-        },
-      ],
-      pagination: { max_page: 1 },
-    });
-
-    const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as any;
-    expect(body.sponsors).toHaveLength(2);
-    expect(body.available).toBeGreaterThanOrEqual(0.2);
-    const sum = body.sponsors.reduce((acc: number, s: any) => acc + s.weight, 0) + body.available;
-    expect(sum).toBeCloseTo(1);
-  });
-
-  it('under $1,000 raised the capacity floor applies', async () => {
-    const testEnv = {
-      ...env,
-      POLAR_ACCESS_TOKEN: 'test_token',
-      POLAR_PRODUCT_ID: 'prod_123',
-      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
-    };
-
-    // Total: 10,000 cents ($100). Capacity floor = 100,000 cents.
-    // Weight = 10,000 / 100,000 = 0.1
-    // available = 0.9
-    intercept((p) => p.includes('/v1/orders/'), 200, {
-      items: [
-        {
-          id: 'ord_1',
-          status: 'paid',
-          net_amount: 10000,
-          customer_id: 'cust_1',
-          customer: {
-            id: 'cust_1',
-            metadata: { sponsor_approved: true },
-          },
-          created_at: '2026-01-01T00:00:00Z',
-          custom_field_data: { sponsor_name: 'Early Sponsor' },
-        },
-      ],
-      pagination: { max_page: 1 },
-    });
-
-    const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as any;
-    expect(body.sponsors[0].weight).toBeCloseTo(0.1);
-    expect(body.available).toBeCloseTo(0.9);
-  });
-
   it('Polar error returns 200 empty-but-configured with short max-age', async () => {
     const testEnv = {
       ...env,
@@ -467,7 +378,6 @@ describe('GET /api/sponsors', () => {
     expect(body).toEqual({
       checkoutUrl: 'https://buy.polar.sh/test',
       sponsors: [],
-      available: 1,
     });
     expect(res.headers.get('Cache-Control')).toContain('max-age=60');
   });
@@ -506,9 +416,15 @@ describe('GET /api/sponsors', () => {
     expect(text).not.toContain('email');
     expect(text).not.toContain('donor@example.com');
     expect(text).not.toContain(secretToken);
+    expect(text).not.toContain('weight');
+    expect(text).not.toContain('available');
+    expect(text).not.toContain('totalCents');
+    const body = JSON.parse(text) as any;
+    expect(Object.keys(body)).toEqual(['checkoutUrl', 'sponsors']);
+    expect(Object.keys(body.sponsors[0])).toEqual(['name', 'url', 'logo']);
   });
 
-  it('sponsors are sorted descending by weight', async () => {
+  it('sponsors are sorted descending by total without exposing amounts', async () => {
     const testEnv = {
       ...env,
       POLAR_ACCESS_TOKEN: 'test_token',
@@ -549,10 +465,86 @@ describe('GET /api/sponsors', () => {
     const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
-    expect(body.sponsors).toHaveLength(2);
-    expect(body.sponsors[0].name).toBe('Larger Sponsor');
-    expect(body.sponsors[1].name).toBe('Smaller Sponsor');
-    expect(body.sponsors[0].weight).toBeGreaterThan(body.sponsors[1].weight);
+    expect(body.sponsors).toEqual([
+      { name: 'Larger Sponsor', url: null, logo: null },
+      { name: 'Smaller Sponsor', url: null, logo: null },
+    ]);
+  });
+
+  it('places a higher total first even when its name sorts last', async () => {
+    const testEnv = {
+      ...env,
+      POLAR_ACCESS_TOKEN: 'test_token',
+      POLAR_PRODUCT_ID: 'prod_123',
+      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
+    };
+
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_able',
+          status: 'paid',
+          net_amount: 3000,
+          customer_id: 'cust_able',
+          customer: { id: 'cust_able', metadata: { sponsor_approved: true } },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Able Smaller' },
+        },
+        {
+          id: 'ord_zeta',
+          status: 'paid',
+          net_amount: 10000,
+          customer_id: 'cust_zeta',
+          customer: { id: 'cust_zeta', metadata: { sponsor_approved: true } },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Zeta Larger' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
+
+    const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.sponsors.map((s: any) => s.name)).toEqual(['Zeta Larger', 'Able Smaller']);
+  });
+
+  it('shows the sponsor name from the newest order when Polar lists older first', async () => {
+    const testEnv = {
+      ...env,
+      POLAR_ACCESS_TOKEN: 'test_token',
+      POLAR_PRODUCT_ID: 'prod_123',
+      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
+    };
+
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_old',
+          status: 'paid',
+          net_amount: 2000,
+          customer_id: 'cust_renamed',
+          customer: { id: 'cust_renamed', metadata: { sponsor_approved: true } },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Old Name' },
+        },
+        {
+          id: 'ord_new',
+          status: 'paid',
+          net_amount: 2000,
+          customer_id: 'cust_renamed',
+          customer: { id: 'cust_renamed', metadata: { sponsor_approved: true } },
+          created_at: '2026-02-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'New Name' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
+
+    const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.sponsors).toEqual([{ name: 'New Name', url: null, logo: null }]);
   });
 
   it('caches successful response for 10 minutes (max-age=600)', async () => {
@@ -590,6 +582,157 @@ describe('GET /api/sponsors', () => {
     expect(cachedRes.status).toBe(200);
     const body = (await cachedRes.json()) as any;
     expect(body.sponsors[0].name).toBe('Cached Sponsor');
+  });
+
+  it('returns identical body across totals below and above the old $800 floor', async () => {
+    const testEnv = {
+      ...env,
+      POLAR_ACCESS_TOKEN: 'test_token',
+      POLAR_PRODUCT_ID: 'prod_123',
+      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
+    };
+
+    const fetchWithTotals = async (alphaCents: number, betaCents: number) => {
+      intercept((p) => p.includes('/v1/orders/'), 200, {
+        items: [
+          {
+            id: 'ord_alpha',
+            status: 'paid',
+            net_amount: alphaCents,
+            customer_id: 'cust_alpha',
+            customer: { id: 'cust_alpha', metadata: { sponsor_approved: true } },
+            created_at: '2026-01-01T00:00:00Z',
+            custom_field_data: { sponsor_name: 'Alpha' },
+          },
+          {
+            id: 'ord_beta',
+            status: 'paid',
+            net_amount: betaCents,
+            customer_id: 'cust_beta',
+            customer: { id: 'cust_beta', metadata: { sponsor_approved: true } },
+            created_at: '2026-01-01T00:00:00Z',
+            custom_field_data: { sponsor_name: 'Beta' },
+          },
+        ],
+        pagination: { max_page: 1 },
+      });
+      const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+
+    const belowText = await fetchWithTotals(50000, 3000);
+    await caches.default.delete(new Request('https://test/api/sponsors', { method: 'GET' }));
+    const aboveText = await fetchWithTotals(150000, 90000);
+
+    expect(belowText).toBe(aboveText);
+    const parsed = JSON.parse(belowText) as any;
+    expect(parsed).toEqual({
+      checkoutUrl: 'https://buy.polar.sh/test',
+      sponsors: [
+        { name: 'Alpha', url: null, logo: null },
+        { name: 'Beta', url: null, logo: null },
+      ],
+    });
+    expect(Object.keys(parsed)).toEqual(['checkoutUrl', 'sponsors']);
+    for (const s of parsed.sponsors) {
+      expect(Object.keys(s)).toEqual(['name', 'url', 'logo']);
+    }
+  });
+
+  it('breaks equal-total ties by name regardless of created_at', async () => {
+    const testEnv = {
+      ...env,
+      POLAR_ACCESS_TOKEN: 'test_token',
+      POLAR_PRODUCT_ID: 'prod_123',
+      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
+    };
+
+    const fetchWithDates = async (zedDate: string, amyDate: string) => {
+      intercept((p) => p.includes('/v1/orders/'), 200, {
+        items: [
+          {
+            id: 'ord_zed',
+            status: 'paid',
+            net_amount: 5000,
+            customer_id: 'cust_zed',
+            customer: { id: 'cust_zed', metadata: { sponsor_approved: true } },
+            created_at: zedDate,
+            custom_field_data: { sponsor_name: 'Zed' },
+          },
+          {
+            id: 'ord_amy',
+            status: 'paid',
+            net_amount: 5000,
+            customer_id: 'cust_amy',
+            customer: { id: 'cust_amy', metadata: { sponsor_approved: true } },
+            created_at: amyDate,
+            custom_field_data: { sponsor_name: 'Amy' },
+          },
+        ],
+        pagination: { max_page: 1 },
+      });
+      const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+
+    const firstText = await fetchWithDates('2026-06-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    await caches.default.delete(new Request('https://test/api/sponsors', { method: 'GET' }));
+    const swappedText = await fetchWithDates('2026-01-01T00:00:00Z', '2026-06-01T00:00:00Z');
+
+    expect(firstText).toBe(swappedText);
+    const body = JSON.parse(firstText) as any;
+    expect(body.sponsors.map((s: any) => s.name)).toEqual(['Amy', 'Zed']);
+  });
+
+  it('sorts by aggregated post-refund total', async () => {
+    const testEnv = {
+      ...env,
+      POLAR_ACCESS_TOKEN: 'test_token',
+      POLAR_PRODUCT_ID: 'prod_123',
+      SPONSOR_CHECKOUT_URL: 'https://buy.polar.sh/test',
+    };
+
+    intercept((p) => p.includes('/v1/orders/'), 200, {
+      items: [
+        {
+          id: 'ord_refunded',
+          status: 'partially_refunded',
+          net_amount: 10000,
+          refunded_amount: 7000,
+          refunded_tax_amount: 0,
+          customer_id: 'cust_refunded',
+          customer: { id: 'cust_refunded', metadata: { sponsor_approved: true } },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Refunded' },
+        },
+        {
+          id: 'ord_multi_1',
+          status: 'paid',
+          net_amount: 2000,
+          customer_id: 'cust_multi',
+          customer: { id: 'cust_multi', metadata: { sponsor_approved: true } },
+          created_at: '2026-01-01T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Multi' },
+        },
+        {
+          id: 'ord_multi_2',
+          status: 'paid',
+          net_amount: 2000,
+          customer_id: 'cust_multi',
+          customer: { id: 'cust_multi', metadata: { sponsor_approved: true } },
+          created_at: '2026-01-02T00:00:00Z',
+          custom_field_data: { sponsor_name: 'Multi' },
+        },
+      ],
+      pagination: { max_page: 1 },
+    });
+
+    const res = await app.fetch(new Request('https://test/api/sponsors'), testEnv);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.sponsors.map((s: any) => s.name)).toEqual(['Multi', 'Refunded']);
   });
 
   it('includes CORS headers when Origin matches PAGES_ORIGIN', async () => {

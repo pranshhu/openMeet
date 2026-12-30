@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testi
 import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { PreflightPanel } from '@/components/PreflightPanel';
+import { DATA_MAP_URL } from '@/components/TelemetryNotice';
 import { PreviewTile } from '@/components/lobby/PreviewTile';
 import type { LobbyCapture, MicStatus } from '@/components/lobby/types';
 import { diskCheck, folderCheck } from '@/lib/preflight';
@@ -15,6 +16,7 @@ import {
   formatPerHour,
   presetAt,
   presetById,
+  sizePerHour,
 } from '@/lib/quality';
 import { formatBytes } from '@/lib/sync-report';
 import { chooseTitle, titleField } from '@/lib/name-tag';
@@ -141,7 +143,7 @@ describe('Lobby', () => {
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
   });
 
-  it('sizes the storage and folder figures for the remembered bitrate', async () => {
+  it('sizes the storage and folder figures for the remembered bitrate on the host’s page', async () => {
     localStorage.setItem('om_bitrate', 'max');
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
@@ -156,11 +158,16 @@ describe('Lobby', () => {
         expect(screen.getByText(text(diskCheck(100e9, 0, atMax).message))).toBeInTheDocument()
       );
       expect(screen.getByText(text(folderCheck(atMax).message))).toBeInTheDocument();
+      const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
+      const settingsRow = qualityGroup.closest('details')!;
+      expect(settingsRow.open).toBe(false);
+      expect(settingsRow.querySelector('summary')).toHaveTextContent(
+        `1080p · 30 fps · about ${sizePerHour(atMax, 1)} an hour`
+      );
+      expect(within(qualityGroup).getByRole('radio', { name: '1080p' })).toBeChecked();
       const select = screen.getByLabelText('Recording bitrate');
+      expect(select.closest('details')!.open).toBe(false);
       expect(select).toHaveValue('max');
-      expect(
-        screen.getByRole('option', { name: `Quality: 1080p · ${formatPerHour(atMax, 1)} per person` })
-      ).toBeInTheDocument();
       fireEvent.change(select, { target: { value: 'standard' } });
       await waitFor(() =>
         expect(
@@ -531,6 +538,20 @@ describe('Lobby', () => {
     } finally {
       findBackupsSpy.mockRestore();
       findJournalsSpy.mockRestore();
+    }
+  });
+
+  it('puts the unsaved recording before the closed rows on the host’s page', async () => {
+    localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+    const { findJournalsSpy, container } = await renderUnsaved();
+    try {
+      const unsaved = screen.getByRole('heading', { name: 'Unsaved recording' });
+      const settings = screen.getByText('Recording settings').closest('summary')!;
+      expect(unsaved.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      findJournalsSpy.mockRestore();
+      localStorage.removeItem('om_host_xyz-abcd-pqr');
     }
   });
 
@@ -1100,12 +1121,15 @@ describe('Lobby', () => {
     }
   });
 
-  it('says nothing about error reporting on a build without telemetry keys', async () => {
+  it('shows only a Privacy link on a build without telemetry keys', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+      const links = screen.getAllByRole('link', { name: /^Privacy/ });
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -1141,12 +1165,14 @@ describe('Lobby', () => {
     expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
   });
 
-  it('says how to build the check link by hand when the browser refuses it', async () => {
+  it('tells the host how to build the check link by hand when the browser refuses it', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
       Object.assign(navigator, { clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Copy check link' }));
+      const checkLink = await screen.findByRole('button', { name: 'Copy check link' });
+      expect(checkLink.closest('details')!.open).toBe(false);
+      fireEvent.click(checkLink);
 
       expect(await screen.findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
       expect(screen.getByText('Add ?check=1 to this page’s address.')).toBeInTheDocument();
@@ -2462,7 +2488,7 @@ describe('Lobby', () => {
       expect(notice.className).toMatch(/text-\[#7a4f01\]/);
     });
 
-    describe('size figures', () => {
+    describe('size figures on the host’s page', () => {
       // A camera of the given size that delivers `frameRate`.
       const cam = (width: number, height: number, frameRate: number) => {
         const audio = { kind: 'audio', enabled: true, stop: vi.fn(), getSettings: () => ({ sampleRate: 48000 }) };
@@ -2510,11 +2536,15 @@ describe('Lobby', () => {
 
         expect(await shown(diskCheck(20e9, 0, p).message)).toBeInTheDocument();
         expect(await shown(folderCheck(p).message)).toBeInTheDocument();
-        expect(optionTexts('Recording quality')).toEqual([
-          `Quality: 720p · ${formatPerHour(p, 1)} per person`,
+        const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
+        expect(qualityGroup.closest('details')!.querySelector('summary')).toHaveTextContent(
+          `720p · 60 fps · about ${sizePerHour(p, 1)} an hour`
+        );
+        expect(within(qualityGroup).getAllByRole('radio').map((r) => r.parentElement!.textContent)).toEqual([
+          '720p',
         ]);
         expect(optionTexts('Recording bitrate')[0]).toBe(
-          `Bitrate: Standard · up to ${p.videoBps / 1e6} Mbps`
+          `Standard · up to ${p.videoBps / 1e6} Mbps`
         );
         expect(estimate).toHaveBeenCalledTimes(1);
       });
@@ -2525,11 +2555,15 @@ describe('Lobby', () => {
 
         expect(await shown(diskCheck(20e9, 0, p).message)).toBeInTheDocument();
         expect(await shown(folderCheck(p).message)).toBeInTheDocument();
-        expect(optionTexts('Recording quality')).toEqual([
-          `Quality: 720p · ${formatPerHour(p, 1)} per person`,
+        const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
+        expect(qualityGroup.closest('details')!.querySelector('summary')).toHaveTextContent(
+          `720p · 30 fps · about ${sizePerHour(p, 1)} an hour`
+        );
+        expect(within(qualityGroup).getAllByRole('radio').map((r) => r.parentElement!.textContent)).toEqual([
+          '720p',
         ]);
         expect(optionTexts('Recording bitrate')[0]).toBe(
-          `Bitrate: Standard · up to ${p.videoBps / 1e6} Mbps`
+          `Standard · up to ${p.videoBps / 1e6} Mbps`
         );
       });
 
@@ -2555,11 +2589,13 @@ describe('Lobby', () => {
 
         expect(await shown(diskCheck(20e9, 0, p).message)).toBeInTheDocument();
         expect(await shown(folderCheck(p).message)).toBeInTheDocument();
-        expect(optionTexts('Recording quality').at(-1)).toBe(
-          `Quality: 1440p · ${formatPerHour(p, 1)} per person`
+        const qualityGroup = screen.getByRole('radiogroup', { name: 'Quality' });
+        expect(qualityGroup.closest('details')!.querySelector('summary')).toHaveTextContent(
+          `1440p · 60 fps · about ${sizePerHour(p, 1)} an hour`
         );
+        expect(within(qualityGroup).getAllByRole('radio').at(-1)!.parentElement!.textContent).toBe('1440p');
         expect(optionTexts('Recording bitrate').at(-1)).toBe(
-          `Bitrate: Maximum · up to ${p.videoBps / 1e6} Mbps`
+          `Maximum · up to ${p.videoBps / 1e6} Mbps`
         );
       });
     });
@@ -2806,47 +2842,61 @@ describe('Lobby: the host picks a name tag colour', () => {
     vi.unstubAllGlobals();
   });
 
-  it('has a colour select for the host, with its seven choices and the hint under it', async () => {
-    render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} />);
-    const select = (await screen.findByLabelText('Name tag colour')) as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      'Name tag colour: No colour',
-      'Name tag colour: Blue',
-      'Name tag colour: Red',
-      'Name tag colour: Green',
-      'Name tag colour: Yellow',
-      'Name tag colour: Purple',
-      'Name tag colour: Pink',
+  it('has seven colour swatches for the host in closed Room options, with the hint under it', async () => {
+    const { container } = render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} />);
+    const group = await screen.findByRole('radiogroup', { name: 'Name tag colour' });
+    expect(group.closest('details')!.open).toBe(false);
+    const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
+    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual([
+      'No colour',
+      'Blue',
+      'Red',
+      'Green',
+      'Yellow',
+      'Purple',
+      'Pink',
     ]);
-    expect(select).toHaveValue('');
-    expect(screen.getByText('Everyone in the call sees it. To change it, leave and join again.')).toBeInTheDocument();
-    expect(select.closest('label')!.className).toContain('min-h-11');
-    const calendar = screen.getByRole('button', { name: /add to calendar/i });
-    expect(select.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(radios[0]).toBeChecked();
+    expect(
+      screen.getByText('Everyone in the call sees these. To change them, leave and join again.')
+    ).toBeInTheDocument();
+    expect(radios[0]!.name).not.toBe('');
+    expect(new Set(radios.map((r) => r.name)).size).toBe(1);
+    for (const radio of radios) {
+      expect(radio).toHaveAccessibleDescription(
+        'Everyone in the call sees these. To change them, leave and join again.'
+      );
+    }
+    expect(radios[0]!.closest('label')).toHaveClass('p-1.5');
+    const nameTag = screen.getByRole('heading', { name: 'Name tag' });
+    const calendar = screen.getByRole('heading', { name: 'Calendar' });
+    expect(nameTag.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('has none for a guest and none on the check page', async () => {
     const guest = render(<Lobby slug="xyz-other-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('button', { name: /turn off microphone/i });
-    expect(screen.queryByLabelText('Name tag colour')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Name tag colour' })).toBeNull();
     guest.unmount();
 
     render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} checkOnly />);
     await screen.findByRole('button', { name: /turn off microphone/i });
-    expect(screen.queryByLabelText('Name tag colour')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Name tag colour' })).toBeNull();
   });
 
   it('saves the colour chosen for that room at once, and shows it again next time', async () => {
     const first = render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} />);
-    const select = (await screen.findByLabelText('Name tag colour')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 'red' } });
+    const group = await screen.findByRole('radiogroup', { name: 'Name tag colour' });
+    fireEvent.click(within(group).getByRole('radio', { name: 'Red' }));
     expect(localStorage.getItem('om_look_xyz-look-pqr')).toBe('{"accent":"red"}');
     expect(localStorage.getItem('om_look_xyz-other-pqr')).toBeNull();
     first.unmount();
 
     render(<Lobby slug="xyz-look-pqr" onJoin={vi.fn()} />);
-    expect(await screen.findByLabelText('Name tag colour')).toHaveValue('red');
-    fireEvent.change(screen.getByLabelText('Name tag colour'), { target: { value: '' } });
+    const again = await screen.findByRole('radiogroup', { name: 'Name tag colour' });
+    expect(within(again).getByRole('radio', { name: 'Red' })).toBeChecked();
+    fireEvent.click(within(again).getByRole('radio', { name: 'No colour' }));
     expect(localStorage.getItem('om_look_xyz-look-pqr')).toBe('{}');
   });
 });
@@ -2884,7 +2934,7 @@ describe('Lobby: the host adds a logo', () => {
     vi.unstubAllGlobals();
   });
 
-  it('has an Add a logo button for the host, under the colour select, and none for a guest', async () => {
+  it('has an Add a logo button for the host, under the colour swatches, and none for a guest', async () => {
     const guest = render(<Lobby slug="xyz-other-pqr" onJoin={vi.fn()} />);
     await screen.findByRole('button', { name: /turn off microphone/i });
     expect(screen.queryByLabelText('Add a logo')).toBeNull();
@@ -2897,8 +2947,8 @@ describe('Lobby: the host adds a logo', () => {
     expect(input.closest('label')!.className).toContain('min-h-11');
     expect(screen.queryByRole('button', { name: 'Remove logo' })).toBeNull();
     expect(screen.queryByAltText('Your logo')).toBeNull();
-    const select = screen.getByLabelText('Name tag colour');
-    expect(select.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const group = screen.getByRole('radiogroup', { name: 'Name tag colour' });
+    expect(group.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows the picture, Change logo and Remove logo for a saved logo, and Remove clears it', async () => {
@@ -2925,7 +2975,7 @@ describe('Lobby: the host adds a logo', () => {
       return logoOf(this.width, this.height);
     });
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    fireEvent.change(await screen.findByLabelText('Name tag colour'), { target: { value: 'green' } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Green' }));
     pick(await screen.findByLabelText('Add a logo'));
 
     const img = await screen.findByAltText('Your logo');
@@ -2933,7 +2983,7 @@ describe('Lobby: the host adds a logo', () => {
     expect(JSON.parse(localStorage.getItem(`om_look_${SLUG}`)!)).toEqual({ accent: 'green', logo: logoOf(160, 80) });
     expect(screen.queryByRole('alert')).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('Name tag colour'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'No colour' }));
     expect(JSON.parse(localStorage.getItem(`om_look_${SLUG}`)!)).toEqual({ logo: logoOf(160, 80) });
   });
 
@@ -2961,12 +3011,12 @@ describe('Lobby: the host adds a logo', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(logoOf(30, 30));
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     pick(await screen.findByLabelText('Add a logo'));
-    fireEvent.change(screen.getByLabelText('Name tag colour'), { target: { value: 'blue' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Blue' }));
     decoded({ width: 30, height: 30, close: vi.fn() });
 
     await screen.findByAltText('Your logo');
     expect(JSON.parse(localStorage.getItem(`om_look_${SLUG}`)!)).toEqual({ accent: 'blue', logo: logoOf(30, 30) });
-    expect(screen.getByLabelText('Name tag colour')).toHaveValue('blue');
+    expect(screen.getByRole('radio', { name: 'Blue' })).toBeChecked();
   });
 
   it('lets the same file be picked again', async () => {
@@ -3210,7 +3260,11 @@ describe('Lobby: the host’s page', () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Camera and mic are blocked');
     expect(badge()).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    // RecordingControls and CalendarInvite keep empty status regions mounted; no mic status is drawn.
+    for (const status of screen.queryAllByRole('status')) expect(status).toBeEmptyDOMElement();
+    expect(
+      screen.queryByText(/Waiting for permission|Say something to check your mic|Mic OK|No sound from your mic yet/)
+    ).toBeNull();
   });
 
   it('copies the invite message, and the link without what follows it, and says each', async () => {
@@ -3257,12 +3311,59 @@ describe('Lobby: the host’s page', () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
     const present = screen.getByRole('button', { name: 'Present only' });
+    expect(present.closest('details')!.open).toBe(false);
     expect(present).toHaveAccessibleDescription(/only to share a screen/);
     fireEvent.click(present);
     expect(navigator.mediaDevices.getDisplayMedia).not.toHaveBeenCalled();
     fireEvent.change(nameField(), { target: { value: 'Alice' } });
     fireEvent.click(present);
     expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts all three host disclosures closed and passes axe with all three open', async () => {
+    const { container } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await ready();
+    const titles = ['Recording settings', 'Room options', 'More ways to join'];
+    const rows = titles.map((t) => {
+      const summary = Array.from(container.querySelectorAll('summary')).find((s) =>
+        s.textContent?.includes(t)
+      )!;
+      const details = summary.closest('details')!;
+      expect(details.open).toBe(false);
+      return { details, summary };
+    });
+    expect(rows[0]!.summary).toHaveTextContent('1080p · 30 fps · about 2.8 GB an hour');
+    expect(rows[1]!.summary).toHaveTextContent('Name tag, logo, calendar');
+    for (const row of rows) fireEvent.click(row.summary);
+    for (const row of rows) expect(row.details.open).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('keeps the host title tied to form="join" across closing Room options and submits or focuses name', async () => {
+    const onJoin = vi.fn();
+    render(<Lobby slug={SLUG} onJoin={onJoin} />);
+    await ready();
+    const name = nameField() as HTMLInputElement;
+    const title = screen.getByLabelText('Title or company') as HTMLInputElement;
+    const roomOptions = title.closest('details')!;
+    expect(roomOptions.open).toBe(false);
+    expect(title).toHaveAttribute('form', 'join');
+    expect(title.form).toBe(name.form);
+    expect(title.required).toBe(false);
+
+    fireEvent.submit(title.form!);
+    expect(name).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
+    expect(onJoin).not.toHaveBeenCalled();
+
+    fireEvent.click(roomOptions.querySelector('summary')!);
+    fireEvent.change(title, { target: { value: '  Host, My Show ' } });
+    fireEvent.click(roomOptions.querySelector('summary')!);
+    expect(roomOptions.open).toBe(false);
+    fireEvent.change(name, { target: { value: 'Alice' } });
+    fireEvent.submit(title.form!);
+    await waitFor(() => expect(onJoin).toHaveBeenCalledTimes(1));
+    expect(titleField()).toEqual({ title: 'Host, My Show' });
   });
 
   it('has one mic test, beside the device pickers', async () => {
@@ -3341,14 +3442,14 @@ describe('Lobby: the host’s page', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('ends with what the build reports, and with nothing on a build that reports nothing', async () => {
+  it('ends with what the build reports, and with only a Privacy link on a build that reports nothing', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
     const { unmount } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
     const link = screen.getByRole('link', { name: /^What is sent to Sentry and PostHog/ });
     expect(link.parentElement).toHaveTextContent(
-      'Error reports and page-load timings go to Sentry. Page views go to PostHog, which keeps an anonymous id in this browser. No room links or media are sent.'
+      'Error reports and page-load timings go to Sentry. Page views go to PostHog, which stores nothing in this browser. No room links or media are sent.'
     );
     unmount();
 
@@ -3357,6 +3458,9 @@ describe('Lobby: the host’s page', () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
     expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+    const links = screen.getAllByRole('link', { name: /^Privacy/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
   });
 });
 

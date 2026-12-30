@@ -17,14 +17,104 @@ export interface RecoveredFile {
 }
 
 /**
- * The folder's length for a name, or null when it cannot be told. A missing
+ * The folder's file for a name, or null when it cannot be read. A missing
  * file, a handle with no getFile, or any error means "cannot tell", so the
- * caller rebuilds instead of trusting a length it never read.
+ * caller rebuilds instead of trusting a file it never read.
  */
-async function existingSize(folder: FsDirectoryHandle, name: string): Promise<number | null> {
+async function existingFile(folder: FsDirectoryHandle, name: string): Promise<Blob | { size: number } | null> {
   try {
     const handle = await folder.getFileHandle(name);
-    return typeof handle.getFile === 'function' ? (await handle.getFile()).size : null;
+    return typeof handle.getFile === 'function' ? await handle.getFile() : null;
+  } catch {
+    return null;
+  }
+}
+
+// MP4 box types, as the four letters read as one number.
+const FTYP = 0x66747970;
+const MOOV = 0x6d6f6f76;
+const TRAK = 0x7472616b;
+const TKHD = 0x746b6864;
+const MDIA = 0x6d646961;
+const MDHD = 0x6d646864;
+const MOOF = 0x6d6f6f66;
+const MDAT = 0x6d646174;
+const TRAF = 0x74726166;
+const TFHD = 0x74666864;
+const TFDT = 0x74666474;
+const TRUN = 0x7472756e;
+
+// What a trun box holds: two fields before its samples, then up to four for each sample.
+const DATA_OFFSET = 0x1;
+const FIRST_SAMPLE_FLAGS = 0x4;
+const SAMPLE_LENGTH = 0x100;
+const SAMPLE_FIELDS = [SAMPLE_LENGTH, 0x200, 0x400, 0x800];
+
+/** The content of each box of this type among the boxes in [from, to): where it starts and ends. */
+function* boxes(view: DataView, type: number, from: number, to: number): Generator<[number, number]> {
+  for (let at = from; at + 8 <= to; at += view.getUint32(at)) {
+    if (view.getUint32(at) < 8) return;
+    if (view.getUint32(at + 4) === type) yield [at + 8, at + view.getUint32(at)];
+  }
+}
+
+/**
+ * How many seconds of the take an MP4 from MediaRecorder reaches; 0 for one
+ * that holds a header only, null when it cannot be read. The tracks are
+ * compared in seconds, because Chrome does not always write them in the same order.
+ */
+async function mp4Seconds(file: Blob): Promise<number | null> {
+  const read = async (from: number, to: number) => new DataView(await file.slice(from, to).arrayBuffer());
+  try {
+    let moov: [number, number] | null = null;
+    let moof: [number, number] | null = null;
+    let last: [number, number] | null = null;
+    let at = 0;
+    while (at + 16 <= file.size) {
+      const head = await read(at, at + 16);
+      const type = head.getUint32(4);
+      const size = head.getUint32(0) === 1 ? Number(head.getBigUint64(8)) : head.getUint32(0);
+      if (at === 0 && type !== FTYP) return null;
+      if (type === MDAT && !moof) return null; // not from MediaRecorder: go by size, also when its media is cut short or has size 0
+      if (size < 8 || at + size > file.size) break; // cut short, or a hole
+      if (type === MOOV) moov = [at, at + size];
+      if (type === MOOF) moof = [at, at + size];
+      if (type === MDAT) last = moof; // a fragment counts once its media is there
+      at += size;
+    }
+    if (!last) return at > 0 ? 0 : null;
+    if (!moov) return null;
+
+    const head = await read(...moov);
+    // The track number in tkhd and the units a second in mdhd lie at the same
+    // place; version 1 has 64-bit dates before them.
+    const field = (start: number) => head.getUint32(start + (head.getUint8(start) === 1 ? 20 : 12));
+    const rates = new Map<number, number>();
+    for (const trak of boxes(head, TRAK, 8, head.byteLength)) {
+      const [tkhd] = boxes(head, TKHD, ...trak);
+      const [mdia] = boxes(head, MDIA, ...trak);
+      const [mdhd] = mdia ? boxes(head, MDHD, ...mdia) : [];
+      if (!tkhd || !mdhd) return null;
+      rates.set(field(tkhd[0]), field(mdhd[0]));
+    }
+
+    const view = await read(...last);
+    let end: number | null = null;
+    for (const traf of boxes(view, TRAF, 8, view.byteLength)) {
+      const [tfhd] = boxes(view, TFHD, ...traf); // which track
+      const [tfdt] = boxes(view, TFDT, ...traf); // where the fragment starts
+      const [trun] = boxes(view, TRUN, ...traf); // how long each sample is
+      if (!tfhd || !tfdt || !trun) return null;
+      const rate = rates.get(view.getUint32(tfhd[0] + 4));
+      const flags = view.getUint32(trun[0]) & 0xffffff;
+      if (!rate || !(flags & SAMPLE_LENGTH)) return null;
+      let units = view.getUint8(tfdt[0]) === 1 ? Number(view.getBigUint64(tfdt[0] + 4)) : view.getUint32(tfdt[0] + 4);
+      const step = 4 * SAMPLE_FIELDS.filter((flag) => flags & flag).length;
+      let sample = trun[0] + 8 + (flags & DATA_OFFSET ? 4 : 0) + (flags & FIRST_SAMPLE_FLAGS ? 4 : 0);
+      for (let left = view.getUint32(trun[0] + 4); left > 0; left--, sample += step) units += view.getUint32(sample);
+      end = Math.max(end ?? 0, units / rate);
+    }
+    return end;
   } catch {
     return null;
   }
@@ -120,10 +210,10 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
       // A WAV that closed by rewriting its header ends with a part at offset 0,
       // so the last part's end would read the header's size. The parts' furthest byte is the length.
       const journalEnd = Math.max(...parts.map((p) => p.offset + p.size));
-      const existing = await existingSize(folder, note.file);
-      if (existing !== null && existing >= journalEnd) {
+      const existing = await existingFile(folder, note.file);
+      if (existing && existing.size >= journalEnd) {
         await repairWavHeader(folder, note.file);
-        files.push({ name: note.file, bytes: existing, source: 'kept' });
+        files.push({ name: note.file, bytes: existing.size, source: 'kept' });
         held += partBytes;
         continue;
       }
@@ -206,10 +296,16 @@ export async function copyBackupInto(
     const file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
     if (!file) return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
 
-    const existing = await existingSize(folder, entry.file);
-    if (existing !== null && existing >= file.size) {
-      await repairWavHeader(folder, entry.file);
-      return { name: entry.file, bytes: existing, source: 'kept' };
+    const existing = await existingFile(folder, entry.file);
+    if (existing) {
+      // The backup has key frames of its own, so more bytes do not mean more picture.
+      const byReach = entry.kind === 'camera' && existing instanceof Blob;
+      const have = byReach ? await mp4Seconds(existing) : null;
+      const offered = byReach ? await mp4Seconds(file) : null;
+      if (have !== null && offered !== null ? have >= offered : existing.size >= file.size) {
+        await repairWavHeader(folder, entry.file);
+        return { name: entry.file, bytes: existing.size, source: 'kept' };
+      }
     }
 
     const writer = new FileWriter();
@@ -291,7 +387,7 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     // a file that is not in the folder, or holds no more than a header, has no
     // row and no command.
     const notedWav = notes.backups.find((b) => b.kind === 'wav');
-    const hostWav = notedWav && ((await existingSize(folder, notedWav.file)) ?? 0) > WAV_HEADER_BYTES ? notedWav : undefined;
+    const hostWav = notedWav && ((await existingFile(folder, notedWav.file))?.size ?? 0) > WAV_HEADER_BYTES ? notedWav : undefined;
     const screenSegments: ScreenSegmentInput[] = noted
       .filter((f) => f.kind === 'screen')
       .map((note) => ({

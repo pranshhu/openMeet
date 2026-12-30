@@ -158,6 +158,7 @@ describe('CallStage recording-capability labels', () => {
     render(
       <CallStage
         {...baseProps}
+        remotePeers={[{ peerId: 'p-bob', name: 'Bob', stream: null }]}
         screenSharing={true}
         remoteScreenStream={null}
         localScreenStream={null}
@@ -165,6 +166,20 @@ describe('CallStage recording-capability labels', () => {
     );
     expect(screen.getByText(/you’re presenting/i)).toBeInTheDocument();
     expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeInTheDocument();
+  });
+
+  it('hides the viewer line on the presenter placeholder when remotePeers is empty', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        remotePeers={[]}
+        screenSharing={true}
+        remoteScreenStream={null}
+        localScreenStream={null}
+      />
+    );
+    expect(screen.getByText(/you’re presenting/i)).toBeInTheDocument();
+    expect(screen.queryByText('Everyone in the call can see what you’re sharing.')).toBeNull();
   });
 
   it('stops presenting from the placeholder with a plain toggle, no source', async () => {

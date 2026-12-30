@@ -5,6 +5,7 @@ import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/prot
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
 import type { CallPhase } from '@/hooks/useRoom';
+import { asksToKeepTake } from '@/lib/keep-take';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { BackupNotice } from './BackupNotice';
 import { FileNotice } from './FileNotice';
@@ -25,6 +26,7 @@ export interface CallNoticesProps {
   recordBlocked: boolean;
   recordUnavailableReason: string | null;
   roomRecording: boolean;
+  roomRecordingSeq?: number | undefined;
   notRecorded?: boolean | undefined;
   notRecordedNames: readonly string[];
   unrecordable: readonly string[];
@@ -199,7 +201,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         />
       )}
       {/* After End & save there is nothing left to keep. */}
-      {recordingError && !(phase === 'done' && recordingError.includes('keep this recording')) && (
+      {recordingError && !(phase === 'done' && asksToKeepTake(recordingError)) && (
         <Notice kind="alert" title={recordingError} />
       )}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
@@ -233,6 +235,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       />
       <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
       <RecordingNotice
+        key={props.roomRecordingSeq ?? 0}
         recording={props.roomRecording}
         role={role}
         companion={props.companion}

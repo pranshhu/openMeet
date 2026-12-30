@@ -236,4 +236,81 @@ describe('room joining flow', () => {
       { urls: ['stun:stun.cloudflare.com:3478'] },
     ]);
   });
+
+  it('does not construct SignalClient when leave is called while getTurnCred is pending and resolves', async () => {
+    const api = await import('@/lib/api');
+    let resolveCred!: (value: any) => void;
+    vi.mocked(api.getTurnCred).mockReturnValue(
+      new Promise((resolve) => {
+        resolveCred = resolve;
+      })
+    );
+
+    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    const fakeStream = {
+      getTracks: () => [],
+      getAudioTracks: () => [],
+      getVideoTracks: () => [],
+    } as unknown as MediaStream;
+
+    let joinPromise!: Promise<void>;
+    act(() => {
+      joinPromise = result.current.join(fakeStream, 'Alice');
+    });
+
+    await act(async () => {
+      await result.current.leave();
+    });
+
+    await act(async () => {
+      resolveCred({
+        urls: ['turn:turn.example.com:3478'],
+        username: 'user',
+        credential: 'secret',
+        ttl: 600,
+      });
+      await joinPromise;
+      await Promise.resolve();
+    });
+
+    expect(signalClientConstructed).toBe(false);
+    expect(result.current.state.phase).toBe('left');
+  });
+
+  it('does not construct SignalClient when leave is called while getTurnCred is pending and rejects', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const api = await import('@/lib/api');
+    let rejectCred!: (reason?: any) => void;
+    vi.mocked(api.getTurnCred).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectCred = reject;
+      })
+    );
+
+    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    const fakeStream = {
+      getTracks: () => [],
+      getAudioTracks: () => [],
+      getVideoTracks: () => [],
+    } as unknown as MediaStream;
+
+    let joinPromise!: Promise<void>;
+    act(() => {
+      joinPromise = result.current.join(fakeStream, 'Alice');
+    });
+
+    await act(async () => {
+      await result.current.leave();
+    });
+
+    await act(async () => {
+      rejectCred(new Error('getTurnCred failed: 500'));
+      await joinPromise;
+      await Promise.resolve();
+    });
+
+    expect(signalClientConstructed).toBe(false);
+    expect(result.current.state.phase).toBe('left');
+    consoleErrorSpy.mockRestore();
+  });
 });

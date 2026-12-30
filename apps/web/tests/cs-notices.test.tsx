@@ -227,6 +227,13 @@ describe('CallStage recording-capability labels', () => {
     expect(notice('toast').textContent).toBe('Carol is not being recorded.');
   });
 
+  it('goes on showing, on the saved summary, whose file is missing, whatever that guest is called', () => {
+    const missing =
+      'The folder did not open every file for keep this recording in time, so a file is missing or incomplete here. They may still have it in their own backup.';
+    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} />);
+    expect(screen.getByText(missing)).toBeInTheDocument();
+  });
+
   it('never shows the disconnect banner on the saved summary', () => {
     render(
       <CallStage
@@ -340,6 +347,33 @@ describe('what each person is told when a take starts', () => {
 
       rerender(withRegions({ ...guest, roomRecording: false }));
       rerender(withRegions(guest));
+      expect(shown()).toBeInTheDocument();
+      expect(said()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows and speaks Recording started. again when roomRecordingSeq increments while roomRecording stays true', async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(withRegions({ ...guest, roomRecording: false, roomRecordingSeq: 0 }));
+      const said = spoken('assertive');
+      const shown = () => notices('toast').find((n) => n.textContent === GUEST) ?? null;
+
+      rerender(withRegions({ ...guest, roomRecording: true, roomRecordingSeq: 0 }));
+      expect(shown()).toBeInTheDocument();
+      expect(said()).toHaveLength(1);
+
+      act(() => void vi.advanceTimersByTime(8000));
+      expect(shown()).toBeNull();
+      await laterTick();
+
+      rerender(withRegions({ ...guest, roomRecording: true, roomRecordingSeq: 0 }));
+      expect(shown()).toBeNull();
+      expect(said()).toHaveLength(1);
+
+      rerender(withRegions({ ...guest, roomRecording: true, roomRecordingSeq: 1 }));
       expect(shown()).toBeInTheDocument();
       expect(said()).toHaveLength(2);
     } finally {

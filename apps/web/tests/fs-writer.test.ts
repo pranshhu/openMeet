@@ -141,6 +141,56 @@ describe('FileWriter', () => {
     await expect(new FileWriter({ picker: vi.fn() }).close()).resolves.toBeUndefined();
   });
 
+  describe('discard() lets go of a file that opened too late', () => {
+    /** A folder with one file of `size` bytes, opened by a writer that has written nothing. */
+    async function openedLate(size: number, writable: object | null) {
+      const handle = {
+        name: 'late.mp4',
+        getFile: async () => ({ size }),
+        createWritable: async () => {
+          if (!writable) throw new Error('refused');
+          return writable as ReturnType<typeof fakeWritable>;
+        },
+      };
+      const dir = { getFileHandle: async () => handle, removeEntry: vi.fn().mockResolvedValue(undefined) };
+      const fw = new FileWriter();
+      await fw.openIn(dir, 'late.mp4').catch(() => {});
+      return { fw, dir };
+    }
+    const stream = () => ({ ...fakeWritable(), abort: vi.fn().mockResolvedValue(undefined) });
+
+    it('drops the stream and removes the file when it is empty', async () => {
+      const writable = stream();
+      const { fw, dir } = await openedLate(0, writable);
+      await fw.discard(dir);
+      expect(writable.abort).toHaveBeenCalledOnce();
+      expect(writable.close).not.toHaveBeenCalled();
+      expect(dir.removeEntry.mock.calls).toEqual([['late.mp4']]);
+    });
+
+    it('leaves a file alone that another writer has saved under this name since', async () => {
+      // Removals that must fail this test: asking for the file's size, and dropping the stream instead of closing it.
+      const writable = stream();
+      const { fw, dir } = await openedLate(1000, writable);
+      await fw.discard(dir);
+      expect(writable.close).not.toHaveBeenCalled();
+      expect(dir.removeEntry).not.toHaveBeenCalled();
+    });
+
+    it('still removes the empty file when the stream cannot be dropped', async () => {
+      const writable = { ...stream(), abort: vi.fn().mockRejectedValue(new Error('gone')) };
+      const { fw, dir } = await openedLate(0, writable);
+      await fw.discard(dir);
+      expect(dir.removeEntry.mock.calls).toEqual([['late.mp4']]);
+    });
+
+    it('removes the empty file that was made before the stream was refused', async () => {
+      const { fw, dir } = await openedLate(0, null);
+      await fw.discard(dir);
+      expect(dir.removeEntry.mock.calls).toEqual([['late.mp4']]);
+    });
+  });
+
   it('a write after close rejects', async () => {
     const writable = fakeWritable();
     const handle = { createWritable: vi.fn().mockResolvedValue(writable), name: 'h.mp4' };

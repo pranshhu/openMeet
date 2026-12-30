@@ -1,6 +1,8 @@
 interface FsWritable {
   write(data: { type: 'write'; position: number; data: ArrayBuffer | ArrayBufferView | Blob }): Promise<void>;
   close(): Promise<void>;
+  /** Absent on a stream a test hands in. */
+  abort?(): Promise<void>;
 }
 interface FsFileHandle {
   name: string;
@@ -170,5 +172,17 @@ export class FileWriter {
       await this.writable!.close();
       this.writable = null;
     })());
+  }
+
+  /**
+   * Lets go of a file that opened too late to be used. The stream is dropped, not closed: a close would put an
+   * empty file over one that another writer has saved under this name since. Only an empty file is removed.
+   */
+  async discard(dir: FsDirectoryHandle): Promise<void> {
+    const { writable, handle } = this;
+    if (!handle || this.closing) return;
+    this.writable = this.handle = null;
+    await writable?.abort?.().catch(() => {});
+    if (!(await handle.getFile?.())?.size) await dir.removeEntry?.(this.handleName);
   }
 }
