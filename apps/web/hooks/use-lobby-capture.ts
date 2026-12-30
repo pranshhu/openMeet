@@ -25,6 +25,7 @@ import {
   supportedPresets,
 } from '@/lib/quality';
 import { listSpeakers } from '@/lib/speaker';
+import { announce } from '@/lib/announce';
 import type { LobbyCapture, PreviewError } from '@/components/lobby/types';
 
 const EMPTY_DEVICES: DeviceList = { audioInputs: [], videoInputs: [] };
@@ -39,17 +40,19 @@ const LISTENING_KEY = 'om_listening';
 export const micOnlyKey = (slug: string) => `om_mic_only_${slug}`;
 
 /** Why the preview couldn't start, in words that say what to do next. */
-function previewProblem(e: unknown): PreviewError {
+function previewProblem(e: unknown, micAlone: boolean): PreviewError {
   if (e instanceof MediaPermissionError) {
-    return {
-      title: 'Camera and mic are blocked',
-      body: 'Your browser blocked camera and microphone permission. Open site settings from the icon in the address bar, allow both, then try again.',
-    };
+    return micAlone
+      ? { title: 'Microphone is blocked', body: 'Allow it in the address bar, then press Try again.' }
+      : {
+          title: 'Camera or microphone is blocked',
+          body: 'Allow them in the address bar, then press Try again.',
+        };
   }
   if (e instanceof MediaDeviceMissingError) {
     return {
       title: 'No camera or mic found',
-      body: 'Connect a camera and a microphone, then try again. With a microphone and no camera, press Microphone only.',
+      body: 'Connect a camera and a microphone, then try again. With a microphone and no camera, join with microphone only.',
     };
   }
   if (e instanceof Error && e.name === 'NotReadableError') {
@@ -81,6 +84,8 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   // Why the first preview failed. Kept apart from `error`, which holds only
   // later failures (a device switch, Present only) that leave the preview up.
   const [previewError, setPreviewError] = useState<PreviewError | null>(null);
+  // The same, for a retry's answer to compare itself with.
+  const previewErrorRef = useRef<PreviewError | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
@@ -128,6 +133,11 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   // new one, so the stream the lobby holds has no live microphone to hand over.
   const micStoppedRef = useRef(false);
 
+  function showPreviewError(next: PreviewError | null) {
+    previewErrorRef.current = next;
+    setPreviewError(next);
+  }
+
   function startPreview(
     mm: MediaManager,
     cam: string,
@@ -135,9 +145,9 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
     fps: number,
     echo: boolean,
     tall: boolean
-  ) {
-    setPreviewError(null);
-    mm.acquire(deviceConstraints('', cam, quality, fps, echo, tall))
+  ): Promise<void> {
+    return mm
+      .acquire(deviceConstraints('', cam, quality, fps, echo, tall))
       .then(async (s) => {
         // The lobby was left for the call, or this run of the effect was
         // cleaned up: nobody owns this capture, so it is let go.
@@ -146,6 +156,9 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
           return;
         }
         setStream(s);
+        showPreviewError(null);
+        // A refused Use microphone only may have left its alert.
+        setError(null);
         // Device labels are only populated after permission is granted.
         const d = await mm.listDevices().catch(() => EMPTY_DEVICES);
         setDevices(d);
@@ -159,7 +172,12 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       })
       .catch((e: unknown) => {
         // A run of the effect that was cleaned up has no preview to explain.
-        if (mmRef.current === mm) setPreviewError(previewProblem(e));
+        if (handedOffRef.current || mmRef.current !== mm) return;
+        const next = previewProblem(e, cam === NO_CAMERA);
+        const old = previewErrorRef.current;
+        showPreviewError(next);
+        // The same words are no change on the screen, so a screen reader would hear nothing of the new answer.
+        if (old?.title === next.title && old.body === next.body) announce(next.title, 'assertive');
       });
   }
 
@@ -194,7 +212,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
     // microphone alone as well.
     if (micAlone) setCamId(NO_CAMERA);
     setPortrait(savedPortrait);
-    startPreview(mm, micAlone ? NO_CAMERA : '', saved, savedFps, savedListening === 'speakers-ec', savedPortrait);
+    void startPreview(mm, micAlone ? NO_CAMERA : '', saved, savedFps, savedListening === 'speakers-ec', savedPortrait);
     return () => {
       if (!handedOffRef.current) mm.stop();
       mmRef.current = null;
@@ -244,7 +262,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       setStream(s);
       // A switch that works makes any earlier failed one moot.
       setError(null);
-      setPreviewError(null);
+      showPreviewError(null);
       setMicId(nextMic);
       setCamId(nextCam);
       setQualityId(nextQuality);
@@ -270,7 +288,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         camOnRef.current = true;
         setMicOn(true);
         setCamOn(true);
-        setPreviewError(previewProblem(e));
+        showPreviewError(previewProblem(e, nextCam === NO_CAMERA));
         return;
       }
       setError(e instanceof Error ? e.message : 'Could not switch device.');
@@ -304,12 +322,17 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   }
 
   function retryPreview() {
+    const mm = mmRef.current;
     // Not beside a capture that is still being opened.
-    if (mmRef.current && !reopeningRef.current) {
-      // What the person chose: no camera after Microphone only.
-      const cam = camId === NO_CAMERA ? NO_CAMERA : '';
-      startPreview(mmRef.current, cam, qualityId, frameRate, listening === 'speakers-ec', portrait);
-    }
+    if (!mm || reopeningRef.current) return;
+    reopeningRef.current = true;
+    setReopening(true);
+    // What the person chose: no camera after Microphone only.
+    const cam = camId === NO_CAMERA ? NO_CAMERA : '';
+    void startPreview(mm, cam, qualityId, frameRate, listening === 'speakers-ec', portrait).finally(() => {
+      reopeningRef.current = false;
+      if (mmRef.current === mm) setReopening(false);
+    });
   }
 
   // The take's own callback writes the ref with the state: see liveRef.

@@ -636,7 +636,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   quality and frame-rate pickers are off for as long as the preview is down, so only Try again and
   **Microphone only** open a capture then. **Microphone only** is off while a preview is being
   opened and none has failed (`!stream && !previewError`), and Try again does nothing while
-  `reopeningRef` is set, so neither asks for a capture beside one on its way. A change of camera,
+  `reopeningRef` is set and sets it itself (`retryPreview`; the first preview, which nobody
+  pressed for, does not), so neither asks for a capture beside one on its way. The callout stays up,
+  with Try again `aria-disabled` and still focused, until the answer is there; when it is the same
+  refusal again the words do not change, so its title goes through `announce`. A change of camera,
   microphone, quality, frame rate or echo cancellation made while another is being opened is not
   taken (`reopeningRef`), so a second capture is never asked for meanwhile. In the host's **Recording
   settings** the focus then goes back to the choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
@@ -651,7 +654,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`shownListening`), so the host's name tag never claims processing the microphone did not get. The
   line under the box also tells a guest that the host sees the answer, ticked or not; a host is not
   told so, because the host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
-  with Try again; a producer's lobby opens no camera or mic and joins with a zero-track stream.
+  as a warn `Callout` with Try again, and in `HostLobby` with **Use microphone only** (or **Use
+  camera** when the microphone alone was asked for) beside it; the words come from `previewProblem`,
+  which says "Microphone is blocked" when only that was asked for. A producer's lobby opens no camera or mic and joins with a zero-track stream.
   **Microphone only**, a button under the preview, opens the microphone alone
   (`chooseMicOnly` calls `reacquire` with the camera choice `NO_CAMERA`, for which
   `cameraConstraints` returns `false`), so a person with no camera, or with one that is
@@ -660,19 +665,36 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the camera toggle, the framing guide and the camera, quality, bitrate and frame-rate
   pickers are hidden. With no preview at all (the microphone is being opened again) the mode
   is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed and
-  the placeholder reads "Allow microphone".
+  the placeholder reads "Allow microphone". `HostLobby` passes `hostLobby` to `PreviewTile`, which
+  then draws the mode on the tile, a chip **Microphone only** with **Use camera** beside it and a line
+  under it, and offers a quiet **Use microphone only** under a working preview. Each of these buttons goes away
+  when it is pressed, so the focus moves to the one that takes its place; after Try again it moves to the
+  preview's microphone button. Where the host's browser cannot record MP4 or has no folder access
+  (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
+  where recording works, with **Copy openMeet address**; **Join without recording** takes the place of
+  **Join now**; **Recording settings**, the "Ready to record" badge and the line about where recordings
+  go are left out. A browser in which only the folder access is missing also reads which Brave flag to
+  turn on, because Brave does not say that it is Brave.
   The strip along the preview's bottom edge says whether the microphone is heard (`MicStatus`, an
   `AnalyserNode` in `PreviewTile`): "Waiting for permission", "Say something to check your mic", then
-  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes, or "No sound
+  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes, "Too loud.
+  Turn your microphone down." from a frame above `MIC_CLIP_PEAK` until 3 s have passed without one, or "No sound
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
-  switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
-  strip is not drawn under a preview error.
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
+  switched off, muted or ended. A suspended `AudioContext` says nothing and a hidden tab counts no silence. The
+  strip is high enough for the longest of these lines, so a change of the line moves nothing on the
+  page. It is not drawn under a preview error.
+  The lobby's readiness panel (`PreflightPanel`) shows a `Callout` for each check that warns or
+  fails (the MP4 recorder, the WAV master, browser storage, the connection), in a `role="status"` that stays
+  mounted while it is empty; a check that passes is not drawn. With `recording={false}` (a host who
+  cannot save) only the connection is checked. **Copy result** (`CopyCheckResult`) copies every check, the
+  passing ones too, headed by the microphone's line from the preview: each lobby page keeps the
+  `MicStatus` that `PreviewTile` reports and hands it to the panel, which neither draws it nor counts it in
+  `onLevel`. The panel carries **Test mic**
   (`components/MicTest.tsx`, `lib/mic-test.ts`) on every page but `HostLobby`, which has it under the
   device pickers and turns the panel's off (`micTest`). The test is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
-  ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
-  microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the
+  ends; a green check then stands beside the line that says so. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
+  microphone menu (**Test your mic**) opens the same test in a modal `Dialog` that `CallStage` mounts beside the
   control bar. The clip plays out of the speakers, where a person being recorded would record it
   again, so it is offered only while nobody is: `blocked` is this page's own take (being saved
   too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
@@ -680,8 +702,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `MicTest` and aborts the recorder.
   Leftover backups are listed in the join panel, beside Join, and a guest whose backup is of this
   room can choose it with **Send to host**; the choice is handed to the hook on join.
-  A host's interrupted takes of this room are listed there as **Unsaved recording**, with Save
-  to folder and Delete; both are disabled while a save runs, and a save that left something out
+  A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
+  ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
+  "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
+  to folder and Delete; both are `aria-disabled` while a save runs, and a save that left something out
   says so in an alert and keeps the row.
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", recording
@@ -1201,7 +1225,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and it sends the boolean itself. The blur is made by the computer before the browser gets the
   frame, so the call, the camera file and the backup all carry it.
   Nothing is stored, sent to anyone or written to a file. The lobby and the check page mount the same
-  component, for a host from a gear on the preview (`cameraGear`, also for a camera that lists no
+  component, for a host from a gear on the preview (`hostLobby`, also for a camera that lists no
   controls) and on the other pages from a button under it, on the previewed video track and keyed by its `id`; that track is the
   one handed to the call, so what is set there is what the call and the recording get.
 - **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`,
@@ -2196,7 +2220,7 @@ minute (`readingMinutes`).
     (`lib/mic-watch.ts`) polls them every 300 ms and reports `'silent'` once no channel has carried a
     sample above -80 dBFS for 10 s while the mic is on in the app (the raw track's `enabled`), reports
     `'clipping'` once three polls have seen a sample above 0.98 on any channel with no clean 10 s between
-    them (0.98 is the level the lobby's `micCheck` uses, `MIC_CLIP_PEAK`), and `null` again when sound returns,
+    them (0.98 is the level the lobby's preview uses for its microphone line, `MIC_CLIP_PEAK`), and `null` again when sound returns,
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
@@ -2525,7 +2549,7 @@ minute (`readingMinutes`).
   offer says so before the click, and shows the reading time but not the text. The reading
   time counts words by spaces, so a script in a language written without them reads as about
   a minute.
-- **A take recorded alone is not listed as Unsaved recording after a crash.** The crash
+- **A take recorded alone is not listed under “Your last recording wasn’t saved” after a crash.** The crash
   copy holds guests' bytes and writes its notes only with them, so with no guest its
   directory stays empty and the next lobby removes it. The host's own camera file and WAV
   master are listed there under Backups on this device. After a reload the folder's own
@@ -2844,8 +2868,8 @@ minute (`readingMinutes`).
   declares 4 GiB past that point, and only ffmpeg reads it to the end.
 - **Microphone only is kept per room, not across rooms or browsers.** The choice is
   stored in this browser under `om_mic_only_<slug>`, so a person with no camera presses it
-  once for each room. While it is pressed the lobby's storage and folder figures still
-  count a camera file, so they overstate what that person's recording needs. A person
+  once for each room. While it is pressed the lobby's storage figure still
+  counts a camera file, so it overstates what that person's recording needs. A person
   whose camera never started gets no Speaker row in the lobby after pressing it; the
   call's microphone menu has one.
 - **A person who joined with the microphone only cannot turn a camera on in that call.**
@@ -2908,7 +2932,7 @@ minute (`readingMinutes`).
   screen backup whose storage was refused or did not answer is lost when the tab closes.
 - **When every guest sends later, a host reload leaves no take to resume.** The crash copy
   writes its notes with the guests' bytes, and none arrived, so the host is offered neither
-  **Unsaved recording** nor **Resume recording**. When the host is back the guests' pages
+  **Your last recording wasn’t saved** nor **Resume recording**. When the host is back the guests' pages
   stop by themselves and offer their backups, and the host's own camera and WAV from before
   the reload are in its lobby under **Backups on this device**. With one streamed guest, or
   a switch turned on during the take, the take resumes as usual.

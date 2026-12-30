@@ -226,7 +226,6 @@ describe('the record-alone link', () => {
       )
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to the room' })).toHaveAttribute('href', `/r/${SLUG}/`);
-    expect(await screen.findByRole('link', { name: 'See your checks ↓' })).toBeInTheDocument();
     expect(
       screen.getByText(
         'Only you are recorded, in this browser. Nothing leaves this device while you record. Afterwards you choose whether to send it to the host.'

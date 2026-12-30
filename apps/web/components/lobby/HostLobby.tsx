@@ -17,11 +17,12 @@ import { ShowLook } from '@/components/ShowLook';
 import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
 import { Button, type ButtonKind, type ButtonSize } from '@/components/ui/Button';
+import { Callout } from '@/components/ui/Callout';
 import { Chip } from '@/components/ui/Chip';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Field } from '@/components/ui/Field';
 import { RecBadge } from '@/components/ui/RecBadge';
-import type { LobbyBodyProps } from './types';
+import type { LobbyBodyProps, MicStatus } from './types';
 import { NameField } from './NameField';
 import { SingleKeysSwitch } from './SingleKeysSwitch';
 import { ListeningField } from './ListeningField';
@@ -41,15 +42,18 @@ function CopyButton({
   size,
   text,
   done,
+  help = 'Use the address bar.',
   children,
 }: {
   kind: ButtonKind;
   size?: ButtonSize;
   text(): string;
   done: string;
+  /** What to do when the browser refuses the copy. */
+  help?: string | undefined;
   children: ReactNode;
 }) {
-  const { state, copy } = useCopy({ say: { copied: done, failed: 'Couldn’t copy. Use the address bar.' } });
+  const { state, copy } = useCopy({ say: { copied: done, failed: `Couldn’t copy. ${help}` } });
   return (
     <>
       <Button
@@ -61,7 +65,7 @@ function CopyButton({
         {state === 'copied' ? done : state === 'failed' ? 'Couldn’t copy' : children}
       </Button>
       {/* Not in the button, whose words never wrap, and not a live region: `say` reads it out. */}
-      {state === 'failed' && <p className="basis-full text-sm/5 text-fg-2">Use the address bar.</p>}
+      {state === 'failed' && <p className="basis-full text-sm/5 text-fg-2">{help}</p>}
     </>
   );
 }
@@ -82,10 +86,12 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
   // Typed per visit: nothing keeps it for the next one.
   const [title, setTitle] = useState('');
   const [checkLevel, setCheckLevel] = useState<CheckLevel>('ok');
+  const [micStatus, setMicStatus] = useState<MicStatus>('waiting');
   const [joinPressedWithoutName, setJoinPressedWithoutName] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const noName = !name.trim();
   const joinOff = !stream || reopening;
+  const canSave = isRecordingSupported() && isFsAccessSupported();
 
   function join(e: FormEvent) {
     e.preventDefault();
@@ -108,19 +114,51 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           <Chip kind="room">{slug}</Chip>
         </div>
         {/* It says "Ready to record", so it is not shown where a recording could not start. */}
-        {isRecordingSupported() && isFsAccessSupported() && !previewError && <RecBadge state="idle" />}
+        {canSave && !previewError && <RecBadge state="idle" />}
       </header>
 
       <div className="mx-auto flex max-w-302 flex-col items-center gap-10 px-4 pt-2 pb-12 sm:px-6 lg:grid lg:grid-cols-[minmax(0,45rem)_25rem] lg:grid-rows-[auto_1fr] lg:items-start lg:justify-center lg:gap-y-0 lg:pt-4">
-        <PreviewTile slug={slug} solo={false} isHost={isHost} name={name} capture={capture} cameraGear />
+        <PreviewTile
+          slug={slug}
+          solo={false}
+          isHost={isHost}
+          name={name}
+          capture={capture}
+          hostLobby={{ canSave }}
+          onMicStatus={setMicStatus}
+        />
 
         {/* Top-aligned with the preview, so it stays put while the column under the preview fills in. */}
         <div className="flex w-full max-w-100 min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <UnsavedRecordings kept={kept} />
+          {!canSave && (
+            <div role="alert">
+              <Callout
+                kind="danger"
+                title="This browser can’t save recordings"
+                actions={
+                  <CopyButton
+                    kind="secondary"
+                    text={() => `${location.origin}/`}
+                    done="Address copied"
+                    help="Go to the openMeet home page."
+                  >
+                    Copy openMeet address
+                  </CopyButton>
+                }
+              >
+                To record, start a new room in Chrome, Edge or Arc on a computer. Opening this link in another browser
+                makes you a guest, not the host.
+                {/* Brave does not say its name, so any browser that lacks only the folder access reads this. */}
+                {isRecordingSupported() && ' In Brave, turn on brave://flags/#file-system-access-api.'}
+              </Callout>
+            </div>
+          )}
           <p className="flex items-center gap-2 text-sm/5 text-fg-2">
             <Chip kind="role">You’re hosting</Chip> in this browser only
           </p>
           <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em]">
-            Get ready to record
+            {canSave ? 'Get ready to record' : 'Get ready to join'}
           </h1>
           <div className="flex min-h-12 flex-wrap items-center gap-2 rounded-lg border border-hairline bg-control py-1.5 pr-2 pl-4">
             <span className="min-w-0 flex-1 truncate font-mono text-sm/5">{`${location.host}${location.pathname}`}</span>
@@ -142,8 +180,8 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
             />
             <ListeningField isHost={isHost} capture={capture} />
             <div className="flex flex-col gap-2">
-              <Button type="submit" size="lg" block disabled={joinOff}>
-                Join now
+              <Button type="submit" kind={canSave ? 'primary' : 'secondary'} size="lg" block disabled={joinOff}>
+                {canSave ? 'Join now' : 'Join without recording'}
               </Button>
               {joinOff ? (
                 <p className="text-center text-sm/5 text-fg-2">
@@ -172,8 +210,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               Copy link only
             </CopyButton>
           </div>
-          <UnsavedRecordings kept={kept} />
-          <RecordingSettings capture={capture} />
+          {canSave && <RecordingSettings capture={capture} />}
           <Disclosure title="Room options" summary="Name tag, logo, calendar">
             <h2 className="text-xs/4 font-semibold tracking-wider text-fg-2 uppercase">Name tag</h2>
             <Field label="Title or company">
@@ -200,9 +237,11 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           </Disclosure>
           <MoreWaysToJoin checkLink presentOnly={{ disabled: noName, onPress: () => void onPresentOnly(name) }} />
           {/* Read BEFORE joining: this browser is where everyone's recording ends up. */}
-          <p className="text-base/6 text-fg-2">
-            Recordings save to this computer. Everyone sees a notice when recording starts.
-          </p>
+          {canSave && (
+            <p className="text-base/6 text-fg-2">
+              Recordings save to this computer. Everyone sees a notice when recording starts.
+            </p>
+          )}
           <BackupsPanel slug={slug} isHost={isHost} solo={false} kept={kept} />
         </div>
 
@@ -214,12 +253,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
             solo={false}
             capture={capture}
             recordingSelects={false}
-            micTest={
-              // The test's colours are made for white.
-              <div className="theme-light rounded-2xl bg-surface px-4 pt-2 text-sm/5 empty:hidden">
-                <MicTest stream={stream} />
-              </div>
-            }
+            micTest={<MicTest stream={stream} />}
           />
           {stream && (
             <div className="mt-3">
@@ -232,6 +266,8 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                 isHost={isHost}
                 onLevel={setCheckLevel}
                 micTest={false}
+                recording={canSave}
+                micStatus={micStatus}
               />
             </div>
           )}
