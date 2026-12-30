@@ -320,6 +320,27 @@ describe('SignalClient', () => {
     vi.advanceTimersByTime(1000);
     expect(FakeWS.instances[1]!.url).toBe('ws://localhost:8787/ws/r/xyz-abcd-pqr?producer=1');
   });
+
+  it.each([
+    ['present=1 on the address of a Present-only page', {}, '?present=1'],
+    ['producer=1 when it is a producer too', { producer: true }, '?producer=1'],
+  ])('puts %s, on every reconnect', (_, extra, query) => {
+    const c = new SignalClient({
+      slug: 'xyz-abcd-pqr',
+      wsBase: 'ws://localhost:8787',
+      displayName: 'Screen',
+      userAgent: 'test-ua',
+      companion: true,
+      ...extra,
+      wsFactory: (url) => new FakeWS(url) as unknown as WebSocket,
+    });
+    c.connect();
+    expect(FakeWS.instances[0]!.url).toBe(`ws://localhost:8787/ws/r/xyz-abcd-pqr${query}`);
+
+    FakeWS.instances[0]!.fireClose(1006);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWS.instances[1]!.url).toBe(`ws://localhost:8787/ws/r/xyz-abcd-pqr${query}`);
+  });
 });
 
 describe('SignalClient: removed by the host', () => {

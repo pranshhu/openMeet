@@ -147,7 +147,8 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
   room, `?producer=1` → `join.producer`) is recvonly and never recorded; a companion (`?present=1`
   or lobby "Present only" → `join.companion`) joins to share its screen with no camera/mic, plays
   no remote audio, and shares the 2 unrecorded slots with producers (does not use a recorded seat;
-  role is still host/guest); `join.audioOnly` (a recorded seat that sends no camera for as long as
+  role is guest beside another host, host when it is the only one with the host token, producer when
+  `producer=1` wins); `join.audioOnly` (a recorded seat that sends no camera for as long as
   the socket is in the room) lifts the recorded cap from 4 to 8 when every recorded seat claimed it;
   the DO enforces the per-role caps at `join`. "Present only" is never
   offered to a producer: `?producer=1` wins over `?present=1`. `role-assigned` (peers)
@@ -233,7 +234,7 @@ wrong five times on one socket or twenty times in the room, reason `passcode`).
 
 ### Room Durable Object (`src/do/Room.ts`)
 One instance per slug. `fetch`: requires `/ws/r/` path (404) + `Upgrade: websocket` (426);
-looks up room (missing → accept then close `4002`, expired → `4003`); host auth via cookie or token presented in WS `join` (a handshake whose address carries `producer=1` is not read for the cookie, so a producer or view link opened in the host's own browser never replaces the host's tab); capacity guard (4 recorded, or 8 when the joining seat and every recorded seat already in the room joined with `audioOnly: true`, + 2 unrecorded producers/companions; the peer past capacity is closed with `4001`).
+looks up room (missing → accept then close `4002`, expired → `4003`); host auth via cookie or token presented in WS `join` (a handshake whose address carries `producer=1` or `present=1` is not read for the cookie, so a producer or view link or a Present-only page opened in the host's own browser never replaces the host's tab; the token in a Present-only page's `join` counts only when no other host is connected and the tab was not seated as a guest in this session); capacity guard (4 recorded, or 8 when the joining seat and every recorded seat already in the room joined with `audioOnly: true`, + 2 unrecorded producers/companions; the peer past capacity is closed with `4001`).
 - **Uses the WebSocket Hibernation API** (`state.acceptWebSocket` + `webSocketMessage` /
   `webSocketClose` / `webSocketError`, not `server.accept()` + `addEventListener`) — the DO can be
   evicted from memory between messages and lose nothing. Per-peer state (`role`, `displayName`,
@@ -2176,7 +2177,8 @@ minute (`readingMinutes`).
   the new tab takes the host seat (4006 to the old one); the old tab keeps its phase and
   shows "Press End & save to keep this recording", but its files stop at the takeover, and
   the rest of each guest's part exists only in that guest's backup. The new tab records
-  only from its own new take. The old tab opens no socket
+  only from its own new take. A **Present only** tab asks nothing and ends nothing: beside a host
+  the Room seats it as a guest. The old tab opens no socket
   again, so it does not take the seat back. After its End & save it still shows the
   summary and offers **Record another take**, which would record that tab alone: nothing
   it sends reaches the room, and Leave call is the way on.

@@ -1747,8 +1747,14 @@ describe('Room DO — only a joined socket is in the room', () => {
     return heard.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
   }
 
-  async function enter(slug: string, displayName: string, extra: Record<string, unknown> = {}, cookie?: string) {
-    const ws = await openWs(slug, cookie);
+  async function enter(
+    slug: string,
+    displayName: string,
+    extra: Record<string, unknown> = {},
+    cookie?: string,
+    search?: string
+  ) {
+    const ws = await openWs(slug, cookie, search);
     const heard = collect(ws);
     const assigned = waitForRoleAssigned(ws);
     ws.send(JSON.stringify({ type: 'join', displayName, userAgent: 'ua', ...extra }));
@@ -1791,7 +1797,7 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   type Seat = { role: string; joined: boolean; left?: boolean };
 
-  type StoredSession = { sessionId: string | null; locked: boolean; admitted: string[]; removed: string[] };
+  type StoredSession = { sessionId: string | null; recording: boolean; locked: boolean; admitted: string[]; removed: string[] };
 
   type SlowSocket = {
     heard: ServerMessage[];
@@ -3552,6 +3558,135 @@ describe('Room DO — only a joined socket is in the room', () => {
           expect((await lateProducer(slow)).recording).toBe(false);
         });
       });
+    });
+  });
+
+  describe('a Present-only page in the host\'s own browser', () => {
+    const present = { companion: true, clientId: 'tab-p' };
+
+    /** A host with a take running and a guest. The host came by cookie, or with the token in its join. */
+    async function recordingRoom(slug: string, by: 'cookie' | 'token') {
+      const hostToken = `tok-${slug}`;
+      const cookie = `host_token__${slug}=${hostToken}`;
+      await seedRoom(slug, hostToken);
+      const h = await enter(slug, 'H', by === 'token' ? { hostToken } : {}, by === 'cookie' ? cookie : undefined);
+      const closed: number[] = [];
+      h.ws.addEventListener('close', (e) => closed.push(e.code));
+      const g = await enter(slug, 'G', { clientId: 'tab-g' });
+      h.ws.send(started(`r-${slug}`));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+      return { h, g, closed, hostToken, cookie };
+    }
+
+    it.each([
+      ['its address says so, with the host cookie', 'prs-cook-aaa', 'cookie'],
+      ['its join says so, with the host token', 'prs-toke-aaa', 'token'],
+    ] as const)('leaves the recording host alone when %s', async (_, slug, by) => {
+      const { h, g, closed, hostToken, cookie } = await recordingRoom(slug, by);
+      const s = await enter(
+        slug,
+        'S',
+        { ...present, hostToken },
+        ...(by === 'cookie' ? ([cookie, '?present=1'] as const) : [])
+      );
+      await settle();
+
+      expect(closed).toEqual([]);
+      expect(s.me).toMatchObject({ role: 'guest', recording: true });
+      expect(ofType(h.heard, 'peer-joined').at(-1)).toMatchObject({
+        peerId: s.me.peerId,
+        role: 'guest',
+        companion: true,
+      });
+      expect(ofType(g.heard, 'peer-left')).toEqual([]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(true);
+      [h, g, s, late].forEach((w) => w.ws.close());
+    });
+
+    it('still replaces the host when the parameter is not exactly 1', async () => {
+      const { closed, cookie } = await recordingRoom('prs-zero-aaa', 'cookie');
+      const second = await openWs('prs-zero-aaa', cookie, '?present=0');
+      await until(() => closed.length > 0);
+      expect(closed).toEqual([4006]);
+      second.close();
+    });
+
+    it('is a producer when it asks for both, and leaves the host alone', async () => {
+      const slug = 'prs-both-aaa';
+      const { h, g, closed, hostToken, cookie } = await recordingRoom(slug, 'cookie');
+      const s = await enter(slug, 'S', { producer: true, companion: true, hostToken }, cookie, '?producer=1&present=1');
+      await settle();
+      expect(s.me.role).toBe('producer');
+      expect(closed).toEqual([]);
+      [h, g, s].forEach((w) => w.ws.close());
+    });
+
+    it('is the host when the room has no other, and its take reaches a later guest', async () => {
+      const slug = 'prs-only-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      const s = await enter(slug, 'S', { ...present, hostToken }, `host_token__${slug}=${hostToken}`, '?present=1');
+      expect(s.me.role).toBe('host');
+      s.ws.send(started('r-prs-only'));
+      await until(async () => (await storedSession(slug))?.recording === true);
+      const g = await enter(slug, 'G');
+      expect(g.me.recording).toBe(true);
+      [s, g].forEach((w) => w.ws.close());
+    });
+
+    it('comes back as the host of its own take while its old socket is still open', async () => {
+      const slug = 'prs-back-aaa';
+      const hostToken = `tok-${slug}`;
+      await seedRoom(slug, hostToken);
+      const old = await enter(slug, 'S', { ...present, hostToken }, undefined, '?present=1');
+      const gone = waitForClose(old.ws);
+      const g = await enter(slug, 'G');
+      old.ws.send(started('r-prs-back'));
+      await until(() => ofType(g.heard, 'recording-started').length > 0);
+
+      const back = await enter(slug, 'S', { ...present, hostToken }, undefined, '?present=1');
+      expect((await gone).code).toBe(4006);
+      expect(back.me).toMatchObject({ role: 'host', recording: true });
+      await settle();
+      expect(ofType(g.heard, 'peer-left').filter((m) => m.recordingEnded)).toEqual([]);
+      [back, g].forEach((w) => w.ws.close());
+    });
+
+    it('stays a guest when it comes back from a network drop before the host does', async () => {
+      const slug = 'prs-frst-aaa';
+      const { h, g, hostToken, cookie } = await recordingRoom(slug, 'cookie');
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      h.ws.close();
+      await until(() => ofType(g.heard, 'peer-left').length > 0);
+
+      const back = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      let backClosed = false;
+      back.ws.addEventListener('close', () => (backClosed = true));
+      expect(back.me.role).toBe('guest');
+      const host = await enter(slug, 'H', {}, cookie);
+      await settle();
+      expect(host.me.role).toBe('host');
+      expect(backClosed).toBe(false);
+      [g, s, back, host].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['by cookie', 'prs-norm-aaa', 'cookie'],
+      ['with the token', 'prs-norm-bbb', 'token'],
+    ] as const)('does not stand in the way of the host coming back %s', async (_, slug, by) => {
+      const { g, closed, hostToken, cookie } = await recordingRoom(slug, by);
+      const s = await enter(slug, 'S', { ...present, hostToken }, cookie, '?present=1');
+      let presentClosed = false;
+      s.ws.addEventListener('close', () => (presentClosed = true));
+      const back = await enter(slug, 'H', by === 'token' ? { hostToken } : {}, by === 'cookie' ? cookie : undefined);
+      await until(() => closed.length > 0);
+      await settle();
+      expect(closed).toEqual([4006]);
+      expect(back.me).toMatchObject({ role: 'host', recording: true });
+      expect(presentClosed).toBe(false);
+      expect(ofType(g.heard, 'peer-left').filter((m) => m.recordingEnded)).toEqual([]);
+      [g, s, back].forEach((w) => w.ws.close());
     });
   });
 });

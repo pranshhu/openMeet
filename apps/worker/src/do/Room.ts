@@ -466,9 +466,10 @@ export class Room implements DurableObject {
     // A producer's address carries `producer=1` and is never read for the
     // cookie: a producer or view link opened in the host's own browser would
     // otherwise replace the host's tab before its `join` could say producer.
-    // The parameter can only give up the host seat, so it needs no check.
+    // A Present-only page's carries `present=1`, for the same reason. Each
+    // parameter can only give up the host seat, so it needs no check.
     const cookie =
-      url.searchParams.get('producer') === '1'
+      url.searchParams.get('producer') === '1' || url.searchParams.get('present') === '1'
         ? null
         : parseHostTokenCookie(req.headers.get('Cookie'), room.slug);
     const isHost = !!cookie && timingSafeEqualHex(cookie, room.host_token);
@@ -555,6 +556,15 @@ export class Room implements DurableObject {
         parsed.userAgent = truncate(parsed.userAgent, MAX_USER_AGENT_LENGTH);
         p.displayName = parsed.displayName;
         p.userAgent = parsed.userAgent;
+        // A Present-only page can be the only host, and then it runs the takes.
+        // Read before this tab's own older socket is closed below.
+        const besideHost =
+          parsed.companion === true &&
+          (this.allPeers().some(
+            ({ ws: other, p: pp }) =>
+              other !== ws && pp.role === 'host' && !(pp.companion === true && pp.clientId === parsed.clientId)
+          ) ||
+            (typeof parsed.clientId === 'string' && this.admitted.includes(parsed.clientId)));
         // Capped: it is stored in the socket attachment, which has a size limit.
         if (typeof parsed.clientId === 'string' && parsed.clientId.length > 0 && parsed.clientId.length <= 64) {
           p.clientId = parsed.clientId;
@@ -566,6 +576,7 @@ export class Room implements DurableObject {
         if (parsed.producer === true) {
           p.role = 'producer';
         } else if (
+          !besideHost &&
           typeof parsed.hostToken === 'string' &&
           this.hostToken &&
           timingSafeEqualHex(parsed.hostToken, this.hostToken)
