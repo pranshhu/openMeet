@@ -2,14 +2,16 @@
 // link is the key to its room and a view link carries a person's name (`?name=`), so every
 // string in an outgoing event loses its room slug and the query string of any URL or path.
 const QUERY = /(\/[^\s?#"']*)\?[^\s#"']*/g;
-// `[slug]` and its encoded form are the route's own name in a stack frame, not a room. Any case
-// and repeated slashes still reach the 404 page with the slug in its address. Route segments
-// stacked in front (`/R/r/<slug>`) are swallowed, or the real route segment is taken for the slug.
-const ROOM = /\/+(r|rooms)(?:\/+(?:r|rooms)(?=\/))*\/+(?!\[slug\]|%5Bslug%5D)[^/?#\s"']+/gi;
-// The path after this site's origin when it is none of the site's own, such as a room code typed
-// without `/r/`. It ends at the last letter, digit or underscore, with a `]` or `/` right behind it,
-// so a second scrub adds no second `]` and other punctuation around an address stays.
-const UNKNOWN_PAGE = /^(?!(?:r|rooms|api|ws|_next)(?:[/\s?#"]|$))[^\s?#"]*\w\]?\/?/;
+// Static files are matched first and left alone so that Sentry's source maps still match. A room code
+// can sit in any later segment, so everything up to the end of the path goes.
+const ROOM = /\/_next\/static\/[^\s?#"',;<>]*|\/+(r|rooms)\/+([^\s?#"'<>]+)/gi;
+// The closing slash and punctuation that are put back. The look-behind keeps a long run of
+// punctuation linear.
+const TAIL = /\/?(?<![),;.])[),;.]*$/;
+// Unknown paths on this site go: they can hold a room code typed without `/r/`, or a recording's id.
+// All closing slashes are taken so that a second scrub changes nothing.
+const UNKNOWN_PAGE =
+  /^(?!(?:(?:r|rooms)\/\[slug\]|api\/(?:rooms(?:\/\[slug\])?|turn-cred|sponsors|health)|ws\/r\/\[slug\])\/?["'(),;<>.:!]*(?:$|[\s?#"])|_next\/static\/)[^\s?#"]*\w\]?\/*/;
 // Sentry describes a clicked or shifting element by these attributes, and here they can hold a
 // guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
 // `s`: a video tile's title is the name, a line break, then the name-tag title.
@@ -26,7 +28,9 @@ export function scrub<T>(value: T, seen = new WeakSet<object>()): T {
     const site = `${window.location.origin}/`;
     return value
       .replace(QUERY, '$1')
-      .replace(ROOM, (_, route: string) => `/${route.toLowerCase()}/[slug]`)
+      .replace(ROOM, (match, route: string | undefined, path: string) =>
+        route ? `/${route.toLowerCase()}/[slug]${path.match(TAIL)![0]}` : match,
+      )
       .split(site)
       .map((rest, i) => (i ? rest.replace(UNKNOWN_PAGE, '[page]') : rest))
       .join(site)

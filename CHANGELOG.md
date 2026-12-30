@@ -358,6 +358,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   Record stays off for a second after a save, so a double press on End & save starts nothing.
 - **Pause** is gone: it ended and saved the take, as End & save does. For a break press
   **End & save**, then **Record another take**; the next part is a new take in the same folder.
+- PostHog is no longer told which page a visitor came from.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.

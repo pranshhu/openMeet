@@ -57,7 +57,20 @@ describe('telemetry is opt-in per build', () => {
     expect(posthogInit).toHaveBeenCalledOnce();
   });
 
-  it.each(['/abc-defg-hij/', '/ABC-DEFG-HIJ', '/room/abc-defg-hij', '/R/abc-defg-hij/', '/r/', '/r//abc-defg-hij/'])(
+  it.each([
+    '/abc-defg-hij/',
+    '/ABC-DEFG-HIJ',
+    '/room/abc-defg-hij',
+    '/R/abc-defg-hij/',
+    '/r/',
+    '/r//abc-defg-hij/',
+    '/r/room/abc-defg-hij',
+    '/r/room/abc-defg-hij/',
+    '/r/a/b/c',
+    '/r/room,abc-defg-hij',
+    '/r/room;abc-defg-hij',
+    '/r/(abc-defg-hij)',
+  ])(
     'starts neither SDK at %s',
     async (path) => {
       await booted(KEYS, path);
@@ -100,7 +113,7 @@ describe('telemetry is opt-in per build', () => {
     expect(transitionStart.mock.calls).toEqual([['/r/x/', 'push']]);
   });
 
-  it('starts PostHog without click capture or session replay', async () => {
+  it('starts PostHog without click capture, session replay, page-leave, device model, or browser storage', async () => {
     await booted({ NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_test' });
     expect(posthogInit).toHaveBeenCalledWith(
       'phc_test',
@@ -111,12 +124,14 @@ describe('telemetry is opt-in per build', () => {
         // flags request skips before_send.
         capture_heatmaps: false,
         advanced_disable_flags: true,
-        // No cookie: the anonymous id and the session's entry page stay in this browser.
-        persistence: 'localStorage',
+        capture_pageleave: false,
+        disableDeviceModel: true,
+        cookieless_mode: 'always',
         save_referrer: false,
         save_campaign_params: false,
       }),
     );
+    expect(posthogInit.mock.calls[0]![1]).not.toHaveProperty('persistence');
   });
 
   it('keeps Sentry from collecting user info or URL query strings', async () => {
@@ -272,5 +287,120 @@ describe('scrub', () => {
     const event: Record<string, unknown> = { url: '/r/abc-defg-hij/' };
     event.self = event;
     expect(scrub(event).url).toBe('/r/[slug]/');
+  });
+
+  it('swallows extra segments under /r/ and /rooms/, including after [slug]', () => {
+    expect(scrub('/r/room/abc-defg-hij')).toBe('/r/[slug]');
+    expect(scrub('/r/room/abc-defg-hij/')).toBe('/r/[slug]/');
+    expect(scrub('/r/[slug]/abc-defg-hij')).toBe('/r/[slug]');
+    expect(scrub('/r/[slug]/abc-defg-hij/')).toBe('/r/[slug]/');
+    expect(scrub('/r/%5Bslug%5D/abc-defg-hij')).toBe('/r/[slug]');
+    expect(scrub('/r/r/room/abc-defg-hij/')).toBe('/r/[slug]/');
+    expect(scrub('/rooms/x/abc-defg-hij')).toBe('/rooms/[slug]');
+    expect(scrub(`${origin}/rooms/x/abc-defg-hij`)).toBe(`${origin}/rooms/[slug]`);
+    expect(scrub('https://api.example/api/rooms/x/abc-defg-hij')).toBe('https://api.example/api/rooms/[slug]');
+  });
+
+  it.each([
+    '/api/abc-defg-hij',
+    '/ws/abc-defg-hij',
+    '/_next/abc-defg-hij',
+    '/api/recordings/rec-123',
+    '/api/health/abc-defg-hij',
+    '/api/turn-cred/abc-defg-hij',
+    '/api/sponsors/abc-defg-hij',
+  ])('turns unknown same-origin path %s into [page]', (path) => {
+    expect(scrub(`${origin}${path}`)).toBe(`${origin}/[page]`);
+  });
+
+  it.each([
+    `${origin}/api/health`,
+    `${origin}/api/health/`,
+    `${origin}/api/rooms`,
+    `${origin}/api/rooms/`,
+    `${origin}/api/turn-cred`,
+    `${origin}/api/sponsors`,
+  ])('leaves known same-origin route %s unchanged', (url) => {
+    expect(scrub(url)).toBe(url);
+  });
+
+  it('keeps surrounding punctuation intact around scrubbed room paths', () => {
+    expect(scrub('(/r/room/abc-defg-hij).')).toBe('(/r/[slug]).');
+    expect(scrub(`'${origin}/r/room/abc-defg-hij', "${origin}/r/room/abc-defg-hij?a=1" (${origin}/r/room/abc-defg-hij).`)).toBe(
+      `'${origin}/r/[slug]', "${origin}/r/[slug]" (${origin}/r/[slug]).`,
+    );
+  });
+
+  it('does not let punctuation inside a path hide a room code', () => {
+    for (const [path, clean] of [
+      ['/r/room,abc-defg-hij', '/r/[slug]'],
+      ['/r/room;abc-defg-hij', '/r/[slug]'],
+      ['/r/(abc-defg-hij)', '/r/[slug])'],
+    ] as const) {
+      expect(scrub(path)).not.toContain('abc-defg-hij');
+      expect(scrub(path)).toBe(clean);
+    }
+    for (const [path, clean] of [
+      ['/api/rooms/(abc-defg-hij)', `${origin}/api/rooms/[slug])`],
+      ['/api/rooms/,abc-defg-hij', `${origin}/api/rooms/[slug]`],
+      ['/api/health,abc-defg-hij', `${origin}/[page]`],
+    ] as const) {
+      expect(scrub(`${origin}${path}`)).not.toContain('abc-defg-hij');
+      expect(scrub(`${origin}${path}`)).toBe(clean);
+    }
+  });
+
+  it('is idempotent on double slashes, deeper room paths, and unknown same-origin paths', () => {
+    for (const input of [
+      '/r/room/abc//',
+      `${origin}/r/[slug]//`,
+      `${origin}/api/rooms//`,
+      `${origin}/api/health//`,
+      `${origin}/r/room/abc-defg-hij`,
+      `${origin}/api/abc-defg-hij`,
+    ]) {
+      const once = scrub(input);
+      expect(scrub(once)).toBe(once);
+    }
+  });
+
+  it('stops /_next/static/ exemption at commas so a following room path is still scrubbed', () => {
+    expect(scrub(`${origin}/_next/static/a,${origin}/r/abc-defg-hij`)).toBe(
+      `${origin}/_next/static/a,${origin}/r/[slug]`,
+    );
+  });
+
+  it.each([
+    [`Failed to load ${origin}/r/abc-defg-hij.`, `Failed to load ${origin}/r/[slug].`],
+    [`${origin}/api/rooms: 500`, `${origin}/api/rooms: 500`],
+    [`${origin}/api/health.abc-defg-hij`, `${origin}/[page]`],
+    [`${origin}/api/rooms,,abc-defg-hij`, `${origin}/[page]`],
+    [`${origin}/api/health).abc-defg-hij`, `${origin}/[page]`],
+  ])('scrubs %s to %s and is idempotent', (input, expected) => {
+    const once = scrub(input);
+    expect(once).toBe(expected);
+    expect(scrub(once)).toBe(once);
+  });
+
+  it.each([
+    `${origin}/r/room',abc-defg-hij`,
+    `${origin}/r/room'.abc-defg-hij`,
+    '/r/[slug],abc-defg-hij',
+    '/r/[slug](abc-defg-hij)',
+    'https://api.example/r/%5Bslug%5D,abc-defg-hij',
+  ])('leaves no part of the room code in %s and is idempotent', (input) => {
+    const once = scrub(input);
+    expect(once).not.toContain('abc-defg-hij');
+    expect(scrub(once)).toBe(once);
+  });
+
+  it('scrubs a long run of closing parentheses linearly', () => {
+    const input = `/r/${')'.repeat(40_000)}a`;
+    const start = performance.now();
+    const once = scrub(input);
+    const elapsed = performance.now() - start;
+    expect(once).toBe('/r/[slug]');
+    expect(scrub(once)).toBe(once);
+    expect(elapsed).toBeLessThan(200);
   });
 });
