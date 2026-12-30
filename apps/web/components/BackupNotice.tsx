@@ -44,6 +44,10 @@ export function BackupNotice(props: {
   takeActive: boolean;
   /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
   unsent: boolean;
+  /** Guest: the backups that are not whole in browser storage, by id. */
+  tabOnlyIds?: readonly string[] | undefined;
+  /** The status bar shows no download links now: a take runs or is being saved. */
+  downloadsHidden: boolean;
   onAccept?: (() => void) | undefined;
   onDecline?: (() => void) | undefined;
   /** The host gave up on a dead transfer: drop it so its name can come back. */
@@ -89,13 +93,21 @@ export function BackupNotice(props: {
 
   if (failed.length > 0) {
     const who = whoOf(failed);
+    // A rejoin reloads the page, and the lobby then lists no whole copy of such a file.
+    const failedOnlyInTab = failed.some((t) => props.tabOnlyIds?.includes(t.id));
     rows.push(
       <Notice
         key="failed"
         kind="alert"
         title={
           props.role !== 'host'
-            ? 'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
+            ? `Your backup wasn’t saved on the host’s computer. ${
+                !failedOnlyInTab
+                  ? 'It’s still on this device — rejoin to send it again.'
+                  : props.downloadsHidden
+                    ? 'It exists only in this tab. Keep the tab open; you can download it after the take.'
+                    : 'It exists only in this tab — download it before you close the tab.'
+              }`
             : failed.some((t) => t.diskFull)
               ? `Your disk is full, so a backup wasn’t saved. Free up space, then ask ${who} to send it again.`
               : `${files(failed.length)} from ${who} didn’t arrive intact. Ask them to send it again.`

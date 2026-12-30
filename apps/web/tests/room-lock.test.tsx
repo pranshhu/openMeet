@@ -242,6 +242,7 @@ describe('the lock in the hook', () => {
 
 describe('the refused screen', () => {
   const baseState = {
+    takes: [],
     role: null,
     companion: false,
     localStream: null,

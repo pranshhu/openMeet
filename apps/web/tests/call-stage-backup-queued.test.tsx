@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { guestFile } from './helpers/call-stage';
 
 const baseProps = {
   role: 'guest' as const,
@@ -49,36 +50,33 @@ describe('CallStage: a take whose backup was offered to the host', () => {
   it('tells the guest the backup holds all of it, and keeps the download', () => {
     render(<CallStage {...baseProps} drained={false} backupQueued />);
     expect(screen.getByText(QUEUED)).toBeInTheDocument();
-    expect(screen.queryByText(/rejoin and press Send to host/)).toBeNull();
+    expect(screen.queryByText(/may not have reached the host/)).toBeNull();
     expect(screen.queryByText(/Sent to the host\./)).toBeNull();
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
   });
 
-  it('keeps the advice to rejoin when nothing was offered', () => {
-    render(<CallStage {...baseProps} drained={false} />);
+  // A rejoin reloads the page, which loses a backup that is only in the tab.
+  it.each([
+    ['its camera backup', { backupUrl: 'blob:backup' }],
+    ['its WAV backup alone', { backupUrl: null, wavBackupUrl: 'blob:wav' }],
+    ['a shared screen alone', { backupUrl: null, lastTakeBackups: [guestFile()] }],
+  ])('sends the guest to the download when nothing was offered and this tab has %s', (_what, props) => {
+    render(<CallStage {...baseProps} drained={false} {...props} />);
     expect(screen.queryByText(QUEUED)).toBeNull();
-    expect(screen.getByText(/rejoin and press Send to host on your backup, or download it/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Some of your recording may not have reached the host — download your backup.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/rejoin/)).toBeNull();
+  });
+
+  it('names no download when this tab has none of the last take', () => {
+    render(<CallStage {...baseProps} drained={false} backupUrl={null} earlierTakeBackups={[guestFile()]} />);
+    expect(screen.getByText('Some of your recording may not have reached the host.')).toBeInTheDocument();
   });
 
   it('says a take that all arrived was sent, whatever the flag', () => {
     render(<CallStage {...baseProps} drained backupQueued />);
     expect(screen.getByText(/Sent to the host\./)).toBeInTheDocument();
     expect(screen.queryByText(QUEUED)).toBeNull();
-  });
-});
-
-describe('CallStage: a take whose backup is held in memory only', () => {
-  it('sends the guest to the download and not to a lobby that does not list it', () => {
-    render(<CallStage {...baseProps} drained={false} backupInMemory />);
-    expect(
-      screen.getByText('Some of your recording may not have reached the host — download your backup.')
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/rejoin/)).toBeNull();
-    expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-  });
-
-  it('keeps the advice to rejoin for a backup on disk', () => {
-    render(<CallStage {...baseProps} drained={false} backupInMemory={false} />);
-    expect(screen.getByText(/rejoin and press Send to host on your backup, or download it/)).toBeInTheDocument();
   });
 });

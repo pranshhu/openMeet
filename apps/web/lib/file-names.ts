@@ -46,6 +46,45 @@ export function downloadNamesFor(o: {
   };
 }
 
+export function formatTakeTime(ms: number): string {
+  const at = new Date(ms);
+  return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+const timeTag = (ms: number) => `-${formatTakeTime(ms).replace(':', '')}`;
+
+export function backupDownloadNameWithTime(name: string, startedAtMs: number): string {
+  return name.replace(/\.[^.]+$/, (ext) => timeTag(startedAtMs) + ext);
+}
+
+/** The download name of the `index`th shared screen of one take, counted from 0. */
+export function screenDownloadNameFor(o: {
+  room: string;
+  take?: number | undefined;
+  localName: string;
+  role: string | null;
+  index: number;
+  startedAtMs?: number | undefined;
+}): string {
+  const who = safeNamePart(o.localName) || o.role || 'you';
+  const time = o.startedAtMs === undefined ? '' : timeTag(o.startedAtMs);
+  return `openmeet-${o.room}${o.take ? `-take${o.take}` : ''}-backup-screen-${who}${o.index > 0 ? `-${o.index + 1}` : ''}${time}.mp4`;
+}
+
+/** What the link to that shared screen reads: `call` in the call and to a removed guest, `left` on the other end screens. */
+export function screenBackupLabel(
+  place: 'call' | 'left',
+  index: number,
+  opts?: { earlier?: boolean | undefined; startedAtMs?: number | undefined }
+): string {
+  return [
+    place === 'call' ? 'Download your screen backup' : 'Backup shared screen',
+    opts?.earlier ? ' of the earlier take' : '',
+    index > 0 ? ` (${index + 1})` : '',
+    opts?.startedAtMs === undefined ? '' : `, ${formatTakeTime(opts.startedAtMs)}`,
+  ].join('');
+}
+
 /** `guest2-sam-lee`, or the bare role when the name has nothing usable in it. */
 export function roleWithName(role: string, name: unknown): string {
   const safe = safeNamePart(name);

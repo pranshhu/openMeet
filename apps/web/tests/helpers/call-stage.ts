@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
+import type { GuestBackupFile } from '@/hooks/useRoom';
 
 export const baseProps = {
   role: 'host' as const,
@@ -106,3 +107,16 @@ export const fromPat = {
 
 export const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 export const logoImgs = () => Array.from(screen.getByTestId('stage-main').querySelectorAll('img'));
+
+/** One backup a guest's page keeps on offer after a take. */
+export const guestFile = (over: Partial<GuestBackupFile> = {}): GuestBackupFile => ({
+  url: 'blob:screen',
+  kind: 'screen',
+  transferId: null,
+  tabOnly: true,
+  notArrived: true,
+  startedAtMs: AT_1405,
+  ...over,
+});
+export const AT_1405 = new Date(2026, 0, 2, 14, 5).getTime();
+export const AT_1420 = new Date(2026, 0, 2, 14, 20).getTime();
