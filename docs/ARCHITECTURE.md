@@ -248,7 +248,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting room (below), and is outside the room the same way; one flagged `left` (replaced, or after its own `leave`)
   has every message dropped. Every refusal in `join` (invalid, removed, locked,
   passcode, busy, full) flags the socket `left` before it closes it, so nothing the socket sent before or
-  after is acted on. `slug`/`hostToken`, `sessionId`/`recording`, and
+  after is acted on. That flag also makes `onClose` skip the socket, so when a refusal leaves no host, or an
+  open session with nobody in it, `refuse` runs the rest of the close itself (`settleClose`, below).
+  `slug`/`hostToken`, `sessionId`/`recording`, and
   `nextOrdinal` are cached on the instance for convenience but persisted to DO storage (keys
   `room`, `session`, `access`, `passFails`, `nextOrdinal`; `access` holds whether the waiting room
   is on and, when the host set a passcode, `passcodeHash` (the lowercase hex SHA-256 of
@@ -340,7 +342,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
   When the last host's socket closes during a take the flag goes, and that `peer-left` carries
   `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
-  guests keep so that the host can resume. A host whose socket was replaced ends nothing.
+  guests keep so that the host can resume. A host whose socket was replaced ends nothing. The
+  socket that replaced it does, when it is refused in `join`, closes before it has joined, or joins
+  with `producer: true` and so gives up the host role: the same `peer-left` goes out for it, with
+  `role: 'host'`, although nobody was told that it joined.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -422,8 +427,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   waiting room off lets in everyone who waits, the same way. The room's expiry `alarm()` closes a
   waiting socket like any other.
 - `webSocketClose`/`webSocketError` share one `onClose(ws)` helper, idempotent via the
-  attachment's `left` flag: `markParticipantLeft`; if `joinedPeers().length===0 &&
-  !anyHostPresent()` → `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
+  attachment's `left` flag: `markParticipantLeft`, then `settleClose`, which `refuse` shares. That
+  tells the room (`peer-left`, and the take that ended with its last host) and, if
+  `joinedPeers().length===0 && !anyHostPresent()`, runs `endEmptySession`: `endSession` (`host-left`/`guest-left`) when there is a `sessionId`, and in
   any case the lock, the tab ids and the count of takes are cleared: a call has no `sessionId` when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old

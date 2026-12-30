@@ -1791,6 +1791,23 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   type Seat = { role: string; joined: boolean; left?: boolean };
 
+  type StoredSession = { sessionId: string | null; locked: boolean; admitted: string[]; removed: string[] };
+
+  type SlowSocket = {
+    heard: ServerMessage[];
+    codes: number[];
+    say: (message: Record<string, unknown>) => Promise<void>;
+    join: (extra?: Record<string, unknown>) => Promise<void>;
+    drop: () => Promise<void>;
+  };
+  type SlowRoom = {
+    open: (cookie?: string, search?: string) => Promise<SlowSocket>;
+    release: () => void;
+    begun: (sql: string) => number;
+    done: (sql: string) => number;
+    stored: () => Promise<StoredSession | undefined>;
+  };
+
   /** Over the wire, a message that makes the Room throw would end the test run. */
   const handle = (slug: string, which: (p: Seat) => boolean, message: string) =>
     runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (instance, state) =>
@@ -1815,6 +1832,70 @@ describe('Room DO — only a joined socket is in the room', () => {
     await settle();
     expect({ threw, seated: ofType(heard, 'role-assigned').length }).toEqual({ threw: null, seated: 1 });
     return { ws, heard, me: ofType(heard, 'role-assigned')[0]! };
+  }
+
+  /**
+   * A second Room over the same state, whose database holds back every write
+   * that begins with `held` until `release`. The resident Room has its own
+   * `recording` and `sessionId`, so every socket of such a test goes through this one.
+   */
+  function withSlowWrites<T>(slug: string, held: string, run: (slow: SlowRoom) => Promise<T>): Promise<T> {
+    return runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), async (_instance, state) => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const begun: string[] = [];
+      const done: string[] = [];
+      const DB = {
+        prepare: (sql: string) => ({
+          bind: (...values: unknown[]) => {
+            const statement = env.DB.prepare(sql).bind(...values);
+            return {
+              first: () => statement.first(),
+              run: async () => {
+                begun.push(sql);
+                if (sql.startsWith(held)) await gate;
+                const result = await statement.run();
+                done.push(sql);
+                return result;
+              },
+            };
+          },
+        }),
+      };
+      const room = new Room(state, { ...env, DB } as unknown as typeof env);
+      await new Promise((r) => setTimeout(r, 50));
+
+      const open = async (cookie?: string, search = '') => {
+        const before = new Set(state.getWebSockets());
+        const res = await room.fetch(
+          new Request(`https://test/ws/r/${slug}${search}`, {
+            headers: { Upgrade: 'websocket', ...(cookie ? { Cookie: cookie } : {}) },
+          })
+        );
+        const client = res.webSocket!;
+        client.accept();
+        const heard = collect(client as unknown as WebSocket);
+        const codes: number[] = [];
+        client.addEventListener('close', (e) => codes.push(e.code));
+        const server = state.getWebSockets().find((ws) => !before.has(ws))!;
+        return {
+          heard,
+          codes,
+          say: (message: Record<string, unknown>) => room.webSocketMessage(server, JSON.stringify(message)),
+          join: (extra: Record<string, unknown> = {}) =>
+            room.webSocketMessage(server, JSON.stringify({ type: 'join', displayName: 'X', userAgent: 'ua', ...extra })),
+          drop: () => room.webSocketClose(server, 1006, '', false),
+        };
+      };
+      const count = (list: string[], sql: string) => list.filter((x) => x.startsWith(sql)).length;
+      return run({
+        open,
+        release,
+        begun: (sql) => count(begun, sql),
+        done: (sql) => count(done, sql),
+        stored: () => state.storage.get<StoredSession>('session'),
+      });
+    });
   }
 
   it('delivers nothing to a socket that never sent join', async () => {
@@ -2371,7 +2452,7 @@ describe('Room DO — only a joined socket is in the room', () => {
 
   const storedSession = (slug: string) =>
     runInDurableObject(env.ROOM_DO.get(env.ROOM_DO.idFromName(slug)), (_instance, state) =>
-      state.storage.get<{ sessionId: string | null; locked: boolean; admitted: string[]; removed: string[] }>('session')
+      state.storage.get<StoredSession>('session')
     );
 
   describe('a row the database refuses', () => {
@@ -3203,6 +3284,274 @@ describe('Room DO — only a joined socket is in the room', () => {
       await until(() => ofType(running.p.heard, 'peer-left').length > 0);
       expect(ofType(running.p.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
       [idle.a, idle.p, running.h, running.p].forEach((w) => w.ws.close());
+    });
+
+    /** Connect with the host cookie, and wait until `watcher` has heard that the old host left. */
+    async function replaceHost(slug: string, watcher: { heard: ServerMessage[] }) {
+      const ws = await openWs(slug, cookieOf(slug));
+      const heard = collect(ws);
+      const gone = waitForClose(ws);
+      await until(() => ofType(watcher.heard, 'peer-left').length > 0);
+      expect(ofType(watcher.heard, 'peer-left')).toHaveLength(1);
+      expect(ofType(watcher.heard, 'peer-left')[0]).not.toHaveProperty('recordingEnded');
+      return { ws, heard, gone };
+    }
+
+    const sendJoin = (ws: WebSocket, extra: Record<string, unknown> = {}) =>
+      ws.send(JSON.stringify({ type: 'join', displayName: 'H', userAgent: 'ua', ...extra }));
+
+    const endings = (w: { heard: ServerMessage[] }) => ofType(w.heard, 'peer-left').filter((m) => m.recordingEnded);
+
+    const sessionRow = (slug: string) =>
+      env.DB.prepare('SELECT ended_at, end_reason FROM sessions WHERE room_slug = ?')
+        .bind(slug)
+        .first<{ ended_at: number | null; end_reason: string | null }>();
+
+    /** Each was told once that the host is gone with its take, and nobody was sent a stop. */
+    const toldTakeEnded = (people: Array<{ heard: ServerMessage[] }>) => {
+      for (const w of people) {
+        expect(endings(w)).toEqual([expect.objectContaining({ role: 'host', recordingEnded: true })]);
+        expect(ofType(w.heard, 'recording-stop')).toEqual([]);
+      }
+    };
+
+    it('ends the take when the socket that replaced the host is refused for an invalid join', async () => {
+      const slug = 'hdr-invl-aaa';
+      const { a, p } = await room(slug);
+      const next = await replaceHost(slug, a);
+      sendJoin(next.ws, { displayName: 7 });
+      expect((await next.gone).code).toBe(4005);
+      await settle();
+
+      toldTakeEnded([a, p]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, late].forEach((w) => w.ws.close());
+    });
+
+    it('ends the take when the socket that replaced the host finds its seat taken', async () => {
+      const slug = 'hdr-full-aaa';
+      const { a, p } = await room(slug);
+      const b = await enter(slug, 'B');
+      const c = await enter(slug, 'C');
+      const next = await replaceHost(slug, a);
+      const d = await enter(slug, 'D');
+      sendJoin(next.ws);
+      expect(await next.gone).toEqual({ code: 4001, reason: 'room_full' });
+      await settle();
+
+      toldTakeEnded([a, b, c, d, p]);
+      const late = await enter(slug, 'L', { producer: true });
+      expect(late.me.recording).toBe(false);
+      [a, b, c, d, p, late].forEach((w) => w.ws.close());
+    });
+
+    it('ends the take when the socket that replaced the host joins as a producer', async () => {
+      const slug = 'hdr-prod-aaa';
+      const { a, p } = await room(slug);
+      const next = await replaceHost(slug, a);
+      const assigned = waitForRoleAssigned(next.ws);
+      sendJoin(next.ws, { producer: true });
+      expect(await assigned).toMatchObject({ role: 'producer', recording: false });
+      await settle();
+
+      toldTakeEnded([a, p]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, late].forEach((w) => w.ws.close());
+      next.ws.close();
+    });
+
+    it('says it once when that socket is also refused, because both unrecorded slots are taken', async () => {
+      const slug = 'hdr-prod-bbb';
+      const { a, p } = await room(slug);
+      const q = await enter(slug, 'Q', { producer: true });
+      const next = await replaceHost(slug, a);
+      sendJoin(next.ws, { producer: true });
+      expect((await next.gone).code).toBe(4001);
+      await settle();
+
+      toldTakeEnded([a, p, q]);
+      expect((await sessionRow(slug))?.ended_at).toBeNull();
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, q, late].forEach((w) => w.ws.close());
+    });
+
+    it('ends the call when a host alone in a locked room is replaced by a socket that asks to be a producer', async () => {
+      const slug = 'hdr-lock-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      const h = await enter(slug, 'H', {}, cookieOf(slug));
+      h.ws.send(JSON.stringify({ type: 'room-access', locked: true }));
+      await until(() => ofType(h.heard, 'room-access').some((m) => m.locked));
+      const next = await openWs(slug, cookieOf(slug));
+      const gone = waitForClose(next);
+      await settle();
+      sendJoin(next, { producer: true });
+      expect(await gone).toEqual({ code: 4008, reason: 'locked' });
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      await settle();
+
+      expect((await sessionRow(slug))?.end_reason).toBe('host-left');
+      expect(await storedSession(slug)).toMatchObject({ sessionId: null, locked: false });
+    });
+
+    // The first try made it a producer, so by the last one nothing says that it was a host.
+    it('ends the call when that socket is refused only after five wrong passcodes', async () => {
+      const slug = 'hdr-pass-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      const h = await enter(slug, 'H', {}, cookieOf(slug));
+      h.ws.send(JSON.stringify({ type: 'room-access', passcode: 'right-one' }));
+      await until(() => ofType(h.heard, 'room-access').some((m) => m.passcode));
+      const next = await openWs(slug, cookieOf(slug));
+      const heard = collect(next);
+      const gone = waitForClose(next);
+      await settle();
+      for (let i = 1; i <= 5; i++) {
+        sendJoin(next, { producer: true, passcode: 'wrong-one' });
+        if (i < 5) await until(() => ofType(heard, 'door').length === i);
+      }
+      expect(await gone).toEqual({ code: 4008, reason: 'passcode' });
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      await settle();
+
+      expect((await sessionRow(slug))?.ended_at).not.toBeNull();
+      expect((await storedSession(slug))?.sessionId).toBeNull();
+    });
+
+    it('ends the take when the socket that replaced the host closes without joining', async () => {
+      const slug = 'hdr-drop-aaa';
+      const { a, p } = await room(slug);
+      const next = await replaceHost(slug, a);
+      next.ws.close();
+      await until(() => ofType(a.heard, 'peer-left').length > 1);
+      await settle();
+
+      toldTakeEnded([a, p]);
+      const late = await enter(slug, 'L');
+      expect(late.me.recording).toBe(false);
+      [a, p, late].forEach((w) => w.ws.close());
+    });
+
+    it.each([
+      ['an invalid join', 'hdr-quie-aaa', { displayName: 7 }, 4005],
+      ['a full room', 'hdr-quie-bbb', { producer: true }, 4001],
+    ])('announces nobody twice when no take runs and the socket is refused for %s', async (_, slug, extra, code) => {
+      const { h, a, p } = await room(slug, false);
+      const q = await enter(slug, 'Q', { producer: true });
+      const next = await replaceHost(slug, a);
+      sendJoin(next.ws, extra);
+      expect((await next.gone).code).toBe(code);
+      await settle();
+
+      for (const w of [a, p, q]) {
+        expect(ofType(w.heard, 'peer-left')).toEqual([
+          { type: 'peer-left', role: 'host', reason: 'disconnect', peerId: h.me.peerId },
+        ]);
+      }
+      [a, p, q].forEach((w) => w.ws.close());
+    });
+
+    it('ends the call when a host alone in the room is replaced by a socket that is refused', async () => {
+      const slug = 'hdr-lone-aaa';
+      await seedRoom(slug, `tok-${slug}`);
+      await enter(slug, 'H', {}, cookieOf(slug));
+      const next = await openWs(slug, cookieOf(slug));
+      const gone = waitForClose(next);
+      await settle();
+      expect((await sessionRow(slug))?.ended_at).toBeNull();
+      sendJoin(next, { displayName: 7 });
+      expect((await gone).code).toBe(4005);
+      await until(async () => (await sessionRow(slug))?.ended_at != null);
+      await settle();
+
+      expect((await sessionRow(slug))?.end_reason).toBe('host-left');
+      expect((await storedSession(slug))?.sessionId).toBeNull();
+    });
+
+    it('keeps the call open when the refused socket leaves two producers in the room', async () => {
+      const slug = 'hdr-lone-bbb';
+      await seedRoom(slug, `tok-${slug}`);
+      await enter(slug, 'H', {}, cookieOf(slug));
+      const p = await enter(slug, 'P', { producer: true });
+      const q = await enter(slug, 'Q', { producer: true });
+      const next = await replaceHost(slug, p);
+      sendJoin(next.ws, { producer: true });
+      expect((await next.gone).code).toBe(4001);
+      await settle();
+
+      expect((await sessionRow(slug))?.ended_at).toBeNull();
+      expect((await storedSession(slug))?.sessionId).not.toBeNull();
+      [p, q].forEach((w) => w.ws.close());
+    });
+
+    // The old host's own close is still being written while the new socket is refused.
+    describe('while the old host is still being written out', () => {
+      const held = 'UPDATE participants';
+      const take = { type: 'recording-started', recordingId: 'r-slow', kind: 'camera', filename: 'host_slow.mp4' };
+
+      async function lateProducer(slow: SlowRoom) {
+        const late = await slow.open();
+        await late.join({ producer: true });
+        await until(() => ofType(late.heard, 'role-assigned').length > 0);
+        return ofType(late.heard, 'role-assigned')[0]!;
+      }
+
+      it('ends the take once when a camera host is promoted and refused in a microphone-only room', async () => {
+        const slug = 'hds-toke-aaa';
+        const hostToken = `tok-${slug}`;
+        await seedRoom(slug, hostToken);
+        await withSlowWrites(slug, held, async (slow) => {
+          const h = await slow.open();
+          await h.join({ hostToken, audioOnly: true });
+          const guests: SlowSocket[] = [];
+          for (let i = 0; i < 4; i++) {
+            const g = await slow.open();
+            await g.join({ audioOnly: true });
+            guests.push(g);
+          }
+          await h.say(take);
+
+          const next = await slow.open();
+          const refused = next.join({ hostToken });
+          await until(() => next.codes.length > 0);
+          expect(next.codes).toEqual([4001]);
+          expect(slow.done(held)).toBe(0);
+          slow.release();
+          await refused;
+          await until(() => guests.every((g) => ofType(g.heard, 'peer-left').length > 0));
+          await settle();
+
+          toldTakeEnded(guests);
+          expect((await lateProducer(slow)).recording).toBe(false);
+        });
+      });
+
+      it.each([
+        ['is refused for an invalid join', 'hds-cook-aaa', { displayName: 7 }],
+        ['joins as a producer', 'hds-cook-bbb', { producer: true }],
+      ])('ends the take once when the socket that came by cookie %s', async (_, slug, extra) => {
+        await seedRoom(slug, `tok-${slug}`);
+        await withSlowWrites(slug, held, async (slow) => {
+          const h = await slow.open(cookieOf(slug));
+          await h.join();
+          const g = await slow.open();
+          await g.join();
+          await h.say(take);
+
+          const next = await slow.open(cookieOf(slug));
+          const answered = next.join(extra);
+          await settle();
+          expect(slow.begun(held)).toBe(1);
+          expect(slow.done(held)).toBe(0);
+          slow.release();
+          await answered;
+          await settle();
+
+          toldTakeEnded([g]);
+          expect((await lateProducer(slow)).recording).toBe(false);
+        });
+      });
     });
   });
 });

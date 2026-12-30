@@ -414,6 +414,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- When the host's place is taken by a second connection that then does not get into the room,
+  or joins as a producer, everyone is told that the take ended, and a guest who joins
+  afterwards is not recorded. Until now the room went on saying that a take was running, and
+  that guest recorded for nobody.
 - A guest reads before joining that a screen they share is recorded too: in the lobby, in the
   invite message and in the calendar entry. The texts named only the camera, the microphone
   and the chat.
