@@ -1235,7 +1235,9 @@ left, when a take that did not all arrive has a backup that was not offered: one
 only, a ninth one, or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
 it stops until the host has confirmed its last piece, and a stretch left there
-that is not among the offered files turns `backupUnsent` true. `drained` speaks of the camera and
+that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
+has ended. `backupUnsent` is then false again, unless something else of that take or another take of
+this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
 the WAV master only.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
@@ -1797,8 +1799,10 @@ minute (`readingMinutes`).
    kept open for the sharer's return and closed with the other files.
    `bindHostScreenChannel` keeps what arrives on a screen channel while its file opens
    (`screenOpenings`), feeds it to the file in order, and counts the share's start from the moment the
-   channel arrived. All openings together may keep 64 MiB; a share that goes past it is asked for from its
-   beginning once its file is open. Just before it closes the files, `endHostRecording` waits up to
+   channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
+   whose connection was rebuilt sends the share again without waiting for the file. All openings together
+   may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
+   is not answered before. Just before it closes the files, `endHostRecording` waits up to
    10 s in all for files that are still opening, and for the rest of a share whose file opened late. A share
    whose file is not open by then is lost here: the host's page says so, and closes the channel, as it does
    for every share it does not take. A channel that closes during the wait ends the wait for its file. A screen
@@ -1815,7 +1819,8 @@ minute (`readingMinutes`).
    sending, so a shared screen that is slow to send keeps nothing recording.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
-   up, or 30 s have passed, and the end of the guest's take waits for every stretch that is still waiting.
+   up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for
+   it, and Leave ends it, because Leave closes the connections.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
@@ -2041,9 +2046,12 @@ minute (`readingMinutes`).
   longer holds because it started another take or reloaded and resumed, and a ninth file waiting
   in one take end the file there and read incomplete on the host; the sharer's screen backup holds
   all of it.
-- **A guest waits up to 30 s longer for a host page that never confirms a shared screen.** An older
-  version of the page does not answer the finish message, nor does one that was reloaded and resumed. The
-  guest's page stays on "finalizing" for that time, and Leave and the next take wait as long.
+- **A share that ends just as its connection is rebuilt can be lost while its first file is still opening.**
+  The guest's page sends nothing on the new channel before that is open and the host has answered, one
+  round trip later. When the guest stops presenting or the take ends in that time, the host has at most
+  what came before the connection was lost: it is in the folder, marked as ended early, if the first file
+  opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
+  screen backup holds all of it.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for

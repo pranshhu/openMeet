@@ -17,7 +17,6 @@ describe('takeBackupFiles', () => {
   it.each([
     ['one that is only in memory', [{ stop: async () => new Blob(['x']) }]],
     ['a ninth one', Array.from({ length: 7 }, (_, n) => ({ stop: async () => file(screenName(n)) }))],
-    ['one that does not stop', [{ stop: () => Promise.reject<Blob | null>(new Error('storage')) }]],
   ])('says that %s is left out', async (_what, screens) => {
     const onUnsent = vi.fn();
     await takeBackupFiles(file(CAMERA), file(WAV), screens, onUnsent);

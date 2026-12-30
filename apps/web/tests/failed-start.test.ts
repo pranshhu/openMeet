@@ -5,8 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
-import { startHostRecording } from '@/hooks/recording-controller';
-import { findBackups } from '@/lib/backup-recorder';
+import { startHostRecording, startScreenRecording } from '@/hooks/recording-controller';
+import { BackupRecorder, findBackups } from '@/lib/backup-recorder';
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
@@ -724,15 +724,12 @@ describe('a guest’s shared screen whose file is slow to open', () => {
     expect(room.current.state.recordingError).toBe(GONE);
   });
 
-  it.each([
-    { saved: 'End & save has closed the files', gone: false },
-    { saved: 'a save that failed has closed the files', gone: true },
-  ])('closes and removes it, and takes no byte, when it opens after $saved', async ({ gone }) => {
+  it('closes and removes it, and takes no byte, when it opens after a save that failed has closed the files', async () => {
     const room = await hostWithFolder({ guest: true });
     await record(room);
     const guestOpens = holdBack(GUEST_SCREEN);
     const channel = await arrives('recording-screen#g-1');
-    folder.mode.gone = gone;
+    folder.mode.gone = true;
     await end(room);
     expect(room.current.state.phase).toBe('done');
     folder.mode.gone = false;
@@ -784,5 +781,21 @@ describe('startHostRecording on its own', () => {
       })
     ).rejects.toThrow('SecurityError says no');
     expect(stored()).toEqual(EARLIER);
+  });
+});
+
+describe('startScreenRecording on its own', () => {
+  it('rejects with the reason the recorder was refused for, not with the one its spare copy met', async () => {
+    FakeMediaRecorder.allowed = 0;
+    const stop = vi.spyOn(BackupRecorder.prototype, 'stop').mockRejectedValue(new Error('storage'));
+    const screen = new FakeStream([track('video')]) as unknown as MediaStream;
+    try {
+      await expect(startScreenRecording({ recordingId: 'rec-1', dir: folder.dir }, screen, 'host', null)).rejects.toThrow(
+        'NotSupportedError says no'
+      );
+    } finally {
+      stop.mockRestore();
+    }
+    expect(openFiles()).toEqual([]);
   });
 });

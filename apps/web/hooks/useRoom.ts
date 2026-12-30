@@ -332,7 +332,7 @@ export interface RoomState {
   finalizingGuests: string[];
   /** Backups on their way from a guest to the host: incoming on the host, outgoing on a guest. */
   backupTransfers: BackupTransfer[];
-  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. Never false again. */
+  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. False again when the host's word on such a screen came later and nothing else is left. */
   backupUnsent: boolean;
   /** The running take has no crash copy in this browser (storage unavailable or too small). */
   unprotectedRecording: boolean;
@@ -833,6 +833,8 @@ export function useRoom(slug: string) {
   const unrecordedScreensRef = useRef(new Map<string, string>());
   const screenLineRef = useRef<string | null>(null);
   const recordingRef = useRef<RecordingHandles | null>(null);
+  /** One object for each ended take of this visit that is `backupUnsent`. */
+  const unsentTakesRef = useRef(new Set<object>());
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
@@ -3221,7 +3223,6 @@ export function useRoom(slug: string) {
         localNameRef.current
       );
     }
-    // Leave ended this take and saved it while the screen's file was opening.
     if (handles?.ending) return;
     signalRef.current?.send({
       type: 'recording-started',
@@ -3293,6 +3294,20 @@ export function useRoom(slug: string) {
       /** A shared screen that the host may not have, and that is not among the `offered` backups. */
       const screenUnsent = (offered: typeof h.screenBackups = []) =>
         [...(h.screenUnsent ?? [])].some((b) => !offered.includes(b));
+      /** This take in `unsentTakesRef`. Not its id: two takes can carry the same one. */
+      const thisTake = {};
+      /** `backupUnsent` as it is now; asked again whenever the host's word on a stretch of this take comes. */
+      const followUnsent = (isUnsent: () => boolean): boolean => {
+        const ask = () => {
+          unsentTakesRef.current[isUnsent() ? 'add' : 'delete'](thisTake);
+          return unsentTakesRef.current.size > 0;
+        };
+        h.onScreenArrived = () => {
+          const backupUnsent = ask();
+          setState((s) => ({ ...s, backupUnsent }));
+        };
+        return ask();
+      };
       // The record of who was told is the ending take's and no other's. It
       // leaves the ref here, before anything below can throw, so a take this
       // page does not announce cannot inherit it after a save that failed.
@@ -3340,7 +3355,7 @@ export function useRoom(slug: string) {
           // keep the take from ending; the backup stays on this device
           // and in its lobby either way.
           let backupQueued = false;
-          let backupUnsent = (!drained && Boolean(backup || wavBackup)) || screenUnsent();
+          let isUnsent = () => (!drained && Boolean(backup || wavBackup)) || screenUnsent();
           if (
             !drained &&
             !notRecordedRef.current &&
@@ -3355,12 +3370,13 @@ export function useRoom(slug: string) {
                 leftOut = true;
               });
               sendBackups(files);
-              backupUnsent = leftOut || screenUnsent(screens);
+              isUnsent = () => leftOut || screenUnsent(screens);
               backupQueued = files.length > 0;
             } catch {
               // Send to host in the lobby does the same by hand.
             }
           }
+          const backupUnsent = followUnsent(isUnsent);
           const backupInMemory = !!backup && !h.backup?.wroteToDisk;
           // Whole in OPFS, not only started there: a disk that filled part way keeps the first chunks, and the complete copy is this tab's.
           const heldInTab =
@@ -3376,7 +3392,7 @@ export function useRoom(slug: string) {
               : {}),
             drained,
             backupQueued,
-            backupUnsent: s.backupUnsent || backupUnsent,
+            backupUnsent,
             backupInMemory,
             heldInTab,
             backupBlobUrl,
@@ -3564,7 +3580,7 @@ export function useRoom(slug: string) {
         const reason = e instanceof Error ? e.message : String(e);
         const backupInMemory = !!backup && !h.backup?.wroteToDisk;
         const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl);
-        const backupUnsent = backupHeld || screenUnsent();
+        const backupUnsent = guest && followUnsent(() => backupHeld || screenUnsent());
         const guestHeld = (!!backup && !h.backup?.wholeOnDisk) || (!!wavBackup && !h.wavBackup?.wholeOnDisk);
         setState((s) => ({
           ...s,
@@ -3577,7 +3593,7 @@ export function useRoom(slug: string) {
             ? {
                 drained: false,
                 backupQueued: false,
-                backupUnsent: s.backupUnsent || backupUnsent,
+                backupUnsent,
                 backupInMemory,
                 heldInTab: guestHeld,
               }

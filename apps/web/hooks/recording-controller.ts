@@ -19,6 +19,7 @@ import { BackupRecorder, deleteBackup, type OpfsRootGetter } from '@/lib/backup-
 import { ClockSync } from '@/lib/clock-sync';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
+  CHUNK_TIMESLICE_MS,
   DATA_CHANNEL_RECORDING,
   DATA_CHANNEL_RECORDING_AUDIO,
   recordingChannelKind,
@@ -125,7 +126,10 @@ interface ScreenOpening {
   key: string | undefined;
   /** When the channel arrived, which is the start of the share. */
   atMs: number;
-  /** Null once it went past the limit: its sharer has to send everything again. */
+  /**
+   * Null once it went past the limit, and its sharer has to send everything again, or once it was given up.
+   * Empty when nothing came, or when all of it was handed to the open file.
+   */
   kept: (string | ArrayBuffer)[] | null;
   bytes: number;
   /** It went past the limit and its sharer has nothing more to send. */
@@ -266,8 +270,8 @@ export interface RecordingHandles {
   screenBackups?: BackupRecorder[] | undefined;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
-  /** Every stop of a stretch that is not over. A guest's waits for the host's word. */
-  screenStops?: Set<Promise<void>>;
+  /** Guest: called when the host's word on a stretch has come, which can be after the take. */
+  onScreenArrived?: () => void;
   screenChannel?: RTCDataChannel | undefined;
   /** The key the running stretch's channel label carries, so a rebuilt connection can continue it. */
   screenKey?: string | undefined;
@@ -1812,10 +1816,13 @@ function giveUpScreenOpenings(h: RecordingHandles): void {
 
 const isGone = (channel: RTCDataChannel) => channel.readyState === 'closing' || channel.readyState === 'closed';
 
-/** Tell the host that a share is lost, unless a later channel brought it again or nothing of it had come. */
+/**
+ * Tell the host that a share is lost. Not when a later channel brought it again, nor when its channel is gone
+ * and nothing had come. One whose channel is still open counts although nothing came yet.
+ */
 function tellNotInTime(o: ScreenOpening): void {
-  const something = !isGone(o.channel) || !o.kept || o.kept.some((data) => typeof data !== 'string');
-  if (o.replaced || !something) return;
+  const openOrBegun = !isGone(o.channel) || !o.kept || o.kept.some((data) => typeof data !== 'string');
+  if (o.replaced || !openOrBegun) return;
   const lost = new Error(
     'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.'
   );
@@ -1828,6 +1835,7 @@ function tellNotInTime(o: ScreenOpening): void {
  * still opening when the wait for the others began, or they came later. The
  * openings get `SCREEN_OPENING_TIMEOUT_MS` in all, counted from the moment
  * nothing else is awaited, and the ones still not open then are given up.
+ * With the wait before it that is up to 240 s, for a guest who opens new shares again and again.
  */
 async function lateScreensArrived(h: RecordingHandles, known: ChunkReceiver[]): Promise<void> {
   const until = Date.now() + GUEST_TAIL_HARD_CAP_MS;
@@ -1982,7 +1990,7 @@ export async function endHostRecording(
   // A screen file that never finished within the limits is ended early, as the
   // close of its channel would mark it. An empty file that close already
   // removed is not listed.
-  for (const r of liveScreens) {
+  for (const r of liveScreenReceivers(h)) {
     if (r.receivedFinalized) continue;
     if (!h.screenWriters?.some((w) => w.fileName === r.fileName)) continue;
     (h.screenEndedEarlyByFile ??= new Set()).add(r.fileName);
@@ -2024,8 +2032,6 @@ export async function endGuestRecording(
     h.backup ? h.backup.stop() : Promise.resolve(null),
     h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
     screenStopped,
-    // An earlier stretch can still wait for the host's word. Its own caller reports its failure.
-    Promise.allSettled(h.screenStops ?? []),
   ]);
   // Same reason as the host path: drain() must not start until the last chunk
   // has actually been handed to the sender, or the tail is silently dropped.
@@ -2224,7 +2230,8 @@ export async function startScreenRecording(
       h.screenWriter = writer;
       h.screenRecorder = rec;
     } catch (e) {
-      await Promise.allSettled([rec.stopAndFlush(), screenBackup.stop()]);
+      // Its own failure must not hide the reason.
+      await screenBackup.stop().catch(() => {});
       await writer.close().catch(() => {});
       rollback();
       throw e;
@@ -2316,17 +2323,11 @@ export async function startScreenRecording(
 
 /**
  * End the current screen-share stretch, flushing its tail. No-op if inactive.
- * On a guest's page it resolves once the host has confirmed the last piece, or
- * can no longer be expected to.
+ * On a guest's page the wait for the host's word goes on by itself after that:
+ * it keeps the channel open, and the stretch stays in `screenUnsent` until the
+ * word has come.
  */
-export function stopScreenRecording(h: RecordingHandles): Promise<void> {
-  const stops = (h.screenStops ??= new Set());
-  const stop = stopStretch(h).finally(() => stops.delete(stop));
-  stops.add(stop);
-  return stop;
-}
-
-async function stopStretch(h: RecordingHandles): Promise<void> {
+export async function stopScreenRecording(h: RecordingHandles): Promise<void> {
   const rec = h.screenRecorder;
   const sb = h.screenBackup;
   if (!rec && !sb) return;
@@ -2340,14 +2341,15 @@ async function stopStretch(h: RecordingHandles): Promise<void> {
   // The recorder feeds the Backup, which now holds the last piece: it stops
   // here, not after the send. A failure is reported at the end.
   const backupStopped = sb?.stop();
-  // Listed at once: the wait below is the host's, and the file can be offered without it.
+  // Listed at once: the file can be offered while the stretch is still being sent.
   backupStopped?.then(() => (h.screenBackups = [...(h.screenBackups ?? []), sb!]), () => {});
+  let arrived: Promise<boolean> | undefined;
   if (sender && channel?.readyState === 'open') {
     await sender.drain();
     if (!sender.isAbandoned && !sender.hasQueuedChunks) {
       const sha256 = (await sender.digestHex()) ?? '';
       finalizeChannel(channel, h.recordingId, sender.lastAckedIdx ?? 0, sha256);
-      if (sb && (await hostHasAll(sender, channel))) h.screenUnsent?.delete(sb);
+      arrived = hostHasAll(sender, channel);
     }
   }
   await writer?.close();
@@ -2357,7 +2359,19 @@ async function stopStretch(h: RecordingHandles): Promise<void> {
     h.screenChannel = undefined;
     h.screenKey = undefined;
   }
-  try { channel?.close(); } catch { /* already gone */ }
+  const letGo = () => {
+    try { channel?.close(); } catch { /* already gone */ }
+  };
+  if (arrived) {
+    void arrived.then((all) => {
+      letGo();
+      if (!all || !sb) return;
+      h.screenUnsent?.delete(sb);
+      h.onScreenArrived?.();
+    });
+  } else {
+    letGo();
+  }
   await backupStopped;
 }
 
@@ -2404,8 +2418,14 @@ export async function bindHostScreenChannel(
   if (key !== undefined) for (const o of openings) if (o.key === key) o.replaced = true;
   const opening: ScreenOpening = { channel, key, atMs: Date.now(), kept: [], bytes: 0, over: Promise.resolve(), onError };
   openings.add(opening);
-  channel.onmessage = (ev: MessageEvent) => keepUntilOpen(openings, opening, ev.data as string | ArrayBuffer);
-  const opened = openScreenSegment(h, h.dir, opening, sharerPeerIdOrName, sharerName).finally(() => openings.delete(opening));
+  channel.onmessage = (ev: MessageEvent) => keepUntilOpen(h, openings, opening, ev.data as string | ArrayBuffer);
+  const opened = openScreenSegment(h, h.dir, opening, sharerPeerIdOrName, sharerName)
+    .catch((e: unknown) => {
+      // Given up before its file was refused: the host was told then, if there was anything to tell.
+      if (!openings.has(opening)) return false;
+      throw e;
+    })
+    .finally(() => openings.delete(opening));
   opening.over = opened.then(
     (taken) => { if (!taken) turnAway(channel); },
     () => turnAway(channel)
@@ -2414,7 +2434,19 @@ export async function bindHostScreenChannel(
 }
 
 /** Keep one message of a share whose file is not open yet, within the limit for all of them. */
-function keepUntilOpen(openings: Set<ScreenOpening>, o: ScreenOpening, data: string | ArrayBuffer): void {
+function keepUntilOpen(
+  h: RecordingHandles,
+  openings: Set<ScreenOpening>,
+  o: ScreenOpening,
+  data: string | ArrayBuffer
+): void {
+  // Answered now, because the sharer's page sends nothing before it knows where to go on.
+  // Not kept: a second answer, once the file is open, would bring everything twice.
+  if (o.kept && typeof data === 'string' && data.includes('"type":"resume_query"')) {
+    const nothingYet: ChunkResumeOffset = { type: 'resume_offset', recordingId: h.recordingId, lastByte: 0, lastIdx: -1 };
+    if (o.channel.readyState === 'open') o.channel.send(JSON.stringify(nothingYet));
+    return;
+  }
   const bytes = SCREEN_KEPT_MESSAGE_BYTES + (typeof data === 'string' ? 2 * data.length : data.byteLength);
   let held = bytes;
   for (const other of openings) held += other.bytes;
@@ -2465,16 +2497,14 @@ async function openScreenSegment(
     );
   }
   if (segment === null) {
-    refuseScreenSegment(h, 'guest', onError);
+    if (h.screenOpenings?.has(opening)) refuseScreenSegment(h, 'guest', onError);
     return false;
   }
   const writer = new FileWriter();
   await writer.openIn(dir, screenFileName('guest', h.recordingId, segment, h.take ?? 1, who));
-  // Nothing more comes, and what came is not here: nothing did, it went past
-  // the limit, or the share was given up because the take's files are closed.
-  // Not `ending`: a take that is being saved still waits for its guests, and
-  // this share is part of it.
-  if ((opening.missed || isGone(channel)) && !opening.kept?.length) {
+  // Not `ending`: a take that is being saved still waits for its guests, and this share is part of it.
+  const nothingToSave = (opening.missed || isGone(channel)) && !opening.kept?.length;
+  if (nothingToSave) {
     if (!opening.kept && h.screenOpenings?.has(opening)) tellNotInTime(opening);
     await writer.close();
     await dir.removeEntry?.(writer.fileName);
@@ -2526,6 +2556,8 @@ async function openScreenSegment(
   followScreenChannel(h, seg, channel, sharerPeerIdOrName, onError, opening.kept ?? []);
   // Asked for at once: the sharer can have stopped, and then no later piece shows the gap.
   if (!opening.kept) receiver.answerResume();
+  // The receiver's callbacks hold on to `opening` until the take is over.
+  opening.kept = [];
   return true;
 }
 
@@ -2550,16 +2582,30 @@ function followScreenChannel(
   (h.screenLive ??= new Map()).set(segment, sharerPeerIdOrName ?? '');
   h.screenEndedEarlyByFile?.delete(writer.fileName);
   /** Settles once everything taken so far is written. */
-  let written: Promise<unknown> = Promise.resolve();
+  let written: Promise<void> = Promise.resolve();
+  let resting = false;
+  let again = false;
+  /** The sharer's page waits for this word on its last piece, which can also come after the finish message. */
+  const confirm = () => {
+    again = resting;
+    if (resting) return;
+    resting = true;
+    void written.then(() => receiver.flushAck());
+    // A timer, not a comparison of times: a clock that is set back must not hold the word back.
+    setTimeout(() => {
+      resting = false;
+      if (again) confirm();
+    }, CHUNK_TIMESLICE_MS);
+  };
   const take = (data: string | ArrayBuffer) => {
     // The take was saved without the rest of this share, and its sharer's page must not wait for more.
     if (writer.isClosed) {
       turnAway(channel);
       return;
     }
-    written = Promise.allSettled([written, receiver.handleMessage(data)]);
-    // The sharer's page waits for this word on its last piece, which can also come after the finish message.
-    if (receiver.receivedFinalized) void written.then(() => receiver.flushAck());
+    // Without the results: each would hold the one before it until the take is over.
+    written = Promise.allSettled([written, receiver.handleMessage(data)]).then(() => {});
+    if (receiver.receivedFinalized) confirm();
   };
   kept.forEach(take);
   channel.onmessage = (ev: MessageEvent) => take(ev.data as string | ArrayBuffer);

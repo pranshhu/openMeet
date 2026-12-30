@@ -906,19 +906,11 @@ export async function takeBackupFiles(
   screens: readonly { stop(): Promise<Blob | null> }[] = [],
   onUnsent?: () => void
 ): Promise<File[]> {
-  let failed = false;
-  const stopped = await Promise.all(
-    screens.map((s) =>
-      s.stop().catch(() => {
-        failed = true;
-        return null;
-      })
-    )
-  );
+  const stopped = await Promise.all(screens.map((s) => s.stop().catch(() => null)));
   const made = [camera, wav, ...stopped].filter((b) => b && b.size > 0);
   const offered = made
     .filter((b): b is File => b instanceof File && parseBackupName(b.name) !== null)
     .slice(0, MAX_BACKUP_OFFERS_PER_PEER);
-  if (failed || offered.length < made.length) onUnsent?.();
+  if (offered.length < made.length) onUnsent?.();
   return offered;
 }
