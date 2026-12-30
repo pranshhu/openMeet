@@ -84,8 +84,6 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   // Why the first preview failed. Kept apart from `error`, which holds only
   // later failures (a device switch, Present only) that leave the preview up.
   const [previewError, setPreviewError] = useState<PreviewError | null>(null);
-  // The same, for a retry's answer to compare itself with.
-  const previewErrorRef = useRef<PreviewError | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
@@ -133,11 +131,6 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
   // new one, so the stream the lobby holds has no live microphone to hand over.
   const micStoppedRef = useRef(false);
 
-  function showPreviewError(next: PreviewError | null) {
-    previewErrorRef.current = next;
-    setPreviewError(next);
-  }
-
   function startPreview(
     mm: MediaManager,
     cam: string,
@@ -156,17 +149,20 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
           return;
         }
         setStream(s);
-        showPreviewError(null);
+        setPreviewError(null);
         // A refused Use microphone only may have left its alert.
         setError(null);
         // Device labels are only populated after permission is granted.
         const d = await mm.listDevices().catch(() => EMPTY_DEVICES);
         setDevices(d);
-        const micSettings = s.getAudioTracks()[0]?.getSettings?.() ?? {};
-        const camSettings = s.getVideoTracks()[0]?.getSettings?.() ?? {};
+        // The list can come after a newer capture, so the choice is read from the one that is open now.
+        const open = mm.getStream() ?? s;
+        const camera = open.getVideoTracks()[0];
+        const micSettings = open.getAudioTracks()[0]?.getSettings?.() ?? {};
+        const camSettings = camera?.getSettings?.() ?? {};
         setMicId(micSettings.deviceId ?? d.audioInputs[0]?.deviceId ?? '');
-        setCamId(cam === NO_CAMERA ? cam : (camSettings.deviceId ?? d.videoInputs[0]?.deviceId ?? ''));
-        setActual(describeTrack(s.getVideoTracks()[0]));
+        setCamId(camera ? (camSettings.deviceId ?? d.videoInputs[0]?.deviceId ?? '') : NO_CAMERA);
+        setActual(describeTrack(camera));
         const outputs = await listSpeakers();
         if (outputs.length > 0) setSpeakers(outputs);
       })
@@ -174,10 +170,10 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         // A run of the effect that was cleaned up has no preview to explain.
         if (handedOffRef.current || mmRef.current !== mm) return;
         const next = previewProblem(e, cam === NO_CAMERA);
-        const old = previewErrorRef.current;
-        showPreviewError(next);
+        setPreviewError(next);
         // The same words are no change on the screen, so a screen reader would hear nothing of the new answer.
-        if (old?.title === next.title && old.body === next.body) announce(next.title, 'assertive');
+        // The callout to compare with is the one the person saw at the press: nothing changes it meanwhile.
+        if (previewError?.title === next.title && previewError.body === next.body) announce(next.title, 'assertive');
       });
   }
 
@@ -262,7 +258,7 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
       setStream(s);
       // A switch that works makes any earlier failed one moot.
       setError(null);
-      showPreviewError(null);
+      setPreviewError(null);
       setMicId(nextMic);
       setCamId(nextCam);
       setQualityId(nextQuality);
@@ -288,10 +284,13 @@ export function useLobbyCapture(o: { slug: string; audio: boolean; enabled: bool
         camOnRef.current = true;
         setMicOn(true);
         setCamOn(true);
-        showPreviewError(previewProblem(e, nextCam === NO_CAMERA));
+        setPreviewError(previewProblem(e, nextCam === NO_CAMERA));
         return;
       }
-      setError(e instanceof Error ? e.message : 'Could not switch device.');
+      const message = e instanceof Error ? e.message : 'Could not switch device.';
+      // The same words again are no change on the screen either.
+      if (message === error) announce(message, 'assertive');
+      setError(message);
     } finally {
       reopeningRef.current = false;
       setReopening(false);

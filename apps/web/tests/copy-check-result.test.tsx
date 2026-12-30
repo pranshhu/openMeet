@@ -222,11 +222,13 @@ describe('PreflightPanel', () => {
     expect(onLevel.mock.calls).toEqual([['ok']]);
   });
 
-  it('draws a callout for each warning and each failure, inside a region that was there before', async () => {
+  it('draws a callout for each warning and each failure, and one that comes later lands in a region that was there before', async () => {
     browser({ mp4: false, wav: false, candidate: '' });
     const onLevel = vi.fn();
     const { container } = render(panel({ onLevel }));
     const region = container.querySelector('#preflight > [role="status"]')!;
+    // The connection's answer is the one that comes later.
+    expect(callouts()).toHaveLength(2);
     await waitFor(() => expect(callouts()).toHaveLength(3));
     expect(container.querySelector('#preflight > [role="status"]')).toBe(region);
     const [mp4, wav, connection] = [...callouts()];

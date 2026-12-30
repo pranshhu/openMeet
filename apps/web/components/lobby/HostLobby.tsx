@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MAX_TITLE_LENGTH } from '@openmeet/protocol';
 import { NO_CAMERA } from '@/lib/media';
 import { isRecordingSupported } from '@/lib/recorder';
 import { isFsAccessSupported } from '@/lib/fs-writer';
+import { announce } from '@/lib/announce';
 import { inviteMessage } from '@/lib/calendar-invite';
 import type { CheckLevel } from '@/lib/preflight';
 import { recallName, rememberName } from '@/lib/join-name';
@@ -33,6 +34,7 @@ import { BackupsPanel } from './BackupsPanel';
 import { UnsavedRecordings } from './UnsavedRecordings';
 
 const NAME_MISSING = 'Add your name to join.';
+const CANT_SAVE = 'This browser can’t save recordings';
 
 // The plain room link: never the query this page has.
 const roomLink = () => `${location.origin}${location.pathname}`;
@@ -92,6 +94,10 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
   const noName = !name.trim();
   const joinOff = !stream || reopening;
   const canSave = isRecordingSupported() && isFsAccessSupported();
+  // Said once: a live region around the notice would read it again when its copy button changes its words.
+  useEffect(() => {
+    if (!canSave) announce(CANT_SAVE);
+  }, [canSave]);
 
   function join(e: FormEvent) {
     e.preventDefault();
@@ -132,27 +138,25 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
         <div className="flex w-full max-w-100 min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <UnsavedRecordings kept={kept} />
           {!canSave && (
-            <div role="alert">
-              <Callout
-                kind="danger"
-                title="This browser can’t save recordings"
-                actions={
-                  <CopyButton
-                    kind="secondary"
-                    text={() => `${location.origin}/`}
-                    done="Address copied"
-                    help="Go to the openMeet home page."
-                  >
-                    Copy openMeet address
-                  </CopyButton>
-                }
-              >
-                To record, start a new room in Chrome, Edge or Arc on a computer. Opening this link in another browser
-                makes you a guest, not the host.
-                {/* Brave does not say its name, so any browser that lacks only the folder access reads this. */}
-                {isRecordingSupported() && ' In Brave, turn on brave://flags/#file-system-access-api.'}
-              </Callout>
-            </div>
+            <Callout
+              kind="danger"
+              title={CANT_SAVE}
+              actions={
+                <CopyButton
+                  kind="secondary"
+                  text={() => `${location.origin}/`}
+                  done="Address copied"
+                  help="Go to the openMeet home page."
+                >
+                  Copy openMeet address
+                </CopyButton>
+              }
+            >
+              To record, start a new room in Chrome, Edge or Arc on a computer. Opening this link in another browser
+              makes you a guest, not the host.
+              {/* Brave does not say its name, so any browser that lacks only the folder access reads this. */}
+              {isRecordingSupported() && ' In Brave, turn on brave://flags/#file-system-access-api.'}
+            </Callout>
           )}
           <p className="flex items-center gap-2 text-sm/5 text-fg-2">
             <Chip kind="role">You’re hosting</Chip> in this browser only

@@ -2288,7 +2288,7 @@ describe('Lobby', () => {
     vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
     const realNow = Date.now;
     let skew = 0;
-    // Each frame is a quarter of a second, so 8 of them pass quickly.
+    // Each frame is a quarter of a second, so the 8 seconds of silence pass quickly.
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
       setTimeout(() => {
         skew += 250;
@@ -3153,6 +3153,14 @@ describe('Lobby: the host’s page', () => {
   const badge = () => screen.queryByText('Ready to record', { selector: 'span' });
   const ready = () => screen.findByRole('button', { name: 'Turn off microphone' });
   const gum = () => navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>;
+  const micStream = () => {
+    const mic = { kind: 'audio', enabled: true, stop: vi.fn() };
+    return Object.assign(new EventTarget(), {
+      getTracks: () => [mic],
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => [],
+    }) as unknown as MediaStream;
+  };
 
   beforeEach(() => {
     localStorage.setItem(`om_host_${SLUG}`, 'host-tok');
@@ -3302,11 +3310,14 @@ describe('Lobby: the host’s page', () => {
   });
 
   describe('a browser that can’t save recordings', () => {
+    const TITLE = 'This browser can’t save recordings';
     const TEXT =
       'To record, start a new room in Chrome, Edge or Arc on a computer. Opening this link in another browser makes you a guest, not the host.';
     const BRAVE = 'In Brave, turn on brave://flags/#file-system-access-api.';
     const noFolders = () => delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
     const joinWithout = () => screen.getByRole('button', { name: 'Join without recording' });
+    /** The notice's words and its button. */
+    const notice = () => screen.getByText(TITLE, onScreen).parentElement!;
 
     it('says what to do in place of the recording parts, and still joins', async () => {
       noFolders();
@@ -3314,11 +3325,10 @@ describe('Lobby: the host’s page', () => {
       const { container } = render(<Lobby slug={SLUG} onJoin={onJoin} />);
       await ready();
       expect(screen.getByRole('heading', { level: 1, name: 'Get ready to join' })).toBeInTheDocument();
-      const alert = screen.getByRole('alert');
-      expect(alert).toHaveTextContent('This browser can’t save recordings' + TEXT);
+      expect(notice()).toHaveTextContent(TITLE + TEXT);
       // Only the folder access is missing, as in Brave, which does not say its name.
-      expect(alert).toHaveTextContent(BRAVE);
-      expect(alert.compareDocumentPosition(screen.getByText('You’re hosting')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(notice()).toHaveTextContent(BRAVE);
+      expect(notice().compareDocumentPosition(screen.getByText('You’re hosting')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // Said once on the page.
       expect(screen.queryByText(/Recording needs a Chromium browser/)).toBeNull();
       expect(screen.queryByText('Recording settings')).toBeNull();
@@ -3334,6 +3344,21 @@ describe('Lobby: the host’s page', () => {
       await waitFor(() => expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false));
     });
 
+    it('says the title once, and holds the notice in no live region, where its button would be read again', async () => {
+      noFolders();
+      render(<Announcer />);
+      const said = spoken();
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      expect(said()).toEqual([TITLE]);
+      expect(notice().closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+      const copy = screen.getByRole('button', { name: 'Copy openMeet address' });
+      expect(notice()).toContainElement(copy);
+      fireEvent.click(copy);
+      await screen.findByRole('button', { name: 'Address copied' });
+      expect(said()).toEqual([TITLE, 'Address copied']);
+    });
+
     it('keeps the join button off, and says why, until the camera and mic are on', () => {
       noFolders();
       gum().mockReturnValue(new Promise(() => {}));
@@ -3346,9 +3371,9 @@ describe('Lobby: the host’s page', () => {
       vi.stubGlobal('MediaRecorder', { isTypeSupported: () => false });
       render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
       await ready();
-      const alert = screen.getByRole('alert');
-      expect(alert).toHaveTextContent('This browser can’t save recordings' + TEXT);
-      expect(alert).not.toHaveTextContent(/Brave|brave:/);
+      expect(notice()).toHaveTextContent(TITLE + TEXT);
+      expect(notice()).not.toHaveTextContent(/Brave|brave:/);
+      expect(screen.queryByText(/Recording needs a Chromium browser/)).toBeNull();
       const panel = document.getElementById('preflight')!;
       expect(panel).not.toHaveTextContent(/MP4|WAV|storage/);
       const writeText = navigator.clipboard.writeText as ReturnType<typeof vi.fn>;
@@ -3361,11 +3386,17 @@ describe('Lobby: the host’s page', () => {
       noFolders();
       const writeText = navigator.clipboard.writeText as ReturnType<typeof vi.fn>;
       writeText.mockRejectedValueOnce(new Error('denied'));
-      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      render(
+        <>
+          <Announcer />
+          <Lobby slug={SLUG} onJoin={vi.fn()} />
+        </>
+      );
       await ready();
       const copy = screen.getByRole('button', { name: 'Copy openMeet address' });
       fireEvent.click(copy);
       expect(await screen.findByText('Go to the openMeet home page.')).toBeInTheDocument();
+      expect(liveRegion('assertive')).toHaveTextContent(/^Couldn’t copy\. Go to the openMeet home page\.$/);
       expect(screen.queryByText('Use the address bar.')).toBeNull();
       fireEvent.click(copy);
       expect(await screen.findByRole('button', { name: 'Address copied' })).toBeInTheDocument();
@@ -3374,14 +3405,7 @@ describe('Lobby: the host’s page', () => {
 
     it('promises no recording to a host with the microphone alone', async () => {
       noFolders();
-      const mic = { kind: 'audio', enabled: true, stop: vi.fn() };
-      gum().mockResolvedValue(
-        Object.assign(new EventTarget(), {
-          getTracks: () => [mic],
-          getAudioTracks: () => [mic],
-          getVideoTracks: () => [],
-        })
-      );
+      gum().mockResolvedValue(micStream());
       render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
       await ready();
       expect(screen.getByText('You’ll join with your microphone only.')).toBeInTheDocument();
@@ -3394,6 +3418,43 @@ describe('Lobby: the host’s page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
     const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
     expect(text.split('\n').slice(0, 2)).toEqual(['openMeet setup check', 'Problem: Mic is off.']);
+  });
+
+  it('copies that a microphone it had heard gives nothing any more', async () => {
+    let level = 0.3;
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running';
+        createMediaStreamSource() { return { connect() {} }; }
+        createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData: (b: Float32Array) => b.fill(level) }; }
+        close() { return Promise.resolve(); }
+      }
+    );
+    const realNow = Date.now;
+    let skew = 0;
+    // Each frame is a quarter of a second, so the 10 seconds without a sound pass quickly.
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
+      setTimeout(() => {
+        skew += 250;
+        cb(0);
+      }, 1)
+    );
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+    try {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await screen.findByText('Mic OK');
+      level = 0;
+      await screen.findByText('No sound from your mic yet');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+      });
+      const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0] as string;
+      expect(text.split('\n')[1]).toBe('Problem: No sound detected.');
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('does not say it, and draws no mic status, while the camera and mic are blocked', async () => {
@@ -3410,14 +3471,6 @@ describe('Lobby: the host’s page', () => {
 
   describe('a camera or microphone that does not open, and the microphone alone', () => {
     const denied = () => Object.assign(new Error('no'), { name: 'NotAllowedError' });
-    const micStream = () => {
-      const mic = { kind: 'audio', enabled: true, stop: vi.fn() };
-      return Object.assign(new EventTarget(), {
-        getTracks: () => [mic],
-        getAudioTracks: () => [mic],
-        getVideoTracks: () => [],
-      }) as unknown as MediaStream;
-    };
     const onlyMic = (c: MediaStreamConstraints) => c.video === false;
     const button = (name: string) => screen.getByRole('button', { name });
     /** A press leaves the focus on the button, as a mouse or a key does. */
@@ -3485,6 +3538,37 @@ describe('Lobby: the host’s page', () => {
       expect(screen.queryByText(TITLE, onScreen)).toBeNull();
       expect(join()).not.toHaveAttribute('aria-disabled');
       expect(button('Turn off microphone')).toHaveFocus();
+    });
+
+    it('names only the microphone when the speakers box is refused without a camera, and says the same answer again', async () => {
+      localStorage.setItem(`om_mic_only_${SLUG}`, '1');
+      try {
+        gum().mockResolvedValueOnce(micStream());
+        lobby(<Announcer />);
+        await ready();
+        gum().mockRejectedValue(denied());
+        fireEvent.click(screen.getByRole('checkbox', { name: 'I’m on speakers (reduce echo)' }));
+        expect(await screen.findByText('Microphone is blocked')).toBeInTheDocument();
+        expect(screen.queryByText(TITLE)).toBeNull();
+        expect(liveRegion('assertive')).toBeEmptyDOMElement();
+        press('Try again');
+        await waitFor(() => expect(liveRegion('assertive')).toHaveTextContent('Microphone is blocked'));
+      } finally {
+        localStorage.removeItem(`om_mic_only_${SLUG}`);
+      }
+    });
+
+    it('says a second refusal of the microphone alone, whose words under the preview do not change', async () => {
+      const REFUSED = 'Camera/microphone permission denied';
+      gum().mockRejectedValue(denied());
+      lobby(<Announcer />);
+      await screen.findByText(TITLE);
+      press('Use microphone only');
+      expect(await screen.findByText(REFUSED)).toHaveAttribute('role', 'alert');
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+      press('Use microphone only');
+      await waitFor(() => expect(liveRegion('assertive')).toHaveTextContent(REFUSED));
+      expect(gum()).toHaveBeenCalledTimes(3);
     });
 
     it('leaves a different refusal to the callout alone', async () => {
@@ -3568,6 +3652,27 @@ describe('Lobby: the host’s page', () => {
       expect(button('Use microphone only')).toHaveFocus();
     });
 
+    it('leaves the focus in the name field when the person went there while Try again waited', async () => {
+      gum().mockRejectedValueOnce(denied());
+      lobby();
+      await screen.findByText(TITLE);
+      let open!: (s: MediaStream) => void;
+      gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
+      press('Try again');
+      nameField().focus();
+      await act(async () => open(fakeStream()));
+      expect(screen.queryByText(TITLE)).toBeNull();
+      expect(nameField()).toHaveFocus();
+    });
+
+    it('asks for nothing more at Use microphone only while the browser asks for the first time', () => {
+      gum().mockReturnValue(new Promise(() => {}));
+      lobby();
+      press('Use microphone only');
+      expect(gum()).toHaveBeenCalledTimes(1);
+      expect(button('Use microphone only')).toHaveAttribute('aria-disabled', 'true');
+    });
+
     it('takes no focus from the name while the page starts with the microphone alone', async () => {
       localStorage.setItem(`om_mic_only_${SLUG}`, '1');
       try {
@@ -3594,7 +3699,7 @@ describe('Lobby: the host’s page', () => {
         gum().mockResolvedValueOnce(fakeStream());
         press('Use camera');
         await ready();
-        expect(gum().mock.calls.at(-1)![0]).toMatchObject({ audio: {}, video: {} });
+        expect(onlyMic(gum().mock.calls.at(-1)![0])).toBe(false);
         expect(button('Use microphone only')).toHaveFocus();
       } finally {
         localStorage.removeItem(`om_mic_only_${SLUG}`);
@@ -3612,6 +3717,108 @@ describe('Lobby: the host’s page', () => {
       expect(await axe(container)).toHaveNoViolations();
       press('Try again');
       await waitFor(() => expect(button('Turn off microphone')).toHaveFocus());
+    });
+
+    it('greys out a guest’s Microphone only while Try again waits for the answer', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      gum().mockRejectedValueOnce(denied());
+      lobby();
+      await screen.findByRole('alert');
+      expect(button('Microphone only')).not.toHaveAttribute('aria-disabled');
+      let open!: (s: MediaStream) => void;
+      gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
+      press('Try again');
+      expect(button('Microphone only')).toHaveAttribute('aria-disabled', 'true');
+      press('Microphone only');
+      expect(gum()).toHaveBeenCalledTimes(2);
+      await act(async () => open(fakeStream()));
+      expect(button('Microphone only')).not.toHaveAttribute('aria-disabled');
+      expect(button('Microphone only')).toBeEnabled();
+    });
+
+    it('greys out a guest’s Microphone only while its own press is answered, and does not disable it', async () => {
+      localStorage.removeItem(`om_host_${SLUG}`);
+      lobby();
+      await ready();
+      gum().mockReturnValue(new Promise(() => {}));
+      press('Microphone only');
+      expect(button('Microphone only')).toHaveAttribute('aria-disabled', 'true');
+      // A disabled button would lose the focus in a browser.
+      expect(button('Microphone only')).toBeEnabled();
+    });
+  });
+
+  describe('a list of devices that comes after the preview', () => {
+    const SPEAKERS = 'I’m on speakers (reduce echo)';
+    const inUse = (kind: string, deviceId: string) => ({
+      kind,
+      enabled: true,
+      stop: vi.fn(),
+      getSettings: () => ({ deviceId }),
+    });
+    /** The second microphone, with the second camera unless the request leaves the camera out. */
+    const opened = (c: MediaStreamConstraints) => {
+      const mic = inUse('audio', 'mic2');
+      const cam = inUse('video', 'cam2');
+      const video = c.video === false ? [] : [cam];
+      return Object.assign(new EventTarget(), {
+        getTracks: () => [mic, ...video],
+        getAudioTracks: () => [mic],
+        getVideoTracks: () => video,
+      }) as unknown as MediaStream;
+    };
+    let arrive: () => Promise<void>;
+
+    beforeEach(() => {
+      let give!: (list: unknown) => void;
+      const held = new Promise((resolve) => (give = resolve));
+      (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockReturnValue(held);
+      arrive = () =>
+        act(async () =>
+          give([
+            { kind: 'videoinput', deviceId: 'cam1', label: 'Webcam' },
+            { kind: 'videoinput', deviceId: 'cam2', label: 'USB camera' },
+            { kind: 'audioinput', deviceId: 'mic1', label: 'Mic' },
+            { kind: 'audioinput', deviceId: 'mic2', label: 'USB mic' },
+          ])
+        );
+      gum().mockImplementation(async (c: MediaStreamConstraints) => opened(c));
+    });
+
+    it('leaves the camera out after Use microphone only', async () => {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
+      await screen.findByRole('button', { name: 'Use camera' });
+      await arrive();
+      fireEvent.click(screen.getByRole('checkbox', { name: SPEAKERS }));
+      await waitFor(() => expect(gum()).toHaveBeenCalledTimes(3));
+      expect(gum().mock.calls.at(-1)![0].video).toBe(false);
+      await ready();
+    });
+
+    it('fills the pickers in after a change made before it came', async () => {
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+      await ready();
+      fireEvent.click(screen.getByRole('checkbox', { name: SPEAKERS }));
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: SPEAKERS })).toBeChecked());
+      await ready();
+      await arrive();
+      expect(screen.getByLabelText('Camera')).toHaveValue('cam2');
+      expect(screen.getByLabelText('Microphone')).toHaveValue('mic2');
+    });
+
+    it('shows the camera in use after Use camera', async () => {
+      localStorage.setItem(`om_mic_only_${SLUG}`, '1');
+      try {
+        render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Use camera' }));
+        await screen.findByRole('button', { name: 'Use microphone only' });
+        await arrive();
+        expect(screen.getByLabelText('Camera')).toHaveValue('cam2');
+      } finally {
+        localStorage.removeItem(`om_mic_only_${SLUG}`);
+      }
     });
   });
 
@@ -3887,7 +4094,7 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(first).toHaveTextContent(OK);
     const meter = container.querySelector<HTMLElement>('[aria-hidden="true"] > [style]')!;
     expect(parseFloat(meter.style.width)).toBeCloseTo(2.8, 1);
-    level = 0;
+    level = 0.001; // a pause: quiet, but not the zeros of a dead microphone
     run(20_000);
     expect(first).toHaveTextContent(OK);
 
@@ -3904,6 +4111,38 @@ describe('PreviewTile: the line about the microphone', () => {
     expect(line()).toHaveTextContent(SILENT);
     level = 0.0051;
     run(16);
+    expect(line()).toHaveTextContent(OK);
+  });
+
+  it('says there is no sound 10 seconds after a microphone that was heard goes dead, and takes it back', () => {
+    render(tile({ stream: streamOf(micTrack()) }));
+    level = 0.3;
+    run(500);
+    expect(line()).toHaveTextContent(OK);
+    level = 0;
+    run(9500);
+    expect(line()).toHaveTextContent(OK);
+    run(1000);
+    expect(line()).toHaveTextContent(SILENT);
+    level = 0.3;
+    run(16);
+    expect(line()).toHaveTextContent(OK);
+  });
+
+  it('counts no dead time while the microphone is off, and starts the count again after it', () => {
+    const mic = micTrack();
+    const stream = streamOf(mic);
+    const { rerender } = render(tile({ stream }));
+    level = 0.3;
+    run(500);
+    level = 0;
+    run(9000);
+    mic.enabled = false;
+    rerender(tile({ stream, micOn: false }));
+    run(100);
+    mic.enabled = true;
+    rerender(tile({ stream }));
+    run(5000);
     expect(line()).toHaveTextContent(OK);
   });
 
@@ -4047,13 +4286,16 @@ describe('PreviewTile: the line about the microphone', () => {
       expect(said).toEqual(expected);
     });
 
-    it('goes back to Mic OK, never to no sound, when silence follows', () => {
+    it('goes back to Mic OK after a loud moment, and to no sound when nothing at all follows', () => {
       const { said } = listen();
       level = 0.99;
       run(100);
       level = 0;
-      run(17_000);
-      expect(said).toEqual(['waiting', 'loud', 'ok']);
+      run(3500);
+      expect(line()).toHaveTextContent(OK);
+      run(8000);
+      expect(line()).toHaveTextContent(SILENT);
+      expect(said).toEqual(['waiting', 'loud', 'ok', 'silent']);
     });
 
     it('reports nothing more once the browser stops analysing after a loud moment', () => {

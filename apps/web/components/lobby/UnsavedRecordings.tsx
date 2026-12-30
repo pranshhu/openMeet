@@ -19,8 +19,7 @@ export function UnsavedRecordings({ kept }: { kept: LobbyBackups }): ReactNode {
   }, [any]);
   return (
     <>
-      {/* Beside Join, like the backups: a host back after a browser crash
-          has to see the interrupted take without scrolling, and only when
+      {/* A host back after a browser crash has to see the interrupted take without scrolling, and only when
           no tab here still records this room — a live take is not unsaved. */}
       {any && (
         <Callout kind="warn" title={title}>

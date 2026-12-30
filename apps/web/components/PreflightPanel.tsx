@@ -68,17 +68,12 @@ export function PreflightPanel({
   const [conn, setConn] = useState<Check | null>(null);
 
   useEffect(() => {
-    if (!recording) {
-      setDisk(null);
-      return;
-    }
+    if (!recording) return;
     const preset = presetAt(atBitrate(presetById(qualityId), bitrateId), frameRate);
     void navigator.storage
       ?.estimate?.()
       .then((e) => setDisk(diskCheck(e.quota, e.usage, preset, host)))
       .catch(() => setDisk(diskCheck(undefined, undefined, preset, host)));
-    // The two ids and the rate are primitives: atBitrate and presetAt return new
-    // objects and would re-run per frame.
   }, [qualityId, bitrateId, frameRate, host, recording]);
 
   useEffect(() => {

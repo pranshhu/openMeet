@@ -5,7 +5,7 @@ import { cameraControls } from '@/lib/camera-controls';
 import { isRecordingSupported } from '@/lib/recorder';
 import { guestRecordingGuidance } from '@/lib/browser-guidance';
 import { MIC_SILENT_PEAK } from '@/lib/preflight';
-import { MIC_CLIP_PEAK } from '@/lib/mic-watch';
+import { MIC_CLIP_PEAK, MIC_DEAD_PEAK, MIC_SILENT_AFTER_MS } from '@/lib/mic-watch';
 import { VideoTile } from '@/components/VideoTile';
 import { FramingGuide } from '@/components/FramingGuide';
 import { CameraSettings } from '@/components/CameraSettings';
@@ -22,7 +22,7 @@ const roundOn = 'bg-scrim text-white hover:bg-scrim-strong';
 const roundOff = 'bg-(--stage-3) text-white hover:bg-(--stage-2)';
 
 const quiet =
-  'min-h-11 rounded-lg px-4 text-sm/5 font-semibold text-link transition-colors enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+  'min-h-11 rounded-lg px-4 text-sm/5 font-semibold text-link transition-colors enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 const SILENT_AFTER_MS = 8000;
 const LOUD_FOR_MS = 3000;
@@ -58,12 +58,12 @@ function useMicStatus(stream: MediaStream | null, micOn: boolean, meter: RefObje
       const samples = new Float32Array(analyser.fftSize);
       let level = 0;
       let quietMs = 0;
+      let deadMs = 0;
       let last = Date.now();
       let lastLoudAt = 0;
       let said: Heard | null = null;
       const say = (as: Heard) => {
-        // A pause after a sound is not a silent microphone.
-        if (said === as || (as === 'silent' && said !== null)) return;
+        if (said === as) return;
         said = as;
         setHeard({ stream, as });
       };
@@ -77,7 +77,9 @@ function useMicStatus(stream: MediaStream | null, micOn: boolean, meter: RefObje
         // A context that is stopped hands out its last samples again and again, so they say nothing.
         if (audio.state === 'running' && track.enabled && !track.muted) {
           // A hidden tab draws no frames, and the gap it leaves was not listened to.
-          quietMs += Math.min(now - last, 250);
+          const listened = Math.min(now - last, 250);
+          quietMs += listened;
+          deadMs = peak < MIC_DEAD_PEAK ? deadMs + listened : 0;
           if (peak > MIC_CLIP_PEAK) {
             lastLoudAt = now;
             say('loud');
@@ -85,8 +87,9 @@ function useMicStatus(stream: MediaStream | null, micOn: boolean, meter: RefObje
             // Held through the pauses between loud words, or the line would flicker.
             if (now - lastLoudAt >= LOUD_FOR_MS) say('ok');
           } else if (peak >= MIC_SILENT_PEAK) say('ok');
-          else if (quietMs >= SILENT_AFTER_MS) say('silent');
-        }
+          // A pause after a sound is not a silent microphone; one that gives nothing at all any more is.
+          else if (said === 'ok' ? deadMs >= MIC_SILENT_AFTER_MS : quietMs >= SILENT_AFTER_MS) say('silent');
+        } else deadMs = 0;
         last = now;
         raf = requestAnimationFrame(tick);
       };
@@ -181,8 +184,10 @@ export function PreviewTile({
 
   return (
     <div className={`w-full lg:col-start-1 lg:row-start-1 ${hostLobby ? 'max-w-180' : 'max-w-2xl'}`}>
-      <div className="relative">
+      {/* The two share one grid cell, so a failed preview's box is as high as its callout needs. */}
+      <div className="relative grid">
         <VideoTile
+          className="col-start-1 row-start-1 aspect-video w-full self-stretch"
           stream={stream}
           muted
           label={name.trim() || 'You'}
@@ -222,7 +227,7 @@ export function PreviewTile({
           /* No stream yet: the browser is asking, or it said no. Either way,
              say so and what to do, instead of a blank tile. */
           <div
-            className={`absolute inset-0 flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'py-3' : 'pb-12'}`}
+            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-12'}`}
           >
             {previewError ? (
               // Inserted, not toggled, so a screen reader announces it.
@@ -259,7 +264,7 @@ export function PreviewTile({
         {!previewError && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12">
             <Icon name="mic" size={20} className="shrink-0" />
-            <div aria-hidden="true" className="h-2 min-w-12 flex-1 overflow-hidden rounded-full bg-(--stage-3) sm:max-w-50">
+            <div aria-hidden="true" className="h-2 min-w-0 grow basis-12 overflow-hidden rounded-full bg-(--stage-3) sm:max-w-50">
               <div ref={meter} className="h-full rounded-full bg-(--ok)" style={{ width: 0 }} />
             </div>
             <p
@@ -313,8 +318,7 @@ export function PreviewTile({
         )}
       </div>
       {/* Under the preview and outside the form, where a person whose camera
-          did not start is looking. One control for no camera, a blocked or
-          busy one, and a computer that struggles with video. */}
+          did not start is looking. */}
       <div className="mt-3 flex flex-col items-center gap-1">
         {!hostLobby && previewTrack && hasCameraControls && (
           <>
@@ -371,6 +375,8 @@ export function PreviewTile({
                 // then would ask for a second capture beside it, and whichever of
                 // the two the preview did not keep would stay open.
                 disabled={(!stream && !previewError) || live}
+                // Not disabled: this button's own press opens a capture, and it keeps the focus meanwhile.
+                aria-disabled={reopening || undefined}
                 onClick={() => void chooseMicOnly(!micOnly)}
                 className={`${quiet} ${micOnly ? 'bg-hover' : ''}`}
               >
