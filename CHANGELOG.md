@@ -395,6 +395,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - In **People**, the second press of a double-click on **Let in** or **Refuse** no longer answers the
   next person, everyone reads "Not recorded" when the host's browser can't record, and the question
   about muting somebody goes when they turn their own microphone off.
+- After a take a guest reads in one line whether the recording reached the host, by name: "Your
+  recording reached Maya", or "Your recording may not have reached Maya". The line opens **Your safety
+  copy** with every download. A notice says the same once, and says where the safety copy is.
+- A host who presses **Not now** on a safety copy no longer gives the guest a red error: the guest
+  reads "Maya will take it later" and how to offer it again.
+- The offer of a guest's safety copy names the take it is of and the folder it goes to. When the copies
+  that were saved stand in for everything that was cut in a take, the host's line reads
+  "Take 4 saved · Sam’s copy added". The **Take** tab goes on saying what was cut.
 - While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
   "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
   place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says
@@ -642,6 +650,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A take that did not all reach the host and left no safety copy counts as missing for the rest of the
+  guest's visit. Before, a good take after it made the guest's page say that everything was sent.
 - After **Resume recording** the clock of the take counts from the take's start again. Before, it
   began at zero.
 - A guest whose marker cannot reach the host reads "Marker not added: the host can’t be reached."

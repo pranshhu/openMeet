@@ -12,7 +12,7 @@ import { useCopy } from '@/hooks/use-copy';
 import type { RoomState } from '@/hooks/useRoom';
 import { hostMessage } from '@/lib/host-message';
 import { formatBytes, formatTimecode, type SummaryFile, type SyncReportData } from '@/lib/sync-report';
-import { firstName, ownerOf, takeCheck, takeWords, type TakeEntry } from '@/lib/take-words';
+import { copyAdded, firstName, ownerOf, takeCheck, takeWords, type TakeEntry } from '@/lib/take-words';
 
 const KIND: Record<SummaryFile['kind'], string> = {
   video: 'Video',
@@ -192,7 +192,7 @@ export function TakePanel({
         <div className="flex items-start gap-3">
           <TakeIcon bad={attention} size={24} />
           <h2 className="min-w-0 text-base/6 font-semibold wrap-anywhere">
-            <Named text={takeWords(entry, []).title} who={entry.trouble[0]?.who} />
+            <Named text={takeWords(entry, last ? copyAdded(last, transfers, takes) : []).title} who={entry.trouble[0]?.who} />
           </h2>
         </div>
         <p className="rounded-lg border border-hairline bg-control px-3 py-2 font-mono text-xs/5 wrap-anywhere">{folder}</p>
@@ -350,7 +350,7 @@ export function TakePanel({
                 <span className={`min-w-0 flex-1 wrap-anywhere ${t.discarded ? 'text-fg-2 line-through' : ''}`}>
                   <span className="font-semibold">Take {t.take}</span>{' '}
                   <span className="font-mono text-fg-2">{formatTimecode(t.durationMs)}</span>{' '}
-                  <Named text={takeWords(t, []).row} who={t.trouble[0]?.who && firstName(t.trouble[0].who)} />
+                  <Named text={takeWords(t, copyAdded(t, transfers, takes)).row} who={t.trouble[0]?.who && firstName(t.trouble[0].who)} />
                 </span>
                 <Button kind="ghost" size="sm" onClick={() => onDiscardTake(t.take)}>
                   {t.discarded ? 'Keep' : 'Mark discarded'}

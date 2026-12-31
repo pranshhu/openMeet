@@ -398,6 +398,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       localScreenStream: null,
       localName: 'Alice',
       peerName: 'Bob',
+    hostName: null,
       screenSharing: false,
       canRecord: true,
       roomRecording: false,

@@ -27,6 +27,8 @@ export interface BackupTransfer {
   from?: string;
   /** Host only: it failed because the disk filled up. */
   diskFull?: boolean;
+  /** Sender only: the host pressed Not now. The status is `failed`, as the copy is not with the host. */
+  declined?: true;
   /**
    * A file a participant picked to send (`kind: 'file'`) only. On the host:
    * the name it gets in the recording folder. On its sender: its own name.
@@ -122,6 +124,9 @@ const NO_COPY = JSON.stringify({
   totalBytes: 0,
   sha256: '',
 });
+
+// Said before NO_COPY when the host puts an offer off. A page that does not know it reads only NO_COPY.
+const LATER = JSON.stringify({ type: 'backup-declined' });
 
 function turnAway(channel: RTCDataChannel): void {
   say(channel, NO_COPY);
@@ -637,13 +642,14 @@ export class BackupIntake {
   }
 
   /**
-   * The host turned waiting offers down, every one of them or only the ones
+   * The host put waiting offers off, every one of them or only the ones
    * in `only`: answer and drop each.
    */
   decline(only?: readonly BackupTransfer[]): void {
     for (const [id, record] of this.records) {
       if (record.item.status === 'offered' && (!only || only.includes(record.item))) {
         this.records.delete(id);
+        say(record.channel, LATER);
         turnAway(record.channel);
       }
     }
@@ -814,11 +820,11 @@ export class BackupSend {
     if (channel) say(channel, JSON.stringify(msg));
   }
 
-  private set(patch: { status?: BackupTransfer['status']; percent?: number }): void {
-    const status = patch.status ?? this.current.status;
-    const percent = patch.percent ?? this.current.percent;
-    if (status === this.current.status && percent === this.current.percent) return;
-    this.current = { ...this.current, status, percent };
+  private set(patch: Partial<Pick<BackupTransfer, 'status' | 'percent' | 'declined'>>): void {
+    const next = { ...this.current, ...patch };
+    const { status, percent, declined } = this.current;
+    if (next.status === status && next.percent === percent && next.declined === declined) return;
+    this.current = next;
     this.opts.onChange?.();
   }
 
@@ -892,6 +898,10 @@ export class BackupSend {
       if (this.started) return;
       this.started = true;
       void this.run().catch(() => this.settle('failed'));
+      return;
+    }
+    if (msg.type === 'backup-declined') {
+      this.set({ declined: true });
       return;
     }
     if (msg.type === 'recording-finalized') {

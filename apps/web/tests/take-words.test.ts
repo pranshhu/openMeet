@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildSyncReport, type FileCheck, type SyncReportInput } from '@/lib/sync-report';
-import { takeCheck, takeWords, type TakeCheck } from '@/lib/take-words';
+import type { BackupTransfer } from '@/hooks/backup-return';
+import { copyAdded, takeCheck, takeOf, takeWords, type TakeCheck } from '@/lib/take-words';
+import { takeEntry } from './helpers/call-stage';
 
 const whole = { bytes: 10, received: { finalized: true, abandoned: false, sha256Sent: 'a', sha256Written: 'a' } };
 const cut = { bytes: 10, received: { finalized: false, abandoned: true, sha256Written: 'a' } };
@@ -116,5 +118,78 @@ describe('takeWords', () => {
     ['something without a file', [{ ...nameless, kind: null }], 'something is missing', 'something is missing'],
   ])('names what is wrong: %s', (_case, trouble, title, row) => {
     expect(bad(...trouble)).toEqual({ line: 'Take 4 needs attention', title: `Take 4 saved · ${title}`, row });
+  });
+});
+
+describe('the copies that guests send back', () => {
+  const START = 1_700_000_000_000;
+  const MINUTE = 60_000;
+  const one = takeEntry({ take: 1, startedAt: START - 10 * MINUTE, durationMs: MINUTE });
+  const nameOf = (at: number, prefix = '', ext = 'mp4') => `openmeet-backup-${prefix}${at}-abc-defg-hij.${ext}`;
+  const cut = (who: string | null, kind: TakeCheck['trouble'][number]['kind'], own = false) => ({ who, own, kind, endedEarly: true });
+  const bad = (...trouble: TakeCheck['trouble']) =>
+    takeEntry({ take: 4, startedAt: START, durationMs: MINUTE, verdict: 'attention', trouble });
+  const copy = (over: Partial<BackupTransfer> = {}): BackupTransfer => ({
+    id: nameOf(START + 200),
+    kind: 'camera',
+    size: 6,
+    status: 'saved',
+    percent: 100,
+    from: 'Sam Rivera',
+    ...over,
+  });
+  const wav = (over: Partial<BackupTransfer> = {}) =>
+    copy({ id: nameOf(START + 210, 'audio-', 'wav'), kind: 'audio', ...over });
+
+  it.each([
+    ['as the take starts', START, 4],
+    ['5 s before it, by a clock that is behind', START - 5000, 4],
+    ['5 s after it', START + MINUTE + 5000, 4],
+    ['more than 5 s before it', START - 5001, null],
+    ['more than 5 s after it', START + MINUTE + 5001, null],
+    ['during an earlier take', START - 10 * MINUTE + 500, 1],
+    ['by a clock that is 10 minutes ahead', START + 10 * MINUTE, null],
+  ])('are of the take that ran when they start %s', (_when, at, take) => {
+    expect(takeOf(nameOf(at), [one, bad()])?.take ?? null).toBe(take);
+  });
+
+  it('are of no take when two could fit, when they were recorded alone, or without a backup’s name', () => {
+    const next = takeEntry({ take: 5, startedAt: START + MINUTE + 4000 });
+    expect(takeOf(nameOf(START + MINUTE + 4100), [bad(), next])).toBeNull();
+    expect(takeOf(nameOf(START, 'solo-'), [bad()])).toBeNull();
+    expect(takeOf('file-1', [bad()])).toBeNull();
+  });
+
+  it('stand in for a take when every file that is wrong has one', () => {
+    const t = bad(cut('Sam Rivera', 'video'), cut('Sam Rivera', 'audio'), cut('Ana', 'audio-only'), cut('Ana', 'screen'));
+    const ana = [copy({ from: 'Ana', id: nameOf(START + 1) }), copy({ from: 'Ana', kind: 'screen', id: nameOf(START + 2, 'screen-') })];
+    expect(copyAdded(t, [copy(), wav(), ...ana], [one, t])).toEqual(['Sam Rivera', 'Ana']);
+  });
+
+  const video = [cut('Sam Rivera', 'video')];
+  it.each<[string, TakeCheck['trouble'], BackupTransfer[]]>([
+    ['one of two files is saved', [...video, cut('Sam Rivera', 'audio')], [copy(), wav({ status: 'active' })]],
+    ['two files of one kind have one copy', [...video, ...video], [copy()]],
+    ['the clock of its sender is 10 minutes off', video, [copy({ id: nameOf(START + 10 * MINUTE) })]],
+    ['it is somebody else’s', video, [copy({ from: 'Ana' })]],
+    ['it is of another take', video, [copy({ id: nameOf(one.startedAt) })]],
+    ['the host’s own file is wrong too', [...video, cut(null, 'video', true)], [copy()]],
+    ['something is missing that has no file', [...video, cut(null, null)], [copy()]],
+    ['nobody knows whose file it is', [cut(null, 'video')], [copy({ from: 'Guest' })]],
+    ['the copy of the call is wrong', [cut('Sam Rivera', 'call')], [copy()]],
+    ['only the disk was full', [], [copy()]],
+  ])('stand in for nothing when %s', (_when, trouble, transfers) => {
+    const t = bad(...trouble);
+    expect(copyAdded(t, transfers, [one, t])).toEqual([]);
+  });
+
+  it('make the line good, and leave what was wrong in the title and the row', () => {
+    const check = bad(...video);
+    expect(takeWords(check, ['Sam Rivera'])).toEqual({
+      line: 'Take 4 saved · Sam’s copy added',
+      title: 'Take 4 saved · Sam Rivera’s recording stopped early · Sam’s copy added',
+      row: 'Sam’s video cut short · Sam’s copy added',
+    });
+    expect(takeWords(check, ['Sam Rivera', 'Ana']).line).toBe('Take 4 saved · Sam’s and Ana’s copies added');
   });
 });

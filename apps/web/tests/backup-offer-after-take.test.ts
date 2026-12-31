@@ -561,6 +561,25 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.backupUnsent).toBe(true);
   });
 
+  // Neither the host nor this browser has all of it, so a good take after it does not make it whole.
+  it.each<[string, () => typeof ended]>([
+    ['ended cleanly and left no backup', () => ({ drained: false, backup: null })],
+    ['could offer only the backup of its microphone', () => ({ drained: false, backup: null, wavBackup: backupFile(WAV) })],
+    ['did not end cleanly and left no backup', () => new Error('storage')],
+  ])('remembers a take that did not all arrive when it %s, also after a good one', async (_how, first) => {
+    ended = first();
+    cameraOnDisk = false;
+    const result = await recordingGuest();
+    await hostStops('rec-host-1');
+    expect(result.current.state).toMatchObject({ phase: 'done', backupUnsent: true });
+
+    ended = { drained: true, backup: backupFile(CAMERA) };
+    cameraOnDisk = true;
+    await hostStarts('rec-host-2');
+    await hostStops('rec-host-2');
+    expect(result.current.state).toMatchObject({ phase: 'done', drained: true, backupUnsent: true, recordedHere: true });
+  });
+
   it.each([
     ['every backup was offered', false],
     ['the whole take reached the host', true],

@@ -455,7 +455,7 @@ it('warns a guest about a backlog in the words of the list and of the line at on
     { key: 'own:camera', track: 'camera', bytes: BACKLOG_WARN_BYTES + (n += 1_000_000), acked: n },
   ];
   const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
-  render(<CallStage {...baseProps} role="guest" remotePeers={[maya]} phase="recording" readTrackHealth={read} />);
+  render(<CallStage {...baseProps} role="guest" remotePeers={[maya]} hostName="Maya" phase="recording" readTrackHealth={read} />);
   tick();
   const line = within(screen.getByTestId('track-health'));
   expect(line.getByText('Your recording is reaching Maya slowly')).toBeInTheDocument();
@@ -562,6 +562,7 @@ describe('the line of a device that only presents', () => {
     role: 'guest' as const,
     canRecord: false,
     remotePeers: [maya],
+    hostName: 'Maya',
     phase: 'recording' as const,
     roomRecording: true,
     screenSharing: true,
@@ -622,7 +623,7 @@ describe('the line of a device that only presents', () => {
   const over = { phase: 'done' as const, roomRecording: false, lastTakeRecorded: false };
   it.each([
     ['before a take', { ...idle, links: up }, '✓', REACHING],
-    ['before a take, with a host who has no name', { ...idle, remotePeers: [{ ...maya, name: null }], links: up }, '✓', 'Your screen is reaching the host'],
+    ['before a take, with a host who has no name', { ...idle, hostName: null, links: up }, '✓', 'Your screen is reaching the host'],
     ['before a take, while it connects to the host', { ...idle, links: down }, '…', CONNECTING],
     ['before a take, before its first connection to the host', { ...idle, links: { 'p-sam': { up: true, lostAt: null } } }, '…', CONNECTING],
     ['in a take, while it connects to the host', { links: down, readTrackHealth: growing, readOwnShare: () => 'saved' as const }, '…', CONNECTING],
@@ -656,17 +657,26 @@ describe('the line of a device that only presents', () => {
     expect(bar().queryByText(REACHING)).toBeNull();
   });
 
+  const REACHED = 'Your recording reached Maya';
+  const NOT_REACHED = 'Your recording may not have reached Maya';
   it.each([
-    ['its own words', { lastTakeRecorded: true }, 'Sent to the host.', 0],
-    ['what is unconfirmed', { backupUnsent: true }, /^The host has not confirmed/, 0],
-    ['the backup', { backupUrl: 'blob:b' }, 'Download your backup', 1],
-    ['the WAV backup', { wavBackupUrl: 'blob:w' }, 'Download your WAV backup', 1],
-    ['a screen of the last take', { lastTakeBackups: [guestFile()] }, 'Download your screen backup', 1],
-    ['a file of an earlier take', { earlierTakeBackups: [guestFile()] }, 'Download your screen backup of the earlier take', 1],
+    ['its own words', { lastTakeRecorded: true }, REACHED, 0],
+    ['what an earlier take still owes', { backupUnsent: true }, NOT_REACHED, 0],
+    ['the backup', { lastTakeRecorded: true, backupUrl: 'blob:b' }, REACHED, 1],
+    ['the WAV backup', { lastTakeRecorded: true, wavBackupUrl: 'blob:w' }, REACHED, 1],
+    ['a screen of the last take', { lastTakeRecorded: true, lastTakeBackups: [guestFile()] }, REACHED, 1],
+    ['a file of an earlier take', { backupUnsent: true, earlierTakeBackups: [guestFile()] }, NOT_REACHED, 1],
   ])('never takes the place of what the last take left: %s', (_, left, words, downloads) => {
-    render(<CallStage {...props} companion {...over} {...left} />);
-    expect(bar().getByText(words)).toBeInTheDocument();
-    expect(bar().queryAllByRole('link')).toHaveLength(downloads);
-    expect(bar().queryByText(REACHING)).toBeNull();
+    // Also when the device stopped sharing: what the take left does not depend on the live picture.
+    for (const screenSharing of [true, false]) {
+      const { unmount } = render(<CallStage {...props} companion {...over} {...left} screenSharing={screenSharing} />);
+      const line = bar().getByText(words);
+      expect(bar().queryByText(REACHING)).toBeNull();
+      if (downloads > 0) {
+        fireEvent.click(line);
+        expect(within(screen.getByRole('dialog', { name: 'Your safety copy' })).getAllByRole('link')).toHaveLength(downloads);
+      }
+      unmount();
+    }
   });
 });

@@ -536,12 +536,10 @@ describe('a host taking returned backups', () => {
       result.current.declineBackups();
     });
     expect(result.current.state.backupTransfers).toEqual([]);
-    expect(JSON.parse(channel.sent[0] as string)).toEqual({
-      type: 'recording-finalized',
-      recordingId: '',
-      totalBytes: 0,
-      sha256: '',
-    });
+    expect(channel.sent.map((m) => JSON.parse(m as string))).toEqual([
+      { type: 'backup-declined' },
+      { type: 'recording-finalized', recordingId: '', totalBytes: 0, sha256: '' },
+    ]);
     expect(channel.readyState).toBe('closed');
   });
 

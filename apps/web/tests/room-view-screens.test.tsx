@@ -1239,7 +1239,8 @@ describe('a guest’s call screen after a take', () => {
       backupTransfers: [{ id, kind: 'camera', size: 1, status: 'failed', percent: 0 }],
     });
     render(<RoomView slug="abc-defg-hij" />);
-    const links = bar().getAllByRole('link');
+    fireEvent.click(bar().getByRole('button', { name: /^Your recording may not have reached/ }));
+    const links = within(screen.getByRole('dialog', { name: 'Your safety copy' })).getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Download your screen backup', 'blob:s1'],
       ['Download your backup of the earlier take', 'blob:ec'],
@@ -1258,7 +1259,22 @@ describe('a guest’s call screen after a take', () => {
   ])('says that the take was sent only when this device recorded in it (%s)', (lastTakeRecorded, times) => {
     Object.assign(state, inCall, { phase: 'done', drained: true, lastTakeRecorded, backupTransfers: [] });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(bar().queryAllByText('Sent to the host.')).toHaveLength(times);
+    expect(bar().queryAllByText(/^Your recording reached/)).toHaveLength(times);
+  });
+
+  it('goes on naming the host once the host is gone, and names a new one', () => {
+    Object.assign(state, inCall, { phase: 'done', lastTakeRecorded: true, backupTransfers: [], remotePeers: [{ peerId: 'h', name: '  Maya Chen ', role: 'host' }] });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const line = () => bar().getByText(/^Your recording reached/).textContent;
+    expect(line()).toBe('Your recording reached Maya');
+    state = { ...state, remotePeers: [] };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(line()).toBe('Your recording reached Maya');
+    for (const [name, said] of [['Priya', 'Priya'], ['', 'the host'], [null, 'the host']]) {
+      state = { ...state, remotePeers: [{ peerId: 'h2', name, role: 'host' }] };
+      rerender(<RoomView slug="abc-defg-hij" />);
+      expect(line()).toBe(`Your recording reached ${said}`);
+    }
   });
 });
 

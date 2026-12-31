@@ -756,9 +756,12 @@ describe('CallStage after a take', () => {
       expect(screen.queryByRole('button', { name: /^Marker|Saving|End & save/ })).toBeNull();
     });
 
-    it('hands the focus from the pill to Record, which is off for that second', () => {
+    it.each([
+      ['the pill', () => end()],
+      ['Marker', () => screen.getByRole('button', { name: /^Marker/ })],
+    ])('hands the focus from %s to Record, which is off for that second', (_what, key) => {
       const { rerender } = render(<CallStage {...host} phase="recording" />);
-      end().focus();
+      key().focus();
       rerender(<CallStage {...host} phase="finalizing" />);
       rerender(<CallStage {...host} phase="done" />);
       const record = screen.getByRole('button', { name: 'Start recording' });
@@ -1133,7 +1136,7 @@ describe('CallStage: the More menu', () => {
     onSetSendLater: vi.fn(),
   };
   const host = { ...wired, remotePeers: [sam] };
-  const guest = { ...wired, role: 'guest' as const, canRecord: false, remotePeers: [maya] };
+  const guest = { ...wired, role: 'guest' as const, canRecord: false, remotePeers: [maya], hostName: 'Maya' };
   const menu = () => screen.queryByRole('menu', { name: 'More' });
   /** The parts of the open menu: a heading or null, then each row as [name] or [name, the line under it]. */
   const parts = () =>
@@ -1240,7 +1243,7 @@ describe('CallStage: the More menu', () => {
   });
 
   it('says the host where the host has no name', () => {
-    render(<CallStage {...guest} remotePeers={[{ ...maya, name: null }]} incomingScript="Welcome" />);
+    render(<CallStage {...guest} hostName={null} remotePeers={[{ ...maya, name: null }]} incomingScript="Welcome" />);
     expect(moreRow('Teleprompter')).toHaveAccessibleDescription('The host sent a script');
     expect(moreRow('Send my recording later')).toHaveAccessibleDescription(
       'Goes to the host after the take. Keep this tab open.'

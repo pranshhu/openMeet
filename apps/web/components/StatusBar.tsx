@@ -56,7 +56,6 @@ export function StatusBar({
   line,
   spoken,
   invite,
-  verdict,
   shortcuts,
 }: {
   role: Role | null;
@@ -79,7 +78,6 @@ export function StatusBar({
   line?: ReactNode;
   spoken: readonly string[];
   invite?: ReactNode;
-  verdict?: ReactNode;
   shortcuts?: ReactNode;
 }): ReactNode {
   const narrow = useNarrow();
@@ -148,9 +146,7 @@ export function StatusBar({
           />
         )}
       </div>
-      <div className={oneRow ? 'contents' : 'flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-1'}>
-        {verdict && <div className={oneRow ? 'order-last basis-full' : 'contents'}>{verdict}</div>}
-        {phase === 'recording' && markerCount > 0 && (
+      <div className={oneRow ? 'contents' : 'flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-1'}>        {phase === 'recording' && markerCount > 0 && (
           <span className={oneRow ? 'sr-only' : 'text-fg-2'}>
             {markerCount} marker{markerCount === 1 ? '' : 's'}
           </span>

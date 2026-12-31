@@ -13,6 +13,7 @@ const baseProps = {
   remoteScreenStream: null,
   localScreenStream: null,
   localName: 'Ana',
+  hostName: null,
   peerName: 'Bo',
   screenSharing: false,
   canRecord: false,

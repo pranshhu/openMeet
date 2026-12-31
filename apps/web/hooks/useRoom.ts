@@ -334,6 +334,8 @@ export interface RoomState {
    * screen in it, and from the start of a take this guest is left out of until one it is recorded in ends.
    */
   lastTakeRecorded: boolean;
+  /** Guest: a take of this visit recorded something on this device. */
+  recordedHere: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
   /** Host: the names of the sync file and the chapters as the folder took them; null when it did not. */
@@ -452,6 +454,11 @@ type BackupStatuses = ReturnType<typeof latestBackupStatuses>;
 /** The host saved this file and verified it. */
 export function isBackupSaved(f: GuestBackupFile, latest: BackupStatuses): boolean {
   return f.transferId !== null && latest.get(f.transferId) === 'saved';
+}
+
+/** Everything recorded here in this visit is confirmed by the host. */
+export function reachedHost(s: { backupUnsent: boolean; backupTransfers: readonly BackupTransfer[] }): boolean {
+  return !s.backupUnsent && [...latestBackupStatuses(s.backupTransfers).values()].every((status) => status === 'saved');
 }
 
 /** This tab holds the only whole copy of this file. */
@@ -953,6 +960,7 @@ export function useRoom(slug: string) {
     lastTakeBackups: [],
     earlierTakeBackups: [],
     lastTakeRecorded: true,
+    recordedHere: false,
     syncReportUrl: null,
     sidecarFiles: null,
     markers: [],
@@ -4123,7 +4131,7 @@ export function useRoom(slug: string) {
           // Files that left this device and wait for the host's word. With a file that did not leave it, both are decided below.
           // A word that has come already is heard below before the page is drawn.
           const waiting = new Set(drained ? unconfirmed ?? [] : []);
-          let isUnsent = () => (!drained && Boolean(backup || wavBackup)) || screenUnsent() || waiting.size > 0;
+          let isUnsent = () => !drained || screenUnsent() || waiting.size > 0;
           if (
             !drained &&
             !notRecordedRef.current &&
@@ -4142,7 +4150,9 @@ export function useRoom(slug: string) {
                 if (!screens.some((s) => s.sb === sb)) screens.push(await whenStopped(sb));
               }
               sendBackups(files);
-              isUnsent = () => leftOut || screenUnsent(offered);
+              // A file without a backup cannot be offered. For the rest the offers say from now on how it stands.
+              isUnsent = () =>
+                leftOut || (Boolean(h.sender) && !backup) || (Boolean(h.wavSender) && !wavBackup) || screenUnsent(offered);
               backupQueued = files.length > 0;
             } catch {
               // Send to host in the lobby does the same by hand.
@@ -4169,6 +4179,7 @@ export function useRoom(slug: string) {
             backupBlobUrl,
             wavBackupBlobUrl,
             ...kept,
+            recordedHere: s.recordedHere || kept.lastTakeRecorded,
             // The next take can run by now, without this guest.
             ...(s.notRecorded && s.peerRecording ? { lastTakeRecorded: false } : {}),
           }));
@@ -4459,7 +4470,7 @@ export function useRoom(slug: string) {
             screens,
             notArrived: () => true,
             offeredIds: new Set(),
-            isUnsent: () => backupHeld || screenUnsent(),
+            isUnsent: () => backupHeld || Boolean(h.sender) || screenUnsent(),
           });
         const removed = removedRef.current;
         unrecordedScreensRef.current.clear();
@@ -4494,6 +4505,7 @@ export function useRoom(slug: string) {
                 drained: false,
                 backupQueued: false,
                 ...kept,
+                recordedHere: s.recordedHere || kept.lastTakeRecorded,
               }
             : { ...offered, heldInTab: s.heldInTab || backupHeld }),
           unrecordedScreens: [],

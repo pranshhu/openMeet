@@ -17,6 +17,7 @@ const guest = {
   role: 'guest' as const,
   canRecord: false,
   remotePeers: [{ peerId: 'p-maya', name: 'Maya Chen', role: 'host' as const, stream: null }],
+  hostName: 'Maya',
 };
 const taking = { ...host, phase: 'recording' as const };
 

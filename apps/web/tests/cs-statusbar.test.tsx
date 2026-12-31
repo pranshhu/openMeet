@@ -88,7 +88,7 @@ describe('CallStage recording-capability labels', () => {
 
   it('shows guest role-appropriate copy without host-only file count', () => {
     render(<CallStage {...baseProps} role="guest" phase="done" />);
-    expect(screen.getByText(/Sent to the host\./)).toBeInTheDocument();
+    expect(screen.getByText('Your recording reached the host')).toBeInTheDocument();
     expect(screen.queryByText(/Saved — \d+ files/)).toBeNull();
     expect(screen.queryByText(/Saved — two files/)).toBeNull();
   });
@@ -97,18 +97,16 @@ describe('CallStage recording-capability labels', () => {
   // "Saved" there was a promise the app couldn't keep, and gave no reason to
   // send the backup that holds the rest.
   it('tells a guest whose last seconds may not have arrived to download their backup', () => {
-    render(<CallStage {...baseProps} role="guest" phase="done" drained={false} backupUrl="blob:backup" />);
-    expect(
-      screen.getByText('Some of your recording may not have reached the host — download your backup.')
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Sent to the host/)).toBeNull();
+    render(<CallStage {...baseProps} role="guest" phase="done" backupUnsent backupUrl="blob:backup" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Your recording may not have reached the host' }));
+    expect(screen.queryByText(/recording reached the host/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
   });
 
   it('hides the Saved status line on a guest while roomRecording is still true', () => {
     render(<CallStage {...baseProps} role="guest" phase="done" roomRecording={true} />);
     expect(screen.getByText('Recording')).toBeInTheDocument();
-    expect(screen.queryByText(/Sent to the host/)).toBeNull();
+    expect(screen.queryByText(/reached the host/)).toBeNull();
     expect(screen.queryByText(/Saved —/)).toBeNull();
   });
 });
@@ -161,7 +159,8 @@ describe('CallStage initial device state from stream', () => {
     render(
       <CallStage {...baseProps} phase="done" role="guest" localName="😀" backupUrl="blob:backup" wavBackupUrl="blob:wav-backup" />
     );
-    expect(screen.getByText('Download your WAV backup').getAttribute('download')).toBe(
+    fireEvent.click(screen.getByRole('button', { name: /^Your recording/ }));
+    expect(screen.getByRole('link', { name: 'Download your WAV backup' }).getAttribute('download')).toBe(
       'openmeet-abc-defg-hij-backup-guest.wav'
     );
   });
@@ -598,10 +597,16 @@ describe('CallStage status bar: the recording badge', () => {
 
 describe('CallStage: the backups a guest is offered after a take', () => {
   const guestDone = { ...baseProps, role: 'guest' as const, phase: 'done' as const };
-  const links = () =>
-    within(screen.getByTestId('status-bar'))
+  /** The links that a guest's line opens in a dialog, and a host's in the bar. */
+  const links = () => {
+    const bar = screen.getByTestId('status-bar');
+    const line = within(bar).queryByRole('button', { name: /^Your recording/ });
+    if (line) fireEvent.click(line);
+    const dialog = screen.queryByRole('dialog', { name: 'Your safety copy' });
+    return within(dialog ?? bar)
       .queryAllByRole('link')
       .map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('download')]);
+  };
 
   it('offers each shared screen of the last take, numbered from the second on', async () => {
     const { container } = render(
@@ -707,7 +712,8 @@ describe('CallStage: the backups a guest is offered after a take', () => {
         onBackupDownloaded={onBackupDownloaded}
       />
     );
-    for (const link of within(screen.getByTestId('status-bar')).getAllByRole('link')) {
+    fireEvent.click(screen.getByRole('button', { name: /^Your recording/ }));
+    for (const link of within(screen.getByRole('dialog')).getAllByRole('link')) {
       link.addEventListener('click', (e) => e.preventDefault());
       fireEvent.click(link);
     }
@@ -732,11 +738,10 @@ describe('CallStage: the backups a guest is offered after a take', () => {
 });
 
 describe('CallStage: what a guest whose take was sent is told', () => {
-  const SENT = 'Sent to the host.';
-  const UNCONFIRMED =
-    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.';
+  const SENT = 'Your recording reached the host';
+  const UNCONFIRMED = 'Your recording may not have reached the host';
   const said = (props: Partial<ComponentProps<typeof CallStage>>) => {
-    render(<CallStage {...baseProps} role="guest" phase="done" drained {...props} />);
+    render(<CallStage {...baseProps} role="guest" phase="done" {...props} />);
     const bar = screen.getByTestId('status-bar').textContent!;
     return [SENT, UNCONFIRMED].filter((line) => bar.includes(line));
   };
@@ -772,17 +777,15 @@ describe('CallStage: what a guest whose take was sent is told', () => {
     expect(said({ lastTakeRecorded: false })).toEqual([]);
   });
 
-  it('reads no verdict on a take it was left out of when the one before did not all arrive, and keeps its download', () => {
-    const leftOut = { drained: false, lastTakeRecorded: false, backupUrl: 'blob:b' };
+  it('reads no verdict on a take it was left out of, but still what the one before owes, with its download', () => {
+    const leftOut = { lastTakeRecorded: false, backupUrl: 'blob:b' };
     expect(said(leftOut)).toEqual([]);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/may not have reached the host|Your backup of this take/);
-    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:b');
     cleanup();
     expect(said({ ...leftOut, backupUnsent: true })).toEqual([UNCONFIRMED]);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/may not have reached the host/);
+    fireEvent.click(screen.getByRole('button', { name: UNCONFIRMED }));
+    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:b');
     cleanup();
-    expect(said({ ...leftOut, backupQueued: true, backupTransfers: [send('offered')] })).toEqual([UNCONFIRMED]);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Your backup of this take/);
+    expect(said({ ...leftOut, backupTransfers: [send('offered')] })).toEqual([UNCONFIRMED]);
   });
 
   it('reads what is unconfirmed also when this device recorded nothing in the last take', () => {

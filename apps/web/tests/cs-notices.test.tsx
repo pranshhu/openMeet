@@ -254,7 +254,7 @@ describe('CallStage recording-capability labels', () => {
 
   it('tells the viewer the host set as not recorded exactly what is left out', () => {
     const copy = 'Maya set you as not recorded. Your camera, microphone, screen and chat are left out.';
-    const { unmount } = render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} />);
+    const { unmount } = render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} hostName="Maya" />);
     // 16 px, as the line that says a recording started: it is consent text.
     expect(screen.getByText(/set you as not recorded\./)).toHaveClass('text-base');
     expect(notice('toast').textContent).toBe(copy);
@@ -336,7 +336,7 @@ describe('CallStage recording-capability labels', () => {
 });
 
 describe('what each person is told when a take starts', () => {
-  const guest = { role: 'guest' as const, roomRecording: true, remotePeers: [maya] };
+  const guest = { role: 'guest' as const, roomRecording: true, remotePeers: [maya], hostName: 'Maya' };
   const LEFT_OUT = 'Recording started. Your camera, microphone, screen and chat are left out.';
   const CANNOT =
     'Recording started. Your browser can’t record, so your camera, microphone and screen are not saved. Your chat is saved on Maya’s computer, not on a server.';
@@ -371,8 +371,8 @@ describe('what each person is told when a take starts', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it.each([null, '', ' '])('says “the host’s” for a host whose name is %j', (name) => {
-    const { container } = render(withRegions({ ...guest, remotePeers: [{ ...maya, name }] }));
+  it('says “the host’s” for a host without a name', () => {
+    const { container } = render(withRegions({ ...guest, hostName: null }));
     expect(
       screen.getByText(
         'Recording started. Your camera, microphone, screen and chat are saved on the host’s computer, not on a server.',
@@ -397,11 +397,11 @@ describe('what each person is told when a take starts', () => {
     const typed = 'M\u202Eaya';
     const host = { ...maya, name: typed };
     const apart = () => Array.from(document.querySelectorAll('bdi'), (el) => el.textContent);
-    const { container, rerender } = render(withRegions({ ...guest, remotePeers: [host] }));
+    const { container, rerender } = render(withRegions({ ...guest, hostName: typed, remotePeers: [host] }));
     expect(apart()).toEqual([typed]);
     expect(notice('toast').textContent).toBe(GUEST.replace('Maya', typed));
 
-    rerender(withRegions({ role: 'guest', notRecorded: true, remotePeers: [host] }));
+    rerender(withRegions({ role: 'guest', notRecorded: true, hostName: typed, remotePeers: [host] }));
     expect(apart()).toEqual([typed]);
 
     const waiting = [{ peerId: 'w-1', displayName: typed, role: 'guest' as const }];
@@ -651,7 +651,7 @@ describe('CallStage after a take', () => {
     expect(within(screen.getByTestId('status-bar')).getByText(said)).toHaveClass('sr-only');
     return said;
   };
-  const sam = { ...baseProps, role: 'guest' as const, canRecord: false, phase: 'finalizing' as const };
+  const sam = { ...baseProps, role: 'guest' as const, canRecord: false, phase: 'finalizing' as const, hostName: 'Maya' };
   const SENDING = 'Sending your last few seconds to Maya. Keep this tab open.';
   const SAVING = 'Saving your files. Keep this tab open.';
 
@@ -665,7 +665,7 @@ describe('CallStage after a take', () => {
   it('tells a saving guest to keep the tab open too, and names the host', () => {
     const { rerender } = render(<CallStage {...sam} remotePeers={[maya]} />);
     expect(sentence()).toBe(SENDING);
-    rerender(<CallStage {...sam} remotePeers={[{ ...maya, name: '' }]} />);
+    rerender(<CallStage {...sam} remotePeers={[maya]} hostName={null} />);
     expect(sentence()).toBe('Sending your last few seconds to the host. Keep this tab open.');
   });
 
@@ -677,12 +677,12 @@ describe('CallStage after a take', () => {
     expect(screen.queryByText(/Sending/)).toBeNull();
   });
 
-  it('says so to a guest who sends later only while that choice counts', () => {
+  it('says so to no guest who chose to send later, also not once the host left them out', () => {
     const { rerender } = render(<CallStage {...sam} remotePeers={[maya]} sendLater />);
     expect(screen.queryByText(/Sending/)).toBeNull();
     expect(screen.getByTestId('status-bar')).toHaveTextContent(SAVING);
     rerender(<CallStage {...sam} remotePeers={[maya]} sendLater notRecorded />);
-    expect(screen.getByTestId('status-bar')).toHaveTextContent(SENDING);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(SAVING);
   });
 });
 
@@ -1097,7 +1097,7 @@ describe('returned backups', () => {
     );
 
     const notice = screen.getByText(
-      'Asha wants to send you 1 backup file (1.5 GB) from a recording in this room.'
+      'Asha offers a safety copy (1.5 GB)'
     );
     expect(screen.getByTestId('notice-tray').contains(notice)).toBe(true);
 
@@ -1126,13 +1126,13 @@ describe('returned backups', () => {
       />
     );
     expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
-    expect(screen.queryByText(/wants to send you/)).toBeNull();
+    expect(screen.queryByText(/offers a safety copy/)).toBeNull();
   });
 
   // Saving is still this tab's take, though the room no longer records.
   it('holds an offer back while a take is being saved', () => {
     render(<CallStage {...baseProps} phase="finalizing" roomRecording={false} backupTransfers={offered} />);
-    expect(screen.queryByText(/wants to send you/)).toBeNull();
+    expect(screen.queryByText(/offers a safety copy/)).toBeNull();
   });
 
   it('shows a guest its own backup, without the host’s buttons', () => {
@@ -1485,6 +1485,7 @@ describe('countdown before a take', () => {
         role="guest"
         canRecord={false}
         remotePeers={[maya]}
+        hostName="Maya"
         countdownEndsAt={Date.now() + 3000}
         onCancelCountdown={onCancelCountdown}
       />
@@ -1745,7 +1746,7 @@ describe('CallStage: notices of something that is still true', () => {
   it('keep the line of a viewer set as not recorded', () => {
     vi.useFakeTimers();
     try {
-      render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} />);
+      render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} hostName="Maya" />);
       act(() => void vi.advanceTimersByTime(9000));
       expect(screen.getByText(/set you as not recorded\./)).toHaveClass('text-base');
     } finally {

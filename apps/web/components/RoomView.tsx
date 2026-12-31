@@ -13,6 +13,7 @@ import { downloadNamesFor } from '@/lib/file-names';
 import { isStagePeer } from '@/lib/stage-peers';
 import { parseViewLink, viewName } from '@/lib/view-link';
 import { hostMessage, type HostMessageKind } from '@/lib/host-message';
+import { firstName } from '@/lib/take-words';
 import { useCopy } from '@/hooks/use-copy';
 import type { MediaBoard } from '@/lib/media-board';
 import { Lobby } from './Lobby';
@@ -297,6 +298,11 @@ export function RoomView({ slug }: { slug: string }) {
   // Whether this page ever got past the door: who leaves before that reads other words.
   const [wasInCall, setWasInCall] = useState(false);
   if (!wasInCall && ['in-call', 'recording', 'finalizing', 'done'].includes(state.phase)) setWasInCall(true);
+  // The first word of the name of the last host seen: the words after a take still say it once the host is gone.
+  const [hostName, setHostName] = useState<string | null>(null);
+  const host = state.remotePeers?.find((p) => p.role === 'host');
+  const nameNow = host ? firstName(host.name ?? '') || null : hostName;
+  if (nameNow !== hostName) setHostName(nameNow);
   // The media board this page made, held here for the same reason: a board
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
@@ -751,6 +757,7 @@ export function RoomView({ slug }: { slug: string }) {
       localScreenStream={state.localScreenStream}
       localName={state.localName}
       peerName={state.remotePeers.find(isStagePeer)?.name ?? null}
+      hostName={hostName}
       screenSharing={state.screenSharing}
       canRecord={record.canRecord}
       roomRecording={state.peerRecording}
@@ -788,8 +795,6 @@ export function RoomView({ slug }: { slug: string }) {
       countdownEndsAt={state.countdownEndsAt}
       syncReportUrl={state.syncReportUrl}
       sidecarFiles={state.sidecarFiles}
-      drained={state.drained}
-      backupQueued={state.backupQueued}
       lastTakeBackups={state.lastTakeBackups}
       earlierTakeBackups={state.earlierTakeBackups}
       onBackupDownloaded={markBackupDownloaded}
