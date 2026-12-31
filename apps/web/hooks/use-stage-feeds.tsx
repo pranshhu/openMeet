@@ -70,8 +70,10 @@ export interface StageFeeds {
   local: StageFeed;
   remote: StageFeed | null;
   others: StageFeed[];
-  otherScreens: { stream: MediaStream; label: string; muted: boolean }[];
+  otherScreens: { stream: MediaStream; label: string; muted: boolean; own: boolean }[];
   screenLabel: string;
+  /** Whose the first shared screen is, as a sentence; undefined while nobody else shares. */
+  sharingNote: string | undefined;
   stagePeers: RemotePeer[];
   raisedNames: string[];
   volumes: ReadonlyMap<string, number>;
@@ -183,7 +185,7 @@ export function useStageFeeds({
   const otherScreens = [
     ...(remoteScreens ?? []).slice(1).map((r) => {
       const peer = remotePeers.find((p) => p.peerId === r.peerId);
-      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion };
+      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion, own: false };
     }),
     ...(remoteScreenStream && localScreenStream
       ? [
@@ -191,20 +193,30 @@ export function useStageFeeds({
             stream: localScreenStream,
             label: presentingRearCamera ? 'Your rear camera' : 'What you’re presenting',
             muted: true,
+            own: true,
           },
         ]
       : []),
   ];
-  const screenLabel = (() => {
-    if (!remoteScreenStream) return presentingRearCamera ? 'Your rear camera' : 'What you’re presenting';
-    const shownPeer = remotePeers.find((r) => r.peerId === remoteScreens?.[0]?.peerId);
-    if (shownPeer) return screenLabelOf(shownPeer);
-    const sharingPeer =
-      remotePeers.find((r) => r.presence?.screenSharing) ??
-      remotePeers.find((r) => r.companion);
-    if (sharingPeer) return screenLabelOf(sharingPeer);
-    const name = peerName ?? remotePeers[0]?.name ?? (role === 'host' ? 'Guest' : 'Host');
-    return `${name}'s screen`;
+  const sharer =
+    remotePeers.find((r) => r.peerId === remoteScreens?.[0]?.peerId) ??
+    remotePeers.find((r) => r.presence?.screenSharing) ??
+    remotePeers.find((r) => r.companion);
+  const screenLabel = !remoteScreenStream
+    ? presentingRearCamera
+      ? 'Your rear camera'
+      : 'What you’re presenting'
+    : sharer
+      ? screenLabelOf(sharer)
+      : `${peerName ?? remotePeers[0]?.name ?? (role === 'host' ? 'Guest' : 'Host')}’s screen`;
+  const sharingNote = (() => {
+    if (!remoteScreenStream) return undefined;
+    const name = (sharer ? sharer.name : (peerName ?? remotePeers[0]?.name))?.trim();
+    const nobody = (sharer ? sharer.role === 'host' : role !== 'host') ? 'The host' : 'A guest';
+    // A Present-only device is not a person, and its name is not a first name and a last one.
+    return sharer?.companion
+      ? `${name || nobody} is sharing a screen`
+      : `${name?.split(/\s+/)[0] || nobody} is sharing their screen`;
   })();
 
   return {
@@ -213,6 +225,7 @@ export function useStageFeeds({
     others,
     otherScreens,
     screenLabel,
+    sharingNote,
     stagePeers,
     raisedNames,
     volumes,

@@ -949,27 +949,41 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
   through the existing `handleSwitchMic` / `handleSwitchCamera`, and no device list leaves their
   browser.
-- **`components/Stage.tsx`** — Google Meet focused layout. Derives mode from feeds:
-  `solo` (local fills), `focused` (big spotlight + tap-to-swap corner PiP), `grid` (3+ people, equal
-  tiles), `presenting` (screen spotlight + camera column on desktop, other people first and you last /
-  floating peer PiP on mobile; every presented screen is drawn in the spotlight, the first in
-  `remoteScreen` and the rest in `otherScreens`, stacked below 768 px and side by side above; a
-  desktop screen sharer sees a "You're presenting" placeholder with a
-  Stop presenting button, no self-mirror (showing "Everyone in the call can see what you’re sharing."
-  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); whoever presents a rear camera or a photo/video gets that
-  feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` (not a grid),
-  keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (you)` / `peerName`
+- **`components/Stage.tsx`** — the people in the call, in tiles of one size, other people first and
+  you last. One container (key `tiles`) holds them however many there are, so somebody who joins or
+  leaves never remounts a `<video>`. `tileWidth(count)` gives the widest 16:9 tile of which that many fit the
+  container, 12 px apart, as one CSS value in container units (`cqw`, `cqh`): the browser works out
+  the rows, with no breakpoint and no measuring in script. A Present-only device has a tile for
+  itself only while nobody else has one and it shares nothing. While a screen is shared the tree stays the same: an
+  area with the key `screens` comes before the container, which only gets other classes, so a share that starts or ends
+  mounts no camera `<video>` again and each person has one. From 768 px, and from 640 px in landscape (a phone held sideways), the container is a column beside the screens, 40 %
+  of the width and at most 345 px; elsewhere it is one row 96 px high under them. Every shared screen is drawn, the first in `remoteScreen` and the rest in
+  `otherScreens`, each keyed by its stream, side by side where the people are a column and stacked elsewhere. Over the
+  first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text). Somebody who shares
+  their computer's screen sees a card, "You’re sharing your screen", with **Stop sharing** and no
+  picture of it ("Everyone in the call can see your screen." shows
+  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); while somebody else shares too there is no card.
+  Whoever presents slides, a rear camera or a photo/video gets that
+  feed back as a viewfinder via `localScreenStream`, alone or, as the `own` entry of `otherScreens`, beside other people's
+  screens, with `SlideControls` in a strip under slides. Both the card and that picture carry `ownNote`, the sentence
+  that says whether what you share is saved. `shareNote` (`lib/share-note.ts`) is the only place that writes it, from the role, the
+  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. In a take the last two come from
+  the recorder: `CallStage` asks `readOwnShare` of `useRoom` at once and then every second. It answers `saved`, `later` or null: null when no screen
+  recorder runs, when the host's file falls more than 16 MiB behind the recorder, and on a guest's page when the host left the take, the share's channel
+  is not open or its sender gave up. The red dot beside the sentence (`ownNoteLive`)
+  shows only while the share is being saved on the host's computer. `CallStage` renders `<Stage>` and
+  keeps optimistic mic/cam local state; tiles show `localName (you)` / `peerName`
   (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
   microphone is off has the muted mark (`micOff`), except on your own tile, where the **Mic** key says it.
   At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
-  `laneChip`, which takes that place. In a tile under 320 px wide (a phone's grid tile, a corner picture, the
+  `laneChip`, which takes that place. In a tile under 320 px wide (one of many on a phone, the
   column beside a presentation) a container query leaves out the words of the marks; their accessible
-  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the grid and in the camera
-  column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
-  stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
+  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
+  stream has arrived (only yours until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
-  the text, or in a very low window (400 % zoom): there the stage keeps room for its notices
+  the text, while somebody shares, when it is never under 14rem, or 18rem when you share, so that the shared picture is never squeezed
+  away, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
   and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
@@ -991,7 +1005,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   says its state (**Mic** or **Muted**, **Share** or **Stop**), so a person who speaks to their
   computer can say what they see. A key that is off is `aria-disabled`, not `disabled`: it keeps
   the keyboard's place and `ControlButton` drops the press. `VideoTile` takes `fit` (cover/contain) +
-  `className` to fill the spotlight or size a PiP. A picture taller than wide (a phone held
+  `className` for its size: the width of the stage’s tiles, or filling the place of a shared screen. A picture taller than wide (a phone held
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
@@ -1058,7 +1072,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   or is being saved), after the take.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
-  the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
+  the name is empty, with " (Producer)" or " · Present only" as the People panel writes them), **Let
   in** and **Refuse**, at most three and then a toast "and N more waiting". It is drawn in a take
   too, and for no one but a host. The two buttons answer with `admitPeer`. Its notices are silent
   (`speak={false}`): an effect on `waiting` makes one `announce()` of the people whose peer id is
@@ -1146,8 +1160,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   marks, say) is not a title.
   `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
-  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (the corner
-  picture, a phone's floating picture, the narrow side column) the line is hidden by a
+  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (one of many tiles
+  on a phone, the low row of small tiles under a shared screen) the line is hidden by a
   container query, with no measuring in script. The tag's tooltip holds the name and the
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the
   waiting room.
@@ -1172,11 +1186,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` draws it as an `<img alt="">` inside `stage-main`: top left, 32 px high below
   the `sm` width and 40 px from it up, at most 96 px wide, `pointer-events-none`, at `z-10`
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
-  markup. It lies over the top left corner of the first tile, where a raised hand and a reaction
+  markup. It can lie over the top left corner of the first tile, where a raised hand and a reaction
   are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
-  marks of every tile start below the logo. Without a logo they take `VideoTile`'s own distance, and
-  so does a corner picture always (`Stage` sets the property back to `initial` there): the logo is
-  never over it, and it has no height to spare.
+  marks of every tile, and the sentence over a shared screen, start below the logo. Without a logo they take `VideoTile`'s own distance.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
@@ -1202,11 +1214,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   recorder, file or crash copy holds one.
 - **The control bar's keyboard** (`components/ui/Menu.tsx`) — the row of keys is a
   `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels, camera
-  settings, slides and rundown strips stay outside). Every bar button stays a Tab stop, with no
+  settings and rundown strips stay outside). Every bar button stays a Tab stop, with no
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
-  `SlideControls` owns the arrows then, and it ignores keys from inside a menu. The microphone,
+  `SlideControls` owns the arrows then (except from inside a dialog, and while a phone's chat sheet covers the slides), and it ignores keys from inside a menu. The microphone,
   camera, present, record and More menus are each a `Menu`: the caller keeps the open state, the
   trigger and the `data-picker-container` around both, and its close-the-others rule. While open, a
   `Menu` closes on a click outside every `data-picker-container` (HelpAsk's box is one, so the
@@ -1682,7 +1694,7 @@ minute (`readingMinutes`).
   for a camera feed and hidden. For normal peers, the first stream is camera
   (`onRemoteStream`) and any distinct stream id is shared screen (`onRemoteScreen`, with
   `onRemoteScreenEnded`, given the stream that ended, on track end). Companions have no camera tile; their screen shows in presenting
-  mode labelled "Name (Presenting)". `removeTrack(track)` for stop-sharing.
+  mode labelled "Name · Present only". `removeTrack(track)` for stop-sharing.
   `setIncomingVideoOff(off)` sets the receive half of every video transceiver (`sendrecv` to
   `sendonly`, `recvonly` to `inactive`, and back) and never an audio one; the change is
   negotiated like any other, and the far browser then stops encoding and sending that video
@@ -2052,7 +2064,7 @@ minute (`readingMinutes`).
   connections in `told` that the room still lists, and `saveRecoveredTake` writes the
   list alone (`crashCopyNotice`).
 - `screen.ts`: `getDisplayMedia({ video: true, audio })` — video and tab/system audio when available. When `navigator.mediaDevices.getSupportedConstraints?.().restrictOwnAudio` is false or absent, `getScreenStream` calls `getDisplayMedia({ video: true, audio: true })` synchronously with no `await` before it (keeping Safari and Firefox click activation). When `restrictOwnAudio` is listed, a private `canRestrictOwnAudio` helper checks `navigator.userAgentData` before opening the picker (`applyConstraints` is rejected afterwards): it returns true only for `platform === 'macOS'` (Chrome offers system sound for a screen there only from macOS 14.2) or `platform === 'Windows'` when the major number of `platformVersion` from `getHighEntropyValues(['platformVersion'])` is 13 or more (Windows 11); missing `userAgentData`, other platforms such as ChromeOS or Linux, a rejected promise, or a non-numeric version fall back to `audio: true`. Checking only `getSupportedConstraints().restrictOwnAudio` is not enough because Chromium 141+ reports it as `true` on every OS while only Windows 11 and macOS 14.2+ implement it, silently dropping the option elsewhere and leaving call voices uncancelled (issuetracker.google.com/issues/499572767). When allowed, `audio` turns echo cancellation, noise suppression and gain control off and asks for `{ ideal: 2 }` channels alongside `restrictOwnAudio: true`, so a shared tab or screen is stereo and steady while the capturing page's own sound stays out of an entire-screen share with system audio. Without that, `audio` stays `true` and shared sound is processed as before (one channel, with echo and noise removal and automatic volume). No `exact` constraint is used, so an unsupported value never costs the share. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Share, a phone from the Share menu, which also offers the rear camera (`presentRearCamera`). A phone runs one camera at a time, so sharing the rear camera stops the front camera, and a press on Camera meanwhile is kept and takes effect when the share ends. `state.camAfterShare` holds what Camera returns to (null while there is no such share), and a `CallStage` or `WaitingRoom` that mounts during the share starts its Camera button from it, because the front track is disabled then. A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
-- `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
+- `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, which has `Stage` draw `SlideControls` (**Previous**, `Slide n of count`, **Next**) under the presenter's own picture of the slides while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
   (asked for once a session by `useRoom.chooseFolder`, in the lobby or before the countdown; it asks itself
   only when handed none; later takes reuse it and get a `_take<n>` suffix) and opens
@@ -2588,7 +2600,8 @@ minute (`readingMinutes`).
   holds all of it.
 - **A screen share that is running when the host reloads is not recorded again until it is
   restarted.** Its channel arrived while no take was running and nothing binds it; the host is
-  told whose share it is after the resume. The part before the reload is put back from the crash
+  told whose share it is after the resume. That person's own page is not told, and goes on saying that the
+  share is saved. The part before the reload is put back from the crash
   copy. The host's own screen, if it was presenting, is likewise recorded only from the next
   share, and the lobby's Save does not copy the host's own screen backup into the folder.
 - **A screen recording that finished before a reload reads as rebuilt and as ended early.** The
@@ -2602,8 +2615,11 @@ minute (`readingMinutes`).
   key frame every two seconds and hands finished pieces to the browser's storage once a second, so
   the picture after the last key frame is lost. Measured in Chrome at 1080p30: a crash in about
   the first 4 s loses all of the picture, a later one about 0.3 to 2 s of it.
-- **A guest is not told that its running screen share is not being recorded after a resume;**
-  only the host has that line. After a resume the host's timer starts again from 0:00.
+- **A share that ran when the host reloaded is not recorded after the resume until it is shared again.**
+  Both are told: the host by name, and the sharer by `SCREEN_NOT_SAVED`, because `resumeRecording` closes the idle screen
+  channel and the sharer's page (`watchShareChannel`) asks 500 ms later whether the connection lives on. Its recorder and Backup go on. When
+  instead the sharer's connection is rebuilt, the share gets a new file by itself, but the sentence stays until the next share.
+- **After a resume the host's timer starts again from 0:00.**
 - **After a save or a delete from the lobby the guests are stopped only when the host joins.**
   The lobby has no connection to the room, so until then a guest still reads that the host can
   resume, and keeps recording into its own backup.
@@ -3282,11 +3298,11 @@ minute (`readingMinutes`).
 - **The Previous and Next row is not always on screen.** While the presenter waits alone
   ("Everyone else left") the call screen is unmounted and there are no buttons; the deck
   keeps its slide and the row is back, on that slide, when the call is. On a phone the
-  row is hidden with the control bar while chat is open.
+  chat sheet can lie over it.
 - **Only the presenter turns the slides.** Nobody else in the call can, and a slide change
   drops no chapter marker.
-- **The slide keys do nothing while a field, a fader or a list has the keyboard.** They turn nothing
-  while chat is open on a phone, as the row is hidden then.
+- **The slide keys do nothing while a field, a fader or a list has the keyboard,**
+  the message box of chat among them.
 - **With incoming video stopped only the first screen carries the note and Show video.** The
   other screens are black tiles under their names, which still play their sound. With four or
   more screens on a phone each tile is small, and nothing enlarges one.

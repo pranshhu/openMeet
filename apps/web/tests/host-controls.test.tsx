@@ -21,7 +21,8 @@ import { notice } from './helpers/notices';
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 
-vi.mock('@/hooks/useRoom', () => ({
+vi.mock('@/hooks/useRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRoom')>()),
   useRoom: () => ({ state, join: vi.fn(), leave: vi.fn(), setMic: vi.fn(), setCam: vi.fn(), ...hook }),
 }));
 
@@ -165,7 +166,7 @@ describe('PeoplePanel', () => {
       'AnaMuteView link',
       'BoMutedView link',
       'Cy (Producer)',
-      'Di (Presenting)',
+      'Di · Present only',
       'GuestMute',
     ]);
 
@@ -399,7 +400,7 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(rows.map((li) => li.textContent)).toEqual([
       'AnaMuteHelpView linkRemove',
       'Cy (Producer)HelpRemove',
-      'Di (Presenting)HelpRemove',
+      'Di · Present onlyHelpRemove',
     ]);
     expect(screen.getByRole('button', { name: 'Help Cy' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Help Di' })).toBeInTheDocument();
@@ -838,7 +839,7 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
   it('gives no View link to a producer, a Present-only device, a host or a guest with no name', () => {
     draw();
     expect(screen.getAllByRole('button', { name: /^Copy view link for / })).toHaveLength(1);
-    for (const text of ['Cy (Producer)', 'Di (Presenting)', 'Guest', 'Hal']) {
+    for (const text of ['Cy (Producer)', 'Di · Present only', 'Guest', 'Hal']) {
       const row = screen.getByText(text).closest('li')!;
       expect(within(row).queryByRole('button', { name: /view link/i })).toBeNull();
     }

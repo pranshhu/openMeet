@@ -256,6 +256,34 @@ async function call({
   return { h, g, folder, page, peer, hostEnds, guestEnds, told, guestTold, share, settled, end, files, expectWhole, reconnect };
 }
 
+/** A host that reloaded: it closes the channel of a share that nothing reads. */
+describe('a share whose channel the host closed', () => {
+  it(
+    'is reported once, records on, and is whole in a new file when the connection is rebuilt later',
+    plays(async () => {
+      const x = await call({ opens: 2 });
+      Object.assign(x.peer, { rawConnection: { sctp: { state: 'connected' } } });
+      x.page.listens = false;
+      const p = await x.share();
+      await sleep(2 * CHUNK_TIMESLICE_MS);
+      const recorder = recorders.at(-1)!;
+      x.hostEnds.at(-1)!.close();
+      await sleep(3 * CHUNK_TIMESLICE_MS);
+      expect(x.guestTold.map((e) => e.name)).toEqual(['ShareTurnedAwayError']);
+      expect(recorder.state).toBe('recording');
+      expect(x.guestEnds).toHaveLength(1);
+
+      x.page.listens = true;
+      await x.reconnect(p);
+      await sleep(CHUNK_TIMESLICE_MS);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.guestTold).toHaveLength(1);
+      expect(x.told).toEqual([]);
+    })
+  );
+});
+
 /** A share made by hand on a channel of its own: `say` puts one message on the host's end, `got` has what the host answered. */
 function byHand(x: Awaited<ReturnType<typeof call>>, label = 'recording-screen-1#by-hand') {
   const channel = Object.assign(new End(label), { readyState: 'open', other: new End('') });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { withScreen, withoutScreen, screenLabelOf, type RemoteScreen } from '@/lib/remote-screens';
+import { withScreen, withoutScreen, screenLabelOf, presentOnlyLabel, type RemoteScreen } from '@/lib/remote-screens';
 
 const stream = () => new EventTarget() as unknown as MediaStream;
 
@@ -54,18 +54,25 @@ describe('withoutScreen', () => {
   });
 });
 
+describe('presentOnlyLabel', () => {
+  it('names the device, and Guest when it has no name', () => {
+    expect(presentOnlyLabel('Maya’s laptop')).toBe('Maya’s laptop · Present only');
+    for (const none of ['', null, undefined]) expect(presentOnlyLabel(none)).toBe('Guest · Present only');
+  });
+});
+
 describe('screenLabelOf', () => {
   it('names a guest by their screen', () => {
-    expect(screenLabelOf({ name: 'Ana' })).toBe("Ana's screen");
+    expect(screenLabelOf({ name: 'Ana' })).toBe('Ana’s screen');
   });
 
   it('calls a nameless guest Guest', () => {
-    expect(screenLabelOf({ name: null })).toBe("Guest's screen");
-    expect(screenLabelOf({})).toBe("Guest's screen");
+    expect(screenLabelOf({ name: null })).toBe('Guest’s screen');
+    expect(screenLabelOf({})).toBe('Guest’s screen');
   });
 
-  it('says Presenting for a present-only device', () => {
-    expect(screenLabelOf({ name: 'Ana', companion: true })).toBe('Ana (Presenting)');
-    expect(screenLabelOf({ name: '', companion: true })).toBe('Guest (Presenting)');
+  it('says Present only for a present-only device', () => {
+    expect(screenLabelOf({ name: 'Ana', companion: true })).toBe('Ana · Present only');
+    expect(screenLabelOf({ name: '', companion: true })).toBe('Guest · Present only');
   });
 });

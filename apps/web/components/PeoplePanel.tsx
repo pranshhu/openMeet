@@ -6,6 +6,7 @@ import type { RemotePeer } from '@/hooks/useRoom';
 import { isStagePeer } from '@/lib/stage-peers';
 import { announce } from '@/lib/announce';
 import { copyText } from '@/lib/copy';
+import { presentOnlyLabel } from '@/lib/remote-screens';
 import { Icon } from './Icon';
 
 const rowButton =
@@ -97,7 +98,7 @@ export function PeoplePanel({
           // A producer and a present-only device join with no microphone.
           const hasMic = p.role !== 'producer' && !p.companion;
           const label =
-            p.role === 'producer' ? `${name} (Producer)` : p.companion ? `${name} (Presenting)` : name;
+            p.role === 'producer' ? `${name} (Producer)` : p.companion ? presentOnlyLabel(name) : name;
           // Until their first presence arrives a person counts as unmuted.
           const micOn = p.presence?.micOn !== false;
           if (onRemove && asking === p.peerId) {

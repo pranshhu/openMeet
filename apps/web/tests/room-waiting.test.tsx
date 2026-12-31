@@ -442,7 +442,7 @@ describe('KnockNotice', () => {
     expect(Array.from(container.querySelectorAll('[data-kind="knock"]')).map((n) => n.textContent)).toEqual([
       'GGuest wants to joinLet inRefuse',
       'PMPia Moss (Producer) wants to joinLet inRefuse',
-      'CCam (Presenting) wants to joinLet inRefuse',
+      'CCam · Present only wants to joinLet inRefuse',
     ]);
     expect(screen.getByRole('button', { name: 'Let Pia Moss (Producer) in' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refuse Guest' })).toBeInTheDocument();
@@ -512,8 +512,8 @@ describe('KnockNotice speaks each knock once', () => {
         person({ peerId: 'w-5', displayName: 'Cam', companion: true }),
       ])
     );
-    expect(said()).toEqual(['Guest, Pia (Producer), Cam (Presenting) want to join']);
-    expect(liveRegion().textContent).toBe('Guest, Pia (Producer), Cam (Presenting) want to join');
+    expect(said()).toEqual(['Guest, Pia (Producer), Cam · Present only want to join']);
+    expect(liveRegion().textContent).toBe('Guest, Pia (Producer), Cam · Present only want to join');
   });
 
   it('says the people who are already waiting when it first draws', () => {
