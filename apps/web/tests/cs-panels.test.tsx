@@ -264,6 +264,23 @@ describe('CallStage: chat on a phone', () => {
     }
   });
 
+  it.each([
+    ['People', () => fireEvent.click(screen.getByLabelText('People')), 'Close people'],
+    ['the media board', () => pressMore('Sounds'), 'Close media board'],
+  ])('closes %s when the summary takes most of the stage, and not in a wide window', (_panel, open, close) => {
+    for (const narrow of [true, false]) {
+      windowThatIs(narrow);
+      const props = { ...doneProps, onMutePeer: vi.fn() };
+      const { rerender, unmount } = render(<CallStage {...props} phase="recording" />);
+      open();
+      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      rerender(<CallStage {...props} />);
+      expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
+      unmount();
+    }
+  });
+
   it('stays the column where the browser cannot say that the width changed', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     render(<CallStage {...baseProps} />);

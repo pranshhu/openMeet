@@ -10,7 +10,7 @@ export function NoticeTray({
   last,
   children,
 }: {
-  /** On a phone chat or the summary hides the bar. The summary's close button is at the top, so the notices start under it. */
+  /** On a phone chat or the summary hides the bar. Chat that is no sheet has its close button at the top, so the notices start under it. */
   covered: boolean;
   /** On a phone only chat's sheet is open: the top is free, so the notices start there. */
   chatSheet?: boolean | undefined;

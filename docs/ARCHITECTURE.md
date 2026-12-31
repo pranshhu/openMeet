@@ -993,9 +993,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   control bar, or at the top on a phone while chat or the summary hides that bar.
   When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
   scrolls, so it is never clipped.
-  Over the chat sheet (`chatSheet`) they start at the very top; over the summary they start under its
-  header, so its close button stays in reach. Over the chat sheet they end at its top edge, also while the
-  keyboard is up. The tray has
+  Over the chat sheet (`chatSheet`) they start at the very top and end at its top edge, also while the
+  keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).
@@ -1899,7 +1898,7 @@ minute (`readingMinutes`).
   title, the report has a `nameTags` section: each recorded person's name, title and files, for an
   editor's lower thirds. The host's title is the one it joined with; a guest's is kept by peer id
   past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is a column beside the stage
-  (a sheet on phones) that shares that side with chat; "Record another take" runs `newTake` then
+  (under it on phones, where opening it closes People and the media board) that shares that side with chat; "Record another take" runs `newTake` then
   `recordWithCountdown` in one click (same folder, no second prompt). It is offered with nobody else
   in the room too: the take that follows is the host's alone, and `RoomView` keeps the call screen up
   through the count. The summary's file list leaves out a

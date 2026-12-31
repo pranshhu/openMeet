@@ -795,9 +795,9 @@ export function CallStage({
 
   const narrow = useNarrow();
   const chatSheet = narrow && chatOpen;
-  // Above the sheet only a strip of People would show, and nothing of the media board. The teleprompter stays: the host
-  // reads it. Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
-  if (chatSheet && (peopleOpen || boardOpen)) {
+  // Above the sheet or the summary only a strip of People would show, and nothing of the media board. The teleprompter stays:
+  // the host reads it. Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
+  if ((chatSheet || (narrow && showSummary)) && (peopleOpen || boardOpen)) {
     setPeopleOpen(false);
     setBoardOpen(false);
   }
@@ -974,12 +974,12 @@ export function CallStage({
       {/* Body: stage column (stage/summary, then the control bar) + optional
           chat. The bar lives in the stage column so it is centred under the
           stage, not under the chat column beside it. `relative` here is the box
-          a phone's chat sheet and its summary are placed in, so neither ever
-          covers the status bar and its Recording pill. */}
+          a phone's chat sheet is placed in, so it never covers the status bar
+          and its Recording pill. */}
       <div
-        className={`relative flex min-h-0 flex-1 ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
+        className={`relative flex min-h-0 flex-1 ${showSummary ? 'max-sm:flex-col' : ''} ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
       >
-        <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
           <main data-testid="stage-main" className="relative min-h-0 flex-1 max-sm:[@media(max-height:20rem)]:min-h-32">
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
@@ -1270,12 +1270,12 @@ export function CallStage({
             </div>
           ))}
 
-        {/* A column beside the stage, as chat is; on a phone, unlike chat, it still covers the whole stage. */}
+        {/* A column beside the stage, as chat is; on a phone it stands under the stage, so no notice lies over its buttons. */}
         {showSummary && (
           <aside
             data-testid="summary-column"
             aria-label="Session summary"
-            className="absolute inset-0 z-20 sm:static sm:z-0 sm:w-80 sm:shrink-0 sm:pb-5 sm:pr-2 sm:pt-2 lg:w-[26rem]"
+            className="relative z-20 min-h-0 shrink-0 max-sm:basis-3/5 sm:static sm:z-0 sm:w-80 sm:pb-5 sm:pr-2 sm:pt-2 lg:w-[26rem]"
           >
             <div className="h-full overflow-y-auto bg-[#202124] px-4 py-5 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin] sm:rounded-2xl sm:bg-[#2a2b2e] sm:px-5">
               <SessionSummary
