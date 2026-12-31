@@ -3736,6 +3736,7 @@ export function useRoom(slug: string) {
             typeof opts === 'object' &&
             opts.from === 'recording-stop' &&
             !notRecordedRef.current &&
+            !h.leaving &&
             !removedRef.current &&
             !releasedRef.current;
           for (const w of waiting) {

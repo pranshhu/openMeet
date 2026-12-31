@@ -361,6 +361,18 @@ describe('a guest’s take of which the host did not confirm everything', () => 
     expect(room.current.state.backupUnsent).toBe(true);
   });
 
+  it('is not offered when the host removed the guest before the word came', async () => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await startTake(room);
+    await emitSignal('recording-stop', { recordingId: 'take' });
+    expect(room.current.state.phase).toBe('finalizing');
+    act(() => fatalClose(4007, 'removed'));
+    await pass(31_000);
+    expect(room.current.state).toMatchObject({ phase: 'removed', drained: true, backupUnsent: true });
+    expect(room.current.state.backupTransfers).toEqual([]);
+  });
+
   it('does not offer a shared screen, which is only known not to be confirmed', async () => {
     host = { screen: { holds: true } };
     const room = await joinedGuest(stream(track('screen', 'video')));
@@ -558,6 +570,8 @@ describe('a guest who leaves during a take', () => {
     await pass(5000);
     expect(allThere()).toEqual([true, true, true]);
     expect(room.current.state.phase).toBe('left');
+    // The channels are closed by this page, so no word is no sign that something is missing.
+    expect(room.current.state.backupTransfers).toEqual([]);
   });
 
   it('has them also when a backup could not be closed', async () => {
