@@ -61,7 +61,7 @@ export function ControlButton({
   const named = shortcut && (singleKeys || shortcut.length > 1) ? shortcut : undefined;
   // 44 px wide below 384 px: a guest in a take on a 360 px phone has ten
   // buttons and Leave, which fit two rows only at that width.
-  const shape = `h-12 w-11 rounded-full min-[384px]:w-12 ${text ? 'sm:h-16 sm:w-auto sm:min-w-18 sm:flex-col sm:gap-1 sm:rounded-lg sm:px-1 ${FIVE_KEY} group-data-five/bar:h-auto group-data-five/bar:min-h-[64px] group-data-five/bar:w-auto group-data-five/bar:min-w-auto group-data-five/bar:flex-col group-data-five/bar:gap-1 group-data-five/bar:rounded-lg group-data-five/bar:px-[2px]' : ''}`;
+  const shape = `h-12 w-11 rounded-full min-[384px]:w-12 ${text ? `sm:h-16 sm:w-auto sm:min-w-18 sm:flex-col sm:gap-1 sm:rounded-lg sm:px-1 ${FIVE_KEY} group-data-five/bar:h-auto group-data-five/bar:min-h-[64px] group-data-five/bar:w-auto group-data-five/bar:min-w-auto group-data-five/bar:flex-col group-data-five/bar:gap-1 group-data-five/bar:rounded-lg group-data-five/bar:px-[2px]` : ''}`;
   const redIcon = !disabled && variant === 'leave';
   const quietWord = !disabled && variant !== 'off' && variant !== 'active';
 

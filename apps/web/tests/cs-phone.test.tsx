@@ -76,6 +76,8 @@ describe('a guest’s bar on a phone', () => {
     expect(keys()).toEqual(FIVE);
     expect(Array.from(bar().querySelectorAll('button'), (b) => b.textContent)).toEqual(['Mic', 'Camera', '', 'Chat', 'More', 'Leave']);
     expect(bar()).toHaveAttribute('data-five');
+    for (const name of FIVE.filter((n) => n !== 'Camera options'))
+      expect(screen.getByRole('button', { name })).toHaveClass('group-data-five/bar:flex-[1_0_44px]');
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(screen.getByRole('button', { name: FIVE[0]! }));
     fireEvent.click(screen.getByRole('button', { name: FIVE[1]! }));
