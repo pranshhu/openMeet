@@ -6,7 +6,7 @@ import {
 } from '@openmeet/protocol';
 import { PcmRecorder, isPcmCaptureSupported, type FrameSource } from './pcm-recorder';
 import { cameraVideoBps } from './quality';
-import { mimeForStream, RECORDER_STOP_TIMEOUT_MS } from './recorder';
+import { BACKUP_STOP_TIMEOUT_MS, mimeForStream, RECORDER_STOP_TIMEOUT_MS } from './recorder';
 import { afterRunningTime } from './running-time';
 import { resizeWavHeader, WAV_HEAD_MAX_BYTES } from './wav';
 
@@ -371,7 +371,7 @@ export class BackupRecorder {
     return (this.openPromise ?? Promise.resolve()).catch(() => {});
   }
 
-  /** Resolves once the recorder has flushed or RECORDER_STOP_TIMEOUT_MS elapsed; stop() still waits for the last piece. */
+  /** Resolves once the recorder has flushed or RECORDER_STOP_TIMEOUT_MS elapsed; stop() waits longer for the last piece, up to BACKUP_STOP_TIMEOUT_MS. */
   whenFlushed(): Promise<void> {
     return this.flushDone;
   }
@@ -453,10 +453,13 @@ export class BackupRecorder {
       try {
         const mr = this.mr;
         if (mr && mr.state !== 'inactive') {
+          let cancelWait = () => {};
           await new Promise<void>((resolve) => {
             mr.onstop = () => resolve();
             mr.stop();
+            cancelWait = afterRunningTime(BACKUP_STOP_TIMEOUT_MS, resolve);
           });
+          cancelWait();
         }
         if (this.pcm) {
           await this.pcm.stopAndFlush();

@@ -109,6 +109,9 @@ export function isRecordingSupported(mimeType?: string): boolean {
  */
 export const RECORDER_STOP_TIMEOUT_MS = 5_000;
 
+/** The same for a backup's recorder. Longer: the backup can be the only whole copy, and its last piece can come late. */
+export const BACKUP_STOP_TIMEOUT_MS = 30_000;
+
 export class ChunkRecorder {
   private readonly opts: ChunkRecorderOpts;
   private mr: MediaRecorder | null = null;
