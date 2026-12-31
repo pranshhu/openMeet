@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { asksToKeepTake } from '@/lib/keep-take';
+import { asksToKeepTake, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
 
 describe('asksToKeepTake', () => {
   it.each([
@@ -7,6 +7,7 @@ describe('asksToKeepTake', () => {
     'The connection to the room ended. Press End & save to keep this recording.',
     'The connection to the room ended. Press Stop and save my recording to keep this recording.',
     'The host removed you from this call. Press Stop and save my recording to keep this recording.',
+    HOST_GONE_STILL_RECORDING,
   ])('knows the page’s own sentence, also with another one behind it: %s', (text) => {
     expect(asksToKeepTake(text)).toBe(true);
     expect(asksToKeepTake(`${text} Ana’s screen is not in this recording.`)).toBe(true);

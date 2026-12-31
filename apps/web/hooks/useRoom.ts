@@ -37,7 +37,7 @@ import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
-import { asksToKeepTake } from '@/lib/keep-take';
+import { asksToKeepTake, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
 import { journalSpaceCheck } from '@/lib/preflight';
 import { afterRunningTime } from '@/lib/running-time';
 import { presetForTrack } from '@/lib/quality';
@@ -2103,6 +2103,10 @@ export function useRoom(slug: string) {
           phase: phaseOnRoleAssigned(s.phase, anyoneHere),
           peerRecording: m.recording ?? false,
           notRecorded: m.notRecorded === true,
+          // The host came back while this tab was away, so no `peer-joined` says so.
+          ...(s.recordingError === HOST_GONE_STILL_RECORDING && peers.some((pp) => pp.role === 'host')
+            ? { recordingError: null }
+            : {}),
           door: null,
           // The socket was opened again, which is what a restart ask wanted.
           // A device ask is about a device, which a new socket does not change.
@@ -2507,11 +2511,16 @@ export function useRoom(slug: string) {
           clearTimeout(countdownExpiryRef.current);
           if (capturing()) {
             hostLeftTakeRef.current = true;
-            setState((s) => (s.countdownEndsAt === null ? s : { ...s, countdownEndsAt: null }));
+            setState((s) => ({
+              ...s,
+              countdownEndsAt: null,
+              ...(roleRef.current === 'guest' ? { recordingError: HOST_GONE_STILL_RECORDING } : {}),
+            }));
           } else {
             setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
           }
         }
+        const stillRecording = capturing();
         setState((s) => {
           // A peer this tab never knew changes nothing. When a new tab takes
           // over the host seat, the DO announces the replaced socket's close,
@@ -2546,7 +2555,9 @@ export function useRoom(slug: string) {
               ? {
                   recordingError:
                     roleRef.current === 'guest'
-                      ? 'The host disconnected. Keep this tab open — they can resume this recording when they come back.'
+                      ? stillRecording
+                        ? HOST_GONE_STILL_RECORDING
+                        : s.recordingError
                       : 'The other person disconnected. Press End & save to keep this recording.',
                 }
               : {}),

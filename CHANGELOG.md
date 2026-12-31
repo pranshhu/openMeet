@@ -490,6 +490,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- When the host drops out during a take, every guest who is still being recorded now reads so:
+  "The host is no longer connected. This browser is still recording you, and the host can get this
+  part if they come back. To stop recording, press Leave." Before, only a guest left alone in the
+  call was told that the host was gone, and not that the recording went on.
 - A guest who joins while a take runs sees the red REC badge from the moment their browser
   records them, also on the waiting and connecting screens. Before, those screens said only "The
   host records this call", for as long as the connection took.

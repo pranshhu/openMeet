@@ -1601,7 +1601,9 @@ countdown's end and "Recording started." While `capturing()` is true, `recording
 `countdownEndsAt` (keeping `peerRecording` true), `peer-left` with `recordingEnded` clears
 `countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
 bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
-closes its open dialog. A guest that is recording goes on and keeps the badge;
+closes its open dialog. A guest that is recording goes on, keeps the badge and
+reads `HOST_GONE_STILL_RECORDING` (`lib/keep-take.ts`), alone or with others in the call, until a host
+joins, a `role-assigned` lists one, or the recording ends;
 `hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`), the host sets
 it as not recorded (`peer-recorded`), or a `recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
