@@ -114,8 +114,7 @@ export function MediaBoardPanel({
   );
 
   // The control bar sits below the stage, so the bottom offset only has to
-  // clear the self view / peer PiP in the stage's bottom-right corner:
-  // bottom-24 on a phone, sm:bottom-40 for the larger desktop PiP.
+  // clear the picture that floats over a shared screen on a phone.
   return (
     <div className="pointer-events-auto absolute inset-x-2 bottom-24 z-20 mx-auto max-w-md rounded-xl bg-black/85 p-3 ring-1 ring-white/10 backdrop-blur sm:inset-x-auto sm:bottom-40 sm:right-6">
       <div className="mb-2 flex items-center gap-2 text-xs text-white/70">

@@ -818,7 +818,7 @@ describe('CallStage: the host logo', () => {
     const bob = { peerId: 'p-bob', name: 'Bob', stream: null, presence: { micOn: true, camOn: true, screenSharing: false, handRaised: true } };
     render(<CallStage {...baseProps} remoteStream={stream()} remotePeers={[bob]} look={{ logo: LOGO }} />);
     const box = within(screen.getByTestId('stage-main')).getByRole('img', { name: 'Hand raised' }).parentElement;
-    expect(box).toHaveClass('top-[var(--om-marks-top,0.25rem)]');
+    expect(box).toHaveClass('top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)]');
     expect(box).toHaveClass('@[320px]:top-[var(--om-marks-top,0.75rem)]');
   });
 

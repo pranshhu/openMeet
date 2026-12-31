@@ -211,7 +211,7 @@ export function Stage({
     <div className="absolute inset-0 p-4">
       <div
         key="tiles"
-        className="flex h-full flex-wrap content-center justify-center gap-3 [container-type:size]"
+        className="flex h-full flex-wrap content-center justify-center gap-[12px] [container-type:size]"
         style={{ '--tile': tileWidth(tiles.length) } as CSSProperties}
       >
         {tiles.map((f) => (

@@ -156,7 +156,7 @@ export function VideoTile({
       </span>
       {/* It wraps for a wide but low tile, where a reaction under the hand would reach the name tag. */}
       {presence && (
-        <div className="absolute left-1 top-[var(--om-marks-top,0.25rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
+        <div className="absolute left-1 top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
           {presence}
         </div>
       )}

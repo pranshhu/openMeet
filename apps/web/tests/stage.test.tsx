@@ -369,6 +369,8 @@ describe('Stage: tiles of one size', () => {
     const tiles = Array.from(container.querySelectorAll('video')).map((v) => v.parentElement!);
     const box = tiles[0]!.parentElement!;
     expect(box.style.getPropertyValue('--tile')).toBe(tileWidth(count));
+    // tileWidth counts 12 px between tiles: a gap that grows with the text size would wrap a row.
+    expect(box).toHaveClass('gap-[12px]');
     for (const tile of tiles) {
       expect(tile.parentElement).toBe(box);
       expect(tile).toHaveClass('aspect-video', 'w-(--tile)', 'shrink-0');
