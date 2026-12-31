@@ -680,7 +680,7 @@ export function CallStage({
 
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing',
-    message: [recordingError, unrecordedScreenLine(unrecordedScreens ?? [])].filter(Boolean).join(' ') || null,
+    messages: [recordingError, unrecordedScreenLine(unrecordedScreens ?? [])].filter((m) => m != null),
   });
 
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
