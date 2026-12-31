@@ -17,6 +17,8 @@ export interface FsDirectoryHandle {
   readonly name?: string | undefined;
   getFileHandle(name: string, opts?: { create?: boolean }): Promise<FsFileHandle>;
   removeEntry?(name: string): Promise<void>;
+  /** The folder's listing. The browser's own handle has one; absent on a handle a test hands in. */
+  values?(): AsyncIterable<unknown>;
 }
 export type DirectoryPicker = (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FsDirectoryHandle>;
 
