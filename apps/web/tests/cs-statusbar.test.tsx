@@ -312,6 +312,28 @@ describe('CallStage mic warning', () => {
 describe('CallStage track panel', () => {
   const read = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 1_500_000 }];
 
+  // The screen's backup is fed by the recorder that writes its file, so it is no better than the file.
+  it.each([
+    ['your own camera', { key: 'own:camera', track: 'camera' as const }, true],
+    ['your own microphone', { key: 'own:wav', track: 'wav' as const }, true],
+    ['your own shared screen', { key: 'own:screen', track: 'screen' as const }, false],
+    ['a guest’s camera', { key: 'g:camera', track: 'camera' as const, who: 'Bob' }, false],
+  ])('after “no data” on %s, tells the page of trouble only where the backup can be better', (_what, track, told) => {
+    vi.useFakeTimers();
+    try {
+      const onTakeTrouble = vi.fn();
+      const stalled = () => [{ ...track, bytes: 0 }];
+      render(<CallStage {...baseProps} phase="recording" readTrackHealth={stalled} onTakeTrouble={onTakeTrouble} />);
+      act(() => void vi.advanceTimersByTime(14_000));
+      expect(onTakeTrouble).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('track-health')).toHaveTextContent('Check tracks');
+      expect(onTakeTrouble.mock.calls.length > 0).toBe(told);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Against the call screen the panel would be positioned against the whole
   // viewport and land off the bottom of it; the status bar is its anchor.
   it('mounts the track panel inside a status bar it is positioned against', () => {
@@ -631,9 +653,20 @@ describe('CallStage: the backups a guest is offered after a take', () => {
     expect(onBackupDownloaded.mock.calls).toEqual([['blob:camera'], ['blob:wav'], ['blob:s1'], ['blob:earlier']]);
   });
 
-  it('offers a host none of them', () => {
-    render(<CallStage {...guestDone} role="host" lastTakeBackups={[guestFile()]} earlierTakeBackups={[guestFile({ url: 'blob:e' })]} />);
+  it('offers a host its shared screens in the summary, and here when the save failed and left no summary', () => {
+    const shared = ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-take2-backup-screen-alice.mp4'];
+    const host = {
+      ...guestDone,
+      role: 'host' as const,
+      takes: [{ take: 2, durationMs: 1000, discarded: false }],
+      lastTakeBackups: [guestFile({ url: 'blob:s1' })],
+    };
+    const { rerender } = render(<CallStage {...host} />);
+    expect(links()).toEqual([shared]);
+    rerender(<CallStage {...host} summary={takeSummary} />);
     expect(links()).toEqual([]);
+    const link = within(screen.getByTestId('summary-column')).getByRole('link', { name: shared[0]! });
+    expect([link.textContent, link.getAttribute('href'), link.getAttribute('download')]).toEqual(shared);
   });
 });
 

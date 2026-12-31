@@ -34,6 +34,8 @@ const WHY_CALL = 'call-audio copy: a fallback, not a master';
 const WHY_UNPLACED = 'start unknown: clock sync did not converge, so it cannot be placed';
 const WHY_BEFORE_RELOAD =
   "the host's camera before the reload: the host's place in the grid is black until the file after the reload starts";
+const WHY_AFTER_RELOAD =
+  "the host's camera after the reload: the host's place in the grid keeps the last picture from before it";
 const WHY_NO_PICTURE = "no picture, and the same sound is in this person's WAV master";
 const WHY_UNUSED = 'not used';
 
@@ -52,11 +54,9 @@ export interface ProgramMix {
 }
 
 interface Person {
-  /** The files in the camera's place: the camera file, and for the host the camera files of earlier parts. */
+  /** The files in the camera's place: the camera file, and for the host the camera files of the other parts. The first with a picture is shown. */
   cameras: string[];
   wavs: string[];
-  /** The one camera file that may give a picture. */
-  tile: string | undefined;
 }
 
 /**
@@ -92,16 +92,15 @@ export function programMix(
     {
       cameras: [...(input.hostFile ? [input.hostFile] : []), ...extras.filter((p) => p.kind === 'camera').map((p) => p.name)],
       wavs: [...(input.hostWavFile ? [input.hostWavFile] : []), ...extras.filter((p) => p.kind === 'wav').map((p) => p.name)],
-      tile: input.hostFile,
     },
-    ...input.guests.map((g) => ({ cameras: [g.file], wavs: g.wavFile ? [g.wavFile] : [], tile: g.file })),
+    ...input.guests.map((g) => ({ cameras: [g.file], wavs: g.wavFile ? [g.wavFile] : [] })),
   ];
 
   const tiles: string[] = [];
   const sounds: string[] = [];
   let present = 0;
   for (const person of people) {
-    const tile = person.tile && usable(person.tile) && hasPicture(person.tile) ? person.tile : undefined;
+    const tile = person.cameras.find((file) => usable(file) && hasPicture(file));
     const wavs = person.wavs.filter(usable);
     const heard = wavs.length > 0 ? wavs : person.cameras.filter(usable);
     if (tile) tiles.push(tile);
@@ -149,13 +148,17 @@ export function programMix(
 
   const screens = new Set((input.screenSegments ?? []).map((s) => s.file));
   const copies = new Set((input.callCopies ?? []).map((c) => c.file));
-  const beforeReload = new Set(extras.filter((p) => p.kind === 'camera').map((p) => p.name));
+  const otherParts = new Set(extras.filter((p) => p.kind === 'camera').map((p) => p.name));
+  // A part that is left out although it has a picture has another one shown in its place.
+  const shown = people[0]?.cameras.find((file) => tiles.includes(file)) ?? '';
   const why = (file: string) => {
     if (!hasContent(file)) return WHY_EMPTY;
     if (screens.has(file)) return WHY_SCREEN;
     if (copies.has(file)) return WHY_CALL;
     if (padOf(file) === null) return WHY_UNPLACED;
-    if (beforeReload.has(file) && hasPicture(file)) return WHY_BEFORE_RELOAD;
+    if (otherParts.has(file) && hasPicture(file)) {
+      return Number(padOf(file)) > Number(padOf(shown)) ? WHY_AFTER_RELOAD : WHY_BEFORE_RELOAD;
+    }
     if (!hasPicture(file)) return WHY_NO_PICTURE;
     return WHY_UNUSED;
   };

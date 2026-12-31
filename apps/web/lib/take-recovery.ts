@@ -2,7 +2,7 @@ import { FileWriter, type FsDirectoryHandle } from './fs-writer';
 import { assembleBackupFromDir } from './backup-recorder';
 import { resizeWavHeader, WAV_HEADER_BYTES, WAV_HEAD_MAX_BYTES } from './wav';
 import { isJournalFileName, type JournalFileNote, type TakeJournal } from './take-journal';
-import { buildSyncReport, type GuestSyncInput, type ScreenSegmentInput } from './sync-report';
+import { buildSyncReport, type GuestSyncInput, type ScreenSegmentInput, type SyncReportInput } from './sync-report';
 import { crashCopyNotice } from './notice-log';
 import { takeName, writeTakeSidecars } from '../hooks/recording-controller';
 
@@ -396,7 +396,8 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     const checks = new Map(
       [...fileByName].map(([name, f]) => {
         if (!guestFiles.has(name)) {
-          const missingHostCam = Boolean(hostCam && !hostCam.audioOnly && name === hostCam.file && f.source === 'failed');
+          const missingHostCam =
+            f.source === 'failed' && notes.backups.some((b) => b.kind === 'camera' && !b.audioOnly && b.file === name);
           return [name, { bytes: f.bytes, ...(f.noPicture || missingHostCam ? { noPicture: true } : {}) }] as const;
         }
         // A file that stopped short is not a rebuilt one: it reads incomplete,
@@ -434,8 +435,14 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     // The notes name the host's WAV whether or not its backup could be copied;
     // a file that is not in the folder, or holds no more than a header, has no
     // row and no command.
-    const notedWav = notes.backups.find((b) => b.kind === 'wav');
-    const hostWav = notedWav && ((await existingFile(folder, notedWav.file))?.size ?? 0) > WAV_HEADER_BYTES ? notedWav : undefined;
+    const hostParts: NonNullable<SyncReportInput['hostParts']> = [];
+    for (const { file, kind, offsetMs = 0 } of notes.backups) {
+      if (kind === 'screen') continue;
+      if (kind === 'wav' && ((await existingFile(folder, file))?.size ?? 0) <= WAV_HEADER_BYTES) continue;
+      hostParts.push({ name: file, offsetMs, kind });
+    }
+    // The one of the same part as the camera file: the two are paired in one command.
+    const hostWav = hostParts.find((p) => p.kind === 'wav' && p.offsetMs === (hostCam?.offsetMs ?? 0));
     const screenSegments: ScreenSegmentInput[] = noted
       .filter((f) => f.kind === 'screen')
       .map((note) => ({
@@ -448,7 +455,9 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     const report = buildSyncReport({
       recordingId: notes.recordingId,
       ...(hostCam ? { hostFile: hostCam.file } : {}),
-      ...(hostWav ? { hostWavFile: hostWav.file } : {}),
+      ...(hostWav ? { hostWavFile: hostWav.name } : {}),
+      // Only a part recorded after a resume has a start of its own.
+      ...(notes.backups.some((b) => b.offsetMs !== undefined) ? { hostParts, resumed: true } : {}),
       hostStartMs: notes.hostStartMs,
       markers: notes.markers,
       guests,

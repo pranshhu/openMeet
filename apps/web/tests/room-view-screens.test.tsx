@@ -34,6 +34,8 @@ function unloadAsks(): boolean {
 const IN_BROWSER =
   'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
 
+const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
+
 beforeEach(() => {
   hook = {};
   state = {
@@ -53,8 +55,7 @@ beforeEach(() => {
 
 describe('left', () => {
   it('offers the finished take’s files, which exist only in this tab', () => {
-    state.syncReportUrl = 'blob:sync';
-    state.backupBlobUrl = 'blob:backup';
+    Object.assign(state, { syncReportUrl: 'blob:sync', backupBlobUrl: 'blob:backup', heldInTab: true });
     render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByRole('heading', { name: 'You left the call' })).toBeInTheDocument();
@@ -67,6 +68,21 @@ describe('left', () => {
     );
     expect(screen.queryByRole('link', { name: 'chapters.txt' })).not.toBeInTheDocument();
     expect(screen.queryByText(/You can close this tab/)).not.toBeInTheDocument();
+  });
+
+  // After a good save the host's own copies are in this browser for a week.
+  it.each([
+    ['can download them, when they are in the browser too', false, 'You can download these before you leave.'],
+    ['must download them now, when one is only in this tab', true, ONLY_HERE],
+  ])('tells a host that they %s', (_what, tabOnly, words) => {
+    Object.assign(state, {
+      backupBlobUrl: 'blob:backup',
+      heldInTab: false,
+      lastTakeBackups: [guestFile({ url: 'blob:s1', tabOnly, notArrived: false })],
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Backup video' })).toHaveAttribute('href', 'blob:backup');
   });
 
   // Rejoin reloads the page, which would drop those in-memory links.
@@ -197,9 +213,30 @@ describe('removed', () => {
     expect(screen.queryByText(/download them now/)).toBeNull();
     expect(screen.queryByText(/^Download your/)).toBeNull();
   });
+
+  it('tells a present-only device that the lobby of the normal link lists a backup of its screen', () => {
+    Object.assign(state, { phase: 'removed', role: 'guest', companion: true });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.body.textContent).toContain(
+      'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
+    );
+    expect(document.body.textContent).not.toContain('If you were being recorded');
+  });
 });
 
-const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
+it('offers a host who left the backup of a shared screen, under the number of its take', () => {
+  Object.assign(state, {
+    phase: 'left',
+    role: 'host',
+    localName: 'Ana',
+    takes: [{ take: 1 }, { take: 2 }],
+    lastTakeBackups: [guestFile({ url: 'blob:s1', tabOnly: false, notArrived: false })],
+  });
+  render(<RoomView slug="abc-defg-hij" />);
+  const link = screen.getByRole('link', { name: 'Backup shared screen' });
+  expect(link).toHaveAttribute('href', 'blob:s1');
+  expect(link).toHaveAttribute('download', 'openmeet-abc-defg-hij-take2-backup-screen-ana.mp4');
+});
 
 /** The label, the address and the file name of every download link on the page. */
 const downloads = () =>
@@ -564,9 +601,19 @@ describe('recording', () => {
       recordingError: null,
       drained: true,
     });
-    hook.readTrackHealth = () => [{ key: 'own:camera', track: 'camera', bytes: 1 }];
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByTestId('track-health')).toBeInTheDocument();
+    const stalled = [{ key: 'own:camera', track: 'camera', bytes: 1 }];
+    hook.readTrackHealth = () => stalled;
+    const trouble = (hook.markTakeTrouble = vi.fn());
+    vi.useFakeTimers();
+    try {
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByTestId('track-health')).toBeInTheDocument();
+      expect(trouble).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(17_000));
+      expect(trouble).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Same wiring as the track panel: the flag the hook derives from the handles

@@ -490,6 +490,25 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- The host's own safety copy of a take that was saved well is listed under **Backups on this
+  device** for seven days after the take began. The first lobby opened in that browser after that
+  deletes it. Before, the next lobby deleted it before the host could see it. The list no longer
+  says that copies stay until you delete them, because openMeet or the browser can delete them.
+  "You left the call" no longer tells the host that these files exist only there, unless one does.
+  In a guest's **Safety copies in this browser** such a copy no longer reads **Not confirmed** and
+  cannot be sent to a host.
+- **Save to folder** on a guest's offered backup or file asks for another folder when the chosen one
+  is gone or may not be written to any more, and saves there. When the browser does not ask, the
+  offer stays, the page says what is wrong with the folder, and the next press asks. Before, every
+  such save failed, and the host read that the backup did not arrive intact.
+- A take in which the page said "This device is struggling to keep up…", or "No data" on the host's own
+  camera or microphone, keeps the host's safety copy until the host deletes it, and closing the tab
+  asks first. Before, the copy went although it could be better than the file in the folder.
+- After a take the host can also download the safety copy of a screen they shared, and of the
+  uncompressed audio when there is no camera copy.
+- When **Save to folder** in the lobby cannot write the host's own file, the page says that its
+  copy is under **Backups on this device**. A present-only device that the host removed reads
+  where a backup of its screen may be.
 - A guest who was left out of a take no longer reads "Sent to the host." or another verdict after
   it, also when the host ticks them again: that line was about the take before. Their downloads
   stay, and so does the word that something of this visit has not reached the host.
@@ -959,6 +978,24 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   within five seconds of a guest's reconnect.
 - The session summary and the sync file no longer say "Every file is complete." when the page
   said that a shared screen was not saved. They repeat that sentence.
+- They also no longer say it when a guest who was to be recorded has no file at all. A guest whose
+  connection to the host never worked is named, with the advice to have them open the room link
+  again, because their browser may still have a safety copy. So is a guest whose browser can’t
+  record MP4. Both are named also when they left during the take, and when another guest who was in
+  the room at the same time has the same name and was recorded.
+- A host whose page reloaded twice in one take, and who pressed **Resume recording** both times,
+  lost their own part between the two reloads: the next part was written over it. Each part now
+  has a file of its own (`_resumed`, `_resumed_2` and so on), also in another folder, and the
+  summary and `sync.json` list each with its start. The same goes for such a take saved from the
+  lobby, where the pairing command takes only the audio of the same part as the camera file.
+- The host's files recorded after a reload carry the host's name, as the files before it do:
+  `host-<name>_<id>_resumed.mp4`. Files that are there already keep their names.
+- After **Resume recording**, an uncompressed audio file or a backup copy that could not start made
+  the page say that the host's camera and microphone were not recorded, though they were; an audio
+  file that could not be opened even stopped the camera from being recorded. The camera is now
+  recorded in both cases, and one message says what is missing: "Your recording continues after the
+  resume, but the uncompressed audio file could not be started." The summary and the sync file also
+  say when the host's camera or uncompressed audio could not be recorded after the resume.
 - A guest on a slow connection who pressed **Leave call** during a recording could cut off its last
   moment, or the message that it is complete. Their page now lets what it has sent arrive first,
   for 3 seconds at most. The camera and the microphone are off before that.

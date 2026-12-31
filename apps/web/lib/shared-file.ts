@@ -22,6 +22,15 @@ const SHARED_FILE_TYPES = [
   'mp4', 'mov', 'webm',
 ];
 
+// A name part cut to at most 96 bytes of UTF-8, at the end of a whole
+// character. A file name may have 255 bytes on most disks: two such parts, the
+// prefix, the extension and a `_99` for a name that is taken stay under that.
+function fitPart(raw: unknown): string {
+  const part = safeNamePart(raw);
+  const { read } = new TextEncoder().encodeInto(part, new Uint8Array(96));
+  return part.slice(0, read).replace(/-$/, '');
+}
+
 /**
  * The name a file from a participant gets in the host's recording folder, or
  * null when it is not a file this app passes on. `raw` is the name its sender
@@ -36,8 +45,8 @@ export function sharedFileName(raw: unknown, from: unknown): string | null {
   const dot = raw.lastIndexOf('.');
   const ext = raw.slice(dot + 1).toLowerCase();
   if (dot < 1 || !SHARED_FILE_TYPES.includes(ext)) return null;
-  const stem = safeNamePart(raw.slice(0, dot)) || 'file';
-  return `shared_${safeNamePart(from) || 'guest'}_${stem}.${ext}`;
+  const stem = fitPart(raw.slice(0, dot)) || 'file';
+  return `shared_${fitPart(from) || 'guest'}_${stem}.${ext}`;
 }
 
 /** The `accept` of the input that picks a file, so the system's picker offers these types. */

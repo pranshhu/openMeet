@@ -703,6 +703,7 @@ the screen that follows offers them too.
    Leftover backups are listed in the lobby, with Download and Delete: under **Backups on this device** for a host,
    and behind **Safety copies in this browser** for a guest. There each one reads **Delivered** when the host's page
    confirmed all of it, and **Not confirmed** otherwise, and **Delete delivered copies** clears the first kind.
+   A copy of a take that this browser recorded as the host and saved well reads neither, and cannot be sent.
    A guest who reopens the room link in the same browser reads **Part of your last recording may not have reached
    the host** when the newest such take is not confirmed. **Send it to the host when I join** is already ticked, so
    the guest only has to join while the host is in the room; the host presses
@@ -712,8 +713,9 @@ the screen that follows offers them too.
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
    to align it. A returned backup with no `.json` beside it did not finish. A guest's backup is not
    safe for good: the guest downloads it, or sends it to the host, soon after the take. The host's own
-   backup can be deleted when a lobby is opened after the take: check the files in the folder right after
-   the take, before you do anything else.
+   backup of a take that was saved without trouble is listed for seven days after the take began, and the first
+   lobby opened in that browser after that deletes it. After trouble in the take or a crash it stays until the
+   host deletes it. The browser can delete either sooner. Check the files in the folder soon after the take.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
@@ -755,8 +757,8 @@ against what that guest sent when the crash copy kept the checksum state for it;
 it reads "not verified" and says why, and a file with a known hole reads "Incomplete". A
 screen share that was already running when the host reloaded is recorded again only once
 that person stops sharing and shares again; the host is told whose it is. The host's own
-camera and WAV master become a second file after a resume, `host_<id>_resumed.mp4` and
-`host_<id>_resumed.wav`; the part before the crash is copied into the folder from the take's
+camera and WAV master become a second file after a resume, `host-<name>_<id>_resumed.mp4` and
+`host-<name>_<id>_resumed.wav` (`_resumed_2` after a second one, and so on); the part before the crash is copied into the folder from the take's
 backup in the background and listed in the summary once it is there; it comes from the host's
 own backup, so its camera file can end a few seconds before the reload. If the host presses
 **Save what was recorded** instead, the guests' recording stops and each is pointed to the

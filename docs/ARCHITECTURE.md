@@ -577,7 +577,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
   **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
   to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
-  call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
+  call's status bar too (for a host it makes the links to its own shared screens, also in the summary);
+  `tabFiles` collects them and `FileLinks` draws them, as on the `left`
   screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
   says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
@@ -775,16 +776,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   of the take's camera or audio copy was written, so not one of a later take that the host has, and not one shared after
   those copies had stopped early: it stays in the list) stand in a warn `Callout`, **Part of your last
   recording may not have reached the host**, with a box that starts ticked. **Safety copies in this browser**
-  opens a dialog with every copy, each **Delivered** or **Not confirmed**. One that is not confirmed and is of
+  opens a dialog with every copy, each **Delivered** or **Not confirmed**, or neither when it is marked `finalized`: that one is this person's
+  own as the host, and has no **Send to host**. One that is not confirmed and is of
   this room can be chosen there with **Send to host**, eight at most; the choice is handed to the hook on join.
   Only the ordinary guest lobby chooses by itself: Present only sends a choice too, but shows none.
   A row goes only when its files are gone: `deleteBackup` rejects when storage is unavailable or refuses, and
   the row then stays, with an alert. **Delete delivered copies** deletes only those marked `delivered`.
+  Both lists say "openMeet or the browser can delete them, so download what you need soon." when one of the
+  copies is marked `finalized` (`markFinalized()`, below), and name the browser alone when none is.
+  The record-alone page says so too, and says how to send a copy only when the list has one that can be sent (`sendable`).
   A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
   ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
   "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
   to folder and Delete; both are `aria-disabled` while a save runs, and a save that left something out
-  says so in an alert and keeps the row.
+  says so in an alert and keeps the row. When the host's own file is among what was left out and its backup is
+  listed on the page, the alert ends "Your own backup is under “Backups on this device”."
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
   "and a red REC badge shows while recording.").
@@ -1392,7 +1398,10 @@ The writers are `beginGuestRecording`, the three `endRecording` setStates, `newT
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A guest's is worked out from two lists of `GuestBackupFile`,
+last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
+`lastTakeBackups`. A Present-only page with the host's key can be a guest first and the host after it reconnects to
+an empty room: what is still at risk of its takes as a guest then moves into `earlierTakeBackups` too (`offerBackups`)
+and keeps `heldInTab` true. A guest's is worked out from two lists of `GuestBackupFile`,
 `lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
 the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
 chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
@@ -1488,7 +1497,8 @@ its screen file is written to the folder, so only a guest needs the connection t
 `BackupIntake` before the camera fall-through; accepting reuses or sets the session's recording folder.
 `acceptBackups` saves the offered backups, or, handed the picked files a row showed, those
 files; `declineBackups` turns down the backups and `declineFiles` the files it is handed, so
-one answer never covers the other kind.
+one answer never covers the other kind. When the folder is gone or refuses the write, `acceptBackups` clears it
+and asks for another one, once per press; when that gives no folder, the offers stay and `sayFolder` says why.
 `sendBackups` queues one `BackupSend` per leftover backup file the lobby handed over and `startPeer` attaches every
 unfinished send to each new connection to the host.
 A guest's `endRecording` calls it too, with the backups of the take that just ended
@@ -1800,11 +1810,16 @@ minute (`readingMinutes`).
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
   that got no directory is a `Blob` with no name.
-  `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
-  directory. The host's backups are marked only when the host ended the take, every writer in
+  `markFinalized()` drops a `finalized` marker. `findBackups()`, which every lobby runs, lists such a backup until
+  seven days after the start time in its name and then deletes its directory; it stays longer when no lobby is
+  opened in that browser. The copy of a start that was undone gets an `undone` marker (`markUndone()`) and is deleted
+  at once. The host's backups are marked only when the host ended the take, every writer in
   `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
-  before a reload does not count. No other notice counts. The backup of the part before a resume is
+  before a reload does not count. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
+  counts only while `phase` is `recording`: the verdict of `useOverloadWatch`, and "No data" on this person's own
+  camera or WAV in `RecordingHealth`. The own screen does not count, because the recorder that writes its file feeds
+  its backup too. No other notice counts. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
@@ -1873,13 +1888,21 @@ minute (`readingMinutes`).
   zero, and the hash state the commit stored beside its position lets the digest cover the part
   before the resume as well. A screen file already in the folder is never replaced — the resumed host
   probes for a free segment number instead — and screen notes are bounded at 48 while camera and WAV
-  notes are never refused by that bound. A resumed take opens `host_<id>_resumed.mp4`/`.wav` for the
-  host's own tracks; the first part is copied in from the take's backup in the background and
-  enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
+  notes are never refused by that bound. A resumed take opens `host-<name>_<id>_resumed.mp4`/`.wav` for the
+  host's own tracks, and `_resumed_2` and so on when it is resumed again. The two files share one number
+  (`freeNumber`), past every part in the notes and every one in the folder: the host can pick another folder,
+  and the copies of the earlier parts go into that one. The name is the one in the file names of the notes, or
+  the page's when they have none. Each part's backup is noted with its start (`offsetMs`), so a later resume,
+  or a save from the lobby, lists every part where it belongs. Only a camera that does not start costs the
+  host's part of the resume. A WAV or a backup that does not start is dropped (no empty file, no row) and
+  named in one warning, and the backup of a WAV that did not start stays for the lobby after End & save.
+  A camera or a WAV that did not start is also a sentence in `shareLost`, so the summary repeats it; a backup
+  is not, because no file in the folder is missing.
+  The first part is copied in from the take's backup in the background and enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
   header only) once that copy is in the folder. `TakeNotes['backups']` records `audioOnly: true` for
   a mic-only host camera so a resume or save knows no picture was expected; on End & save after a
-  resume, `useRoom` waits up to 10 s for `hostCopies` and sets `missingHostCamera` when the
-  pre-reload host camera copy never landed.
+  resume, `useRoom` waits up to 10 s for `hostCopies` and sets `missingHostCamera` when one of the
+  pre-reload host camera copies never landed.
   `resumeHostRecording` keeps what the folder already holds: after a reload the folder is a few
   seconds ahead of the crash copy (the closing page commits every file), so those bytes are carried
   into the reopened file before the crash copy is replayed over them; a file that cannot be carried
@@ -1901,7 +1924,7 @@ minute (`readingMinutes`).
   for the first guest, `guests[]` per guest slot, `screenSegments[]` with each segment's offset from
   the host start, with `sharer` display name on each entry, `callCopies.files[]`, each call-audio
   copy with its offset from the host start and the guest's name, and `hostParts[]`, each file of the
-  host's own track with its offset from the start — a resumed take's own track is two files, and a
+  host's own track with its offset from the start — a resumed take's own track is more than one file, and a
   file that continued after a reload reads "not verified" when the crash copy kept no hash state, so
   no single digest covers it — plus integrity verdicts,
   a size and a verdict for every file (`verification[]`: complete / unverified / incomplete, from
@@ -2102,7 +2125,10 @@ minute (`readingMinutes`).
   the part that arrived. Nothing is written until the
   host accepts, and a Save covers only the offers that were on screen when it was clicked; each
   accepted file is opened under a free name that never replaces an existing file in the folder
-  (`…_2.<ext>`). An accepted
+  (`…_2.<ext>`). When opening fails because the folder is gone or refuses the write (`folderGone`), the
+  offer waits again and `accept` hands it back; its sender hears nothing. An offer whose channel has closed is
+  dropped. A name too long for the disk gives the errors of a folder that is gone, so the folder's listing is
+  read first: when it answers, only that transfer fails and the folder stays. An accepted
   transfer is written through a `ChunkReceiver` bounded to the size its sender declared, and answers a
   `resume_query` only with the key of the offer that holds it. On the sender's finalize the file is
   closed first, then its digest and byte count are compared with the sender's, and a saved transfer
@@ -2128,7 +2154,7 @@ minute (`readingMinutes`).
   offer away before it is listed unless `sharedFileName` (`lib/shared-file.ts`) accepts the name
   (a string of at most 255 characters whose extension is on a fixed list of pictures, documents,
   slides, sound and video) and the size is at most `MAX_SHARED_FILE_BYTES` (100 MB). The file is
-  opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart`, and the host is
+  opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart` and to 96 bytes, and the host is
   shown that name, never the one the sender gave. It gets no note, and one that is stopped, cut
   off or fails its check is removed from the folder whole. `decline` takes the offers to turn
   down, so backups and picked files can be answered apart.
@@ -2192,7 +2218,13 @@ minute (`readingMinutes`).
    since this page was loaded and is not in the folder, also one the folder refused, and `guestsMissingFiles`
    turns it into the names that `buildSyncReport` gets as `missingFor`. A resumed take starts the set
    empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. So does a lost share: `shareLost` holds each
-   sentence the host's page said about one, and the report repeats them in front of the names. A screen
+   sentence the host's page said about one, and the report repeats them in front of the names. A guest whose
+   recording channel never came is in none of these lists. `guestsWithoutFile` compares the guests that
+   `NoticeLog.toBeRecorded` has for the take with the take's slots, and `buildSyncReport` gets the ones without a
+   slot as `withoutFile`: one sentence for each, another one when their page said that it cannot record MP4.
+   `NoticeLog.persons` says which connections are one person: a connection that comes when another of its name has
+   left goes on for that one, also when the old one is still listed for up to 5 s after it (`HANDOVER_MS`). Two of
+   one name who were in the room together for longer are two people. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
@@ -2257,7 +2289,7 @@ minute (`readingMinutes`).
    guest's own backup keeps the rest. A take also keeps a crash journal in browser storage: small
    closed parts, an ack meaning the journal already holds those bytes, so the lobby can rebuild a
    take from it after the tab closes. A resumed take continues each guest's file where the journal
-   stopped, while the host's own camera and WAV become a second file (`host_<id>_resumed.*`).
+   stopped, while the host's own camera and WAV become a new file (`host-<name>_<id>_resumed.*`).
    **Full WS reconnect rebuilds the PeerConnection; `startPeer` (`useRoom.ts`) calls
    `rebindGuestRecording` for the guest's connection to the host, which recreates the camera
    (and WAV, if present) recording DataChannels, `ChunkSender.rebind()`s the existing senders onto
@@ -2571,8 +2603,8 @@ minute (`readingMinutes`).
 - **Resume copies each guest file once more.** The folder's bytes are carried into the reopened
   file and the crash copy is replayed over them, so a long take takes a while to resume and needs
   the file's size free on the disk.
-- **A resumed take's own track is two files, and openMeet does not join them.** The pre-crash part
-  is recovered from the take's backup and the rest is written to `host_<id>_resumed.*`; both are
+- **A resumed take's own track is more than one file, and openMeet does not join them.** The pre-crash part
+  is recovered from the take's backup and the rest is written to `host-<name>_<id>_resumed.*`; all are
   listed with their offsets in `hostParts` and `aligned`, and an editor places them itself.
 - **Media board opened mid-take, microphone off:** what a pad plays while the microphone is off
   is not in that take's MP4 or backup, because the track that take records is switched off with
@@ -2585,7 +2617,7 @@ minute (`readingMinutes`).
 - **The media board is empty after a reload.** Pads are held in memory, so a pad that was
   looping stops when the tab reloads and the files have to be added again. A board opened
   after **Resume recording** is opened mid-take: its pads are recorded in
-  `host_<id>_resumed.mp4`, under the limits of the gap above.
+  `host-<name>_<id>_resumed.mp4`, under the limits of the gap above.
 - **A looping pad cannot be stopped from the waiting room.** When everyone else leaves and
   the tab shows "Everyone else left", there is no media board on screen; the pad plays on
   until someone joins and the call is back, or until Leave.
@@ -2659,9 +2691,6 @@ minute (`readingMinutes`).
   (1 : 1.5 : 2). The lobby names the figure as "up to", and its size figures use it, so they
   overstate there. Not measured on macOS, Windows or a hardware encoder; asking for more to make
   up for it would double the files wherever the encoder does use the real frame rate.
-- **After a reload the host's own files of the resumed part carry no name.** They are
-  `host_<id>_resumed.*`; the part before the reload keeps the name it was written under, and both
-  are listed in `hostParts`.
 - **50 and 60 fps were checked with test cameras only.** No take from a real camera running at
   50 or 60 fps has been inspected (`MANUAL-TESTING.md` row 8.19). A camera that stops at 30 fps is
   never offered them.
@@ -3286,9 +3315,10 @@ minute (`readingMinutes`).
   stays until the site's data is cleared or the browser deletes it.
 - **The program command shows cameras only.** It has no screen recording, no names on the tiles
   and one fixed grid; `leftOut` in the sync file names each file it does not read.
-- **A resumed take's host tile is black until the reload.** The program command places the host's
-  camera file from after the reload, and the file from before it is left out; the host's sound is
-  whole.
+- **A resumed take's host tile shows one part.** After End & save the program command places the host's
+  camera file from after the last reload, and the tile is black until then. A take saved from the lobby
+  has the first part there, and its last picture stays. When that file holds no picture, the next part
+  that does is shown. `leftOut` says it of each other part; the host's sound is whole.
 - **A returned backup is not in the program command.** It reads the files the take wrote, and a
   person whose file ended early stays as a still picture from there.
 - **A camera file with no sound track and no WAV makes the program command stop.** ffmpeg says the
@@ -3298,8 +3328,8 @@ minute (`readingMinutes`).
   stop.** A guest recorded without a camera whose take did not finish cleanly, and any take saved
   from its crash copy, have such a file; ffmpeg says `:v` matches no streams, and the sync file's
   note says how to take that file out.
-- **In a resumed take whose resumed WAV is empty, the host's voice after the reload is not in the
-  program file.** The sound is read per person, so the earlier WAV stands for the host.
+- **In a resumed take with a host part that has no WAV, or an empty one, the host's voice of that part
+  is not in the program file.** The sound is read per person, so the other parts' WAVs stand for the host.
 - **During a deploy, a page loaded before it sends its chat through the server and does not read
   chat sent directly.** Its person does not see lines from pages of this build. Pages of this
   build still show that page's lines, which the Room relays.

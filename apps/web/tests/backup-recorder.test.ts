@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
-import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, markDelivered, isDelivered, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
+import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, markDelivered, isDelivered, isFinalized, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
 import { openTakeJournal, findTakeJournals, findFinishedTakeJournals, deleteTakeJournal, isJournalFileName } from '@/lib/take-journal';
 import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
@@ -806,15 +806,36 @@ describe('backups of takes that finalized normally', () => {
     return br;
   }
 
-  it('are deleted instead of listed, while a backup never marked finalized is kept', async () => {
+  it('are listed for seven days after the take began and then deleted, while one never marked is kept', async () => {
     const root = new FakeDirectoryHandle('root');
-    const clean = await record(root, [1, 2, 3]);
-    await record(root, [4, 5]); // e.g. a crash: nobody ever marks it
-    await clean.markFinalized();
+    const get = async () => root as never;
+    const began = Date.now() + 60_000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(began);
+    try {
+      const clean = await record(root, [1, 2, 3]);
+      const crashed = await record(root, [4, 5]); // nobody ever marks it
+      await clean.markFinalized();
+      const sizes = async () => (await findBackups(get)).map((f) => f.size).sort();
+      expect(await sizes()).toEqual([2, 3]);
+      expect(await isFinalized(`${clean.dirName}.mp4`, get)).toBe(true);
+      expect(await isFinalized(`${crashed.dirName}.mp4`, get)).toBe(false);
 
-    const backups = await findBackups(async () => root as never);
-    expect(backups.map((f) => f.size)).toEqual([2]);
-    expect(root.entries.size).toBe(1); // the finalized one's directory is gone
+      now.mockReturnValue(began + 7 * 86_400_000);
+      expect(await sizes()).toEqual([2, 3]);
+      now.mockReturnValue(began + 7 * 86_400_000 + 1000);
+      expect(await sizes()).toEqual([2]);
+      expect([...root.entries.keys()]).toEqual([crashed.dirName]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('are deleted at once when the start was undone', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const undone = await record(root, [1, 2, 3]);
+    await undone.markUndone();
+    expect(await findBackups(async () => root as never)).toEqual([]);
+    expect(root.entries.size).toBe(0);
   });
 
   it('mark nothing when OPFS was never available', async () => {

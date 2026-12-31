@@ -114,7 +114,14 @@ function indicator(rows: TrackRow[]): { text: string; mark: string; tone: string
   return { text: 'Tracks OK', mark: '✓', tone: 'bg-ok' };
 }
 
-export function RecordingHealth({ read }: { read: () => TrackReading[] }): React.ReactElement | null {
+export function RecordingHealth({
+  read,
+  onStall,
+}: {
+  read: () => TrackReading[];
+  /** This person's own camera or microphone gave no data. It must keep its identity between renders. */
+  onStall?: (() => void) | undefined;
+}): React.ReactElement | null {
   const [rows, setRows] = useState<TrackRow[]>([]);
   const memory = useRef<TrackMemory>(new Map());
   const last = useRef<TrackReading[]>([]);
@@ -133,11 +140,13 @@ export function RecordingHealth({ read }: { read: () => TrackReading[] }): React
       const next = classifyTracks(readings, memory.current, Date.now());
       memory.current = next.seen;
       setRows(next.rows);
+      // Not the screen: the recorder that writes its file feeds its backup too.
+      if (next.rows.some((r) => r.who === undefined && r.track !== 'screen' && r.state === 'quiet')) onStall?.();
     };
     sample();
     const id = setInterval(sample, HEALTH_SAMPLE_MS);
     return () => clearInterval(id);
-  }, [read]);
+  }, [read, onStall]);
 
   if (rows.length === 0) {
     return null;

@@ -149,7 +149,7 @@ function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
   const { role, localName } = state;
   const take = state.takes[state.takes.length - 1]?.take;
   const names = downloadNamesFor({ room: slug, take, localName, role });
-  const links = guestBackupLinks({ ...state, place: place === 'left' ? 'left' : 'call', room: slug });
+  const links = guestBackupLinks({ ...state, take, place: place === 'left' ? 'left' : 'call', room: slug });
   const files = [
     ...(place === 'left'
       ? [
@@ -171,6 +171,14 @@ const ONLY_IN_THIS_TAB = 'Download these before you close this tab — they exis
 const IN_THIS_BROWSER =
   'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
 
+/** The words over a person's own files: the warning given while one may be nowhere but in this tab, else where they are. */
+const keptWords = (state: RoomState, anyTabOnly: boolean, warning: string) =>
+  state.heldInTab || anyTabOnly
+    ? warning
+    : state.role === 'host'
+      ? 'You can download these before you leave.'
+      : IN_THIS_BROWSER;
+
 /** The files this tab holds, under the words of a screen that ends the visit; nothing when it holds none. */
 function endScreenFiles(slug: string, state: RoomState, markBackupDownloaded: (url: string) => void) {
   const { files, anyTabOnly } = tabFiles(slug, state, 'left');
@@ -178,11 +186,11 @@ function endScreenFiles(slug: string, state: RoomState, markBackupDownloaded: (u
   return (
     <>
       <p className="mt-3">
-        {state.heldInTab || anyTabOnly
-          ? 'Some of these files may exist only in this tab. Download them before you leave.'
-          : state.role === 'host'
-            ? 'You can download these before you leave.'
-            : IN_THIS_BROWSER}
+        {keptWords(
+          state,
+          anyTabOnly,
+          'Some of these files may exist only in this tab. Download them before you leave.'
+        )}
       </p>
       <FileLinks files={files} onDownload={markBackupDownloaded} />
     </>
@@ -204,7 +212,7 @@ export function RoomView({ slug }: { slug: string }) {
     mutePeer, askPeer, dismissHelpAsk, restartConnection, removePeer, setRoomAccess, sendPasscode, admitPeer,
     chooseFolder, recordWithCountdown, cancelCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
-    readTrackHealth, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
+    readTrackHealth, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
     resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
@@ -343,7 +351,9 @@ export function RoomView({ slug }: { slug: string }) {
       >
         This tab can’t rejoin until the call has ended.{' '}
         {files.length === 0
-          ? 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
+          ? state.companion
+            ? 'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
+            : 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
           : anyTabOnly
             ? ONLY_IN_THIS_TAB
             : IN_THIS_BROWSER}
@@ -566,17 +576,14 @@ export function RoomView({ slug }: { slug: string }) {
   }
   if (state.phase === 'left') {
     // Leaving mid-take (or from the summary) finalizes the take, but these
-    // files exist only as in-memory links in this tab. Offer them before Rejoin,
-    // whose reload would lose them.
+    // links live only in this tab's memory. Offer them before Rejoin, whose
+    // reload would lose them.
     const { files, anyTabOnly } = tabFiles(slug, state, 'left');
     return (
       <StatusScreen title="You left the call" action="Rejoin" secondary={{ label: 'Back to home', href: '/' }}>
         {files.length > 0 ? (
           <>
-            {state.role === 'host' || anyTabOnly
-              ? ONLY_IN_THIS_TAB
-              : // openMeet deletes none of them; the browser can. Until then the lobby lists them.
-                IN_THIS_BROWSER}
+            {keptWords(state, anyTabOnly, ONLY_IN_THIS_TAB)}
             <FileLinks files={files} onDownload={markBackupDownloaded} />
           </>
         ) : state.role === 'producer' || state.companion ? (
@@ -649,6 +656,7 @@ export function RoomView({ slug }: { slug: string }) {
       lastTakeRecorded={state.lastTakeRecorded}
       readLoad={readLoad}
       readTrackHealth={readTrackHealth}
+      onTakeTrouble={markTakeTrouble}
       lowPower={state.lowPower}
       unprotectedRecording={state.unprotectedRecording}
       onSetLowPower={setLowPower}

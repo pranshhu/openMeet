@@ -190,6 +190,32 @@ async function freeName(dir: FsDirectoryHandle, name: string): Promise<string> {
   throw new Error('Too many copies of this backup in the folder.');
 }
 
+/**
+ * Whether `error`, from opening a file in `dir`, means that the folder is gone
+ * or may not be written to any more. Not TypeMismatchError: a subfolder with
+ * the file's name says nothing about the folder.
+ */
+async function folderGone(dir: FsDirectoryHandle, error: unknown): Promise<boolean> {
+  const name = (error as { name?: string }).name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return true;
+  if (name !== 'NotFoundError' && name !== 'InvalidStateError') return false;
+  // A file name too long for the disk gives these two as well, and that name
+  // comes from another participant, so the folder itself is asked.
+  if (!dir.values) return true;
+  try {
+    await dir.values()[Symbol.asyncIterator]().next();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Offers the host said yes to that wait again, because `error` says the folder cannot take them. */
+export interface PutBack {
+  error: unknown;
+  offers: BackupTransfer[];
+}
+
 /** Host side: every backup offered to this tab, from the offer to the verdict. */
 export class BackupIntake {
   private readonly room: string;
@@ -197,7 +223,7 @@ export class BackupIntake {
   private readonly records = new Map<string, BackupRecord>();
   // The tail of the file-opening work of every Save so far: one Save's probes
   // must finish before the next one chooses names.
-  private opening: Promise<void> = Promise.resolve();
+  private opening: Promise<unknown> = Promise.resolve();
 
   constructor(opts: { room: string; onChange: (items: BackupTransfer[]) => void }) {
     this.room = opts.room;
@@ -465,8 +491,11 @@ export class BackupIntake {
     }
   }
 
-  /** The host said yes to the offers it was shown: open a file for each. Never throws. */
-  async accept(dir: FsDirectoryHandle, shown: readonly BackupTransfer[]): Promise<void> {
+  /**
+   * The host said yes to the offers it was shown: open a file for each. Never
+   * throws. Answers only when the folder is gone, with the offers that wait for another one.
+   */
+  async accept(dir: FsDirectoryHandle, shown: readonly BackupTransfer[]): Promise<PutBack | undefined> {
     const waiting: BackupRecord[] = [];
     for (const record of this.records.values()) {
       if (record.item.status === 'offered' && shown.includes(record.item)) {
@@ -480,11 +509,13 @@ export class BackupIntake {
     // One Save's files open one after another. A second Save that lands while
     // this one is still probing names would pick the same free name, and the
     // record it replaces would remove the file the other just opened.
-    this.opening = this.opening.then(() => this.open(waiting, dir));
-    await this.opening;
+    const opened = this.opening.then(() => this.open(waiting, dir));
+    this.opening = opened;
+    return opened;
   }
 
-  private async open(waiting: BackupRecord[], dir: FsDirectoryHandle): Promise<void> {
+  private async open(waiting: BackupRecord[], dir: FsDirectoryHandle): Promise<PutBack | undefined> {
+    let putBack: PutBack | undefined;
     for (const record of waiting) {
       // A new offer for the same backup replaces its record in the map. The
       // replaced record must not get a file or a "go" for the host's yes.
@@ -533,16 +564,30 @@ export class BackupIntake {
             lastIdx: -1,
           })
         );
-      } catch {
+      } catch (e) {
+        const gone = await folderGone(dir, e);
         // The failure is not this accept's to answer when a new offer replaced
         // the record: its channel now says the sender started over.
         if (this.records.get(record.item.id) !== record) {
           await this.endRecordFile(record);
           continue;
         }
+        if (gone) {
+          putBack ??= { error: e, offers: [] };
+          if (record.channel.readyState === 'open') {
+            record.item = { ...record.item, status: 'offered' };
+            putBack.offers.push(record.item);
+          } else {
+            // Its sender left meanwhile, and a waiting offer goes with its sender.
+            this.records.delete(record.item.id);
+          }
+          this.emit();
+          continue;
+        }
         await this.failRecord(record);
       }
     }
+    return putBack;
   }
 
   private async failRecord(record: BackupRecord, error?: unknown): Promise<void> {
