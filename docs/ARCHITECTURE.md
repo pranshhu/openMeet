@@ -1492,7 +1492,8 @@ its screen file is written to the folder, so only a guest needs the connection t
 `BackupIntake` before the camera fall-through; accepting reuses or sets the session's recording folder.
 `acceptBackups` saves the offered backups, or, handed the picked files a row showed, those
 files; `declineBackups` turns down the backups and `declineFiles` the files it is handed, so
-one answer never covers the other kind.
+one answer never covers the other kind. When the folder is gone or refuses the write, `acceptBackups` clears it
+and asks for another one, once per press; when that gives no folder, the offers stay and `sayFolder` says why.
 `sendBackups` queues one `BackupSend` per leftover backup file the lobby handed over and `startPeer` attaches every
 unfinished send to each new connection to the host.
 A guest's `endRecording` calls it too, with the backups of the take that just ended
@@ -2107,7 +2108,9 @@ minute (`readingMinutes`).
   the part that arrived. Nothing is written until the
   host accepts, and a Save covers only the offers that were on screen when it was clicked; each
   accepted file is opened under a free name that never replaces an existing file in the folder
-  (`…_2.<ext>`). An accepted
+  (`…_2.<ext>`). When opening fails because the folder is gone or refuses the write (`FOLDER_GONE`), the
+  offer waits again and `accept` hands it back; its sender hears nothing. An offer whose channel has closed is
+  dropped. An accepted
   transfer is written through a `ChunkReceiver` bounded to the size its sender declared, and answers a
   `resume_query` only with the key of the offer that holds it. On the sender's finalize the file is
   closed first, then its digest and byte count are compared with the sender's, and a saved transfer

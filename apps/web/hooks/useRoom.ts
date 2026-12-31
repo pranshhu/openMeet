@@ -108,6 +108,7 @@ import {
   refuseBackup,
   takeBackupFiles,
   type BackupTransfer,
+  type PutBack,
 } from './backup-return';
 
 export type RoomPhase =
@@ -2913,17 +2914,32 @@ export function useRoom(slug: string) {
     const shown = only ?? backupShownRef.current.filter((t) => t.kind !== 'file');
     // A folder already chosen this session is reused, so a take and the backups
     // returned for it sit together; otherwise this click opens the prompt.
-    let dir = dirRef.current;
-    if (!dir) {
-      try {
-        dir = await pickRecordingDirectory();
-      } catch {
-        return; // the prompt was dismissed: the offers stay, and Save can be pressed again
-      }
-      setFolder(dir);
+    const saveIn = async (dir: FsDirectoryHandle, offers: BackupTransfer[]) => {
+      const putBack = await intake.accept(dir, offers);
+      // The folder is gone: the next press asks for another one.
+      if (putBack && dirRef.current === dir) setFolder(null);
+      return putBack;
+    };
+    const sayGone = (e: unknown) =>
+      sayFolder(folderErrorMessage(e, 'Press Save to folder again and choose a folder.'));
+    let putBack: PutBack | undefined;
+    if (dirRef.current) {
+      putBack = await saveIn(dirRef.current, shown);
+      if (!putBack?.offers.length) return;
     }
-    await intake.accept(dir, shown);
-  }, [setFolder]);
+    let dir: FsDirectoryHandle;
+    try {
+      dir = await pickRecordingDirectory();
+    } catch {
+      // Dismissed, or too long after the click for the browser to ask: the offers stay, and Save can be pressed again.
+      if (putBack) sayGone(putBack.error);
+      return;
+    }
+    setFolder(dir);
+    clearFolderAlert();
+    putBack = await saveIn(dir, putBack?.offers ?? shown);
+    if (putBack?.offers.length) sayGone(putBack.error);
+  }, [clearFolderAlert, sayFolder, setFolder]);
 
   const declineBackups = useCallback(
     () => backupIntakeRef.current?.decline(backupShownRef.current.filter((t) => t.kind !== 'file')),

@@ -608,7 +608,7 @@ describe('BackupIntake', () => {
     expect(ch.sent).toEqual([]);
   });
 
-  it('marks item failed, sends NO_COPY, closes channel and resolves when folder refuses create', async () => {
+  it('puts the offer back, says nothing to the sender and hands it over when the folder refuses the file', async () => {
     const { state, intake } = setup();
 
     const label = validLabel(1700000000000, ROOM, 'mp4');
@@ -618,11 +618,13 @@ describe('BackupIntake', () => {
     await flush();
 
     const folder = fakeFolder({ refuseCreate: true });
-    await expect(intake.accept(folder, state.items)).resolves.toBeUndefined();
+    const putBack = await intake.accept(folder, state.items);
 
-    expect(state.items[0]!.status).toBe('failed');
-    expect(ch.sent).toEqual([NO_COPY]);
-    expect(ch.readyState).toBe('closed');
+    expect(putBack).toMatchObject({ error: { name: 'NotAllowedError' } });
+    expect(putBack!.offers).toEqual(state.items);
+    expect(state.items[0]!.status).toBe('offered');
+    expect(ch.sent).toEqual([]);
+    expect(ch.readyState).toBe('open');
   });
 
   it('lists fresh offer as offered again when sender starts over on already accepted backup', async () => {
@@ -1091,7 +1093,7 @@ describe('BackupIntake', () => {
       if (name === FILE && !o?.create) {
         probes++;
         const err = new Error('Disk error');
-        err.name = 'InvalidStateError';
+        err.name = 'NoModificationAllowedError';
         throw err;
       }
       return real(name, o);
@@ -1194,7 +1196,7 @@ describe('BackupIntake', () => {
     folder.getFileHandle = async (name, o) => {
       if (name === second && !o?.create) {
         const err = new Error('Disk error');
-        err.name = 'InvalidStateError';
+        err.name = 'NoModificationAllowedError';
         throw err;
       }
       return real(name, o);
@@ -1322,7 +1324,7 @@ describe('BackupIntake', () => {
     const folder = fakeFolder();
     const real = folder.getFileHandle.bind(folder);
     let firstProbe = true;
-    let second: Promise<void> | undefined;
+    let second: Promise<unknown> | undefined;
     folder.getFileHandle = async (name, o) => {
       // While the first Save is choosing its name, Alice starts over and the
       // host clicks Save again before that file exists.

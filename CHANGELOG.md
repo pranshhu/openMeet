@@ -494,6 +494,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   device** for seven days after the take began. The first lobby opened in that browser after that
   deletes it. Before, the next lobby deleted it before the host could see it. The list no longer
   says that copies stay until you delete them, because openMeet or the browser can delete them.
+- **Save to folder** on a guest's offered backup or file asks for another folder when the chosen one
+  is gone or may not be written to any more, and saves there. When the browser does not ask, the
+  offer stays, the page says what is wrong with the folder, and the next press asks. Before, every
+  such save failed, and the host read that the backup did not arrive intact.
 - A take in which the page said "This device is struggling to keep up…", or "No data" on the host's own
   camera or microphone, keeps the host's safety copy until the host deletes it, and closing the tab
   asks first. Before, the copy went although it could be better than the file in the folder.
