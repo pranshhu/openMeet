@@ -427,7 +427,7 @@ describe('CallStage control bar from the keyboard', () => {
       stop: vi.fn(),
       stream: Object.assign(new EventTarget(), { id: 'stream-deck' }) as unknown as MediaStream,
     } satisfies PresentedSlides;
-    render(<CallStage {...baseProps} slides={deck} />);
+    render(<CallStage {...baseProps} screenSharing localScreenStream={deck.stream} slides={deck} />);
     button('Mic, turn off microphone').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(button('Mic, turn off microphone'));

@@ -83,13 +83,11 @@ describe('CallStage: levels', () => {
     expect(volumesOf(container, bob)).toEqual([0.3]);
   });
 
-  // While a screen is presented the first other person is drawn twice (the
-  // floating tile and the camera column) and both elements play.
-  it('reaches both tiles of a person while a screen is presented, and leaves the screen’s own sound alone', () => {
+  it('reaches the one tile of a person while a screen is presented, and leaves the screen’s own sound alone', () => {
     const { container } = render(<CallStage {...props} remoteScreenStream={shared} />);
     pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
-    expect(volumesOf(container, bob)).toEqual([0.3, 0.3]);
+    expect(volumesOf(container, bob)).toEqual([0.3]);
     expect(volumesOf(container, shared)).toEqual([1]);
   });
 
@@ -157,13 +155,13 @@ describe('CallStage: levels', () => {
     }
   });
 
-  // A new layout draws new tiles: a level set before it has to reach them.
-  it('gives a level set earlier to the tiles a new layout draws', () => {
+  // The tiles only get another size and place: a level set before it stays.
+  it('keeps a level when somebody starts to share a screen', () => {
     const { container, rerender } = render(<CallStage {...props} />);
     pressMore('Volume');
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
     rerender(<CallStage {...props} remoteScreenStream={shared} />);
-    expect(volumesOf(container, bob)).toEqual([0.3, 0.3]);
+    expect(volumesOf(container, bob)).toEqual([0.3]);
     expect(volumesOf(container, shared)).toEqual([1]);
   });
 

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
+import { SlideControls } from './SlideControls';
 import { Teleprompter } from './Teleprompter';
 import { SessionSummary } from './SessionSummary';
 import { MediaBoardPanel } from './MediaBoardPanel';
@@ -12,7 +13,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import type { CallPhase, GuestBackupFile, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
+import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
@@ -45,6 +46,13 @@ import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
 import type { RemoteScreen } from '@/lib/remote-screens';
+import { shareNote } from '@/lib/share-note';
+
+function everySecond(ask: () => void): () => void {
+  const id = setInterval(ask, 1000);
+  return () => clearInterval(id);
+}
+const never = () => () => {};
 
 export function CallStage({
   role,
@@ -121,6 +129,7 @@ export function CallStage({
   slides = null,
   readLoad,
   readTrackHealth,
+  readOwnShare,
   onTakeTrouble,
   lowPower = false,
   onSetLowPower,
@@ -271,6 +280,8 @@ export function CallStage({
   readLoad?: () => Promise<LoadSample>;
   /** Read on a timer by the track panel; it must keep its identity between renders. */
   readTrackHealth?: () => TrackReading[];
+  /** What the recorder does now with what this person shares: null is neither. Left out, the call screen goes by who is here. */
+  readOwnShare?: (() => 'saved' | 'later' | null) | undefined;
   /** The running take may have lost something of this person's own, so the page keeps its backup. It must keep its identity between renders. */
   onTakeTrouble?: (() => void) | undefined;
   /** This device is sending everyone a smaller live picture to spare its processor. */
@@ -660,8 +671,6 @@ export function CallStage({
     message: recordingError,
   });
 
-  const [spotlight, setSpotlight] = useState<'local' | 'remote'>('remote');
-
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
@@ -694,7 +703,7 @@ export function CallStage({
   const rearCameraEndsFace = !!presentingRearCamera && (phone || !!isFallbackMedia || faceTrackEnded);
 
   const mirror = useSyncExternalStore(onMirrorChange, mirrorOn, () => true);
-  const { local, remote, others, otherScreens, screenLabel, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
+  const { local, remote, others, otherScreens, screenLabel, sharingNote, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
     useStageFeeds({
       role,
       companion,
@@ -719,6 +728,18 @@ export function CallStage({
       localScreenStream,
       presentingRearCamera,
     });
+  const readShare = screenSharing && phase === 'recording' ? readOwnShare : undefined;
+  // Undefined while nothing is asked, which leaves it to what this page knows by itself.
+  const ownShare = useSyncExternalStore(readShare ? everySecond : never, () => readShare?.(), () => undefined);
+  const share = {
+    recorded: isHost ? canRecord : role === 'guest' && !notRecorded && !recordBlocked,
+    // A guest's page stays in 'recording' after its host is gone, and then nothing is saved.
+    recording:
+      phase === 'recording' &&
+      recordingError !== SCREEN_NOT_SAVED &&
+      (ownShare === undefined ? isHost || remotePeers.some((p) => p.role === 'host') : ownShare !== null),
+    later: sendLater && sendLaterOffered && ownShare !== 'saved',
+  };
   const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
@@ -856,7 +877,7 @@ export function CallStage({
       style={
         {
           ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
-          // The logo lies over the first tile's top left corner, where the marks are: they start below it.
+          // The logo can lie over the first tile's top left corner, where the marks are: they start below it.
           ...(look?.logo ? { '--om-marks-top': '3rem' } : {}),
         } as React.CSSProperties
       }
@@ -978,10 +999,12 @@ export function CallStage({
         className={`relative flex min-h-0 flex-1 ${showSummary ? 'max-sm:flex-col' : ''} ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
       >
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
-          {/* The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it. */}
+          {/* The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it.
+              While somebody shares it is never less than their picture needs, and more for your own, which has the sentence
+              over it and the slide keys: a page that is too low for it scrolls. */}
           <main
             data-testid="stage-main"
-            className={`relative min-h-[max(0px,35rem_-_560px)] flex-1 max-sm:[@media(max-height:20rem)]:min-h-32 ${showSummary ? 'max-sm:min-h-0' : ''}`}
+            className={`relative ${screenSharing ? 'min-h-[max(18rem,52rem_-_832px)]' : remoteScreenStream ? 'min-h-[max(14rem,35rem_-_560px)]' : 'min-h-[max(0px,35rem_-_560px)]'} flex-1 ${screenSharing || remoteScreenStream ? 'max-sm:[@media(max-height:20rem)]:min-h-96' : 'max-sm:[@media(max-height:20rem)]:min-h-32'} ${showSummary ? 'max-sm:min-h-0' : ''}`}
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
@@ -1061,8 +1084,14 @@ export function CallStage({
               localPresenting={screenSharing}
               hasViewers={remotePeers.length > 0}
               screenLabel={screenLabel}
-              spotlight={spotlight}
-              onSwapSpotlight={() => setSpotlight((s) => (s === 'remote' ? 'local' : 'remote'))}
+              sharingNote={sharingNote}
+              ownNote={
+                screenSharing
+                  ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, ...share })
+                  : undefined
+              }
+              ownNoteLive={share.recorded && share.recording && !share.later}
+              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
               onStopPresenting={() => onToggleScreen()}
               onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
             />
@@ -1121,7 +1150,7 @@ export function CallStage({
                 cameraSettingsOpen && cameraTrack
                   ? { track: cameraTrack, key: currentCamId, onClose: () => setCameraSettingsOpen(false) }
                   : null,
-              slides,
+              slides: !!slides,
               rundown: hasRundown ? { slug, open: rundownOpen, recording: phase === 'recording', onMark } : null,
             }}
             devices={{

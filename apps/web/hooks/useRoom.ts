@@ -247,13 +247,15 @@ export interface RoomState {
   /** The deck this page presents; null when it presents none. */
   slides: PresentedSlides | null;
   error: string | null;
+  /** A guest's first connection never came up and this page gave up. True only with phase 'error'; `error` then holds the raw reason. */
+  connectFailed: boolean;
   // Recording-specific failure, surfaced as a notice INSIDE the call rather than
   // as phase:'error'. Switching phase unmounts CallStage, which takes the
   // "End & save" button with it and strands the file unclosed — so a recording
   // problem must never be allowed to end the call.
   recordingError: string | null;
   // Peer-connection health, surfaced non-fatally. Without this an ICE failure is
-  // an eternal "Connecting…" with no explanation anywhere.
+  // an eternal "Connecting to <room>…" with no explanation anywhere.
   connectionWarning: string | null;
   // This participant's own mic, judged where it enters the recording; a note in the call.
   micWarning: MicWarning | null;
@@ -527,6 +529,20 @@ export function phaseOnRoleAssigned(currentPhase: RoomPhase, anyoneHere: boolean
   return currentPhase;
 }
 
+/** How long a guest's first connection may take. */
+export const CONNECT_GIVE_UP_MS = 25_000;
+/** How long after that to ask again while a take is about to begin, and how long after a count its take may still come. */
+const TAKE_BEGINS_MS = 5_000;
+
+/**
+ * Whether this page waits for a first connection that it may give up. Only a
+ * guest's: a host stays in their room, and a producer or a view link (an OBS
+ * source) goes on trying. With no host here there is no call to miss yet.
+ */
+export function waitsForFirstConnection(s: Pick<RoomState, 'phase' | 'role' | 'remotePeers'>): boolean {
+  return s.phase === 'connecting' && s.role === 'guest' && s.remotePeers.some((r) => r.role === 'host');
+}
+
 /**
  * Compute recordingError when a peer joins.
  * Clear stale error if recovering from peer-left or if a host re-joins.
@@ -609,11 +625,14 @@ const takeHadStarted = (dir: FsDirectoryHandle | null) =>
 const FINAL_PHASES: RoomPhase[] = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'];
 
 /** A share that starts during a take and gets no recording: the take itself goes on. */
-const SCREEN_NOT_SAVED =
-  'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
+export const SCREEN_NOT_SAVED =
+  'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
 
 /** The same for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
 const EARLIER_SCREEN_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
+
+/** How far a screen's file may be behind its recorder: more than two pieces at the highest bitrate. */
+const MAX_BYTES_BEHIND = 16 * 1024 * 1024;
 
 /** What the state says while this page presents nothing. */
 const NOT_PRESENTING = { screenSharing: false, presentingRearCamera: false, localScreenStream: null, slides: null };
@@ -638,6 +657,7 @@ export function recordingErrorMessage(e: unknown): string {
   if (name === 'ChannelNeverOpenedError' || name === 'GuestLimitError') {
     return (e as Error).message;
   }
+  if (name === 'ShareTurnedAwayError') return SCREEN_NOT_SAVED;
   if (name === 'DiskFullError') {
     return 'Disk full — recording stopped. Free up space, then press End & save to keep what was recorded.';
   }
@@ -812,6 +832,7 @@ export function useRoom(slug: string) {
     screenSharing: false,
     camAfterShare: null,
     error: null,
+    connectFailed: false,
     recordingError: null,
     connectionWarning: null,
     micWarning: null,
@@ -914,6 +935,12 @@ export function useRoom(slug: string) {
   /** Something waits for the take that ends now: a next take, a Leave. Its guest does not wait for the host's word then. */
   const hurryRef = useRef(() => {});
   const phaseRef = useRef<RoomPhase>('checking');
+  /** Somebody was connected to this page since it joined. */
+  const everConnectedRef = useRef(false);
+  /** When the wait for a first connection began; null outside `connecting` and at the door. */
+  const connectSinceRef = useRef<number | null>(null);
+  /** Why two networks cannot meet, in words: a firewall, or a server with no relay. */
+  const cannotConnectRef = useRef('');
   // endRecording is memoised per room, so it reads peer names through this
   // rather than a stale `state` closure.
   const remotePeersRef = useRef<RemotePeer[]>([]);
@@ -1002,6 +1029,8 @@ export function useRoom(slug: string) {
   const countdownSettleRef = useRef<((go: boolean) => void) | null>(null);
   // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
   const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When a guest's last count ends or ended; null once it is cancelled. Its take starts only when the host has opened the files. */
+  const countEndsAtRef = useRef<number | null>(null);
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
@@ -1152,7 +1181,8 @@ export function useRoom(slug: string) {
 
   useEffect(() => {
     phaseRef.current = state.phase;
-  }, [state.phase]);
+    if (state.phase !== 'connecting' || state.door) connectSinceRef.current = null;
+  }, [state.phase, state.door]);
 
   // phase is a dep so a warning already showing when a take starts counts too.
   useEffect(() => {
@@ -1541,6 +1571,7 @@ export function useRoom(slug: string) {
       const audioOnly = !asProducer && !asCompanion && lobbyStream.getVideoTracks().length === 0;
       companionRef.current = asCompanion;
       releasedRef.current = false;
+      everConnectedRef.current = false;
       // A present-only companion or a producer has no camera or mic: wrapping its empty
       // stream would conjure a silent audio track, which a companion would then send.
       const switchableMedia = asCompanion || asProducer
@@ -1623,6 +1654,12 @@ export function useRoom(slug: string) {
       // Only a turn:/turns: URL can relay; STUN alone can't get through a strict NAT.
       // The response is unvalidated JSON, and this must never break a join.
       const hasRelay = Array.isArray(cred.urls) && cred.urls.some((u) => /^turns?:/i.test(u));
+      cannotConnectRef.current = hasRelay
+        ? 'Can’t connect to the other person. A firewall on one of your networks may be ' +
+          'blocking the call — try another Wi-Fi network or a phone hotspot.'
+        : 'Can’t connect to the other person. Your networks block a direct connection and ' +
+          'this server has no relay (TURN). Try the same Wi-Fi network or a phone hotspot, ' +
+          'or ask whoever runs this openMeet to set up TURN.';
 
       const hostToken = getHostToken(slug);
       const signal = new SignalClient({
@@ -1760,6 +1797,7 @@ export function useRoom(slug: string) {
           sendSignal: (m) => signal.send(m),
           onConnectionStateChange: (cs) => {
             if (cs === 'connected') {
+              everConnectedRef.current = true;
               iceRestarted = false;
               if (watchdogTimer) clearTimeout(watchdogTimer);
               setState((s) => ({
@@ -1786,15 +1824,7 @@ export function useRoom(slug: string) {
               // Second failure: recover through the existing signalling reconnect
               // path, which rebuilds every connection and rebinds recording channels,
               // instead of leaving the link dead.
-              setState((s) => ({
-                ...s,
-                connectionWarning: hasRelay
-                  ? 'Can’t connect to the other person. A firewall on one of your networks may be ' +
-                    'blocking the call — try another Wi-Fi network or a phone hotspot.'
-                  : 'Can’t connect to the other person. Your networks block a direct connection and ' +
-                    'this server has no relay (TURN). Try the same Wi-Fi network or a phone hotspot, ' +
-                    'or ask whoever runs this openMeet to set up TURN.',
-              }));
+              setState((s) => ({ ...s, connectionWarning: cannotConnectRef.current }));
               // One automatic rebuild per cooldown: a pair that can never connect
               // (no TURN) must not keep tearing down every healthy connection too.
               if (Date.now() - lastIceReconnectRef.current > ICE_RECONNECT_COOLDOWN_MS) {
@@ -2206,8 +2236,8 @@ export function useRoom(slug: string) {
           }
           // The Room's flag went with the last host, and this browser records on. Asked after the
           // checks above, which may have ended the take.
+          if (capturing()) hostLeftTakeRef.current = !m.recording;
           if (capturing() && !peers.some((pp) => pp.role === 'host')) {
-            hostLeftTakeRef.current = !m.recording;
             setState((s) => ({ ...s, peerRecording: true, recordingError: HOST_GONE_STILL_RECORDING }));
           }
         }
@@ -2347,6 +2377,7 @@ export function useRoom(slug: string) {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;
         const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : null;
+        countEndsAtRef.current = endsAt;
         clearTimeout(countdownExpiryRef.current);
         if (endsAt !== null) {
           countdownExpiryRef.current = setTimeout(
@@ -2607,7 +2638,7 @@ export function useRoom(slug: string) {
             capabilities,
             phase: phaseOnPeerLeft(s.phase),
             // About the connection that just ended; left set, it greeted the
-            // next person to join with "Having trouble connecting".
+            // next person to join with "Still trying. This is taking longer than usual."
             connectionWarning: null,
             ...(recording
               ? {
@@ -2818,6 +2849,8 @@ export function useRoom(slug: string) {
         // A share that has stopped closed its channel.
         if (!screen || screen.readyState === 'closed') continue;
         unrecorded.set(id, remotePeersRef.current.find((r) => r.peerId === id)?.name || 'a participant');
+        // The close is what tells the sharer's page, too.
+        screen.close();
       }
       unrecordedScreensRef.current = unrecorded;
       const screenLine = (screenLineRef.current = unrecordedScreenLine([...unrecorded.values()]));
@@ -3099,6 +3132,24 @@ export function useRoom(slug: string) {
           p.role === 'guest' && !p.companion && !p.notRecorded && capabilitiesRef.current[p.peerId]?.mp4 !== false,
       }))
     );
+  }, []);
+
+  /**
+   * What happens now to what this person shares: it is being `saved` in the
+   * take, it is kept to be sent `later`, or neither (null).
+   */
+  const readOwnShare = useCallback((): 'saved' | 'later' | null => {
+    const h = recordingRef.current;
+    if (!h?.screenRecorder || h.screenRecorder.failed) return null;
+    if (h.screenWriter) {
+      // A refused piece never reaches the file, and one that is being written is only a moment behind.
+      // shortcut: a share that hardly changes on a full disk takes long to fall this far behind, let FileWriter say that it failed when that matters
+      return h.screenRecorder.totalBytes - h.screenWriter.size < MAX_BYTES_BEHIND ? 'saved' : null;
+    }
+    if (hostLeftTakeRef.current) return null;
+    // Deferred, when its Backup is on disk; one in memory goes on being streamed. Otherwise the backlog cap ended it.
+    if (h.screenSender?.isAbandoned) return h.deferred && h.screenBackup?.dirName ? 'later' : null;
+    return h.screenChannel?.readyState === 'open' ? 'saved' : null;
   }, []);
 
   /**
@@ -3421,7 +3472,7 @@ export function useRoom(slug: string) {
         // Stop via the browser's native "Stop sharing" affordance.
         track.addEventListener('ended', () => stopScreenShare());
         screenSharingRef.current = true;
-        // A desktop screen sharer sees a "You're presenting" placeholder, not a
+        // A desktop screen sharer sees a "You’re sharing your screen" card, not a
         // mirror of their screen (a hall of mirrors). A rear camera or a file has
         // nothing to mirror, and its presenter needs the viewfinder to see it.
         setState((s) => ({
@@ -4240,6 +4291,35 @@ export function useRoom(slug: string) {
     if (FINAL_PHASES.includes(state.phase) && !recordingRef.current) release();
   }, [state.phase, release]);
 
+  // A reconnect can hold a guest at the door again, with the phase and the people they had.
+  const waitsForFirst = !state.door && waitsForFirstConnection(state);
+  useEffect(() => {
+    if (!waitsForFirst) return;
+    const giveUp = () => {
+      // A guest who joins during a take is recorded into this browser while the page still connects.
+      if (everConnectedRef.current || recordingRef.current) return;
+      const countEndsAt = countEndsAtRef.current;
+      if (nextTakeRef.current || (countEndsAt !== null && Date.now() - countEndsAt < TAKE_BEGINS_MS)) {
+        // Asked again, not dropped: a count can be cancelled.
+        timer = setTimeout(giveUp, TAKE_BEGINS_MS);
+        return;
+      }
+      // Before the state: a take that starts in between must find nothing to record under an end screen.
+      release();
+      setState((s) => ({
+        ...s,
+        phase: 'error',
+        connectFailed: true,
+        error: cannotConnectRef.current,
+        connectionWarning: null,
+      }));
+    };
+    // From when the wait began: a page that reconnects can lose sight of the host for a moment.
+    connectSinceRef.current ??= Date.now();
+    let timer = setTimeout(giveUp, connectSinceRef.current + CONNECT_GIVE_UP_MS - Date.now());
+    return () => clearTimeout(timer);
+  }, [waitsForFirst, release]);
+
   const leave = useCallback(async () => {
     cancelCountdown();
     fatalCloseRef.current = false;
@@ -4358,6 +4438,7 @@ export function useRoom(slug: string) {
     newTake,
     discardTake,
     readTrackHealth,
+    readOwnShare,
     markTakeTrouble,
     readLoad,
     setLowPower,

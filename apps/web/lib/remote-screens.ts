@@ -16,7 +16,12 @@ export function withoutScreen(list: RemoteScreen[], peerId: string, stream?: Med
   return rest.length === list.length ? list : rest;
 }
 
+/** A device that joined only to share a screen, by its name. */
+export function presentOnlyLabel(name: string | null | undefined): string {
+  return `${name || 'Guest'} · Present only`;
+}
+
 /** The label of a screen presented by that person. */
 export function screenLabelOf(p: { name?: string | null; companion?: boolean | undefined }): string {
-  return p.companion ? `${p.name || 'Guest'} (Presenting)` : `${p.name ?? 'Guest'}'s screen`;
+  return p.companion ? presentOnlyLabel(p.name) : `${p.name ?? 'Guest'}’s screen`;
 }

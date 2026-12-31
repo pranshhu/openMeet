@@ -425,7 +425,7 @@ describe('present-only device', () => {
     expect(screen.queryByText(/You’re presenting from this device/)).not.toBeInTheDocument();
   });
 
-  it('connecting: a connection warning takes precedence over the presenting note', () => {
+  it('connecting: a connection warning takes precedence over the presenting note', async () => {
     Object.assign(state, {
       phase: 'connecting',
       role: 'guest',
@@ -434,11 +434,53 @@ describe('present-only device', () => {
       localStream: empty,
       connectionWarning: 'Connection lost — retrying…',
     });
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Having trouble connecting' })).toBeInTheDocument();
-    expect(screen.getByText('Connection lost — retrying…')).toBeInTheDocument();
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(screen.getByText('Still trying. This is taking longer than usual.')).toBeInTheDocument();
+    expect(screen.queryByText('Connection lost — retrying…')).not.toBeInTheDocument();
     expect(screen.queryByText(/You’re presenting from this device/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('connecting: confirms its screen is being presented while nothing is wrong', async () => {
+    Object.assign(state, { phase: 'connecting', role: 'guest', companion: true, screenSharing: true, localStream: empty });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText(/You’re presenting from this device/)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('a guest who cannot be connected', () => {
+  it('reads, during a take, that the page is still trying, under the REC badge', async () => {
+    Object.assign(state, {
+      phase: 'connecting',
+      role: 'guest',
+      localStream: empty,
+      peerRecording: true,
+      connectionWarning: 'Connection lost — retrying…',
+    });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(screen.getByText('Still trying. This is taking longer than usual.')).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByText('REC')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('is told what often helps, with the reason in closed details, a way to try again and a way out', async () => {
+    const reason = 'Can’t connect to the other person. A firewall may be blocking the call.';
+    Object.assign(state, { phase: 'error', connectFailed: true, error: reason, role: 'guest', localStream: empty });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'We couldn’t connect you to the call' })).toHaveFocus();
+    expect(screen.getByText(/This often happens on work or school Wi-Fi\./)).toHaveTextContent(
+      'This often happens on work or school Wi-Fi. Try a phone hotspot or another network.'
+    );
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    const details = screen.getByText(reason).closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details!).getByText('Details')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -614,6 +656,32 @@ describe('recording', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('hands the call what the recorder knows of this person’s own share', () => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    Object.assign(state, {
+      phase: 'recording',
+      role: 'guest',
+      peerRecording: true,
+      remoteStream: null,
+      remotePeers: [{ peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' }],
+      remoteScreenStream: null,
+      localScreenStream: null,
+      screenSharing: true,
+      capabilities: {},
+      finalizingGuests: [],
+      messages: [],
+      markers: [],
+      takes: [],
+      summary: null,
+      recordingError: null,
+      drained: true,
+    });
+    hook.readOwnShare = () => null;
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('If Maya is recording, your screen is saved on Maya’s computer too.')).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   // Same wiring as the track panel: the flag the hook derives from the handles
@@ -1019,16 +1087,17 @@ describe('the recording badge across screens', () => {
     expect(bar().getByText('Take 3')).toBeInTheDocument();
   });
 
-  it('gives the waiting screens a role while the role is not given yet: the badge for a guest, none for a producer link', () => {
+  it('gives the waiting screens a role while the role is not given yet: the badge for a guest, none for a producer link', async () => {
     Object.assign(state, { phase: 'connecting', role: null, localStream: empty });
-    const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
     expect(within(screen.getByRole('banner')).getByText('The host may record this call')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     unmount();
 
     window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
     try {
       render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
       expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     } finally {
       window.history.replaceState({}, '', '/');
@@ -1043,10 +1112,11 @@ describe('the recording badge across screens', () => {
       window.history.replaceState({}, '', '/');
     });
 
-    it('draws the host’s own connecting screen, with the invite link and no guest badge', () => {
+    it('draws the host’s own connecting screen, with the invite link and no guest badge', async () => {
       Object.assign(state, connecting);
-      render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
       expect(screen.queryByText('The host may record this call')).toBeNull();
       expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
     });
@@ -1152,7 +1222,7 @@ describe('two people present', () => {
     });
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByText("Cara's screen")).toBeInTheDocument();
+    expect(screen.getByText('Cara’s screen')).toBeInTheDocument();
   });
 });
 

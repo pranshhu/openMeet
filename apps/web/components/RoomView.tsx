@@ -25,6 +25,7 @@ import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
 import { Button } from './ui/Button';
+import { Disclosure } from './ui/Disclosure';
 
 // "New", because only this browser holds the host’s claim to this room; "on a computer", because no phone can write to a folder.
 const HOST_ELSEWHERE = 'To record, start a new room in Chrome, Edge or Arc on a computer.';
@@ -212,7 +213,7 @@ export function RoomView({ slug }: { slug: string }) {
     mutePeer, askPeer, dismissHelpAsk, restartConnection, removePeer, setRoomAccess, sendPasscode, admitPeer,
     chooseFolder, recordWithCountdown, cancelCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
-    readTrackHealth, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
+    readTrackHealth, readOwnShare, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
     resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
@@ -403,6 +404,30 @@ export function RoomView({ slug }: { slug: string }) {
       </StatusScreen>
     );
   }
+  if (state.phase === 'error' && state.connectFailed) {
+    return (
+      <StatusScreen
+        title="We couldn’t connect you to the call"
+        icon="wifi_off"
+        actions={
+          <>
+            <Button size="lg" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+            <Button kind="link" quiet href="/">
+              Leave
+            </Button>
+            <Disclosure title="Details">
+              <p className="text-left text-sm/5 text-fg-2">{state.error}</p>
+            </Disclosure>
+          </>
+        }
+      >
+        This often happens on work or school Wi-Fi. <br />
+        Try a phone hotspot or another network.
+      </StatusScreen>
+    );
+  }
   if (state.phase === 'error') {
     return (
       <StatusScreen title="Can’t reach openMeet" action="Try again">
@@ -546,8 +571,12 @@ export function RoomView({ slug }: { slug: string }) {
         onToggleCam={setCam}
         camAfterShare={state.camAfterShare}
         busy
-        title={state.connectionWarning ? 'Having trouble connecting' : 'Connecting…'}
-        note={state.connectionWarning ?? companionNote ?? 'Joining the call. This usually takes a few seconds.'}
+        title={`Connecting to ${slug}…`}
+        note={
+          state.connectionWarning
+            ? 'Still trying. This is taking longer than usual.'
+            : (companionNote ?? 'Joining the call. This usually takes a few seconds.')
+        }
         {...hostAccess}
       />
     );
@@ -656,6 +685,7 @@ export function RoomView({ slug }: { slug: string }) {
       lastTakeRecorded={state.lastTakeRecorded}
       readLoad={readLoad}
       readTrackHealth={readTrackHealth}
+      readOwnShare={readOwnShare}
       onTakeTrouble={markTakeTrouble}
       lowPower={state.lowPower}
       unprotectedRecording={state.unprotectedRecording}
