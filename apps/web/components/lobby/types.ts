@@ -9,6 +9,7 @@ export type MicStatus = 'waiting' | 'ok' | 'loud' | 'silent' | 'off';
 export interface PreviewError {
   title: string;
   body: string;
+  refused?: true;
 }
 
 export interface BackupItem {
