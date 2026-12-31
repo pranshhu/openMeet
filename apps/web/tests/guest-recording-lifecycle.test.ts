@@ -2504,6 +2504,18 @@ describe('host backup after a take in useRoom', () => {
     expect(chapters).not.toContain('m-1001');
   });
 
+  it('keeps a mark that a guest pressed before the stop reached them', async () => {
+    const { dir, writtenFiles } = fakeDirectory();
+    vi.mocked(endHostRecording).mockImplementationOnce(async () => {
+      emitSignal('marker', { type: 'marker', label: 'on its way', from: 'guest' });
+      return { backup: null };
+    });
+    const { recordingId } = await hostTake(undefined, { dir });
+
+    const chapters = new TextDecoder().decode(writtenFiles.get(`chapters_${recordingId}.txt`)?.data);
+    expect(chapters).toContain('on its way');
+  });
+
   // The take's own marker list is lost with the tab, so the notes are the only
   // record a recovered take has of what was marked and by whom.
   it('copies a relayed marker into the crash journal notes', async () => {

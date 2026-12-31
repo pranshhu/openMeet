@@ -1,5 +1,4 @@
 {
-  "components/CalendarInvite.tsx": [14, 1],
   "components/CallStage.tsx": [12, 1],
   "components/ChatPanel.tsx": [13, 3],
   "components/CleanView.tsx": [4, 1],
@@ -20,7 +19,6 @@
   "components/SendFile.tsx": [3, 0],
   "components/SessionSummary.tsx": [17, 6],
   "components/Shortcuts.tsx": [1, 1],
-  "components/ShowLook.tsx": [0, 1],
   "components/SlideControls.tsx": [3, 1],
   "components/SoloTake.tsx": [14, 0],
   "components/Stage.tsx": [10, 2],

@@ -1,7 +1,8 @@
 /**
  * The calendar entry a host makes for a session in a room: a calendar file and
- * the address that fills in Google Calendar's own form. Both are built in the
- * page from the room's link and a start time. The room knows nothing of it.
+ * the addresses that fill in Google Calendar's and Outlook's own forms. All are
+ * built in the page from the room's link and a start time. The room knows
+ * nothing of it.
  */
 
 /** How long the entry lasts. A calendar can change it; the room link works at any hour. */
@@ -32,7 +33,7 @@ export function inviteMessage(link: string): string {
   return inviteText(link, 'Join here:');
 }
 
-// 2026-10-20T15:00:00.000Z becomes 20261020T150000Z, the UTC form both calendars read.
+// 2026-10-20T15:00:00.000Z becomes 20261020T150000Z, the UTC form that the file and Google Calendar read.
 const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
 // A text value keeps a backslash, a semicolon and a comma behind a backslash,
@@ -78,4 +79,19 @@ export function googleCalendarUrl(link: string, startMs: number): string {
     location: link,
   });
   return `https://calendar.google.com/calendar/render?${query.toString()}`;
+}
+
+/** Outlook on the web's new-event form, filled in with the same entry. */
+export function outlookCalendarUrl(link: string, startMs: number): string {
+  const query = new URLSearchParams({
+    path: '/calendar/action/compose',
+    rru: 'addevent',
+    subject: TITLE,
+    startdt: new Date(startMs).toISOString(),
+    enddt: new Date(startMs + SESSION_MS).toISOString(),
+    location: link,
+    body: inviteText(link),
+  });
+  // A "+" for a space can stay a "+" in Outlook's form. A real plus is %2B here.
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${query.toString().replace(/\+/g, '%20')}`;
 }
