@@ -489,6 +489,7 @@ export function RoomView({ slug }: { slug: string }) {
           {/* The title alone: the lines above say where the copy is. */}
           {state.recordingError && state.recordingReason && (
             <p className="text-fg">
+              {/* A title that is a whole sentence has its full stop. */}
               {`${
                 problemWords({
                   reason: state.recordingReason,
@@ -499,7 +500,7 @@ export function RoomView({ slug }: { slug: string }) {
                   hostName: null,
                   folderName: null,
                   safeCopy: state.safeCopy,
-                }).title
+                }).title.replace(/\.$/, '')
               }.`}
             </p>
           )}

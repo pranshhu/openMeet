@@ -35,6 +35,11 @@ const FIRST_ACTION: Record<NoticeKind, ButtonKind> = {
   toast: 'link',
 };
 
+/** Runs as a button goes, while it is still in the page: the focus that it has goes to the stage, never to the page's body. */
+const focusToStage = (button: HTMLElement) => () => {
+  if (button === document.activeElement) button.closest('main')?.focus();
+};
+
 /** What a screen reader gets of it: a copy without the hidden parts. */
 export function heard(el: Element): Element {
   const copy = el.cloneNode(true) as Element;
@@ -150,6 +155,7 @@ export function Notice({
               'aria-label': action.name,
               disabled: action.disabled,
               onClick: action.onClick,
+              ref: kind === 'alert' ? focusToStage : undefined,
               children: action.label,
             };
             const key = actions.length - i;

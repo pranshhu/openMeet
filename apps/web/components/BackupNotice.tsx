@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from '@/lib/backup-recorder';
-import { firstName } from '@/lib/problem';
+import { shortNames } from '@/lib/problem';
 import { formatBytes } from '@/lib/sync-report';
 import { andList, takeOf, type TakeEntry } from '@/lib/take-words';
 import { isolate } from './isolate';
@@ -12,7 +12,7 @@ import { Notice, type NoticeAction } from './ui/Notice';
 
 /** Whose files came to nothing, for the host: `owner` starts a sentence about one person, `list` ends one about several, `them` is whom to ask again. */
 export function sendersOf(row: BackupTransfer[]) {
-  const names = [...new Set(row.map((t) => firstName(t.from ?? '')))];
+  const names = shortNames([...new Set(row.map((t) => (t.from ?? '').trim()))]);
   const several = names.length > 1;
   return {
     several,
@@ -67,7 +67,7 @@ function copiesOf(row: BackupTransfer[], takes: readonly TakeEntry[]) {
   const [take] = numbers;
   return {
     people,
-    names: people.map((name) => (name ? firstName(name) : 'A guest')),
+    names: shortNames(people.map((name) => name ?? '')).map((name) => name || 'A guest'),
     take: people.length === 1 && numbers.size === 1 ? take : undefined,
   };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, MouseEvent, ReactNode, RefCallback } from 'react';
 import { Icon, type IconName } from '@/components/Icon';
 
 export type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
@@ -14,6 +14,7 @@ type ButtonCommon = {
   loading?: boolean | undefined;
   loadingLabel?: string | undefined;
   disabled?: boolean | undefined;
+  ref?: RefCallback<HTMLElement> | undefined;
   children: ReactNode;
 };
 export type ButtonProps = ButtonCommon &

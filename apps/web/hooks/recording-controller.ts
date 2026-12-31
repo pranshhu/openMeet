@@ -17,7 +17,7 @@ import { ChunkReceiver, oncePerTimeslice } from '@/lib/chunk-receiver';
 import { afterRunningTime } from '@/lib/running-time';
 import { BackupRecorder, deleteBackup, markDelivered, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
-import { NO_NAME_FOR_SCREEN, type OnWarn, type ProblemReason } from '@/lib/problem';
+import { NO_NAME_FOR_SCREEN, type OnWarn, type ProblemReason, type ProblemWho } from '@/lib/problem';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
   DATA_CHANNEL_RECORDING,
@@ -34,7 +34,7 @@ import type { CallCopyInput, FileCheck, GuestSyncInput, ScreenSegmentInput } fro
 import { roleWithName } from '@/lib/file-names';
 
 /** An error that says itself what went wrong, and whose part it is about. Its name still decides its words. */
-const withReason = (e: Error, reason: ProblemReason | undefined, who?: string): Error => Object.assign(e, { reason, who });
+const withReason = (e: Error, reason: ProblemReason | undefined, who?: ProblemWho): Error => Object.assign(e, { reason, who });
 
 /** An error on one guest's file, with whose it is. A full disk or a lost folder is nobody's own trouble. */
 const ofGuest = (e: unknown, who: string | undefined): unknown =>
@@ -2240,7 +2240,7 @@ export async function endHostRecording(
     h.onWarn?.(
       [...(h.shareLost ?? []), lateFilesText(names)].join(' '),
       'guest-part',
-      names.length === 1 ? names[0] : undefined
+      names.length === 1 ? names[0] : names
     );
   }
 

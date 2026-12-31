@@ -520,6 +520,20 @@ describe('syncCallCopies', () => {
         ],
       ]);
     });
+
+    it('names every guest whose file did not open', async () => {
+      const { dir } = slowDir(/^(call1|guest)/);
+      const onWarn = vi.fn();
+      const h = { ...handles(dir), onWarn };
+      syncCallCopies(h, [peer('p0')]);
+      for (const [i, name] of ['Gita', 'Ana'].entries()) {
+        const channel = { label: `recording#g-${i}`, readyState: 'open', send: vi.fn() } as unknown as RTCDataChannel;
+        void bindHostGuestChannel(channel, h, `p${i}`, undefined, name);
+      }
+      void endHostRecording(h);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(onWarn.mock.calls).toEqual([[expect.stringContaining('for Gita, Ana in time'), 'guest-part', ['Gita', 'Ana']]]);
+    });
   });
 
   it('a track that ended while its file was opening gets no recorder', async () => {

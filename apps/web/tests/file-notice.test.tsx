@@ -202,6 +202,7 @@ describe('FileNotice, on the host', () => {
 
   it.each<[string, (string | undefined)[], string, string, string]>([
     ['two of one person', ['Sam Rivera', 'Sam Rivera'], '2 files from Sam saved and checked.They’re in your recording folder.', 'Receiving 2 files from Sam: 40%. Keep this tab open.', '2 files from Sam stopped at 40%They go on if Sam’s connection comes back.'],
+    ['of two people of one first name', ['Sam Rivera', 'Sam Lee'], '2 files from Sam Rivera and Sam Lee saved and checked.They’re in your recording folder.', 'Receiving 2 files from Sam Rivera and Sam Lee: 40%. Keep this tab open.', '2 files from Sam Rivera and Sam Lee stopped at 40%They go on if their connections come back.'],
     ['of two people', ['Sam', 'Ana'], '2 files from Sam and Ana saved and checked.They’re in your recording folder.', 'Receiving 2 files from Sam and Ana: 40%. Keep this tab open.', '2 files from Sam and Ana stopped at 40%They go on if their connections come back.'],
     ['of nobody known', [undefined], 'A guest’s file saved and checked.It’s in your recording folder.', 'Receiving a guest’s file: 40%. Keep this tab open.', 'A guest’s file stopped at 40%It goes on if their connection comes back.'],
   ])('says whose files they are: %s', (_, from, saved, active, stalled) => {

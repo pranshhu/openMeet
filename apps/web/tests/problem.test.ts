@@ -218,6 +218,12 @@ describe('problemWords', () => {
         'One of your screen shares wasn’t saved in this take.',
       ],
       ['guest-part', { reason: 'guest-part' }, 'Part of Sam Rivera’s recording wasn’t saved', ASK_SAM],
+      [
+        'guest-part, of several',
+        { reason: 'guest-part', who: ['Sam Rivera', 'Ana Lee', 'Leo'] },
+        'Part of Sam Rivera’s, Ana Lee’s and Leo’s recordings wasn’t saved',
+        'After the take, ask them to send the copies from their browsers, if they kept one.',
+      ],
       ['guest-part, of nobody known', { reason: 'guest-part', who: null }, 'Part of a guest’s recording wasn’t saved', ASK_THEM],
       [
         'guest-screen-name',
@@ -304,6 +310,7 @@ describe('unrecordedScreenLine', () => {
     [['Sam Rivera'], 'Sam Rivera’s screen isn’t being recorded', 'Ask Sam to stop sharing, then share again.'],
     [[''], 'A guest’s screen isn’t being recorded', 'Ask them to stop sharing, then share again.'],
     [['Sam Rivera', 'Ana Ortiz'], 'Screens not being recorded: Sam, Ana', 'Ask them to stop sharing, then share again.'],
+    [['Sam Rivera', 'Ana Ortiz', 'Sam Lee'], 'Screens not being recorded: Sam Rivera, Ana, Sam Lee', 'Ask them to stop sharing, then share again.'],
     [['Sam Rivera', ''], 'Screens not being recorded: Sam, a guest', 'Ask them to stop sharing, then share again.'],
   ])('%j', (names, title, text) => {
     expect(unrecordedScreenLine(names)).toEqual({ title, text });
