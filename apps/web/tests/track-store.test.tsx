@@ -168,6 +168,14 @@ describe('the words of the line', () => {
     expect(lineOf(rows)).toBe(words);
   });
 
+  it.each<[string, TrackRow[], string]>([
+    ['your files grow', [row({}), row({ key: 'own:wav', track: 'wav' })], '! Recording alone'],
+    ['your file is starting', [row({ state: 'starting' })], '! Recording alone'],
+    ['your own file went quiet', [row(quiet)], '! Check your track'],
+  ])('a host whom everyone left: %s', (_, rows, words) => {
+    expect(lineOf(rows, { alone: true })).toBe(words);
+  });
+
   const behind = { state: 'behind', acked: 0 } as const;
   const later = { state: 'later', acked: 0, stopped: true, deferred: true } as const;
   it.each<[string, TrackRow[], boolean, string]>([

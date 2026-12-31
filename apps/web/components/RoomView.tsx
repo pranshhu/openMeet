@@ -749,6 +749,7 @@ export function RoomView({ slug }: { slug: string }) {
       localStream={state.localStream}
       remoteStream={state.remoteStream}
       remotePeers={state.remotePeers}
+      leftInTake={state.leftInTake}
       remoteScreens={state.remoteScreens}
       remoteScreenStream={state.remoteScreenStream}
       localScreenStream={state.localScreenStream}

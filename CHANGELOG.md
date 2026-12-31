@@ -364,6 +364,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- When everyone else leaves during a recording, the host sees a card in their place that says who
+  left and that the recording is still running, with **End & save** and **Keep recording alone**.
+  The status bar reads "Recording alone", and the card comes back when somebody returns and leaves
+  again. It replaces the alert "The other person disconnected".
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and

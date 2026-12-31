@@ -100,13 +100,13 @@ describe('guest response to host recording-started during active recording', () 
 
 describe('recordingError clearing on peer join', () => {
   it('clears stale recordingError when a host joins', () => {
-    const staleError = 'The other person disconnected. Press End & save to keep this recording.';
+    const staleError = 'The connection to the room ended. Press End & save to keep this recording.';
     const cleared = recordingErrorOnPeerJoined('recording', 'host', staleError);
     expect(cleared).toBeNull();
   });
 
   it('clears recordingError when phase is peer-left regardless of role', () => {
-    const staleError = 'The other person disconnected. Press End & save to keep this recording.';
+    const staleError = 'The connection to the room ended. Press End & save to keep this recording.';
     const cleared = recordingErrorOnPeerJoined('peer-left', 'guest', staleError);
     expect(cleared).toBeNull();
   });

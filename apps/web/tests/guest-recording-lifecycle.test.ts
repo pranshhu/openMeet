@@ -793,7 +793,7 @@ describe('guest recording lifecycle in useRoom', () => {
     expect(result.current.state.phase).toBe('recording');
   });
 
-  it('a recording host whose guest leaves is still told to press End & save', async () => {
+  it('a recording host whose guest leaves has the guest in leftInTake, no alert, and a take that goes on', async () => {
     const { result } = renderHook(() => useRoom('xyz-test-room'));
     const fakeStream = {
       getTracks: () => [],
@@ -832,9 +832,9 @@ describe('guest recording lifecycle in useRoom', () => {
       emitSignal('peer-left', { type: 'peer-left', peerId: 'p-bob', role: 'guest' });
     });
 
-    expect(result.current.state.recordingError).toBe(
-      'The other person disconnected. Press End & save to keep this recording.'
-    );
+    expect(result.current.state.leftInTake).toEqual([{ peerId: 'p-bob', name: 'Bob', recorded: true, lost: false }]);
+    expect(result.current.state.recordingError).toBeNull();
+    expect(result.current.state.phase).toBe('recording');
 
     // End the take so unmounting does not close the mocked writers.
     await act(async () => {
@@ -1489,6 +1489,127 @@ describe('host backup after a take in useRoom', () => {
     for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
     expect(result.current.state.sidecarsSaved).toBe(true);
     expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  const leaves = (peerId: string, reason = 'disconnect') =>
+    emitSignal('peer-left', { type: 'peer-left', peerId, role: 'guest', reason });
+  const joins = (peerId: string, displayName: string, extra: Record<string, unknown> = {}) =>
+    emitSignal('peer-joined', { type: 'peer-joined', peerId, displayName, ordinal: 9, role: 'guest', ...extra });
+  const person = (peerId: string, displayName: string | null, extra: Record<string, unknown> = {}) => ({
+    peerId, ordinal: 2, role: 'guest', displayName, ...extra,
+  });
+
+  it.each([
+    ['the only guest leaves', [person('p-sam', 'Sam')], ['p-sam']],
+    ['a Present-only device is the last to leave', [person('p-tv', 'Sam’s laptop', { companion: true })], ['p-tv']],
+    // Both in one tick: no render comes between them.
+    ['two guests leave together', [person('p-sam', 'Sam'), person('p-ana', 'Ana')], ['p-sam', 'p-ana']],
+  ])('keeps the host’s backups when %s during the take', async (_, people, ids) => {
+    const { backup, wavBackup, screenBackup } = await hostTake(() => ids.forEach((id) => leaves(id)), {}, people);
+    for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
+  });
+
+  it('keeps the host’s backup when the last guest leaves while the take is being saved', async () => {
+    let saved!: (v: { backup: Blob }) => void;
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
+    const { result, backup } = await startHostTake();
+    let ended!: Promise<void>;
+    act(() => {
+      ended = result.current.endRecording();
+    });
+    act(() => leaves('p-guest'));
+    expect(result.current.state.phase).toBe('finalizing');
+    expect(result.current.state.leftInTake).toEqual([]);
+    await act(async () => {
+      saved({ backup: new Blob(['b']) });
+      await ended;
+    });
+    expect(result.current.state.phase).toBe('done');
+    expect(backup.markFinalized).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one of two guests leaves', () => leaves('p-sam')],
+    ['somebody this page never knew leaves', () => leaves('p-stranger')],
+  ])('marks the host’s backup as before when %s', async (_, during) => {
+    const { backup } = await hostTake(during, {}, [person('p-sam', 'Sam'), person('p-ana', 'Ana')]);
+    expect(backup.markFinalized).toHaveBeenCalled();
+  });
+
+  it('lists who left the take in order: who was recorded, who only lost connection, and no Present-only device', async () => {
+    const { result } = await startHostTake({}, [
+      person('p-sam', 'Sam'),
+      person('p-ana', 'Ana'),
+      person('p-out', 'Lee', { notRecorded: true }),
+      person('p-pat', 'Pat', { role: 'producer' }),
+      person('p-none', null),
+      person('p-tv', 'Sam’s laptop', { companion: true }),
+    ]);
+    act(() => emitSignal('recording-capability', { type: 'recording-capability', from: 'guest', fromPeerId: 'p-ana', mp4: false, wav: true }));
+    act(() => {
+      leaves('p-sam');
+      leaves('p-ana', 'leave');
+      leaves('p-out', 'removed');
+      leaves('p-pat');
+      leaves('p-none');
+      leaves('p-tv');
+      leaves('p-stranger');
+    });
+    expect(result.current.state.leftInTake).toEqual([
+      { peerId: 'p-sam', name: 'Sam', recorded: true, lost: true },
+      { peerId: 'p-ana', name: 'Ana', recorded: false, lost: false },
+      { peerId: 'p-out', name: 'Lee', recorded: false, lost: false },
+      { peerId: 'p-pat', name: 'Pat', recorded: false, lost: true },
+      { peerId: 'p-none', name: '', recorded: true, lost: true },
+    ]);
+    expect(result.current.state.phase).toBe('recording');
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('takes a person who is back off the list by name, and lists them once when they leave again', async () => {
+    const { result } = await startHostTake({}, [person('p-sam', 'Sam'), person('p-ana', 'Ana')]);
+    const names = () => result.current.state.leftInTake.map((p) => p.name);
+    act(() => { leaves('p-sam'); leaves('p-ana'); });
+    expect(names()).toEqual(['Sam', 'Ana']);
+    act(() => joins('p-sam2', 'Sam'));
+    expect(names()).toEqual(['Ana']);
+    act(() => leaves('p-sam2'));
+    expect(names()).toEqual(['Ana', 'Sam']);
+    // The host's own reconnect lists who is here now.
+    act(() => emitSignal('role-assigned', {
+      type: 'role-assigned', role: 'host', peerId: 'p-host2', ordinal: 5, peers: [person('p-ana2', 'Ana')], recording: true,
+    }));
+    expect(names()).toEqual(['Sam']);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('does not list a person whose new connection came before their old one closed', async () => {
+    const { result } = await startHostTake({}, [person('p-sam', 'Sam')]);
+    act(() => joins('p-sam2', 'Sam'));
+    act(() => leaves('p-sam'));
+    expect(result.current.state.leftInTake).toEqual([]);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('lists a person who left although their own Present-only device, under the same name, stayed or joined', async () => {
+    const { result } = await startHostTake({}, [person('p-sam', 'Sam'), person('p-tv', 'Sam', { companion: true })]);
+    act(() => leaves('p-sam'));
+    act(() => joins('p-tv2', 'Sam', { companion: true }));
+    expect(result.current.state.leftInTake.map((p) => p.peerId)).toEqual(['p-sam']);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('starts the next take with nobody in leftInTake', async () => {
+    const { result } = await startHostTake();
+    act(() => leaves('p-guest'));
+    expect(result.current.state.leftInTake).toHaveLength(1);
+    await act(async () => { await result.current.endRecording(); });
+    expect(result.current.state.leftInTake).toEqual([]);
+    act(() => result.current.newTake());
+    await act(async () => { await result.current.startRecording(); });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.leftInTake).toEqual([]);
+    await act(async () => { await result.current.endRecording(); });
   });
 
   it('does not count trouble reported while the take is being saved', async () => {

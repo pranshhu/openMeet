@@ -67,6 +67,8 @@ interface StageProps {
   ownNoteLive?: boolean | undefined;
   /** The keys that turn the slides, under this viewer's own shared picture. */
   slideStrip?: ReactNode;
+  /** Drawn as the first tile. */
+  card?: ReactNode;
   companion?: boolean | undefined;
   onStopPresenting?: () => void;
   /** Given while this viewer has incoming video off: a remote screen is covered by a note with this way back. */
@@ -114,6 +116,7 @@ export function Stage({
   ownNote,
   ownNoteLive,
   slideStrip,
+  card,
   companion,
   onStopPresenting,
   onShowVideo,
@@ -147,7 +150,8 @@ export function Stage({
   );
 
   return (
-    <div className={`absolute inset-0 flex gap-[12px] p-4 ${presenting ? 'flex-col md:flex-row sm:landscape:flex-row' : ''}`}>
+    // With a card that large text made too tall this box scrolls, not the tiles' own: `cqw` counts a scrollbar as room for tiles.
+    <div className={`absolute inset-0 flex gap-[12px] p-4 ${presenting ? 'flex-col md:flex-row sm:landscape:flex-row' : ''} ${card ? 'overflow-y-auto' : ''}`}>
       {presenting && (
         <div key="screens" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] md:flex-row sm:landscape:flex-row">
           {screens.map(({ stream, label, muted, own }, i) => {
@@ -202,12 +206,18 @@ export function Stage({
           })}
         </div>
       )}
-      {tiles.length > 0 && (
+      {(card || tiles.length > 0) && (
         <div
           key="tiles"
-          className={`flex flex-wrap content-center justify-center gap-[12px] [container-type:size] ${presenting ? 'h-[96px] w-full shrink-0 md:h-full md:w-[min(345px,40%)] sm:landscape:h-full sm:landscape:w-[min(345px,40%)]' : 'size-full'}`}
-          style={{ '--tile': tileWidth(tiles.length) } as CSSProperties}
+          className={`flex flex-wrap justify-center gap-[12px] [container-type:size] ${presenting ? 'h-[96px] w-full shrink-0 md:h-full md:w-[min(345px,40%)] sm:landscape:h-full sm:landscape:w-[min(345px,40%)]' : 'size-full'} ${card ? 'content-center-safe items-center' : 'content-center'}`}
+          style={{ '--tile': tileWidth(tiles.length + (card ? 1 : 0)) } as CSSProperties}
         >
+          {/* At a tile's size at least: large text makes it taller. Never too narrow to read. */}
+          {card && (
+            <div key="card" className="flex min-h-[calc(var(--tile)*9/16)] w-(--tile) min-w-[min(100%,20rem)] shrink-0">
+              {card}
+            </div>
+          )}
           {tiles.map((f) => (
             <VideoTile key={f.id} {...feedProps(f)} className="aspect-video w-(--tile) shrink-0" />
           ))}
