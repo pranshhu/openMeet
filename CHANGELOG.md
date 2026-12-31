@@ -946,7 +946,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   lost their own part between the two reloads: the next part was written over it. Each part now
   has a file of its own (`_resumed`, `_resumed_2` and so on), also in another folder, and the
   summary and `sync.json` list each with its start. The same goes for such a take saved from the
-  lobby.
+  lobby, where the pairing command takes only the audio of the same part as the camera file.
 - The host's files recorded after a reload carry the host's name, as the files before it do:
   `host-<name>_<id>_resumed.mp4`. Files that are there already keep their names.
 - After **Resume recording**, an uncompressed audio file or a backup copy that could not start made

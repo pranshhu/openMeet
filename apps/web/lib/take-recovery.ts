@@ -441,7 +441,8 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
       if (kind === 'wav' && ((await existingFile(folder, file))?.size ?? 0) <= WAV_HEADER_BYTES) continue;
       hostParts.push({ name: file, offsetMs, kind });
     }
-    const hostWav = hostParts.find((p) => p.kind === 'wav');
+    // The one of the same part as the camera file: the two are paired in one command.
+    const hostWav = hostParts.find((p) => p.kind === 'wav' && p.offsetMs === (hostCam?.offsetMs ?? 0));
     const screenSegments: ScreenSegmentInput[] = noted
       .filter((f) => f.kind === 'screen')
       .map((note) => ({

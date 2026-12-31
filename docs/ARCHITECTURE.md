@@ -3292,9 +3292,10 @@ minute (`readingMinutes`).
   stays until the site's data is cleared or the browser deletes it.
 - **The program command shows cameras only.** It has no screen recording, no names on the tiles
   and one fixed grid; `leftOut` in the sync file names each file it does not read.
-- **A resumed take's host tile is black until the reload.** The program command places the host's
-  camera file from after the reload, and the file from before it is left out; the host's sound is
-  whole.
+- **A resumed take's host tile shows one part.** After End & save the program command places the host's
+  camera file from after the last reload, and the tile is black until then. A take saved from the lobby
+  has the first part there, and its last picture stays. When that file holds no picture, the next part
+  that does is shown. `leftOut` says it of each other part; the host's sound is whole.
 - **A returned backup is not in the program command.** It reads the files the take wrote, and a
   person whose file ended early stays as a still picture from there.
 - **A camera file with no sound track and no WAV makes the program command stop.** ffmpeg says the
@@ -3304,8 +3305,8 @@ minute (`readingMinutes`).
   stop.** A guest recorded without a camera whose take did not finish cleanly, and any take saved
   from its crash copy, have such a file; ffmpeg says `:v` matches no streams, and the sync file's
   note says how to take that file out.
-- **In a resumed take whose resumed WAV is empty, the host's voice after the reload is not in the
-  program file.** The sound is read per person, so the earlier WAV stands for the host.
+- **In a resumed take with a host part that has no WAV, or an empty one, the host's voice of that part
+  is not in the program file.** The sound is read per person, so the other parts' WAVs stand for the host.
 - **During a deploy, a page loaded before it sends its chat through the server and does not read
   chat sent directly.** Its person does not see lines from pages of this build. Pages of this
   build still show that page's lines, which the Room relays.

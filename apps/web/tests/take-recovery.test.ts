@@ -2243,6 +2243,8 @@ describe('saveRecoveredTake: a take that had been resumed', () => {
     const result = await saveRecoveredTake(journal, folder as unknown as FsDirectoryHandle);
     return JSON.parse(new TextDecoder().decode(folder.files.get(result.json!)!)) as {
       files: { host: string };
+      audioMasters: { host: string | null };
+      combine: { host?: string };
       hostParts: { file: string; offsetMs: number; kind: string }[];
       warnings: string[];
       verification: { file: string; status: string; detail: string }[];
@@ -2268,6 +2270,21 @@ describe('saveRecoveredTake: a take that had been resumed', () => {
       "This recording continued after a browser reload, so the host's own track is in more than one file. " +
         "Each one's offset from the start is in hostParts."
     );
+  });
+
+  it('pairs the camera file with the audio of the same part', async () => {
+    const report = await saved();
+    expect(report.audioMasters.host).toBe('host_r.wav');
+    expect(report.combine.host).toContain('-i "host_r.mp4" -i "host_r.wav"');
+  });
+
+  it('does not pair the camera file with the audio of a later part when its own is gone', async () => {
+    const report = await saved([HOST_WAV]);
+    expect(report.combine.host).toBeUndefined();
+    expect(report.audioMasters.host).toBeNull();
+    // That later audio is still listed, with its own start.
+    expect(report.hostParts).toContainEqual({ file: 'host_r_resumed.wav', offsetMs: 90_000, kind: 'wav' });
+    expect(report.verification.map((v) => v.file)).toContain('host_r_resumed.wav');
   });
 
   it('says that a later camera part is not there, and lists no audio file that is not', async () => {
