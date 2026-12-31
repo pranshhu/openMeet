@@ -1,5 +1,4 @@
 import {
-  MAX_RECORDED_PEERS,
   RECORDING_AUDIO_BPS,
   RECORDING_FRAME_RATE,
   RECORDING_VIDEO_BPS,
@@ -53,14 +52,6 @@ export function bytesPerHour(p: QualityPreset, channels = 1): number {
   const video = ((p.videoBps + RECORDING_AUDIO_BPS) / 8) * 3600;
   const wav = WAV_SAMPLE_RATE * (WAV_BIT_DEPTH / 8) * channels * 3600;
   return video + wav;
-}
-
-/**
- * Recording-folder space needed per hour for a room at the chosen quality:
- * camera MP4 (video and audio) plus stereo WAV per participant.
- */
-export function recordingFolderBytesPerHour(p: QualityPreset, peers = MAX_RECORDED_PEERS): number {
-  return bytesPerHour(p, 2) * peers;
 }
 
 export function sizePerHour(p: QualityPreset, channels = 1): string {

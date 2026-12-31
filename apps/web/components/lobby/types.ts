@@ -4,7 +4,7 @@ import type { BitrateLevel, QualityPreset } from '@/lib/quality';
 import type { TakeJournal } from '@/lib/take-journal';
 
 /** What the line on the preview's bottom edge says about the microphone. */
-export type MicStatus = 'waiting' | 'ok' | 'silent' | 'off';
+export type MicStatus = 'waiting' | 'ok' | 'loud' | 'silent' | 'off';
 
 export interface PreviewError {
   title: string;

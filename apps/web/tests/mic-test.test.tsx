@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { MicTest } from '@/components/MicTest';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { MIC_TEST_MS, recordMicSample } from '@/lib/mic-test';
+import { axe } from './helpers/axe';
 
 class FakeRecorder {
   static made: FakeRecorder[] = [];
@@ -78,38 +79,45 @@ describe('MicTest', () => {
     const { container } = render(<MicTest stream={streamOf(track)} />);
     // Nothing with role="status" until the button is pressed.
     expect(screen.queryByRole('status')).toBeNull();
-    const button = screen.getByRole('button', { name: 'Test your mic' });
-    expect(button.className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    const button = screen.getByRole('button', { name: 'Test mic' });
+    expect(button).toHaveClass('min-h-10');
 
     fireEvent.click(button);
     expect(FakeRecorder.made[0]!.stream.getAudioTracks()).toEqual([track]);
-    expect(button).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Recording 5 seconds. Say a few words.');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent('Recording 5 s… then you’ll hear it back');
+    // The button stays in reach of the keyboard while it records, and a press does nothing.
+    fireEvent.click(button);
+    expect(FakeRecorder.made).toHaveLength(1);
 
     await fiveSeconds();
     const audio = container.querySelector('audio')!;
     expect(audio).toHaveAttribute('src', 'blob:clip');
     expect(audio).toHaveAttribute('autoplay');
     expect(audio).toHaveAttribute('controls');
-    expect(button).not.toBeDisabled();
+    expect(button).not.toHaveAttribute('aria-disabled');
     expect(screen.getByRole('status')).toHaveTextContent('Playing it back. This is how your mic sounds.');
+    expect(container.querySelector('svg')).toBeNull();
 
     fireEvent.ended(audio);
     expect(container.querySelector('audio')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:clip');
     expect(screen.getByRole('status')).toHaveTextContent('Test deleted. It never left this browser.');
+    expect(container.querySelector('svg')).toHaveClass('text-ok');
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('says the microphone is off instead of recording silence', () => {
     render(<MicTest stream={streamOf(mic(false))} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     expect(FakeRecorder.made).toHaveLength(0);
     expect(screen.getByRole('status')).toHaveTextContent('Your microphone is off. Turn it on, then test again.');
   });
 
   it('stops the recorder when the page is left mid-test', () => {
     const { unmount } = render(<MicTest stream={streamOf(mic())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     expect(FakeRecorder.made[0]!.state).toBe('recording');
     unmount();
     expect(FakeRecorder.made[0]!.state).toBe('inactive');
@@ -118,7 +126,7 @@ describe('MicTest', () => {
   it('says so when nothing was recorded', async () => {
     FakeRecorder.clip = '';
     const { container } = render(<MicTest stream={streamOf(mic())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     await fiveSeconds();
     expect(container.querySelector('audio')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('This browser could not record a test.');
@@ -135,10 +143,10 @@ describe('MicTest', () => {
     );
     render(<MicTest stream={streamOf(mic())} />);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     });
     expect(screen.getByRole('status')).toHaveTextContent('This browser could not record a test.');
-    expect(screen.getByRole('button', { name: 'Test your mic' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test mic' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('shows nothing without a microphone', () => {
@@ -148,7 +156,7 @@ describe('MicTest', () => {
 
   it('makes no clip of a test that was cut short by leaving', async () => {
     const { unmount } = render(<MicTest stream={streamOf(mic())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     unmount();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -158,7 +166,7 @@ describe('MicTest', () => {
 
   it('forgets the clip and its line when the microphone goes, so the next one starts clean', async () => {
     const { container, rerender } = render(<MicTest stream={streamOf(mic())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     await fiveSeconds();
     expect(container.querySelector('audio')).not.toBeNull();
 
@@ -171,7 +179,7 @@ describe('MicTest', () => {
 
   it('ends a test whose microphone changes while it records', async () => {
     const { container, rerender } = render(<MicTest stream={streamOf(mic())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
 
     rerender(<MicTest stream={streamOf(mic())} />);
     expect(FakeRecorder.made[0]!.state).toBe('inactive');
@@ -179,12 +187,12 @@ describe('MicTest', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(container.querySelector('audio')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Test your mic' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test mic' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('drops the clip that is playing when a new test starts', async () => {
     const { container } = render(<MicTest stream={streamOf(mic())} />);
-    const button = screen.getByRole('button', { name: 'Test your mic' });
+    const button = screen.getByRole('button', { name: 'Test mic' });
     fireEvent.click(button);
     await fiveSeconds();
     expect(container.querySelector('audio')).not.toBeNull();
@@ -192,17 +200,17 @@ describe('MicTest', () => {
     fireEvent.click(button);
     expect(container.querySelector('audio')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:clip');
-    expect(screen.getByRole('status')).toHaveTextContent('Recording 5 seconds. Say a few words.');
+    expect(screen.getByRole('status')).toHaveTextContent('Recording 5 s… then you’ll hear it back');
   });
 
   it('says so when the recorder fails part-way', async () => {
     render(<MicTest stream={streamOf(mic())} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     await act(async () => {
       FakeRecorder.made[0]!.onerror?.();
     });
     expect(screen.getByRole('status')).toHaveTextContent('This browser could not record a test.');
-    expect(screen.getByRole('button', { name: 'Test your mic' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test mic' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('does not render again while the panel around it does', () => {
@@ -219,9 +227,9 @@ describe('PreflightPanel', () => {
   it('offers the microphone test for the stream it checks', () => {
     const stream = streamOf(mic());
     render(
-      <PreflightPanel slug="xyz-abcd-pqr" stream={stream} qualityId="720p" bitrateId="standard" isHost={false} />
+      <PreflightPanel slug="xyz-abcd-pqr" stream={stream} qualityId="720p" bitrateId="standard" isHost={false} micStatus="waiting" />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
     expect(FakeRecorder.made[0]!.stream.getAudioTracks()).toEqual(stream.getAudioTracks());
   });
 });
