@@ -498,6 +498,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   run into the control bar, and "Recording started." covers no other message's button.
 - On a phone with chat open, messages and people asking to join end at the top of the chat sheet,
   also with the keyboard up: **Refuse** no longer lies over **Close**.
+- In a very low window, such as at 400 % zoom, the call page scrolls, so **Record** and **More**
+  can be reached. A window that has room for the bars does not scroll.
 - A host camera recording from before a reload that was not saved, or whose file holds a header
   only, no longer reads "Complete" in the summary or sync file; End & save also waits up to 10 s
   for that pre-reload copy to finish landing in the folder.

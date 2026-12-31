@@ -196,7 +196,7 @@ export function ChatPanel({
           const l = e.currentTarget;
           atBottomRef.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
         }}
-        className={`flex-1 space-y-3 overflow-y-auto px-4 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin] ${sheet ? 'relative min-h-12' : ''}`}
+        className={`relative flex-1 space-y-3 overflow-y-auto px-4 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin] ${sheet ? 'min-h-12' : ''}`}
       >
         {messages.length === 0 && to === '' && (
           <>

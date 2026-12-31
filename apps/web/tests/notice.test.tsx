@@ -292,6 +292,7 @@ describe('NoticeTray', () => {
     const outer = () => screen.getByTestId('notice-tray').parentElement!;
     expect(outer().style.getPropertyValue('--kb')).toBe('300px');
     expect(outer()).toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
+    expect(outer()).toHaveClass('[@media(max-height:20rem)]:bottom-[100dvh]');
     expect(outer()).not.toHaveClass('bottom-0');
     rerender(tray(false));
     expect(outer()).toHaveClass('bottom-0');

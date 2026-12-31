@@ -931,7 +931,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the grid and in the camera
   column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
-  initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
+  initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
+  only when the bars do not fit, as in a very low window (400 % zoom): there the stage keeps room for its notices
+  and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
   `matchMedia` change events) puts it in the column beside the stage or, as `variant="sheet"`, in

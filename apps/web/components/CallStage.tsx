@@ -847,7 +847,7 @@ export function CallStage({
 
   return (
     <div
-      className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden bg-[#202124] text-white [color-scheme:dark]"
+      className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden overflow-y-auto bg-[#202124] text-white [color-scheme:dark]"
       style={
         {
           ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
@@ -976,9 +976,11 @@ export function CallStage({
           stage, not under the chat column beside it. `relative` here is the box
           a phone's chat sheet and its summary are placed in, so neither ever
           covers the status bar and its Recording pill. */}
-      <div className="relative flex min-h-0 flex-1">
+      <div
+        className={`relative flex min-h-0 flex-1 ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
+      >
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <main data-testid="stage-main" className="relative min-h-0 flex-1">
+          <main data-testid="stage-main" className="relative min-h-0 flex-1 max-sm:[@media(max-height:20rem)]:min-h-32">
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
                 screen with the control bar, whose button opened it. */}

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
@@ -7,6 +7,8 @@ import { liveRegion } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 describe('CallStage layout', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   // A bar floating over the stage covered the PiP, name tags, the bottom of a
   // shared screen and the summary's last links at one width or another. In the
   // flow, the stage simply ends where the bar begins, at every width.
@@ -27,6 +29,26 @@ describe('CallStage layout', () => {
   it('lets the stage column shrink below its content width', () => {
     render(<CallStage {...baseProps} />);
     expect(screen.getByTestId('stage-column').className).toMatch(/\bmin-w-0\b/);
+  });
+
+  // jsdom lays nothing out: at 400 % zoom the bars alone are taller than the window, and Record and More were cut off.
+  it('scrolls when the window is too low for the bars, and keeps room for the stage there', () => {
+    render(<CallStage {...baseProps} />);
+    const statusBar = screen.getByTestId('status-bar');
+    expect(statusBar.parentElement).toHaveClass('overflow-hidden', 'overflow-y-auto');
+    expect(statusBar).toHaveClass('shrink-0');
+    expect(screen.getByTestId('stage-main')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
+    expect(screen.getByTestId('stage-column').parentElement).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
+  });
+
+  it('gives the chat sheet a whole window under the status bar when the window is that low', () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
+    expect(screen.getByRole('dialog', { name: 'Chat' })).toBeInTheDocument();
+    const body = screen.getByTestId('stage-column').parentElement!;
+    expect(body).toHaveClass('[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]');
+    expect(body).not.toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
   });
 
   // The waiting room was the only place with the invite link, and the host

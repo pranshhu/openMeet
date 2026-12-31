@@ -23,7 +23,7 @@ export function NoticeTray({
     <div
       ref={ref}
       // The top edge of Sheet: its max-height plus the keyboard.
-      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)]' : 'bottom-0'}`}
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-0'}`}
     >
       <div
         data-testid="notice-tray"
