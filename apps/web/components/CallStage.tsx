@@ -29,9 +29,9 @@ import { CallNotices } from './CallNotices';
 import { CountdownOverlay } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
-import { RecordingHealth } from './RecordingHealth';
+import { RecordingHealth, TracksTab } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
-import { StatusLine } from './StatusLine';
+import { STATUS_LINE, StatusLine } from './StatusLine';
 import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
@@ -522,20 +522,30 @@ export function CallStage({
   // A rundown is stepped through during a take, so it is offered only where
   // one can be started: to a host who can record.
   const hasRundown = role === 'host' && canRecord;
+  // While a take runs the same tab has the files that it writes.
+  const tracksOffered = role === 'host' && phase === 'recording';
   // A present-only device reads no script, and its host still runs the show.
-  const offered = { chat: true, people: peopleOffered, show: !companion || hasRundown, take: summaryOffered };
+  const offered = { chat: true, people: peopleOffered, show: !companion || hasRundown, take: summaryOffered || tracksOffered };
+  const panelWord = (id: PanelId) => (id === 'take' && tracksOffered ? 'Tracks' : PANEL_WORD[id]);
   const panelTabs = (['chat', 'people', 'show', 'take'] as const)
     .filter((id) => offered[id])
-    .map((id) => ({ id, label: PANEL_WORD[id] }));
+    .map((id) => ({ id, label: panelWord(id) }));
   // The one panel beside the stage, or on a phone over or under it.
   const [panel, setPanel] = useState<PanelId | null>(summaryOffered ? 'take' : null);
-  // A panel whose tab is gone is not drawn, so the start of a take closes the summary.
+  // The start of a take closes the summary, and its end the files: neither opens in the place of the other by itself.
+  const [hadTracks, setHadTracks] = useState(tracksOffered);
+  if (hadTracks !== tracksOffered) {
+    setHadTracks(tracksOffered);
+    if (panel === 'take') setPanel(null);
+  }
+  // A panel whose tab is gone is not drawn.
   const shown = panel && offered[panel] ? panel : null;
   const chatOpen = shown === 'chat';
   // Around whatever draws the panel. Asked while rendering: what held the focus may be gone after it.
   const panelBox = useRef<HTMLDivElement>(null);
   const inPanel = () => !!panelBox.current?.contains(document.activeElement);
   const wasInPanel = inPanel();
+  const wasOnLine = document.activeElement?.id === STATUS_LINE;
   // True only for the render that follows a press, so a drawer that a wider window or a guest who is back brings takes no focus.
   const pressed = useRef(false);
   // Who the next chat message is for: '' is everyone, otherwise a peerId. Kept
@@ -559,6 +569,7 @@ export function CallStage({
   // People are numbered as they are listed, not as each one first writes.
   useEffect(() => numberPeers(remotePeers, chatNumbers), [remotePeers, chatNumbers]);
   const keyOf = (id: PanelId) =>
+    (id === 'take' && document.getElementById(STATUS_LINE)) ||
     document.querySelector<HTMLElement>(
       id === 'show'
         ? '[role="toolbar"] button[aria-label^="More"], [role="toolbar"] button[aria-label="Show rundown"]'
@@ -570,14 +581,16 @@ export function CallStage({
   }
   // Hand focus back to the panel's key, as the device menus do for theirs, also when its tab went away with the focus in
   // it. Not when something else holds the focus, such as a dialog. After the render: on phones the control bar is hidden until then.
+  // The line in the top bar goes with the take, so a focus on it goes to the Chat key too.
   const lastShown = useRef(shown);
   useEffect(() => {
     const last = lastShown.current;
     lastShown.current = shown;
-    if (last && !shown && (pressed.current || wasInPanel) && document.activeElement === document.body) {
-      (keyOf(last) ?? keyOf('chat'))?.focus();
+    const closed = last && !shown && (pressed.current || wasInPanel);
+    if ((closed || wasOnLine) && document.activeElement === document.body) {
+      ((closed && keyOf(last)) || keyOf('chat'))?.focus();
     }
-  }, [shown]);
+  }, [shown, phase]);
   useEffect(() => {
     // What was pressed in the open panel, or on the stage for it, can go with the press: the focus never falls on the page.
     if (shown && (pressed.current || wasInPanel) && document.activeElement === document.body) {
@@ -1031,7 +1044,7 @@ export function CallStage({
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
-  const underStage = narrow && shown === 'take';
+  const underStage = narrow && shown === 'take' && !tracksOffered;
   const chatSheet = narrow && shown !== null && !underStage;
   // The bar stays under the Show sheet: somebody who reads a script needs the Mic key.
   const covered = narrow && shown !== null && shown !== 'show';
@@ -1176,6 +1189,15 @@ export function CallStage({
       {...(narrow && { onClose: closePanel })}
     />
   );
+  const tracksTab = (
+    <TracksTab
+      health={health}
+      take={take}
+      startedAt={takeStartedAt}
+      you={localName ? `${localName} (you)` : 'You'}
+      folderName={folderName}
+    />
+  );
   // The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it. While
   // somebody shares it is never less than their picture needs, and more for your own, which has the sentence over it and
   // the slide keys: a page that is too low for it scrolls. Beside the drawer it is never less than a message field needs.
@@ -1253,7 +1275,14 @@ export function CallStage({
             // A screen is judged on what this browser recorded, so its own row cannot say this.
             <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
           ) : (
-            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
+            <RecordingHealth
+              health={health}
+              isHost={isHost}
+              hostName={hostName}
+              silent={hostMuted}
+              alone={everyoneLeft}
+              tab={isHost ? { open: shown === 'take', onToggle: togglePanel('take') } : undefined}
+            />
           ))
         }
         shortcuts={companion && shortcuts}
@@ -1530,6 +1559,8 @@ export function CallStage({
                 peoplePanel
               ) : shown === 'show' ? (
                 showPanel
+              ) : tracksOffered ? (
+                tracksTab
               ) : (
                 <div data-testid="summary-column" className="p-4">
                   {summaryPanel}
@@ -1541,10 +1572,16 @@ export function CallStage({
           {chatSheet && (
             <Sheet
               key={shown}
-              title={shown !== 'show' ? PANEL_WORD[shown] : showTool === 'rundown' ? 'Rundown' : 'Teleprompter'}
+              title={shown !== 'show' ? panelWord(shown) : showTool === 'rundown' ? 'Rundown' : 'Teleprompter'}
               onClose={closePanel}
             >
-              {chatOpen ? chatPanel : shown === 'people' ? peoplePanel : <div className="min-h-0 overflow-y-auto">{showPanel}</div>}
+              {chatOpen ? (
+                chatPanel
+              ) : shown === 'people' ? (
+                peoplePanel
+              ) : (
+                <div className="min-h-0 overflow-y-auto">{shown === 'show' ? showPanel : tracksTab}</div>
+              )}
             </Sheet>
           )}
           {/* On a phone the summary stands under the stage, so no notice lies over its buttons. */}

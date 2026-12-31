@@ -192,9 +192,10 @@ metadata are kept, with no end date, and the
   host has it on the gear on the preview; guests and the check page have it in the closed
   **Trouble with camera or mic?** row
 - During a take a red border around the stage, the size of each person's recording on their
-  tile on the host's page, and one line that says whose recording is not arriving; behind it
-  the list of every camera, WAV and screen file with its size. A guest reads whether their own
-  recording is reaching the host
+  tile on the host's page, and one line that says whose recording is not arriving. The host
+  presses that line for the **Tracks** tab: every camera, studio audio and screen file with its
+  size, whether it is arriving, and the folder it goes to. A guest reads whether their own
+  recording is reaching the host, with the list of their own files behind the line
 
 **Afterwards**
 - A session summary beside the stage, with one-click **Record another take**

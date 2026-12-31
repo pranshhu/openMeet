@@ -21,15 +21,24 @@ export function StatusDot({ dot }: { dot: keyof typeof DOT }): ReactNode {
   );
 }
 
-/** The one line at the right of the status bar. With `details` a press opens them under it. */
+/** The id of the line that is a button: the panel it opened gives the focus back to it. */
+export const STATUS_LINE = 'status-line';
+
+/** 44px to tap on a phone; the negative margin keeps the status bar from growing. From sm up the words can take two lines. */
+const KEY =
+  '-my-2 sm:my-0 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-2 text-left text-sm font-semibold text-fg hover:bg-hover sm:min-h-8 sm:px-3';
+
+/** The one line at the right of the status bar. With `details` a press opens them under it; with `press` it opens a panel elsewhere. */
 export function StatusLine({
   dot,
   text,
   details,
+  press,
 }: {
   dot: keyof typeof DOT | null;
   text: ReactNode;
   details?: ReactNode;
+  press?: { open: boolean; onPress: () => void } | undefined;
 }): ReactNode {
   const line = (
     <>
@@ -38,6 +47,28 @@ export function StatusLine({
       <span className="sr-only sm:not-sr-only">{text}</span>
     </>
   );
+  const chevron = (
+    <Icon
+      name="expand_more"
+      size={16}
+      className="hidden shrink-0 transition-transform group-open/line:rotate-180 group-aria-expanded/line:rotate-180 motion-reduce:transition-none sm:block"
+    />
+  );
+  if (press) {
+    return (
+      <button
+        type="button"
+        id={STATUS_LINE}
+        data-testid="track-health"
+        aria-expanded={press.open}
+        onClick={press.onPress}
+        className={`group/line ${KEY}`}
+      >
+        {line}
+        {chevron}
+      </button>
+    );
+  }
   if (!details) return <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">{line}</span>;
   return (
     <details
@@ -49,14 +80,9 @@ export function StatusLine({
         e.currentTarget.querySelector('summary')?.focus();
       }}
     >
-      {/* 44px to tap on a phone; the negative margin keeps the status bar from growing. From sm up the words can take two lines. */}
-      <summary className="-my-2 sm:my-0 inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-fg hover:bg-hover sm:min-h-8 sm:px-3 [&::-webkit-details-marker]:hidden">
+      <summary className={`${KEY} list-none [&::-webkit-details-marker]:hidden`}>
         {line}
-        <Icon
-          name="expand_more"
-          size={16}
-          className="hidden shrink-0 transition-transform group-open/line:rotate-180 motion-reduce:transition-none sm:block"
-        />
+        {chevron}
       </summary>
       {details}
     </details>
