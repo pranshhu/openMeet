@@ -17,11 +17,13 @@ const EARLIER_LABELS = {
  * The links beside the last take's camera and WAV: its shared screens, then
  * every backup of an earlier take that the host has not saved, the oldest take
  * first. A guest is never told a take's number, so two earlier takes are told
- * apart by the time they started.
+ * apart by the time they started. A host has only its shared screens here, and
+ * knows the number of their take.
  */
 export function guestBackupLinks(o: {
   place: 'call' | 'left';
   room: string;
+  take?: number | undefined;
   localName: string;
   role: string | null;
   lastTakeBackups?: readonly GuestBackupFile[] | undefined;

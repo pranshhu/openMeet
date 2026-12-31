@@ -17,6 +17,8 @@ export interface BackupItem {
   url: string;
   /** The host is known to have all of it. False also when that is not known. */
   delivered: boolean;
+  /** Its take was saved well by this browser as the host, so openMeet deletes it seven days after that take began. */
+  finalized: boolean;
 }
 
 export interface SaveNote {

@@ -669,6 +669,23 @@ describe('CallStage keep-up notice', () => {
     }
   });
 
+  it('tells the page, which then keeps the host’s backup', async () => {
+    vi.useFakeTimers();
+    try {
+      let lost = 0;
+      const readLoad = vi.fn(async () => ({ audioDroppedMs: (lost += 150), cpuLimited: false }));
+      const onTakeTrouble = vi.fn();
+      render(<CallStage {...baseProps} phase="recording" readLoad={readLoad} onTakeTrouble={onTakeTrouble} />);
+      expect(onTakeTrouble).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(onTakeTrouble).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['in-call', 'finalizing'] as const)(
     'does not read or warn outside a take (%s)',
     async (phase) => {
