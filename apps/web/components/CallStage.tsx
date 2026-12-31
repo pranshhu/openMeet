@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  Fragment, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore,
+  Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
   type ComponentProps, type Dispatch, type SetStateAction,
 } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
@@ -944,10 +944,12 @@ export function CallStage({
   // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
   const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
 
-  const finalizingCopy = !isHost
-    ? 'Sending your last few seconds to the host. Keep this tab open.'
-    : finalizingGuests?.length
-      ? `Saving — getting the last few seconds from ${finalizingGuests.join(', ')}. Keep this tab open.`
+  // A guest whose host is gone, or who sends later, sends nothing now.
+  const sendsNow = !isHost && remotePeers.some((p) => p.role === 'host') && !(sendLater && sendLaterOffered);
+  const finalizingCopy = sendsNow
+    ? `Sending your last few seconds to ${hostName ?? 'the host'}. Keep this tab open.`
+    : isHost && finalizingGuests?.length
+      ? `Getting the last few seconds from ${finalizingGuests.join(', ')}. Keep this tab open.`
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
@@ -965,6 +967,18 @@ export function CallStage({
     const chatField = ['[aria-label="Message"]', '#chat-to'].find((field) => focused?.matches(field));
     (chatField ? document.querySelector<HTMLElement>(chatField) : focused)?.focus();
   }, [narrow]);
+  // A save takes away what the focus can be on: the card's keys as it starts, the bar's pill as it ends. On the page
+  // itself one letter would switch the microphone. The stage, where a narrow window hides the bar under the summary.
+  useLayoutEffect(() => {
+    if (!focused || focused.isConnected) return;
+    const pill = 'button[aria-keyshortcuts="Alt+S"]';
+    if (phase === 'finalizing') document.querySelector<HTMLElement>(pill)?.focus();
+    else if (focused.matches(pill)) {
+      const record = document.querySelector<HTMLElement>('button[aria-label="Start recording"]');
+      (record ?? document.querySelector<HTMLElement>('button[aria-label^="Chat"]'))?.focus();
+      if (document.activeElement === document.body) stageRef.current?.focus();
+    }
+  }, [phase]);
   const chatPanel = (
     <ChatPanel
       variant={narrow ? 'sheet' : 'panel'}
@@ -1030,7 +1044,12 @@ export function CallStage({
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
         line={
-          phase === 'recording' &&
+          phase === 'finalizing' ? (
+            // Not live: `spoken` says the whole sentence.
+            <span aria-live="off" className="inline-flex min-w-0">
+              <StatusLine dot={null} text="Keep this tab open" />
+            </span>
+          ) : phase === 'recording' &&
           (presentsFile && ownShare === null ? (
             // A screen is judged on what this browser recorded, so its own row cannot say this.
             <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />

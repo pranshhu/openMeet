@@ -391,7 +391,7 @@ describe('CallStage control bar from the keyboard', () => {
   it('keeps Leave last and off while the take is saved, still in reach of the keyboard', () => {
     const onLeave = vi.fn();
     render(<CallStage {...baseProps} phase="finalizing" onLeave={onLeave} />);
-    const leave = button('Leave call (available when saving finishes)');
+    const leave = button('Leave call');
     expect(within(bar()).getAllByRole('button').at(-1)).toBe(leave);
     button('Mic, turn off microphone').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
@@ -399,6 +399,24 @@ describe('CallStage control bar from the keyboard', () => {
     fireEvent.click(leave);
     leave.click();
     expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['host', baseProps],
+    ['guest', { ...baseProps, role: 'guest' as const, canRecord: false }],
+  ])('says beside Leave why it is off while the take is saved, on the %s’s page, and only then', async (_, props) => {
+    const { container, rerender } = render(<CallStage {...props} phase="recording" />);
+    const leave = button('Leave call');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(leave).not.toHaveAccessibleDescription(/saving/);
+
+    rerender(<CallStage {...props} phase="finalizing" />);
+    expect(button('Leave call')).toBe(leave);
+    expect(leave).toHaveAccessibleDescription('Leave is available once saving finishes.');
+    leave.focus();
+    expect(leave).toHaveFocus();
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/^Leave is available once saving finishes\.$/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows an open panel by the hover fill, never by the white of Stop', () => {
@@ -634,6 +652,87 @@ describe('CallStage after a take', () => {
       expect(vi.getTimerCount()).toBeGreaterThan(0);
       unmount();
       expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('while the take is saved', () => {
+    const host = { ...doneProps, summary: null, markerCount: 2 };
+    const end = () => screen.getByRole('button', { name: 'End & save recording' });
+    const saving = () => screen.getByRole('button', { name: 'Saving…' });
+
+    it('keeps Marker and End & save in their places, off, and the focus on the pill', async () => {
+      const onEnd = vi.fn();
+      const onMark = vi.fn();
+      const props = { ...host, onEnd, onMark };
+      const { container, rerender } = render(<CallStage {...props} phase="recording" />);
+      const pill = end();
+      const marker = screen.getByRole('button', { name: 'Marker, mark this moment (M) — 2 so far' });
+      pill.focus();
+      rerender(<CallStage {...props} phase="finalizing" />);
+
+      expect(saving()).toBe(pill);
+      expect(pill).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Marker, mark this moment (M) — 2 so far' })).toBe(marker);
+      for (const key of [pill, marker]) {
+        expect(key).toHaveAttribute('aria-disabled', 'true');
+        expect(key).toBeEnabled();
+        fireEvent.click(key);
+        key.click();
+      }
+      fireEvent.keyDown(document.body, { key: 's', keyCode: 83, altKey: true });
+      fireEvent.keyDown(document.body, { key: 'm' });
+      expect(onEnd).not.toHaveBeenCalled();
+      expect(onMark).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('turns a ring in place of the stop icon, and keeps the room of the old words', () => {
+      const { rerender } = render(<CallStage {...host} phase="recording" />);
+      rerender(<CallStage {...host} phase="finalizing" />);
+      const old = within(saving()).getByText('End & save');
+      expect(old).toHaveAttribute('aria-hidden', 'true');
+      expect(old).toHaveClass('invisible', 'col-start-2', 'row-start-1');
+      expect(within(saving()).getByText('Saving…')).toHaveClass('col-start-2', 'row-start-1');
+      expect(saving().querySelector('svg')).toBeNull();
+      const ring = saving().querySelector('.animate-spin')!;
+      expect(ring).toHaveClass('motion-reduce:animate-none');
+      expect(ring).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('gives a guest neither key', () => {
+      render(<CallStage {...host} role="guest" canRecord={false} companion phase="finalizing" />);
+      expect(screen.queryByRole('button', { name: /^Marker|Saving|End & save/ })).toBeNull();
+    });
+
+    it('hands the focus from the pill to Record, which is off for that second', () => {
+      const { rerender } = render(<CallStage {...host} phase="recording" />);
+      end().focus();
+      rerender(<CallStage {...host} phase="finalizing" />);
+      rerender(<CallStage {...host} phase="done" />);
+      const record = screen.getByRole('button', { name: 'Start recording' });
+      expect(record).toHaveFocus();
+      expect(record).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('hands it to Chat where there is no Record', () => {
+      const { rerender } = render(<CallStage {...host} canRecord={false} phase="finalizing" />);
+      saving().focus();
+      rerender(<CallStage {...host} canRecord={false} phase="done" />);
+      expect(screen.getByRole('button', { name: 'Chat' })).toHaveFocus();
+    });
+
+    it('moves nothing when the focus was somewhere else', () => {
+      const { rerender } = render(<CallStage {...host} phase="recording" />);
+      moreKey().focus();
+      rerender(<CallStage {...host} phase="finalizing" />);
+      expect(moreKey()).toHaveFocus();
+      rerender(<CallStage {...host} phase="done" />);
+      expect(moreKey()).toHaveFocus();
+      act(() => moreKey().blur());
+      rerender(<CallStage {...host} phase="recording" />);
+      rerender(<CallStage {...host} phase="finalizing" />);
+      rerender(<CallStage {...host} phase="done" />);
+      expect(document.body).toHaveFocus();
     });
   });
 

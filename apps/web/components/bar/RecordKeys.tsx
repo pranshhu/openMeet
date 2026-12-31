@@ -35,7 +35,7 @@ export interface RecordKeysProps {
 
 // Each half has a fill of its own: in the second after a save only Record is off.
 const PILL =
-  'inline-flex h-12 shrink-0 items-center justify-center bg-primary text-primary-fg transition-colors duration-150 focus-visible:z-1 hover:not-aria-disabled:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:bg-control aria-disabled:text-fg-3';
+  'inline-grid h-12 shrink-0 items-center justify-center bg-primary text-primary-fg transition-colors duration-150 focus-visible:z-1 hover:not-aria-disabled:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:bg-control aria-disabled:text-fg-3';
 
 function PillKey({
   icon,
@@ -44,6 +44,7 @@ function PillKey({
   label,
   shortcut,
   disabled = false,
+  busy = false,
   className,
   onClick,
 }: {
@@ -53,6 +54,8 @@ function PillKey({
   label: string;
   shortcut: string;
   disabled?: boolean | undefined;
+  /** What the key started is still going on: a ring for the icon, and `label` for the word, in the room the word had. */
+  busy?: boolean | undefined;
   className: string;
   onClick: () => void;
 }): ReactNode {
@@ -70,12 +73,24 @@ function PillKey({
       aria-disabled={disabled || undefined}
       aria-label={label}
       aria-keyshortcuts={shortcut}
-      title={`${label} (${shortcut})`}
+      title={busy ? undefined : `${label} (${shortcut})`}
       // Compact from sm, until the keys' box has room for the drawn size on the rows it has.
       className={`${PILL} gap-1 whitespace-nowrap text-sm font-semibold sm:text-xs @[53rem]:gap-2 @[53rem]:text-base ${className}`}
     >
-      <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
-      <span>{text}</span>
+      {busy ? (
+        <span
+          aria-hidden="true"
+          className="size-3.5 animate-spin rounded-full border-2 border-hairline border-t-fg motion-reduce:animate-none @[53rem]:size-5"
+        />
+      ) : (
+        <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
+      )}
+      {busy && (
+        <span aria-hidden="true" className="invisible col-start-2 row-start-1">
+          {text}
+        </span>
+      )}
+      <span className="col-start-2 row-start-1 text-left">{busy ? label : text}</span>
     </button>
   );
 }
@@ -118,6 +133,7 @@ export function RecordKeys({
     return () => clearTimeout(timer);
   }, [justSaved]);
 
+  const saving = isHost && phase === 'finalizing';
   const offersRecord = (phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext);
   // Not while an interrupted take can be resumed or saved: guests still capture it, and must not change under it.
   const offersChoice = offersRecord && onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0;
@@ -212,7 +228,7 @@ export function RecordKeys({
           )}
         </div>
       )}
-      {phase === 'recording' && (
+      {(phase === 'recording' || saving) && (
         <>
           {/* Every other guest marks from the More menu, which a Present-only device does not have. */}
           {(isHost || companion) && (
@@ -220,6 +236,7 @@ export function RecordKeys({
               icon="bookmark"
               text="Marker"
               label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
+              disabled={saving}
               onClick={() => onMark('')}
             />
           )}
@@ -227,8 +244,10 @@ export function RecordKeys({
             <PillKey
               icon="stop"
               text="End & save"
-              label="End & save recording"
+              label={saving ? 'Saving…' : 'End & save recording'}
               shortcut="Alt+S"
+              disabled={saving}
+              busy={saving}
               className="rounded-full px-3 @[53rem]:pl-4 @[53rem]:pr-6"
               onClick={onEnd}
             />

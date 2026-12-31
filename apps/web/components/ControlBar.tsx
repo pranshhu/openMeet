@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
 import { LevelsPanel } from './LevelsPanel';
 import { CameraSettings } from './CameraSettings';
@@ -34,15 +34,31 @@ export interface LeaveKeyProps {
 function LeaveKey({ phase, onLeave }: LeaveKeyProps) {
   // Leaving mid-save started a second finalize and tore down the
   // connections the guests' last seconds were still arriving on.
+  const saving = phase === 'finalizing';
+  const why = useId();
   return (
-    <ControlButton
-      icon="call_end"
-      text="Leave"
-      label={phase === 'finalizing' ? 'Leave call (available when saving finishes)' : 'Leave call'}
-      variant="leave"
-      disabled={phase === 'finalizing'}
-      onClick={onLeave}
-    />
+    <span className="group/leave inline-flex shrink-0 sm:relative">
+      <ControlButton
+        icon="call_end"
+        text="Leave"
+        label="Leave call"
+        variant="leave"
+        disabled={saving}
+        describedBy={why}
+        onClick={onLeave}
+      />
+      {saving && (
+        // With no top or bottom it starts where the key does, and the shift lifts it above. On a phone the bar places it
+        // from left to right, or it would leave the screen. The strip under it keeps it open on the way to it with the pointer.
+        <span
+          role="tooltip"
+          id={why}
+          className="invisible absolute right-0 z-30 w-max -translate-y-[calc(100%+0.5rem)] self-start rounded-lg border border-hairline bg-float px-3 py-2 text-sm/5 text-fg shadow-elev after:absolute after:inset-x-0 after:top-full after:h-3 group-focus-within/leave:visible group-hover/leave:visible max-sm:left-0 max-sm:mx-auto max-sm:max-w-full"
+        >
+          Leave is available once saving finishes.
+        </span>
+      )}
+    </span>
   );
 }
 

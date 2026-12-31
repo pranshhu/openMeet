@@ -364,6 +364,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
+  "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
+  place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says
+  why it is off: "Leave is available once saving finishes." A guest reads the host's name in
+  "Sending your last few seconds to Maya", and no longer reads it when the host has left, after
+  being removed, or with **Send my recording later** on.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves

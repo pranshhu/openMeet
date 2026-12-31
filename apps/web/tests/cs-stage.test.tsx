@@ -1067,6 +1067,16 @@ describe('CallStage: everyone else left during a take', () => {
     expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
+  it('hands the focus from its key to the one in the bar as the save starts, also when the bar’s key was pressed', () => {
+    const { rerender } = render(<CallStage {...alone} />);
+    const bar = screen.getByRole('button', { name: 'End & save recording' });
+    screen.getByRole('button', { name: 'End & save' }).focus();
+    rerender(<CallStage {...alone} phase="finalizing" leftInTake={[]} />);
+    expect(title()).toBeNull();
+    expect(bar).toHaveFocus();
+    expect(bar).toHaveAccessibleName('Saving…');
+  });
+
   it('goes on Keep recording alone, with the focus on the stage, and comes back when somebody came and left again', () => {
     const onEnd = vi.fn();
     const { container, rerender } = render(<CallStage {...alone} onEnd={onEnd} />);

@@ -514,13 +514,29 @@ describe('CallStage status bar: the recording badge', () => {
   it.each([
     ['a producer', { role: 'producer' as const, canRecord: false, recordUnavailableReason: 'You’re a producer — you are watching and are not recorded.' }],
     ['a host who cannot record', { canRecord: false, recordBlocked: true, recordUnavailableReason: 'This browser can’t record MP4.' }],
-    ['a host while the take saves', { phase: 'finalizing' as const }],
     ['a host after the take', { phase: 'done' as const, summary: takeSummary }],
-    ['a guest while the take saves', { ...guest, phase: 'finalizing' as const }],
   ])('draws no badge for %s', async (_who, props) => {
     const { container } = render(<CallStage {...baseProps} {...props} />);
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent(anyBadge);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['the host which take', { take: 2 }, 'Saving Take 2…'],
+    ['a guest', { ...guest, take: 0 }, 'Saving…'],
+  ])('tells %s is being saved, and to keep the tab open', async (_who, props, words) => {
+    const { container, rerender } = render(<CallStage {...baseProps} {...props} phase="finalizing" />);
+    expect(bar().getByText(words)).toBeInTheDocument();
+    expect(bar().getByText('Keep this tab open')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    // Still saving while the room records the next take.
+    rerender(<CallStage {...baseProps} {...props} phase="finalizing" roomRecording />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().queryByText(words)).toBeNull();
+
+    rerender(<CallStage {...baseProps} {...props} phase="done" />);
+    expect(bar().queryByText('Keep this tab open')).toBeNull();
   });
 
   it('counts you and everyone else, but not a Present-only device', async () => {
@@ -538,7 +554,7 @@ describe('CallStage status bar: the recording badge', () => {
       <CallStage {...guest} phase="finalizing" incomingScript="Hello" remotePeers={[raised]} />
     );
     for (const said of [
-      'Sending your last few seconds to the host. Keep this tab open.',
+      'Saving your files. Keep this tab open.',
       'The host sent a script. Use it or ignore it in the teleprompter.',
       'Hand raised: Bob',
     ]) {

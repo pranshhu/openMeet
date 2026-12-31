@@ -1429,7 +1429,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   pill. A Present-only device has **Marker** too; every other recorded guest marks from **More**. **Leave** asks first
   while this tab's own recording runs (`handleLeave` in `CallStage`; on a guest's Present-only device only while its
   screen is shared). The question closes when the take ends behind it, and the phase is read again after the
-  answer, because leaving during the save would start a second one. Record stays off for one second after a save (`justSaved`),
+  answer, because leaving during the save would start a second one. While the take is saved (`finalizing`)
+  both host keys stay mounted and off, the pill reading "Saving…" at the same width, so the focus stays on it;
+  **Leave** is off with its reason in a tooltip (`LeaveKey`). The badge reads "Saving Take 2…", for a guest
+  "Saving…", the status bar's line "Keep this tab open", and `finalizingCopy` in `CallStage` says who sends
+  what to whom. A layout effect there hands the focus from the pill to Record, or to Chat, as the save ends. Record stays off for one second after a save (`justSaved`),
   because it takes the place of End & save and a double press would start the next take. A break is
   End & save, then **Record another take**: a new take with a new id, whose files end in `_take<n>`.
 
@@ -2978,9 +2982,9 @@ minute (`readingMinutes`).
   this call".
 - **A backup a removed participant was sending back stays stalled on the host.** That person
   still finds it in the lobby of any ordinary room link, unless the browser clears it.
-- **While a removed participant's save runs, the notice reads "Sending your last few
-  seconds to the host."** Nothing is sent or waited for: the recorders and the backup
-  stop, which takes a moment, and the removed screen follows.
+- **A guest whose connection to the host is broken while the host is still in the room reads
+  "Sending your last few seconds to <host>." while the take is saved.** Nothing gets through: the page goes
+  by who is in the room. A guest whose host has left, who was removed or who sends later reads "Saving your files."
 - **A present-only device removed during a take gets a download link only for a screen that is not
   whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
   in the lobby of an ordinary room link until it is deleted or the browser clears it.
@@ -3305,10 +3309,8 @@ minute (`readingMinutes`).
 - **A screen stretch that already reached the host whole is offered again.** After a take
   whose backups are offered, every screen stretch's backup is offered, also one whose stream
   was finished, and it travels a second time if the host saves it.
-- **While a take sent later ends, the guest's notice reads "Sending your last few seconds
-  to the host."** Nothing is sent then: the recorders and the backups stop, and the line
-  about the backup follows. For as long as such a take records, the status bar's
-  line on the host's page reads "Check <guest>’s track"; the guest's own reads "Your recording is offered to <host> after the take".
+- **For as long as a take sent later records, the status bar's line on the host's page reads
+  "Check <guest>’s track".** The guest's own reads "Your recording is offered to <host> after the take".
 - **A deck is pictures or one PDF.** The Share menu's **Present slides (PDF or pictures)** picker
   offers images and PDFs. A PDF picked with anything else, or several PDFs, presents
   nothing and the menu closes; a slides file such as a .pptx picked anyway is left out of a
