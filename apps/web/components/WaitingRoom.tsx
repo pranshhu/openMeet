@@ -8,6 +8,7 @@ import { Logo } from './Logo';
 import { roomLink } from './CopyButton';
 import { InviteOptions } from './Invite';
 import { FolderRow } from './lobby/FolderRow';
+import { round, roundOff, roundOn } from './lobby/PreviewTile';
 import type { LobbyFolder } from './lobby/types';
 import type { AccessChange } from './RoomAccess';
 import { Button } from './ui/Button';
@@ -101,10 +102,6 @@ export function WaitingRoom({
     };
   }, [letIn]);
 
-  const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]';
-  // The lobby's toggles: dark glass with a light rim reads over a bright room too.
-  const pill = `inline-flex h-11 w-11 items-center justify-center rounded-full shadow-md transition-colors sm:h-12 sm:w-12 ${focus}`;
-  const pillOn = 'bg-black/45 text-white ring-1 ring-white/60 backdrop-blur-sm hover:bg-black/60';
   // A self-view reads naturally mirrored; a rear camera shows the world, not you.
   const rearCamera = localStream?.getVideoTracks()[0]?.getSettings?.().facingMode === 'environment';
   const leave = (
@@ -155,7 +152,7 @@ export function WaitingRoom({
                   }}
                   aria-label={micOn ? 'Turn off microphone' : 'Turn on microphone'}
                   title={micOn ? 'Turn off microphone' : 'Turn on microphone'}
-                  className={`pointer-events-auto ${pill} ${micOn ? pillOn : 'bg-[#ea4335] text-white hover:bg-[#d33426]'}`}
+                  className={`${round} ${micOn ? roundOn : roundOff}`}
                 >
                   <Icon name={micOn ? 'mic' : 'mic_off'} size={22} />
                 </button>
@@ -170,7 +167,7 @@ export function WaitingRoom({
                   }}
                   aria-label={camOn ? 'Turn off camera' : 'Turn on camera'}
                   title={camOn ? 'Turn off camera' : 'Turn on camera'}
-                  className={`pointer-events-auto ${pill} ${camOn ? pillOn : 'bg-[#ea4335] text-white hover:bg-[#d33426]'}`}
+                  className={`${round} ${camOn ? roundOn : roundOff}`}
                 >
                   <Icon name={camOn ? 'videocam' : 'videocam_off'} size={22} />
                 </button>
@@ -186,7 +183,7 @@ export function WaitingRoom({
             <span
               role="img"
               aria-label="Loading"
-              className="h-6 w-6 animate-spin rounded-full border-2 border-white/25 border-t-white motion-reduce:animate-none"
+              className="h-6 w-6 animate-spin rounded-full border-2 border-hairline border-t-fg motion-reduce:animate-none"
             />
           )}
           <div role="status" className="flex flex-col items-center gap-3 lg:items-start">

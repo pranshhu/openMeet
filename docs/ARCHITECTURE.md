@@ -894,7 +894,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   inset-0` wrapper over the page, with the editor or, while it is read, the text in its place
   (`Teleprompter`), and opening it asks nothing of the capture.
   `WaitingRoom` (post-join, alone, connecting, or after the peer left): self-cam (initial avatar when
-  the camera is off) with mic/cam toggles + role-aware copy + Leave. A host sees `InviteOptions`
+  the camera is off) with mic/cam toggles (the lobby's `round` keys, from `PreviewTile`) + role-aware copy + Leave. A host sees `InviteOptions`
   (`components/Invite.tsx`) in a card there: the plain link, **Copy invite message**, **Copy link
   only**, **Who can join** (`RoomAccess`, once the Room has sent `room-access`) and **More ways to
   join**; under it `FolderRow` where this browser can save. A `KnockNotice` for each person at the
@@ -1033,7 +1033,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   **More**, the camera's and the microphone's menu are a `MenuSheet` each there: a `Menu` in a `Sheet` with `above`, which stands on the toolbar and
   takes the focus rules of `Menu`. `five` waits only while the rows for a file are in the page (More's **Share** step, the Share menu), so turning the phone never takes away the
   field that a chosen file comes to; otherwise the change closes every menu. When it changes and the key with the focus goes, the focus goes to **More**. That panel is one: `panel` in `CallStage` is `chat`, `people`,
-  `take` or null, and `shown` is null too while the tab of `panel` is not offered. `take` is **Tracks** on the host's page while a take runs,
+  `show`, `take` or null, and `shown` is null too while the tab of `panel` is not offered. `take` is **Tracks** on the host's page while a take runs,
   and **Take** after it; the start and the end of a take close it, so neither opens in the place of the other by itself.
   The key of both is the host's line in the status bar. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
   change the tab, Escape closes it and the focus goes to the key of that tab. A key of the bar moves the focus into the
@@ -1443,7 +1443,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   video track's `getConstraints()` and `applyConstraints()` are delegated to the real camera
   track, so the panel works on the track the call holds and a camera switch needs no change.
   The panel is a non-modal `role="dialog"` named by its heading, on its own `.theme-dark` (the page rule in
-  `app/globals.css` skips a dialog, so it never darkens the light lobby behind it). Each slider shows its value
+  `app/globals.css` skips a dialog, so it never darkens a light page behind it). Each slider shows its value
   beside it and in `aria-valuetext` (Brightness signed, "+0.5"; Zoom as "1.4×"); Exposure time and Colour
   temperature stay disabled while their Auto switch is on. Background blur, **Auto exposure**, **Auto white
   balance** and **Auto focus** (`focusMode`, `continuous` or `manual`) are `Switch`es
@@ -1458,8 +1458,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`, `ds-radio`,
   `ds-select` and `ds-seg` draw the browser's own range, checkbox, radio, select and radio group with
   `appearance: none` on the scope's tokens, 24 px minimum targets and borders that survive forced colours. A control
-  is restyled only when it carries its class, so a screen not yet moved keeps its native look. The range fill reads
+  is restyled only when it carries its class. The range fill reads
   `--p`, the value as a percentage that React sets inline (no `accent-color`, `progress()` or typed `attr()`).
+  A colour in `components/` and `app/` is a role (`bg-surface`, `text-fg`): `tests/ratchet.test.ts` fails on a bracketed hex
+  class and on `outline-none`, which would hide the focus ring, and names the file.
 - **`components/FramingGuide.tsx`** — on a computer the lobby preview carries **Framing
   guide**: a button that lays a rule-of-thirds grid over the preview while the camera is on. For a
   host there is no button: the guide is a switch in Camera settings (`framingGuide`), and the
@@ -2121,7 +2123,7 @@ minute (`readingMinutes`).
   it reads only files whose `checks` entry holds bytes, so a report built without `checks` has none,
   and a `frameRate` section: the default requested rate, each camera file's track-reported rate where known,
   and per video file a `measure` (ffmpeg `vfrdet`) and a re-encoding `conform` command), saved to the
-  recording folder alongside chapters and chat sidecars and surfaced in the session summary as
+  recording folder alongside chapters and chat sidecars and surfaced in the **Take** panel as
   "Download sync.json" (downloaded as
   `openmeet-<slug>-take<n>-sync.json`). When someone's microphone ran with the browser's echo
   cancellation on, the report has an `echoCancellation` section naming that person's camera and
@@ -2269,10 +2271,10 @@ minute (`readingMinutes`).
   with the data kept): a browser that is killed leaves the file as of the last commit, not empty.
   Sender↔recorder backpressure cycle broken via `recorderRef` box. `rolePicker` defaults unknown
   role → `host`.
-- `media-board.ts` `MediaBoard`: mic + pads mixed in Web Audio. Once opened, the mix replaces the
+- `media-board.ts` `MediaBoard`: mic + pads mixed in Web Audio. Once it is made, the mix replaces the
   raw mic on every peer connection (`replaceAudioTrack`) and in the MP4 + backup of every take
   started afterwards (`withBoardAudio`); the WAV master always records the raw mic (`micStream`). A
-  take already recording when the board is first opened keeps the track it started with (a running
+  take already recording when the board is made keeps the track it started with (a running
   `MediaRecorder` can't swap tracks), so the board hands its pads alone to
   `SwitchableMedia.mixIn`, which connects them to the stable track's destination node: that
   take's MP4 and backup record them from then on, in the take's own channel count, and
@@ -2295,7 +2297,7 @@ minute (`readingMinutes`).
   own: one set to fade (`setFade`) comes in over `PAD_FADE_S` when fired and goes out over it
   when stopped, counts as playing until it is silent, and is cut by a second stop. The mix
   destination keeps the browser's default of two channels, so the MP4 (and backup) of a take started
-  with the board open has a two-channel audio track even when the microphone is recorded in mono: a
+  after the board was made has a two-channel audio track even when the microphone is recorded in mono: a
   stereo pad keeps its stereo and the voice is the same on both channels. The WAV master follows
   `recordedChannels` either way. The person who fires a pad hears it from a second
   destination node that only the pads feed, played by an element (`playLocally`) on the
@@ -2820,7 +2822,7 @@ minute (`readingMinutes`).
 - **A resumed take's own track is more than one file, and openMeet does not join them.** The pre-crash part
   is recovered from the take's backup and the rest is written to `host-<name>_<id>_resumed.*`; all are
   listed with their offsets in `hostParts` and `aligned`, and an editor places them itself.
-- **Media board opened mid-take, microphone off:** what a pad plays while the microphone is off
+- **Sounds first chosen mid-take, microphone off:** what a pad plays while the microphone is off
   is not in that take's MP4 or backup, because the track that take records is switched off with
   the microphone: a pad fired then, and the stretch of a looping pad that was already playing.
   A host's mute is the same switch and does the same.
@@ -2829,11 +2831,11 @@ minute (`readingMinutes`).
   was chosen at join; and where there is no stable stream (`isFallback`) that take has no pad
   audio at all. The WAV master is mic-only by design.
 - **The media board is empty after a reload.** Pads are held in memory, so a pad that was
-  looping stops when the tab reloads and the files have to be added again. A board opened
-  after **Resume recording** is opened mid-take: its pads are recorded in
+  looping stops when the tab reloads and the files have to be added again. **Sounds**
+  first chosen after **Resume recording** is chosen mid-take: its pads are recorded in
   `host-<name>_<id>_resumed.mp4`, under the limits of the gap above.
 - **A looping pad cannot be stopped from the waiting room.** When everyone else leaves and
-  the tab shows "Everyone else left", there is no media board on screen; the pad plays on
+  the tab shows "Everyone else left", **Sounds** is not on screen; the pad plays on
   until someone joins and the call is back, or until Leave.
 - **A level set in Volume is forgotten when its person reconnects, and on a reload.** It is
   kept by `peerId` in the call screen, and the Room gives a returning connection a new id, so
@@ -2853,7 +2855,9 @@ minute (`readingMinutes`).
 - **A ready sound added twice.** A shipped recording is downloaded when its button is
   clicked. If another tool or tab is chosen and **Sounds** again before the download ends, the
   button is offered again and the new pad is not shown until something is pressed there or **Sounds** is
-  chosen once more; a click on the button in between adds the sound a second time.
+  chosen once more; a click on the button in between adds the sound a second time. A person's own
+  file that is still being read then behaves alike: its pad is not shown until the next press, and
+  an error about it is not shown at all.
 - **A guest's offset is null when none of its clock-sync pings was answered before its
   recording ended:** the host never recorded while that guest did, or no answer came back
   within 1.5 s (`perPingTimeoutMs`) on a slow link. `sync.json` then says to align by
@@ -3050,7 +3054,7 @@ minute (`readingMinutes`).
   after clicking outside the chat field switches the microphone and the camera. No key works
   while any input has focus, a teleprompter slider included, with one exception: **?** closes
   the list from its switch. The waiting room has no keys. A key that presses a button does
-  nothing while chat or the summary hides the control bar on a phone.
+  nothing while an open panel hides the control bar on a phone.
 - **On a Present-only device in a window narrower than 640 px, single keys that are off cannot be
   turned on in the call.** Its **?** button is hidden there and it has no More menu; once the single
   keys are off, **?** is off too, so they come back on only from the lobby, a Leave and a Rejoin
@@ -3061,7 +3065,7 @@ minute (`readingMinutes`).
   S.** A desktop or a browser that takes one of the chords for itself never passes it to the
   page. A guest's "Stop and save" has no key.
 - **Alt+R and Alt+S have not been run on a Mac.** They rely on Option+R and Option+S reaching
-  the page with the key codes of R and S (`MANUAL-TESTING.md` rows 8.44 and 8.45).
+  the page with the key codes of R and S (`MANUAL-TESTING.md` rows 8.51 and 8.52).
 - **A removed participant can come back in another tab.** The Room remembers the tab's id
   (`lib/client-id.ts`, session storage), and the invite link is still the only credential for
   joining unless the host has turned the waiting room on: a new
@@ -3198,9 +3202,6 @@ minute (`readingMinutes`).
   from the join. The host makes the entry within 30 days of the session, after joining the
   room once if it was last used longer ago than that.
 - **A producer and a Present-only device cannot raise a hand:** they have no tile to show it on.
-- **A row of a menu that is off for now is skipped by the arrow keys,** so its reason is on screen
-  but not read out from the keyboard: **Test your mic** during a take, and **No camera in this
-  call** in the camera menu, which has no other row then.
 - **A raised hand stays up until its owner lowers it.** Nobody else can lower it, speaking
   does not, and it is still up when the call comes back after everyone else left. A reload
   lowers it. Hands are not kept in order: the tiles show who, not who was first.
@@ -3208,9 +3209,7 @@ minute (`readingMinutes`).
   person has a tile,** so another person's raised hand is not on screen there. A screen
   reader still reads it out.
 - **A reaction is not read out by a screen reader,** and it is drawn only on a tile. A
-  producer and a Present-only device have no tile and no reactions, and in a window
-  narrower than 640 px (a phone held upright) the More menu has none either; it still shows the
-  others' reactions. A person whose own tile is not on screen (a screen is presented in a window
+  producer and a Present-only device have no tile and no reactions. A person whose own tile is not on screen (a screen is presented in a window
   narrower than 768 px) sees nothing of a reaction they send.
 - **A reaction sent while the sender's connection to the Room is down is lost.** It shows on
   the sender's own tile and reaches nobody else (`SignalClient.send` drops it), and nothing
@@ -3268,7 +3267,7 @@ minute (`readingMinutes`).
 - **A file that was arriving when the host reloads is lost.** Its sender reads that the host
   did not save it, and sends it again. If the browser was killed before the page could end
   the file, an empty file of that name can stay in the folder.
-- **A file sent from chat is in no take.** It is not listed in the session summary, the sync
+- **A file sent from chat is in no take.** It is not listed in the **Take** panel, the sync
   file or the chat log, and the crash copy holds none of it.
 - **A sender who waits alone is told nothing of a file that is still offered.** Neither
   "Everyone else left" nor the waiting screen has a line for it. The offer is kept and

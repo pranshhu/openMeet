@@ -372,6 +372,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- Every screen, from the home page to the page after a call, has one look: the same colours, letters, keys and
+  focus ring. On the screen where you wait for the others, a crossed icon says that the microphone or the camera
+  is off, as in the lobby, and no longer a red key. The preview of a new chat message, the **Framing guide** button
+  and the **?** button follow.
 - A red notice in the call says what happened to a recording, whose it is, and gives the one thing to do as a button:
   **Save my recording** or **End & save** after being disconnected or removed, **Download my copy** when a part may not
   have reached the host, **Choose microphone** for a microphone that has been silent, **Try again** for each person who

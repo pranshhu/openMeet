@@ -88,7 +88,8 @@ export function personTag(peerId: string, role: string, numbers: Map<string, num
 /**
  * Numbers the people listed, in the order they are listed, so the numbers
  * follow who joined first and not who first wrote. A present-only device is
- * someone's second screen, not a person to write to, and takes none.
+ * someone's second screen, not a person to write to: it takes a number only
+ * once it writes.
  */
 export function numberPeers(
   peers: { peerId: string; role?: string | undefined; companion?: boolean | undefined }[],
@@ -334,7 +335,7 @@ export function ChatPanel({
                     inputRef.current?.focus();
                   }}
                   // The ring's blue does not show on white.
-                  className={`flex shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-primary-hover focus-visible:-outline-offset-2 focus-visible:outline-primary-fg ${sheet ? 'size-[44px]' : 'size-[32px]'}`}
+                  className={`flex shrink-0 size-[44px] cursor-pointer items-center justify-center rounded-lg hover:bg-primary-hover focus-visible:-outline-offset-2 focus-visible:outline-primary-fg ${sheet ? '' : 'pointer-fine:size-[32px]'}`}
                 >
                   <Icon name="close" size={16} />
                 </button>
