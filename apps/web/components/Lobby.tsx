@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { RECORDING_CONSTRAINTS } from '@/lib/media';
 import { chooseBitrate } from '@/lib/quality';
 import { findBackups, deleteBackup } from '@/lib/backup-recorder';
-import { findTakeJournals, deleteTakeJournal, type TakeJournal } from '@/lib/take-journal';
+import {
+  findFinishedTakeJournals,
+  findTakeJournals,
+  deleteTakeJournal,
+  type FinishedTakeJournal,
+  type TakeJournal,
+} from '@/lib/take-journal';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
 import { saveRecoveredTake, type SaveResult } from '@/lib/take-recovery';
 import { getHostToken } from '@/lib/host-token';
@@ -81,6 +87,7 @@ export function Lobby({
   // Names, not rows: a backup deleted after being chosen no longer counts.
   const [toSend, setToSend] = useState<string[]>([]);
   const [journals, setJournals] = useState<TakeJournal[]>([]);
+  const [finishedJournals, setFinishedJournals] = useState<FinishedTakeJournal[]>([]);
   const [isHost, setIsHost] = useState(() => getHostToken(slug, { promote: false }) !== null);
   // A press that is being answered, or that already handed the stream over.
   // The check below is awaited, so a second press could otherwise join twice.
@@ -113,7 +120,12 @@ export function Lobby({
 
   useEffect(() => {
     let cancelled = false;
-    void findTakeJournals().then(async (found) => {
+    void (async () => {
+      const found = await findTakeJournals();
+      if (cancelled) return;
+      // Run sequentially so the two do not race on removeEntry for the same directory.
+      const finishedFound = await findFinishedTakeJournals();
+      if (cancelled) return;
       // The anchored directory name is the identity deleteTakeJournal
       // re-checks, and the notes carry the directory's room when they could
       // not be read. A slug that is only the tail of another room's name
@@ -121,9 +133,14 @@ export function Lobby({
       const mine = found.filter(
         (j) => j.notes.room === slug && j.dirName.endsWith(`-${slug}`)
       );
-      const held = mine.length > 0 && (await isTakeLockHeld(slug));
-      if (!cancelled) setJournals(held ? [] : mine);
-    });
+      const finishedMine = finishedFound.filter(
+        (j) => j.room === slug && j.dirName.endsWith(`-${slug}`)
+      );
+      const held = (mine.length > 0 || finishedMine.length > 0) && (await isTakeLockHeld(slug));
+      if (cancelled) return;
+      setJournals(held ? [] : mine);
+      setFinishedJournals(held ? [] : finishedMine);
+    })();
     return () => {
       cancelled = true;
     };
@@ -170,11 +187,27 @@ export function Lobby({
   async function recordingElsewhere(): Promise<boolean> {
     if (!(await isTakeLockHeld(slug))) return false;
     setJournals([]);
+    setFinishedJournals([]);
     setSaveNote({
       text: 'Another tab in this browser is recording this room, so nothing was changed here. End that recording, then reload this page.',
       problem: true,
     });
     return true;
+  }
+
+  async function deleteCopy(dirName: string): Promise<boolean> {
+    setSaveNote(null);
+    if (await recordingElsewhere()) return false;
+    try {
+      await deleteTakeJournal(dirName);
+      return true;
+    } catch {
+      setSaveNote({
+        text: 'This copy could not be deleted. Close other openMeet tabs, then try again.',
+        problem: true,
+      });
+      return false;
+    }
   }
 
   async function removeUnsaved(j: TakeJournal) {
@@ -185,9 +218,13 @@ export function Lobby({
       danger: true,
     });
     if (!yes) return;
-    if (await recordingElsewhere()) return;
-    await deleteTakeJournal(j.dirName);
+    if (!(await deleteCopy(j.dirName))) return;
     setJournals((prev) => prev.filter((x) => x.dirName !== j.dirName));
+  }
+
+  async function removeFinished(j: FinishedTakeJournal) {
+    if (!(await deleteCopy(j.dirName))) return;
+    setFinishedJournals((prev) => prev.filter((x) => x.dirName !== j.dirName));
   }
 
   async function saveUnsaved(j: TakeJournal) {
@@ -201,7 +238,13 @@ export function Lobby({
       if (await recordingElsewhere()) return;
       setSaveNote(null);
       setSaving(true);
-      const result: SaveResult = await saveRecoveredTake(j, folder);
+      // Another tab may have resumed and saved this take since the row was drawn.
+      const now = (await findTakeJournals()).find((x) => x.dirName === j.dirName);
+      if (!now) {
+        setSaveNote({ text: 'This copy could not be read, so nothing was saved. Reload this page to see what is still here.', problem: true });
+        return;
+      }
+      const result: SaveResult = await saveRecoveredTake(now, folder);
       const saved = result.files.filter((f) => f.source !== 'failed').length;
       const unsaved = result.unsaved ?? [];
       const lines = [`Saved ${saved} ${saved === 1 ? 'file' : 'files'} to your folder.`];
@@ -306,12 +349,14 @@ export function Lobby({
     toSend,
     chosen,
     journals,
+    finishedJournals,
     saving,
     saveNote,
     toggleSend,
     removeBackup,
     saveUnsaved,
     removeUnsaved,
+    removeFinished,
   };
   const body: LobbyBodyProps = { slug, isHost, capture, kept, onSubmitJoin: submitJoin, onPresentOnly: presentOnly };
 

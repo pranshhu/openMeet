@@ -11,7 +11,7 @@ function fakeWritable() {
     calls.push({ position: arg.position, data: arg.data });
     return Promise.resolve();
   });
-  return { write, calls, close: vi.fn().mockResolvedValue(undefined) };
+  return { write, calls, close: vi.fn().mockResolvedValue(undefined), abort: vi.fn().mockResolvedValue(undefined) };
 }
 
 type FakeWritable = ReturnType<typeof fakeWritable>;
@@ -761,6 +761,9 @@ class DiskFolder {
   readonly locked = new Set<string>();
   /** As Chrome: once a write was refused, closing the file fails and nothing of it is kept. */
   failedWriteLosesFile = false;
+  readonly aborted: string[] = [];
+  readonly closed: string[] = [];
+  readonly writeCalls: { name: string; position: number; bytes: number; head: Uint8Array }[] = [];
 
   async getFileHandle(name: string, opts?: { create?: boolean }) {
     if (!this.files.has(name)) {
@@ -784,6 +787,12 @@ class DiskFolder {
                 : d instanceof ArrayBuffer
                   ? new Uint8Array(d)
                   : new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+            this.writeCalls.push({
+              name,
+              position: arg.position,
+              bytes: bytes.length,
+              head: bytes.slice(0, 80),
+            });
             const end = arg.position + bytes.length;
             const cap = this.room.get(name);
             if (cap !== undefined && end > cap) {
@@ -797,8 +806,12 @@ class DiskFolder {
             }
             buf.set(bytes, arg.position);
           },
+          abort: async () => {
+            this.aborted.push(name);
+          },
           close: async () => {
             if (refused && this.failedWriteLosesFile) throw new Error('the stream is in an errored state');
+            this.closed.push(name);
             this.files.set(name, buf);
           },
         };
@@ -877,6 +890,395 @@ describe('saving a take from its crash copy', () => {
     expect(take.root.entries.has(TAKE_DIR)).toBe(false);
   });
 
+  async function endedShortTake(kind: 'camera' | 'wav' = 'camera', fileName = kind === 'wav' ? 'guest_rec1.wav' : 'guest_rec1.mp4') {
+    const root = new FakeDirectoryHandle('root');
+    const getRoot = async () => root as never;
+    const live = (await openTakeJournal({ room: ROOM, recordingId: 'rec1', take: 1, hostStartMs: START }, getRoot))!;
+    live.note((n) => n.files.push({ file: fileName, kind, slot: 0, who: 'Guest 1', short: true } as never));
+    const file = live.file(fileName);
+    if (kind === 'wav') {
+      const part0 = new Uint8Array(100).fill(1);
+      part0.set(new Uint8Array(wavHeader({ sampleRate: 48000, channels: 1, bitDepth: 16 }, 0)).subarray(0, WAV_HEADER_BYTES), 0);
+      file.append(0, part0.buffer);
+    } else {
+      file.append(0, fill(100, 1));
+    }
+    await file.commit(1);
+    file.append(100, fill(100, 2));
+    await file.commit(2);
+    const takeDir = root.entries.get(TAKE_DIR) as FakeDirectoryHandle;
+    await takeDir.getFileHandle('ended', { create: true });
+    const listed = async () => (await findTakeJournals(getRoot))[0]!;
+    return { root, takeDir, listed, fileName };
+  }
+
+  it('fills a hole in a short file while keeping its longer tail and finishes the ended journal', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500);
+    existing.fill(1, 0, 100);
+    existing.fill(0, 100, 200);
+    existing.fill(9, 200, 500);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing);
+
+    const result = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(result.kept).toBeUndefined();
+    expect(result.files).toEqual([{ name: take.fileName, bytes: 500, source: 'journal' }]);
+    const after = folder.files.get(take.fileName)!;
+    expect([...after.slice(0, 100)]).toEqual(Array(100).fill(1));
+    expect([...after.slice(100, 200)]).toEqual(Array(100).fill(2));
+    expect([...after.slice(200, 500)]).toEqual(Array(300).fill(9));
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('repairs a carried WAV header after close to declare the longer file length, never journalEnd', async () => {
+    const take = await endedShortTake('wav');
+    const existing = new Uint8Array(500);
+    existing.set(new Uint8Array(wavHeader({ sampleRate: 48000, channels: 1, bitDepth: 16 }, 0)).subarray(0, WAV_HEADER_BYTES), 0);
+    existing.fill(1, WAV_HEADER_BYTES, 100);
+    existing.fill(0, 100, 200);
+    existing.fill(9, 200, 500);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing);
+
+    const result = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(result.kept).toBeUndefined();
+    const after = folder.files.get(take.fileName)!;
+    const view = new DataView(after.buffer, after.byteOffset, after.byteLength);
+    expect(view.getUint32(4, true)).toBe(500 - 8);
+    expect(view.getUint32(WAV_HEADER_BYTES - 4, true)).toBe(500 - WAV_HEADER_BYTES);
+    // Only the post-close repairWavHeader write writes a header at position 0.
+    const headerWrites = folder.writeCalls.filter(
+      (w) => w.name === take.fileName && w.position === 0 && w.bytes <= 80 && w.bytes >= 44
+    );
+    expect(headerWrites).toHaveLength(1);
+    expect(new DataView(headerWrites[0]!.head.buffer, headerWrites[0]!.head.byteOffset, headerWrites[0]!.head.byteLength).getUint32(4, true)).toBe(500 - 8);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('aborts without closing when replay stops short or throws, leaving the longer folder file untouched', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500).fill(9);
+    existing.fill(0, 100, 200);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing.slice());
+    const j1 = await take.listed();
+    const realReplay = j1.replay.bind(j1);
+    j1.replay = async (name, into) => {
+      let count = 0;
+      return realReplay(name, {
+        write: async (pos, data) => {
+          count += 1;
+          if (count === 2) throw new Error('disk refused');
+          await into.write(pos, data);
+        },
+      });
+    };
+
+    const r1 = await saveRecoveredTake(j1, asFolder(folder));
+    expect(r1.kept).toBe(true);
+    expect(r1.unsaved).toEqual([take.fileName]);
+    expect(r1.files).toEqual([{ name: take.fileName, bytes: 500, source: 'failed', reason: 'rebuilt only in part' }]);
+    expect(folder.closed.filter((n) => n === take.fileName)).toEqual([]);
+    expect(folder.aborted).toContain(take.fileName);
+    expect([...folder.files.get(take.fileName)!]).toEqual([...existing]);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+
+    // Also when replay itself throws.
+    const folder2 = new DiskFolder();
+    folder2.files.set(take.fileName, existing.slice());
+    const j2 = await take.listed();
+    j2.replay = async () => {
+      throw new Error('replay boom');
+    };
+    const r2 = await saveRecoveredTake(j2, asFolder(folder2));
+    expect(r2.kept).toBe(true);
+    expect(r2.unsaved).toEqual([take.fileName]);
+    expect(folder2.closed.filter((n) => n === take.fileName)).toEqual([]);
+    expect(folder2.aborted).toContain(take.fileName);
+    expect([...folder2.files.get(take.fileName)!]).toEqual([...existing]);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('refuses to open a short file when existing cannot be read as a Blob', async () => {
+    const take = await endedShortTake();
+    const openSpy = vi.fn();
+    const folder = {
+      getFileHandle: vi.fn(async (name: string) => ({
+        name,
+        getFile: async () => ({ size: 500 }),
+        createWritable: async () => {
+          openSpy(name);
+          return fakeWritable();
+        },
+      })),
+    } as unknown as FsDirectoryHandle;
+
+    const result = await saveRecoveredTake(await take.listed(), folder);
+    expect(openSpy).not.toHaveBeenCalledWith(take.fileName);
+    expect(result.kept).toBe(true);
+    expect(result.unsaved).toEqual([take.fileName]);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('preserves existing non-empty sidecars for an ended journal, replaces empty sync, and handles retry and another folder', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500).fill(9);
+    existing.fill(0, 100, 200);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing.slice());
+    folder.files.set('sync_rec1.json', new TextEncoder().encode('{"kept":"resumed"}'));
+    folder.files.set('chapters_rec1.txt', new TextEncoder().encode('00:00 Intro'));
+
+    // First press fails replay -> sidecars untouched and copy kept.
+    const j1 = await take.listed();
+    j1.replay = async () => {
+      throw new Error('transient');
+    };
+    const r1 = await saveRecoveredTake(j1, asFolder(folder));
+    expect(r1.kept).toBe(true);
+    expect(new TextDecoder().decode(folder.files.get('sync_rec1.json')!)).toBe('{"kept":"resumed"}');
+    expect(new TextDecoder().decode(folder.files.get('chapters_rec1.txt')!)).toBe('00:00 Intro');
+
+    const j2 = await take.listed();
+    j2.notes.markers.push({ atMs: 1000, label: 'New', from: 'host' });
+    const r2 = await saveRecoveredTake(j2, asFolder(folder));
+    expect(r2.json).toBe('sync_rec1.json');
+    expect(r2.chapters).toBe(true);
+    expect(r2.kept).toBeUndefined();
+    expect(new TextDecoder().decode(folder.files.get('sync_rec1.json')!)).toBe('{"kept":"resumed"}');
+    expect(new TextDecoder().decode(folder.files.get('chapters_rec1.txt')!)).toBe('00:00 Intro');
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+
+    // Empty 0-byte sync_rec1.json IS replaced.
+    const takeEmpty = await endedShortTake();
+    const folderEmpty = new DiskFolder();
+    folderEmpty.files.set('sync_rec1.json', new Uint8Array(0));
+    const rEmpty = await saveRecoveredTake(await takeEmpty.listed(), asFolder(folderEmpty));
+    expect(rEmpty.json).toBe('sync_rec1.json');
+    expect(folderEmpty.files.get('sync_rec1.json')!.length).toBeGreaterThan(0);
+
+    // Another folder (empty) writes all journal bytes and a fresh sync_rec1.json and finishes.
+    const takeOther = await endedShortTake();
+    const otherFolder = new DiskFolder();
+    const rOther = await saveRecoveredTake(await takeOther.listed(), asFolder(otherFolder));
+    expect(rOther.kept).toBeUndefined();
+    expect(otherFolder.files.get(takeOther.fileName)!.length).toBe(200);
+    expect(otherFolder.files.get('sync_rec1.json')!.length).toBeGreaterThan(0);
+    expect(takeOther.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('reports chapters true for an ended take with no markers when chapters_rec1.txt already has text', async () => {
+    // Removal that must fail this test: the leading hasChapters || in SaveResult.chapters.
+    const take = await endedShortTake();
+    const folder = new DiskFolder();
+    folder.files.set('chapters_rec1.txt', new TextEncoder().encode('00:00 Kept'));
+
+    const result = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(result.chapters).toBe(true);
+    expect(new TextDecoder().decode(folder.files.get('chapters_rec1.txt')!)).toBe('00:00 Kept');
+  });
+
+  it('replaces an old sync_rec1.json when the take has not ended', async () => {
+    // Removal that must fail this test: the journal.ended guard on hasSync.
+    const take = await crashedTake({ 'guest_rec1.mp4': 1 });
+    const folder = new DiskFolder();
+    folder.files.set('sync_rec1.json', new TextEncoder().encode('{"old":true}'));
+
+    const result = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(result.json).toBe('sync_rec1.json');
+    expect(new TextDecoder().decode(folder.files.get('sync_rec1.json')!)).not.toBe('{"old":true}');
+  });
+
+  it('aborts and reports the existing size when the first write of a carried file is refused', async () => {
+    // Removal that must fail this test: tracking carriedBytes for the outer catch.
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500).fill(9);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing.slice());
+    folder.room.set(take.fileName, 100);
+
+    const result = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(result.files).toEqual([{ name: take.fileName, bytes: 500, source: 'failed', reason: 'recovery failed' }]);
+    expect(result.unsaved).toEqual([take.fileName]);
+    expect(result.kept).toBe(true);
+    expect(folder.closed.filter((n) => n === take.fileName)).toEqual([]);
+    expect(folder.aborted).toContain(take.fileName);
+    expect([...folder.files.get(take.fileName)!]).toEqual([...existing]);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('keeps a folder file shorter than the crash copy when replay stops before passing it', async () => {
+    // Removal that must fail this test: checking existingFile size before closing and aborting when there > writer.size.
+    const t1 = await endedShortTake();
+    const f1 = new DiskFolder();
+    const shortExisting = new Uint8Array(150).fill(7);
+    f1.files.set(t1.fileName, shortExisting.slice());
+    const j1 = await t1.listed();
+    const realReplay1 = j1.replay.bind(j1);
+    j1.replay = async (name, into) => {
+      let n = 0;
+      return realReplay1(name, {
+        write: async (pos, data) => {
+          if (++n === 2) throw new Error('stopped');
+          await into.write(pos, data);
+        },
+      });
+    };
+    const r1 = await saveRecoveredTake(j1, asFolder(f1));
+    expect(r1.kept).toBe(true);
+    expect(r1.unsaved).toEqual([t1.fileName]);
+    expect(r1.files).toContainEqual({ name: t1.fileName, bytes: 150, source: 'failed', reason: 'rebuilt only in part' });
+    expect(f1.aborted).toContain(t1.fileName);
+    expect(f1.closed.filter((n) => n === t1.fileName)).toEqual([]);
+    expect([...f1.files.get(t1.fileName)!]).toEqual([...shortExisting]);
+    expect(t1.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('keeps a folder file that grows during a replay that stops early', async () => {
+    // Removal that must fail this test: re-reading existingFile size after replay instead of reusing the earlier check.
+    const t2 = await endedShortTake();
+    const f2 = new DiskFolder();
+    const grown2 = new Uint8Array(300).fill(8);
+    const j2 = await t2.listed();
+    const realReplay2 = j2.replay.bind(j2);
+    j2.replay = async (name, into) => {
+      let n = 0;
+      return realReplay2(name, {
+        write: async (pos, data) => {
+          if (++n === 2) {
+            f2.files.set(t2.fileName, grown2.slice());
+            throw new Error('stopped');
+          }
+          await into.write(pos, data);
+        },
+      });
+    };
+    const r2 = await saveRecoveredTake(j2, asFolder(f2));
+    expect(r2.kept).toBe(true);
+    expect(r2.unsaved).toEqual([t2.fileName]);
+    expect(r2.files).toContainEqual({ name: t2.fileName, bytes: 300, source: 'failed', reason: 'rebuilt only in part' });
+    expect(f2.aborted).toContain(t2.fileName);
+    expect(f2.closed.filter((n) => n === t2.fileName)).toEqual([]);
+    expect([...f2.files.get(t2.fileName)!]).toEqual([...grown2]);
+    expect(t2.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('keeps a folder file that is longer than the crash copy when replay reaches its end', async () => {
+    // Removal that must fail this test: the || there > writer.size condition before closing.
+    const t3 = await endedShortTake();
+    const f3 = new DiskFolder();
+    const grown3 = new Uint8Array(500).fill(6);
+    const j3 = await t3.listed();
+    const realReplay3 = j3.replay.bind(j3);
+    j3.replay = async (name, into) => {
+      const end = await realReplay3(name, into);
+      f3.files.set(t3.fileName, grown3.slice());
+      return end;
+    };
+    const r3 = await saveRecoveredTake(j3, asFolder(f3));
+    expect(r3.kept).toBe(true);
+    expect(r3.unsaved).toEqual([t3.fileName]);
+    expect(r3.files).toContainEqual({ name: t3.fileName, bytes: 500, source: 'failed', reason: 'rebuilt only in part' });
+    expect(f3.aborted).toContain(t3.fileName);
+    expect(f3.closed.filter((n) => n === t3.fileName)).toEqual([]);
+    expect([...f3.files.get(t3.fileName)!]).toEqual([...grown3]);
+    expect(t3.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  const hostEntry = {
+    dir: 'openmeet-backup-host-camera-1760000000000-xyz-abcd-pqr',
+    file: 'host_rec1.mp4',
+    kind: 'camera' as const,
+  };
+
+  it('keeps an ended take host file when its backup is gone and the file is in the folder', async () => {
+    // Removal that must fail this test: the journal.ended backup fallback.
+    const tKept = await endedShortTake();
+    const jKept = await tKept.listed();
+    jKept.notes.backups.push(hostEntry);
+    const fKept = new DiskFolder();
+    fKept.files.set('host_rec1.mp4', new Uint8Array(400).fill(5));
+    const rKept = await saveRecoveredTake(jKept, asFolder(fKept));
+    expect(rKept.files).toContainEqual({ name: 'host_rec1.mp4', bytes: 400, source: 'kept' });
+    expect(rKept.unsaved).toBeUndefined();
+  });
+
+  it('fails an ended take host file when its backup is gone and the file is absent from the folder', async () => {
+    const tAbsent = await endedShortTake();
+    const jAbsent = await tAbsent.listed();
+    jAbsent.notes.backups.push(hostEntry);
+    const rAbsent = await saveRecoveredTake(jAbsent, asFolder(new DiskFolder()));
+    expect(rAbsent.files).toContainEqual({
+      name: 'host_rec1.mp4',
+      bytes: 0,
+      source: 'failed',
+      reason: 'backup unavailable',
+    });
+    expect(rAbsent.unsaved).toEqual(['host_rec1.mp4']);
+  });
+
+  it('fails a non-ended take host file when its backup is gone even if the file is in the folder', async () => {
+    const tOpen = await crashedTake({ 'guest_rec1.mp4': 1 });
+    const jOpen = await tOpen.listed();
+    jOpen.notes.backups.push(hostEntry);
+    const fOpen = new DiskFolder();
+    fOpen.files.set('host_rec1.mp4', new Uint8Array(400).fill(5));
+    const rOpen = await saveRecoveredTake(jOpen, asFolder(fOpen));
+    expect(rOpen.files).toContainEqual({
+      name: 'host_rec1.mp4',
+      bytes: 0,
+      source: 'failed',
+      reason: 'backup unavailable',
+    });
+    expect(rOpen.unsaved).toEqual(['host_rec1.mp4']);
+  });
+
+  it('fails an ended take host file when a longer backup is in storage and the folder file is locked', async () => {
+    // Removal that must fail this test: distinguishing file in copyBackupInto's catch.
+    const tLocked = await endedShortTake();
+    const backup = await tLocked.root.getDirectoryHandle(hostEntry.dir, { create: true });
+    const chunk = await backup.getFileHandle('000000.part', { create: true });
+    const cw = await chunk.createWritable();
+    await cw.write(new Uint8Array(600).fill(3));
+    await cw.close();
+    const jLocked = await tLocked.listed();
+    jLocked.notes.backups.push(hostEntry);
+    const fLocked = new DiskFolder();
+    const prevHost = new Uint8Array(200).fill(4);
+    fLocked.files.set('host_rec1.mp4', prevHost.slice());
+    fLocked.locked.add('host_rec1.mp4');
+    const rLocked = await saveRecoveredTake(jLocked, asFolder(fLocked));
+    expect(rLocked.files).toContainEqual({
+      name: 'host_rec1.mp4',
+      bytes: 0,
+      source: 'failed',
+      reason: 'backup could not be written',
+    });
+    expect(rLocked.unsaved).toEqual(['host_rec1.mp4']);
+    expect([...fLocked.files.get('host_rec1.mp4')!]).toEqual([...prevHost]);
+  });
+
+  it('keeps and repairs an ended take host WAV when its backup is gone and the folder WAV has a placeholder header', async () => {
+    const tWav = await endedShortTake();
+    const jWav = await tWav.listed();
+    jWav.notes.backups.push({
+      dir: 'openmeet-backup-host-audio-1760000000000-xyz-abcd-pqr',
+      file: 'host_rec1.wav',
+      kind: 'wav',
+    });
+    const fWav = new DiskFolder();
+    fWav.files.set('host_rec1.wav', wavBytes(200, 0));
+    const rWav = await saveRecoveredTake(jWav, asFolder(fWav));
+    expect(rWav.files).toContainEqual({ name: 'host_rec1.wav', bytes: WAV_HEADER_BYTES + 200, source: 'kept' });
+    expect(fWav.files.get('host_rec1.wav')).toEqual(wavBytes(200, 200));
+  });
+
   it('keeps the crash copy when a refused write costs the whole file, as Chrome does', async () => {
     const take = await crashedTake({ 'guest_rec1.mp4': 3 });
     const full = new DiskFolder();
@@ -923,6 +1325,157 @@ describe('saving a take from its crash copy', () => {
     expect(folder.files.get('guest_rec1.mp4')!.length).toBe(1000);
     expect(result.kept).toBe(true);
     expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('keeps the crash copy when the last part of the second guest file refuses getFile()', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 2, 'guest2_rec1.mp4': 2 });
+    const fileDir = take.takeDir.entries.get('guest2_rec1.mp4') as FakeDirectoryHandle;
+    const last = fileDir.entries.get([...fileDir.entries.keys()].sort()[1]!) as FakeFileHandle;
+    const realGetFile = last.getFile.bind(last);
+    last.getFile = async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+    const folder = new DiskFolder();
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+
+    last.getFile = realGetFile;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    const everyByte = [...Array(1000).fill(1), ...Array(1000).fill(2)];
+    expect([...folder.files.get('guest_rec1.mp4')!]).toEqual(everyByte);
+    expect([...folder.files.get('guest2_rec1.mp4')!]).toEqual(everyByte);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('keeps the crash copy when a guest file directory refuses to be listed', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 2, 'guest2_rec1.mp4': 2 });
+    const fileDir = take.takeDir.entries.get('guest2_rec1.mp4') as FakeDirectoryHandle;
+    const realValues = fileDir.values.bind(fileDir);
+    fileDir.values = () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+    const folder = new DiskFolder();
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+
+    fileDir.values = realValues;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    const everyByte = [...Array(1000).fill(1), ...Array(1000).fill(2)];
+    expect([...folder.files.get('guest_rec1.mp4')!]).toEqual(everyByte);
+    expect([...folder.files.get('guest2_rec1.mp4')!]).toEqual(everyByte);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('keeps the crash copy when take.json of an ended short take refuses getFile(), and fills the gap on retry', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500);
+    existing.fill(1, 0, 100);
+    existing.fill(0, 100, 200);
+    existing.fill(9, 200, 500);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing);
+    const notes = take.takeDir.entries.get('take.json') as FakeFileHandle;
+    const realGetFile = notes.getFile.bind(notes);
+    notes.getFile = async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+    expect([...folder.files.get(take.fileName)!.slice(100, 200)]).toEqual(Array(100).fill(0));
+
+    notes.getFile = realGetFile;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+    const after = folder.files.get(take.fileName)!;
+    expect([...after.slice(0, 100)]).toEqual(Array(100).fill(1));
+    expect([...after.slice(100, 200)]).toEqual(Array(100).fill(2));
+    expect([...after.slice(200, 500)]).toEqual(Array(300).fill(9));
+  });
+
+  it('keeps the crash copy when getFileHandle("take.json") refuses with NotReadableError, and fills the gap on retry', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500);
+    existing.fill(1, 0, 100);
+    existing.fill(0, 100, 200);
+    existing.fill(9, 200, 500);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing);
+    const realGetHandle = take.takeDir.getFileHandle.bind(take.takeDir);
+    take.takeDir.getFileHandle = async (name, opts) => {
+      if (name === 'take.json') throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+      return realGetHandle(name, opts);
+    };
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+    expect([...folder.files.get(take.fileName)!.slice(100, 200)]).toEqual(Array(100).fill(0));
+
+    take.takeDir.getFileHandle = realGetHandle;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+    const after = folder.files.get(take.fileName)!;
+    expect([...after.slice(0, 100)]).toEqual(Array(100).fill(1));
+    expect([...after.slice(100, 200)]).toEqual(Array(100).fill(2));
+    expect([...after.slice(200, 500)]).toEqual(Array(300).fill(9));
+  });
+
+  it('keeps the existing folder file when the second getFile() throws after replay stops early', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 3 });
+    const existing = new Uint8Array(2500).fill(7);
+    const folder = new DiskFolder();
+    folder.files.set('guest_rec1.mp4', existing.slice());
+    const realGetHandle = folder.getFileHandle.bind(folder);
+    const calls = new Map<string, number>();
+    folder.getFileHandle = async (name, opts) => {
+      const handle = await realGetHandle(name, opts);
+      const realGetFile = handle.getFile;
+      handle.getFile = async () => {
+        const nth = (calls.get(name) ?? 0) + 1;
+        calls.set(name, nth);
+        if (name === 'guest_rec1.mp4' && nth === 2) throw new Error('unreadable');
+        return realGetFile();
+      };
+      return handle;
+    };
+    const journal = await take.listed();
+    const realReplay = journal.replay.bind(journal);
+    journal.replay = async (name, into) => {
+      let n = 0;
+      return realReplay(name, {
+        write: async (pos, data) => {
+          if (++n === 2) throw new Error('stopped');
+          await into.write(pos, data);
+        },
+      });
+    };
+
+    const result = await saveRecoveredTake(journal, asFolder(folder));
+
+    expect(result.kept).toBe(true);
+    expect(result.unsaved).toEqual(['guest_rec1.mp4']);
+    expect(result.files).toEqual([{ name: 'guest_rec1.mp4', bytes: 2500, source: 'failed', reason: 'rebuilt only in part' }]);
+    expect(folder.aborted).toContain('guest_rec1.mp4');
+    expect(folder.closed.filter((n) => n === 'guest_rec1.mp4')).toEqual([]);
+    expect([...folder.files.get('guest_rec1.mp4')!]).toEqual([...existing]);
   });
 
   it('rebuilds a file whose note never reached storage', async () => {

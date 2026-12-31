@@ -1713,12 +1713,14 @@ minute (`readingMinutes`).
   small closed parts. A journal whose part failed twice leaves a `dead` mark that the next open
   reads back, so a take whose crash copy stopped part-way is not offered for a resume.
   `findTakeJournals` lists what a crash left; a directory with no part and no usable record is
-  removed, but not while a tab holds that room's take lock, because a live take's directory is
-  empty until its first commit. The lobby's Save to folder is `saveRecoveredTake`
-  (`lib/take-recovery.ts`): it rebuilds every file directory the journal holds, named in
-  `take.json` or not (`fileNames`), copies in the host's own backups, writes the sync file, and
-  removes the journal only when every part reached the folder and the sync file was written;
-  otherwise the result says `kept` and names the files that fell short in `unsaved`. A folder
+  removed, but not when the browser refused to read something in it, nor while a tab holds that
+  room's take lock, because a live take's directory is empty until its first commit. The lobby's
+  Save to folder is `saveRecoveredTake` (`lib/take-recovery.ts`): it rebuilds every file
+  directory the journal holds, named in `take.json` or not (`fileNames`), copies in the host's
+  own backups, writes the sync file, and removes the journal only when every part reached the
+  folder, the sync file was written and nothing in the copy was refused when it was opened
+  (`unread`); otherwise the result says `kept`, and `unsaved` names the files the folder did not
+  take in full (a file whose parts could not be read is not named). A folder
   file at least as long as its crash copy is kept as it is, except that a kept `.wav` whose
   header does not match its length gets its two size fields set from the length
   (`repairWavHeader`: the file's own handle opened with `keepExistingData`, the header from
@@ -1739,6 +1741,24 @@ minute (`readingMinutes`).
   At End & save that length is the file's own (`FileWriter.size`) when it is more than the
   receiver saw: a file reopened after a reload has the folder's bytes carried into it, past
   the crash copy's end where its receiver starts.
+  When `finish()` runs, it marks `state.finished` so `pump()` and `writeRuns()` drop remaining
+  work without writing more parts or `take.json`, writes the `finished` marker, and retries
+  `removeEntry` every 250 ms for up to 20 s on `NoModificationAllowedError`, rewriting the
+  `finished` marker after any refused removal so Resume never offers a saved take.
+  `undoHostStart` caps its wait on `journal.finish()` at `RECORDER_STOP_TIMEOUT_MS`.
+  `findTakeJournals` never returns directories marked `finished`; `findFinishedTakeJournals`
+  lists any that could not be removed (without writing `.probe`) so the lobby offers **Delete**
+  only, and `deleteTakeJournal` restores any `finished`, `ended`, or `dead` mark after a refused
+  removal and rejects on any error other than `NotFoundError` so the row stays when deletion
+  fails. When a resumed take ends with a short guest file (`h.shortFiles`, a short resumed
+  screen, or `note.short === true` persisted across a second crash), `endTake` calls
+  `markEnded()` instead of `finish()`: `markEnded()` writes `take.json` itself and sets the
+  `ended` mark only when that write worked. `offerResume` skips
+  `ended` journals, the lobby lists them under the missing-part callout and reads the copy
+  again before saving, and `saveRecoveredTake` carries the longer folder file before replaying
+  a `short` file over it (aborting the writable instead of closing if replay stops short or
+  the folder file grew, repairing a carried WAV header only after close) while leaving existing
+  non-empty `sync_<id>.json` and `chapters_<id>.txt` untouched.
   A take reopened from that journal replays the parts into the same folder files
   and seeds each receiver from them: the far-offset rule is measured from the resumed end, not from
   zero, and the hash state the commit stored beside its position lets the digest cover the part

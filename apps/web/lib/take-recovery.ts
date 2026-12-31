@@ -11,7 +11,7 @@ export interface RecoveredFile {
   name: string;
   /** Bytes in that file now, or 0 when nothing usable was written. */
   bytes: number;
-  /** journal: rebuilt from parts. backup: copied from this browser's own backup. kept: the folder already had one at least as long. failed: nothing usable. */
+  /** journal: rebuilt from parts. backup: copied from this browser's own backup. kept: the folder already had one at least as long, or an ended take's host file whose backup is gone. failed: nothing usable. */
   source: 'journal' | 'backup' | 'kept' | 'failed';
   reason?: string;
 }
@@ -195,6 +195,8 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
 
   for (const note of notes) {
     let hasParts = false;
+    let writer: FileWriter | null = null;
+    let carriedBytes = 0;
     try {
       if (!isJournalFileName(note.file)) {
         files.push({ name: note.file, bytes: 0, source: 'failed', reason: 'bad file name' });
@@ -211,15 +213,26 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
       // so the last part's end would read the header's size. The parts' furthest byte is the length.
       const journalEnd = Math.max(...parts.map((p) => p.offset + p.size));
       const existing = await existingFile(folder, note.file);
-      if (existing && existing.size >= journalEnd) {
+      if (existing && existing.size >= journalEnd && !note.short) {
         await repairWavHeader(folder, note.file);
         files.push({ name: note.file, bytes: existing.size, source: 'kept' });
         held += partBytes;
         continue;
       }
+      const carried = Boolean(note.short && existing && existing.size >= journalEnd);
+      if (carried) {
+        if (!(existing instanceof Blob)) {
+          // Opening without copying the longer file first would truncate it on close.
+          files.push({ name: note.file, bytes: existing!.size, source: 'failed', reason: 'recovery failed' });
+          unsaved.push(note.file);
+          continue;
+        }
+        carriedBytes = existing.size;
+      }
 
-      const writer = new FileWriter();
+      writer = new FileWriter();
       await writer.openIn(folder, note.file);
+      if (carried) await writer.write(0, existing as Blob);
       // replay stops at the first part it cannot read or write, so fewer
       // writes than parts is a file that ends early or has a hole.
       let written = 0;
@@ -230,13 +243,22 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
           if (note.kind === 'wav' && position === 0) {
             head = await data.slice(0, WAV_HEAD_MAX_BYTES).arrayBuffer();
           }
-          await writer.write(position, data);
+          await writer!.write(position, data);
           written += 1;
         },
       });
-      if (written < parts.length) {
-        await writer.close();
-        files.push({ name: note.file, bytes: writer.size, source: 'failed', reason: 'rebuilt only in part' });
+      // Asked again: another tab may have saved this file in the meantime.
+      const there = (await existingFile(folder, note.file))?.size ?? existing?.size ?? 0;
+      if (written < parts.length || there > writer.size) {
+        const keep = carried || there > writer.size;
+        if (keep) await writer.abort();
+        else await writer.close();
+        files.push({
+          name: note.file,
+          bytes: keep ? there : writer.size,
+          source: 'failed',
+          reason: 'rebuilt only in part',
+        });
         unsaved.push(note.file);
         continue;
       }
@@ -245,15 +267,24 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
       // the other parts. A first part is at offset 0 too, so a crash copy of
       // one part holds no final header; the header on disk is the placeholder.
       // A copy no longer than a header holds no sound to declare.
-      if (note.kind === 'wav' && last && journalEnd > WAV_HEADER_BYTES && !(last.offset === 0 && parts.length > 1)) {
+      // A carried WAV may be longer than journalEnd, so repairWavHeader fixes it after close.
+      if (
+        !carried &&
+        note.kind === 'wav' &&
+        last &&
+        journalEnd > WAV_HEADER_BYTES &&
+        !(last.offset === 0 && parts.length > 1)
+      ) {
         const header = head && resizeWavHeader(head, journalEnd);
         if (header) await writer.write(0, header);
       }
       await writer.close();
+      if (carried && note.kind === 'wav') await repairWavHeader(folder, note.file);
       files.push({ name: note.file, bytes: writer.size, source: 'journal' });
       held += partBytes;
     } catch {
-      files.push({ name: note.file, bytes: 0, source: 'failed', reason: 'recovery failed' });
+      if (writer && !writer.isClosed) await writer.abort();
+      files.push({ name: note.file, bytes: carriedBytes, source: 'failed', reason: 'recovery failed' });
       if (hasParts) unsaved.push(note.file);
     }
   }
@@ -264,6 +295,13 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
       result = await copyBackupInto(journal, folder, entry);
     } catch {
       result = { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
+    }
+    if (journal.ended && result.reason === 'backup unavailable') {
+      const bytes = (await existingFile(folder, entry.file))?.size ?? 0;
+      if (bytes > 0) {
+        await repairWavHeader(folder, entry.file);
+        result = { name: entry.file, bytes, source: 'kept' };
+      }
     }
     files.push(result);
     if (result.source === 'failed') unsaved.push(entry.file);
@@ -283,6 +321,7 @@ export async function copyBackupInto(
   folder: FsDirectoryHandle,
   entry: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen' }
 ): Promise<RecoveredFile> {
+  let file: File | null = null;
   try {
     if (!isJournalFileName(entry.file)) {
       return { name: entry.file, bytes: 0, source: 'failed', reason: 'bad file name' };
@@ -293,7 +332,7 @@ export async function copyBackupInto(
       return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
     }
     const dir = await getDirectory.call(root, entry.dir);
-    const file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
+    file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
     if (!file) return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
 
     const existing = await existingFile(folder, entry.file);
@@ -314,7 +353,7 @@ export async function copyBackupInto(
     await writer.close();
     return { name: entry.file, bytes: file.size, source: 'backup' };
   } catch {
-    return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
+    return { name: entry.file, bytes: 0, source: 'failed', reason: file ? 'backup could not be written' : 'backup unavailable' };
   }
 }
 
@@ -322,11 +361,11 @@ export interface SaveResult {
   files: RecoveredFile[];
   /** The folder's sync sidecar name, or null when it could not be written. */
   json: string | null;
-  /** True when the chapters sidecar was written. */
+  /** True when the chapters sidecar was written, or an ended take's was already there. */
   chapters: boolean;
-  /** Set when the crash copy was left in browser storage: part of it is not in the folder, or the sync file was not written. */
+  /** Set when the crash copy was left in browser storage: part of it is not in the folder, it could not be read in full, or the sync file was not written. */
   kept?: true;
-  /** Set when a file is not in the folder in full: the names of those files. A guest file the crash copy holds no parts for is not one. */
+  /** Set when a file is not in the folder in full: the names of those files. A guest file the crash copy holds no parts for, or whose parts could not be read, is not one. */
   unsaved?: string[];
 }
 
@@ -415,11 +454,15 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     const syncName = takeName('sync', id, notes.take, 'json');
     const chaptersName = takeName('chapters', id, notes.take, 'txt');
     // Two calls: a chapters failure must not be reported as a sync failure.
-    const jsonOk = await writeTakeSidecars(folder, [{ name: syncName, content: report.json }]);
-    const chaptersOk = await writeTakeSidecars(folder, [{ name: chaptersName, content: report.chapters }]);
-    // journal.bytes counts every part on disk, so a part that could not be
-    // read, or a directory this walk never opened, keeps the journal too.
-    const whole = jsonOk && held >= journal.bytes;
+    // shortcut: a sync file that an earlier press of Save to folder wrote for a file with a gap stays too; tell the two apart when that is ever seen.
+    const hasSync = journal.ended && ((await existingFile(folder, syncName))?.size ?? 0) > 0;
+    const hasChapters = journal.ended && ((await existingFile(folder, chaptersName))?.size ?? 0) > 0;
+    const jsonOk = hasSync || (await writeTakeSidecars(folder, [{ name: syncName, content: report.json }]));
+    const chaptersOk =
+      hasChapters || (await writeTakeSidecars(folder, [{ name: chaptersName, content: report.chapters }]));
+    // journal.bytes counts only what could be read when it was opened, so a
+    // refusal (`unread`) or a part/directory this walk never opened keeps the journal too.
+    const whole = jsonOk && !journal.unread && held >= journal.bytes;
     if (whole) {
       try {
         await journal.finish();
@@ -430,7 +473,7 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     return {
       files,
       json: jsonOk ? syncName : null,
-      chapters: chaptersOk && Boolean(report.chapters),
+      chapters: hasChapters || (chaptersOk && Boolean(report.chapters)),
       ...(whole ? {} : { kept: true as const }),
       ...problems,
     };

@@ -1406,15 +1406,15 @@ export function useRoom(slug: string) {
   /**
    * Offer to continue or save this room's interrupted take.
    *
-   * Only a crash copy whose notes parsed and whose commits have not stopped can
-   * be continued: a resume would promise crash safety it cannot keep. A take
-   * another tab is still running is not ours to offer either.
+   * Only a crash copy whose notes parsed, whose commits have not stopped and whose
+   * take has not ended can be continued: a resume would promise crash safety it
+   * cannot keep. A take another tab is still running is not ours to offer either.
    */
   const offerResume = useCallback(async () => {
     if (recordingRef.current || roleRef.current !== 'host') return;
     const take = takeRef.current;
     const found = await findTakeJournals();
-    const journal = found.find((j) => j.notesOk && j.notes.room === slug && !j.dead);
+    const journal = found.find((j) => j.notesOk && j.notes.room === slug && !j.dead && !j.ended);
     // With no crash copy that could be continued, a guest whose channels are
     // already waiting has nothing to wait for. One that another tab holds is
     // still one: its guests are left alone.
@@ -2649,7 +2649,8 @@ export function useRoom(slug: string) {
       // report are measured from it, across both host files.
       hostStartRef.current = h.hostStartMs ?? Date.now();
       // The markers placed before the crash belong to this take; its report is
-      // built from this list and the crash copy is removed when the take ends.
+      // built from this list and the crash copy is removed when the take ends
+      // unless the folder did not take back all of a guest's file at the resume.
       markersRef.current = [...journal.notes.markers];
       relayedMarkersCountRef.current = markersRef.current.filter((m) => m.from !== 'host').length;
       // A screen share that was already running sent its channel before the
@@ -2719,7 +2720,11 @@ export function useRoom(slug: string) {
     setState((s) => ({ ...s, recoveryBusy: true }));
     try {
       const folder = await pickRecordingDirectory();
-      const result = await saveRecoveredTake(journal, folder);
+      // `unread` never clears by itself: a copy that was not read in full at the join is read again.
+      const now = journal.unread
+        ? ((await findTakeJournals()).find((j) => j.dirName === journal.dirName) ?? journal)
+        : journal;
+      const result = await saveRecoveredTake(now, folder);
       const failed = result.unsaved ?? [];
       const saved = result.files.filter((f) => f.source !== 'failed').length;
       const line =
@@ -3668,9 +3673,18 @@ export function useRoom(slug: string) {
             onProgress: (pending) => setState((s) => ({ ...s, finalizingGuests: pending })),
             getPeerName: (peerId) => peerNameMap.get(peerId),
           });
-          // Every file is closed; the crash copy has nothing left to prove. Removal is
-          // not awaited: nothing optional may sit between the closed files and `done`.
-          if (h.journal) void h.journal.finish();
+          // Every file is closed. Keep the crash copy when a resumed guest file stayed short;
+          // neither call is awaited so nothing optional sits between the closed files and `done`.
+          // The note outlives a second crash; `shortFiles` knows only this page's resume.
+          const hasShort = Boolean(
+            h.shortFiles?.size ||
+              h.resumedScreens?.some((s) => s.short) ||
+              h.journal?.notes.files.some((f) => f.short)
+          );
+          if (h.journal) {
+            if (hasShort) void h.journal.markEnded();
+            else void h.journal.finish();
+          }
           // An empty host file leaves its backup as the only copy of that track, so
           // the backups stay for the lobby to list.
           const hostFileEmpty = [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0);
@@ -3746,6 +3760,11 @@ export function useRoom(slug: string) {
               ...syncInput,
               markers: [],
             });
+          }
+          if (hasShort && h.journal) {
+            report.data.warnings.push(
+              "Part of a guest's recording is missing in your folder. This browser still has a copy. In this room's lobby, press Save to folder and choose the same folder."
+            );
           }
           if (syncReportUrlRef.current) URL.revokeObjectURL(syncReportUrlRef.current);
           const syncReportUrl = URL.createObjectURL(
