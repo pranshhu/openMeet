@@ -17,7 +17,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
+import { reachedHost, SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import { formatTimecode, type ChapterMarker, type SyncReportData } from '@/lib/sync-report';
@@ -36,7 +36,7 @@ import { guestBackupLinks, type DownloadLink } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
-import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
+import type { BackupTransfer } from '@/hooks/backup-return';
 import { RoleLinks } from './RoleLinks';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
@@ -46,7 +46,7 @@ import { useTakeGuard } from '@/hooks/use-take-guard';
 import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
-import { takeWords, type TakeCheck, type TakeEntry } from '@/lib/take-words';
+import { copyAdded, takeWords, type TakeCheck, type TakeEntry } from '@/lib/take-words';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
 import { allStopped, useTrackHealth } from '@/hooks/use-track-health';
 import type { MicWarning } from '@/lib/mic-watch';
@@ -80,6 +80,7 @@ export function CallStage({
   localScreenStream,
   localName,
   peerName,
+  hostName,
   screenSharing,
   canRecord,
   roomRecording,
@@ -98,8 +99,6 @@ export function CallStage({
   recordUnavailableReason,
   syncReportUrl,
   sidecarFiles,
-  drained = true,
-  backupQueued = false,
   lastTakeBackups,
   earlierTakeBackups,
   onBackupDownloaded,
@@ -210,6 +209,8 @@ export function CallStage({
   localScreenStream: MediaStream | null;
   localName: string;
   peerName?: string | null;
+  /** The first word of the host's name, also once the host is gone. Null: nobody knows it. */
+  hostName: string | null;
   screenSharing: boolean;
   canRecord: boolean;
   /**
@@ -229,10 +230,6 @@ export function CallStage({
   syncReportUrl: string | null;
   /** Host: null while the sync file of the last take is only in this tab. */
   sidecarFiles?: RoomState['sidecarFiles'] | undefined;
-  /** Guest: every chunk of the last take reached the host before the drain cap. */
-  drained?: boolean;
-  /** Guest: the last take's backups were offered to the host, because not all of it arrived while it recorded. */
-  backupQueued?: boolean;
   /** Guest: the last take's backups on offer in this tab. */
   lastTakeBackups?: GuestBackupFile[] | undefined;
   /** Guest: the backups of earlier takes that this tab still holds. */
@@ -455,6 +452,8 @@ export function CallStage({
   useEffect(() => {
     if (micTestBlocked) micTestRef.current?.closest('dialog')?.close();
   }, [micTestBlocked]);
+  const [copiesOpen, setCopiesOpen] = useState(false);
+  const copiesRef = useRef<HTMLUListElement>(null);
   // A guest who is not recorded has nothing of its own to hold back.
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
   const { backgroundNote, dismissBackgroundNote, batteryNote } = useTakeGuard(isTakeActive);
@@ -858,7 +857,6 @@ export function CallStage({
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
-  const hostName = (remotePeers.find((p) => p.role === 'host')?.name ?? '').trim().split(/\s+/)[0] || null;
   // Only of the host's own files: a guest whose sending stopped is still recorded in that browser.
   const filesStopped = useSyncExternalStore(health.subscribe, () => isHost && allStopped(health.rows()), () => false);
   const [stoppedAt, setStoppedAt] = useState<number | null>(null);
@@ -1015,17 +1013,14 @@ export function CallStage({
     () => setDeviceError('Could not open the pop-out window. Try again once you can see them.')
   );
 
-  const unconfirmed =
-    backupUnsent ||
-    [...latestBackupStatuses(backupTransfers ?? []).values()].some((status) => status !== 'saved');
   // A take that recorded nothing here has no verdict: only what the visit still owes is said.
-  const lastTakeSettled = drained || !lastTakeRecorded;
-  const hasBackupDownload = Boolean(
-    backupUrl || wavBackupUrl || lastTakeBackups?.some((f) => f.kind === 'screen')
-  );
-  const tabOnlyIds = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].flatMap((f) =>
-    f.tabOnly && f.transferId !== null ? [f.transferId] : []
-  );
+  const allThere =
+    isHost || phase !== 'done' || roomRecording
+      ? null
+      : reachedHost({ backupUnsent, backupTransfers: backupTransfers ?? [] });
+  const reached = allThere && !lastTakeRecorded ? null : allThere;
+  const tabOnly = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].filter((f) => f.tabOnly);
+  const tabOnlyIds = tabOnly.flatMap((f) => (f.transferId !== null ? [f.transferId] : []));
 
   const lastTake = takes.at(-1);
   const ownFiles = { room: slug, take: lastTake?.take, localName, role };
@@ -1035,6 +1030,20 @@ export function CallStage({
     ...(wavBackupUrl ? [{ url: wavBackupUrl, name: downloadNames.wav, label: 'Download your WAV backup' }] : []),
     ...guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers }),
   ];
+  const copyLinks = copies.map(({ url, name, label }) => (
+    <li key={url}>
+      <Button kind="link" href={url} download={name} onClick={() => onBackupDownloaded?.(url)}>
+        <span className="whitespace-normal">{label}</span>
+      </Button>
+    </li>
+  ));
+  // A take takes the links away, and a copy that the host has saved goes from them. Off from the count on, as the mic test is.
+  const copiesOff = micTestBlocked || copies.length === 0;
+  useEffect(() => {
+    if (copiesOff) copiesRef.current?.closest('dialog')?.close();
+  }, [copiesOff]);
+  // Pressed during the count it does nothing: a key that went away then would take the focus with it.
+  const openCopies = copies.length > 0 ? () => setCopiesOpen(!copiesOff) : undefined;
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
@@ -1103,11 +1112,9 @@ export function CallStage({
     onCancelCountdown?.();
     setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="Start recording"]')?.focus());
   };
-  // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
-  const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
 
   // A guest whose host is gone, or who sends later, sends nothing now.
-  const sendsNow = !isHost && remotePeers.some((p) => p.role === 'host') && !(sendLater && sendLaterOffered);
+  const sendsNow = !isHost && remotePeers.some((p) => p.role === 'host') && !sendLater;
   const finalizingCopy = sendsNow
     ? `Sending your last few seconds to ${hostName ?? 'the host'}. Keep this tab open.`
     : isHost && finalizingGuests?.length
@@ -1144,13 +1151,13 @@ export function CallStage({
       (box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? box?.querySelector('button'))?.focus();
     }
   }, [narrow]);
-  // A save takes away what the focus can be on: the card's keys as it starts, the bar's pill as it ends. On the page
+  // A save takes away what the focus can be on: the card's keys as it starts, the bar's pill and Marker as it ends. On the page
   // itself one letter would switch the microphone. The stage, where a narrow window hides the bar under the summary.
   useLayoutEffect(() => {
     if (!focused || focused.isConnected) return;
     const pill = 'button[aria-keyshortcuts="Alt+S"]';
     if (phase === 'finalizing') document.querySelector<HTMLElement>(pill)?.focus();
-    else if (focused.matches(pill)) {
+    else if (focused.matches(`${pill}, button[aria-label^="Marker"]`)) {
       const record = document.querySelector<HTMLElement>('button[aria-label="Start recording"]');
       (record ?? document.querySelector<HTMLElement>('button[aria-label^="Chat"]'))?.focus();
       if (document.activeElement === document.body) stageRef.current?.focus();
@@ -1276,8 +1283,10 @@ export function CallStage({
         ? lastTake
         : { take: take ?? 1, files: 0, verdict: 'failed', trouble: [] };
     // The last copy of the sync file can be the one in this tab.
-    const bad = ended.verdict === 'attention' || ended.verdict === 'failed' || (summary !== null && !sidecarFiles);
-    const line = { dot: bad ? 'rec' : 'ok', text: takeWords(bad ? { ...ended, verdict: 'attention' } : ended, []).line } as const;
+    const added = ended === lastTake ? copyAdded(lastTake, backupTransfers ?? [], takes) : [];
+    const bad =
+      (ended.verdict === 'attention' && added.length === 0) || ended.verdict === 'failed' || (summary !== null && !sidecarFiles);
+    const line = { dot: bad ? 'rec' : 'ok', text: takeWords(bad ? { ...ended, verdict: 'attention' } : ended, bad ? [] : added).line } as const;
     if (summary) return <StatusLine {...line} press={{ open: shown === 'take', onPress: togglePanel('take') }} />;
     const unsaved = saveFailure !== null || ended.verdict === 'failed';
     const text = unsaved ? 'Not fully saved' : line.text;
@@ -1299,15 +1308,7 @@ export function CallStage({
               ) : (
                 unsaved && <p>Saving didn’t finish.</p>
               )}
-              <ul>
-                {copies.map(({ url, name, label }) => (
-                  <li key={url}>
-                    <Button kind="link" href={url} download={name} onClick={() => onBackupDownloaded?.(url)}>
-                      <span className="whitespace-normal">{label}</span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <ul>{copyLinks}</ul>
             </>
           )
         }
@@ -1407,6 +1408,15 @@ export function CallStage({
               text="Not saved yet"
               details={lineDetails('Not saved yet', <p>{`Take ${resumeOffer.take} is kept in this browser.`}</p>)}
             />
+          ) : reached !== null ? (
+            // Not live: the notice says it.
+            <span aria-live="off" className="inline-flex min-w-0">
+              <StatusLine
+                dot={reached ? 'ok' : 'warn'}
+                text={`Your recording ${reached ? 'reached' : 'may not have reached'} ${hostName ?? 'the host'}`}
+                press={openCopies && { open: copiesOpen, onPress: openCopies }}
+              />
+            </span>
           ) : (
             isHost && phase === 'done' && !roomRecording && takeLine()
           )
@@ -1440,36 +1450,6 @@ export function CallStage({
               </button>
               <RoleLinks className="-my-2 -ml-2" menuClassName="left-4 top-full min-[861px]:left-14" />
             </>
-          )
-        }
-        verdict={
-          phase === 'done' &&
-          !roomRecording &&
-          !isHost && (
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-            {lastTakeSettled && !unconfirmed ? (
-              lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
-            ) : (
-              <span className="text-[#fdd663]">
-                {lastTakeSettled
-                  ? // The camera and the WAV went out. A shared screen or an earlier take may still be here alone.
-                    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.'
-                  : backupQueued
-                    ? // Not all of it arrived while the take ran. The backup that
-                      // holds all of it has its own rows below, which say where it is.
-                      'Your backup of this take holds all of it and was offered to the host.'
-                    : // The drain hit its cap or the sender gave up: the host's copy may
-                      // be short, and only this guest's backup has the rest. Never "rejoin":
-                      // that reloads the page, and a backup only in this tab goes with it.
-                      `Some of your recording may not have reached the host${hasBackupDownload ? ' — download your backup.' : '.'}`}
-              </span>
-            )}
-            {copies.map(({ url, name, label }) => (
-              <a key={url} href={url} download={name} className={guestLink} onClick={() => onBackupDownloaded?.(url)}>
-                {label}
-              </a>
-            ))}
-          </span>
           )
         }
       />
@@ -1559,6 +1539,10 @@ export function CallStage({
               onDeclineFiles={onDeclineFiles}
               onDismissBackup={onDismissBackup}
               onStopBackup={onStopBackup}
+              takes={takes}
+              reached={reached}
+              copy={copies.length === 0 ? null : tabOnly.some((f) => copies.some((c) => c.url === f.url)) ? 'tab' : 'browser'}
+              onOpenCopies={openCopies}
               waiting={roomAccess?.waiting ?? []}
               onAdmit={onAdmit}
               heardKnocks={heardKnocks}
@@ -1817,6 +1801,19 @@ export function CallStage({
       />
       {dialog}
       {!companion && shortcuts}
+      {copiesOpen && (
+        <Dialog
+          title="Your safety copy"
+          dismissible
+          onClose={() => {
+            setCopiesOpen(false);
+            // What opened it can be gone by then, as when a take starts.
+            if (document.activeElement === document.body) keyOf('chat')?.focus();
+          }}
+        >
+          <ul ref={copiesRef}>{copyLinks}</ul>
+        </Dialog>
+      )}
       {micTestOpen && (
         <Dialog
           title="Test your mic"

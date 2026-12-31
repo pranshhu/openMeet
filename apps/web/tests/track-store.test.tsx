@@ -421,7 +421,7 @@ it('warns a guest about a backlog in the words of the list and of the line at on
     { key: 'own:camera', track: 'camera', bytes: BACKLOG_WARN_BYTES + (n += 1_000_000), acked: n },
   ];
   const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
-  render(<CallStage {...baseProps} role="guest" remotePeers={[maya]} phase="recording" readTrackHealth={read} />);
+  render(<CallStage {...baseProps} role="guest" remotePeers={[maya]} hostName="Maya" phase="recording" readTrackHealth={read} />);
   tick();
   const line = within(screen.getByTestId('track-health'));
   expect(line.getByText('Your recording is reaching Maya slowly')).toBeInTheDocument();
@@ -435,6 +435,7 @@ describe('the line of a device that only presents', () => {
     role: 'guest' as const,
     canRecord: false,
     remotePeers: [maya],
+    hostName: 'Maya',
     phase: 'recording' as const,
     roomRecording: true,
     screenSharing: true,

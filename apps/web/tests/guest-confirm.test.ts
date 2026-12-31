@@ -1,13 +1,12 @@
-// "Sent to the host." says that the host confirmed the last piece of every file.
+// "Your recording reached …" says that the host confirmed the last piece of every file.
 // Real here: useRoom, both ends of the recording controller, the senders, the
 // receivers and the backups. Faked: signalling, the connection (each channel
 // delays what it carries), the host's folder and what the browser provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { encodeChunkHeader } from '@openmeet/protocol';
-import { useRoom } from '@/hooks/useRoom';
+import { reachedHost, useRoom } from '@/hooks/useRoom';
 import { bindHostChannel } from '@/hooks/recording-controller';
-import { latestBackupStatuses } from '@/hooks/backup-return';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { DiskFullError } from '@/lib/fs-writer';
@@ -253,11 +252,8 @@ async function take(room: Room) {
   await endTake(room);
 }
 const offered = (room: Room) => room.current.state.backupTransfers.map((t) => t.kind);
-/** The status bar reads "Sent to the host.", as `CallStage` decides it. */
-const saysSent = ({ current: { state } }: Room) =>
-  state.drained &&
-  !state.backupUnsent &&
-  [...latestBackupStatuses(state.backupTransfers).values()].every((status) => status === 'saved');
+/** The status bar reads "Your recording reached …", as `CallStage` decides it. */
+const saysSent = ({ current: { state } }: Room) => reachedHost(state);
 const file = (room: Room, kind: Kind) => room.current.state.lastTakeBackups.find((f) => f.kind === kind);
 /** This browser gives no storage, so every backup stays in memory and has no name. */
 const noStorage = () => Reflect.deleteProperty(navigator, 'storage');
@@ -427,7 +423,9 @@ describe('a guest’s take that the host confirms', () => {
   // Nobody ends the host's take here, as when the host still waits for another guest.
   it('reads as sent within a second, and nothing is offered', async () => {
     const room = await joinedGuest();
+    expect(room.current.state.recordedHere).toBe(false);
     await take(room);
+    expect(room.current.state.recordedHere).toBe(true);
     await pass(1000);
     expect(saysSent(room)).toBe(true);
     await pass(31_000);

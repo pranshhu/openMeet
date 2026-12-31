@@ -597,6 +597,7 @@ describe('CallStage and the notice', () => {
     localScreenStream: null,
     localName: 'Ana',
     peerName: 'Bo',
+    hostName: null,
     screenSharing: false,
     canRecord: false,
     roomRecording: false,

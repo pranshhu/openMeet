@@ -1,12 +1,13 @@
 'use client';
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
 import type { CallPhase, RoomState } from '@/hooks/useRoom';
 import { asksToKeepTake, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
+import type { TakeEntry } from '@/lib/take-words';
 import { BackupNotice } from './BackupNotice';
 import { FileNotice } from './FileNotice';
 import { HelpAsk } from './HelpAsk';
@@ -111,6 +112,12 @@ export interface CallNoticesProps {
   onDeclineFiles?: ((shown: BackupTransfer[]) => void) | undefined;
   onDismissBackup?: ((id: string) => void) | undefined;
   onStopBackup?: ((id: string) => void) | undefined;
+  takes: readonly TakeEntry[];
+  /** Guest, after a take: whether all of this visit's recording is with the host. Null: nothing to say about it. */
+  reached: boolean | null;
+  /** Guest: where the copies on offer are, 'tab' when one of them is only here; null without one. */
+  copy: 'browser' | 'tab' | null;
+  onOpenCopies?: (() => void) | undefined;
   waiting: WaitingPerson[];
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
   heardKnocks?: Set<string> | undefined;
@@ -127,6 +134,13 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   const problemNow = drawnProblem({ ...props, who: props.recordingWho, folderName: props.folderName ?? null });
   const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
+  const host = props.hostName ?? 'the host';
+  // Kept until the next take: what was said of the last one, and how many copies the host had saved when it ended.
+  const savedCopies = props.backupTransfers.filter((t) => t.kind !== 'file' && t.status === 'saved').length;
+  const [ended, setEnded] = useState({ savedCopies, told: false, warned: false });
+  if (phase !== 'done' && (ended.told || ended.warned || ended.savedCopies !== savedCopies)) {
+    setEnded({ savedCopies, told: false, warned: false });
+  }
   const saveRecording = {
     label: 'Save what was recorded',
     onClick: () => props.onSaveRecording?.(),
@@ -311,7 +325,39 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         onDecline={props.onDeclineBackups}
         onDismiss={props.onDismissBackup}
         onStop={props.onStopBackup}
-      />
+        hostName={props.hostName}
+        folderName={props.folderName ?? null}
+        takes={props.takes}
+        onDownload={props.onOpenCopies}
+      >
+        {props.reached === false && !ended.warned && (
+          <Notice
+            kind="warn"
+            title={`Part of your recording may not have reached ${host}`}
+            text={
+              props.copy === 'tab'
+                ? 'Your safety copy is only in this tab. Download it before you close it.'
+                : props.copy && 'Your safety copy is in this browser.'
+            }
+            actions={props.onOpenCopies && [{ label: 'Download my copy', onClick: props.onOpenCopies }]}
+            onDismiss={() => setEnded((e) => ({ ...e, warned: true }))}
+          />
+        )}
+      </BackupNotice>
+      {/* Of a copy that the host saved after the take, BackupNotice says it. */}
+      {props.reached && !ended.told && savedCopies === ended.savedCopies && (
+        <Notice
+          kind="toast"
+          tone="ok"
+          title={`The take ended. Your recording reached ${host}.`}
+          text={
+            props.copy &&
+            `A safety copy ${props.copy === 'tab' ? 'is in this tab until you close it' : 'stays in this browser'}. You need it only if ${host} asks.`
+          }
+          fadeMs={NOTICE_MS}
+          onDismiss={() => setEnded((e) => ({ ...e, told: true }))}
+        />
+      )}
       <FileNotice
         role={role}
         transfers={props.backupTransfers}

@@ -1,3 +1,5 @@
+import type { BackupTransfer } from '@/hooks/backup-return';
+import { parseBackupName } from './backup-recorder';
 import type { SummaryFile, SyncReportData } from './sync-report';
 
 export type TakeVerdict = 'checked' | 'saved' | 'attention' | 'failed';
@@ -29,6 +31,47 @@ export function takeCheck(data: SyncReportData, diskFull: boolean): TakeCheck {
 
 export const firstName = (name: string): string => name.trim().split(/\s+/)[0]!;
 
+/** "Sam", "Sam and Ana", "Sam, Ana and Bo". */
+export const andList = (names: readonly string[]): string => new Intl.ListFormat('en-GB').format(names);
+
+/** The clock of the person who made a backup may be this far off. */
+const CLOCK_SPARE_MS = 5000;
+
+/**
+ * The take a returned backup belongs to, by the start time in its name. That time is by the clock of whoever made it, so
+ * null when no take fits, or more than one.
+ */
+export function takeOf<T extends { startedAt: number; durationMs: number }>(backupId: string, takes: readonly T[]): T | null {
+  const backup = parseBackupName(backupId);
+  if (!backup || backup.solo) return null;
+  const at = backup.startedMs;
+  const fits = takes.filter((t) => at >= t.startedAt - CLOCK_SPARE_MS && at <= t.startedAt + t.durationMs + CLOCK_SPARE_MS);
+  return fits.length === 1 ? fits[0]! : null;
+}
+
+const COPY_KIND: Partial<Record<SummaryFile['kind'], BackupTransfer['kind']>> = {
+  video: 'camera',
+  'audio-only': 'camera',
+  audio: 'audio',
+  screen: 'screen',
+};
+
+/**
+ * Whose saved copies stand in for every file that is wrong with this take; none when one of them has no copy.
+ * shortcut: files are matched by owner and kind, so of two screens of one person a copy of the whole one can count for the
+ * other, compare their start times when `trouble` holds them.
+ */
+export function copyAdded(t: TakeEntry, transfers: readonly BackupTransfer[], takes: readonly TakeEntry[]): string[] {
+  const copies = transfers.filter((c) => c.status === 'saved' && takeOf(c.id, takes)?.take === t.take);
+  for (const f of t.trouble) {
+    const at = copies.findIndex((c) => f.who !== null && f.kind !== null && c.from === f.who && c.kind === COPY_KIND[f.kind]);
+    if (at < 0) return [];
+    // A copy stands in for one file.
+    copies.splice(at, 1);
+  }
+  return [...new Set(t.trouble.flatMap((f) => f.who ?? []))];
+}
+
 const KIND: Record<SummaryFile['kind'], string> = {
   video: 'video',
   'audio-only': 'audio',
@@ -39,6 +82,13 @@ const KIND: Record<SummaryFile['kind'], string> = {
 
 /** The status line, the title of the Take panel and the row in its list of takes. `added`: whose copies came later. */
 export function takeWords(t: TakeCheck & { take: number }, added: readonly string[]): { line: string; title: string; row: string } {
+  if (added.length > 0) {
+    // The file that a copy stands in for stays cut, so the panel goes on saying it.
+    const { title, row } = takeWords(t, []);
+    const names = [...new Set(added.map((name) => `${firstName(name)}’s`))];
+    const copy = `${andList(names)} ${names.length > 1 ? 'copies' : 'copy'} added`;
+    return { line: `Take ${t.take} saved · ${copy}`, title: `${title} · ${copy}`, row: `${row} · ${copy}` };
+  }
   const saved = `Take ${t.take} saved`;
   const line = `Take ${t.take} needs attention`;
   if (t.verdict === 'checked') return { line: saved, title: `${saved} · every file checked`, row: 'checked' };

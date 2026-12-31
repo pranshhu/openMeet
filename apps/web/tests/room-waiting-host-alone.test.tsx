@@ -147,6 +147,7 @@ describe('CallStage with nobody else in the call', () => {
     localScreenStream: null,
     localName: 'Ana',
     peerName: null,
+    hostName: null,
     screenSharing: false,
     canRecord: true,
     roomRecording: false,

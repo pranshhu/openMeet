@@ -937,6 +937,7 @@ describe('the person asked to switch microphone or camera', () => {
     localScreenStream: null,
     localName: 'Ana',
     peerName: 'Bo',
+    hostName: null,
     screenSharing: false,
     canRecord: false,
     roomRecording: false,

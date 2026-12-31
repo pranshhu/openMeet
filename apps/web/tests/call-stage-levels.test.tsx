@@ -26,6 +26,7 @@ const props = {
   remoteScreenStream: null,
   localScreenStream: null,
   localName: 'Alice',
+  hostName: null,
   screenSharing: false,
   canRecord: false,
   roomRecording: false,

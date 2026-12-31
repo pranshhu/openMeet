@@ -3,8 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { BackupNotice } from '@/components/BackupNotice';
 import { formatBytes } from '@/lib/sync-report';
 import type { BackupTransfer } from '@/hooks/backup-return';
+import type { TakeEntry } from '@/lib/take-words';
 import { notice, notices } from './helpers/notices';
 import { axe } from './helpers/axe';
+import { takeEntry } from './helpers/call-stage';
 
 const BACKUP = 'backup_asha_camera_20231114T221320000Z.mp4';
 const BACKUP_2 = 'backup_bo_camera_20231114T221421000Z.mp4';
@@ -25,6 +27,8 @@ function nameless(over: Partial<BackupTransfer> = {}): BackupTransfer {
   return rest;
 }
 
+const plain = { hostName: null, folderName: null, takes: [] };
+
 function show(props: {
   role?: 'host' | 'guest' | null;
   transfers: BackupTransfer[];
@@ -32,6 +36,10 @@ function show(props: {
   unsent?: boolean;
   tabOnlyIds?: string[];
   downloadsHidden?: boolean;
+  hostName?: string;
+  folderName?: string;
+  takes?: TakeEntry[];
+  onDownload?: () => void;
   onAccept?: () => void;
   onDecline?: () => void;
   onDismiss?: (id: string) => void;
@@ -45,6 +53,10 @@ function show(props: {
       unsent={props.unsent ?? false}
       tabOnlyIds={props.tabOnlyIds}
       downloadsHidden={props.downloadsHidden ?? false}
+      hostName={props.hostName ?? null}
+      folderName={props.folderName ?? null}
+      takes={props.takes ?? []}
+      onDownload={props.onDownload}
       onAccept={props.onAccept}
       onDecline={props.onDecline}
       onDismiss={props.onDismiss}
@@ -70,7 +82,7 @@ describe('BackupNotice', () => {
 
     expect(
       screen.getByText(
-        'Asha wants to send you 2 backup files (2.0 GB) from a recording in this room.'
+        'Asha offers a safety copy (2.0 GB)'
       )
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save to folder' }));
@@ -79,23 +91,23 @@ describe('BackupNotice', () => {
     expect(onDecline).toHaveBeenCalledTimes(1);
   });
 
-  it('asks two named guests to send with "want"', () => {
+  it('names two guests who offer, by first name', () => {
     show({
       transfers: [
-        item({ id: 'a', from: 'Asha' }),
+        item({ id: 'a', from: 'Asha Rao' }),
         item({ id: 'b', from: 'Ben' }),
       ],
     });
     expect(
       screen.getByText(
-        `Asha, Ben want to send you 2 backup files (${formatBytes(3_000_000_000)}) from a recording in this room.`
+        `Asha and Ben offer safety copies (${formatBytes(3_000_000_000)})`
       )
     ).toBeTruthy();
   });
 
   it('holds the offer back while a take is recording or saving', () => {
     show({ transfers: [item()], takeActive: true });
-    expect(screen.queryByText(/wants to send you/)).toBeNull();
+    expect(screen.queryByText(/offers a safety copy/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
   });
 
@@ -225,7 +237,7 @@ describe('BackupNotice', () => {
         item({ id: 'saved', status: 'saved', percent: 100 }),
       ],
     });
-    expect(screen.getByText(/1 backup file saved to your recording folder and verified\./)).toBeTruthy();
+    expect(notice('toast')).toHaveTextContent('Asha’s safety copy saved and checked.It’s in your recording folder.');
     expect(screen.getByRole('button', { name: 'Save to folder' })).toBeTruthy();
   });
 
@@ -236,13 +248,13 @@ describe('BackupNotice', () => {
         item({ id: 'b', status: 'saved', percent: 100, folderName: 'Folder B' }),
       ],
     });
-    expect(screen.getByText('1 backup file saved to Folder A and verified.')).toBeTruthy();
-    expect(screen.getByText('1 backup file saved to Folder B and verified.')).toBeTruthy();
+    expect(screen.getByText('It’s in Folder A.')).toBeTruthy();
+    expect(screen.getByText('It’s in Folder B.')).toBeTruthy();
 
-    const firstRow = screen.getByText('1 backup file saved to Folder A and verified.').closest('[data-kind="toast"]')!;
+    const firstRow = screen.getByText('It’s in Folder A.').closest('[data-kind="toast"]')!;
     fireEvent.click(firstRow.querySelector('button')!);
-    expect(screen.queryByText('1 backup file saved to Folder A and verified.')).toBeNull();
-    expect(screen.getByText('1 backup file saved to Folder B and verified.')).toBeTruthy();
+    expect(screen.queryByText('It’s in Folder A.')).toBeNull();
+    expect(screen.getByText('It’s in Folder B.')).toBeTruthy();
   });
 
   it('names the sender of a stalled row and lets the host dismiss it', () => {
@@ -311,7 +323,7 @@ describe('BackupNotice', () => {
     const saved = item({ status: 'saved', percent: 100 });
     const view = show({ transfers: [saved] });
 
-    const line = '1 backup file saved to your recording folder and verified.';
+    const line = 'Asha’s safety copy saved and checked.It’s in your recording folder.';
     expect(notice('toast').textContent).toContain(line);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(notices()).toEqual([]);
@@ -323,6 +335,7 @@ describe('BackupNotice', () => {
         takeActive={false}
         unsent={false}
         downloadsHidden={false}
+        {...plain}
       />
     );
     expect(notice('toast').textContent).toContain(line);
@@ -331,13 +344,13 @@ describe('BackupNotice', () => {
   it('drops a saved line when a newer offer arrives, so it is not read as part of it', () => {
     const saved = item({ id: 'saved', status: 'saved', percent: 100 });
     const view = show({ transfers: [saved] });
-    expect(notice('toast').textContent).toContain('1 backup file saved');
+    expect(notice('toast').textContent).toContain('safety copy saved');
 
     view.rerender(
-      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />
     );
-    expect(screen.queryByText(/backup file saved/)).toBeNull();
-    expect(screen.getByText(/wants to send you 1 backup file/)).toBeTruthy();
+    expect(screen.queryByText(/safety copy saved/)).toBeNull();
+    expect(screen.getByText(/offers a safety copy/)).toBeTruthy();
   });
 
   it('drops a guest’s saved line when the next take starts', () => {
@@ -345,8 +358,8 @@ describe('BackupNotice', () => {
     const view = show({ role: 'guest', transfers: [saved] });
     expect(notice('toast').textContent).toContain('The host saved your backup');
 
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} downloadsHidden={false} />);
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} downloadsHidden={false} />);
+    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} downloadsHidden={false} {...plain} />);
+    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />);
     expect(notices()).toEqual([]);
   });
 
@@ -363,6 +376,7 @@ describe('BackupNotice', () => {
         takeActive={false}
         unsent={false}
         downloadsHidden={false}
+        {...plain}
       />
     );
     expect(notice('alert').textContent).toContain(
@@ -386,6 +400,7 @@ describe('BackupNotice', () => {
         takeActive={false}
         unsent={false}
         downloadsHidden={false}
+        {...plain}
       />
     );
     expect(notice('toast').textContent).toBe(
@@ -393,19 +408,19 @@ describe('BackupNotice', () => {
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} downloadsHidden={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} downloadsHidden={false} {...plain} />
     );
     expect(screen.getByText('Sending your backup is paused while this take records.')).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />
     );
     expect(notice('warn').textContent).toContain(
       'Lost the connection to the host at 15%. Sending continues when it’s back.'
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />
     );
     expect(
       screen.getByText(
@@ -414,7 +429,7 @@ describe('BackupNotice', () => {
     ).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />
     );
     expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
@@ -479,6 +494,7 @@ describe('BackupNotice', () => {
         takeActive={false}
         unsent={false}
         downloadsHidden={false}
+        {...plain}
       />
     );
     expect(notice('toast').textContent).toBe(
@@ -527,7 +543,7 @@ describe('BackupNotice', () => {
   it('calls a row without a sender name "A guest"', () => {
     const view = show({ transfers: [nameless()] });
     expect(
-      screen.getByText('A guest wants to send you 1 backup file (1.5 GB) from a recording in this room.')
+      screen.getByText('A guest offers a safety copy (1.5 GB)')
     ).toBeTruthy();
 
     view.rerender(
@@ -537,6 +553,7 @@ describe('BackupNotice', () => {
         takeActive={false}
         unsent={false}
         downloadsHidden={false}
+        {...plain}
       />
     );
     expect(notice('warn').textContent).toContain(
@@ -544,7 +561,7 @@ describe('BackupNotice', () => {
     );
   });
 
-  it('tells a guest the host said no, in words that stay true', () => {
+  it('tells a guest whose copy did not get through, in words that stay true', () => {
     show({ role: 'guest', transfers: [item({ status: 'failed', percent: 10 })] });
     expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
@@ -568,7 +585,7 @@ describe('BackupNotice', () => {
     });
     expect(notices().map((row) => row.textContent)).toEqual([
       'Receiving 1 backup file — 40%. Keep this tab open.Stop',
-      '1 backup file saved to your recording folder and verified.Dismiss',
+      'Asha’s safety copy saved and checked.It’s in your recording folder.Dismiss',
     ]);
   });
 
@@ -581,7 +598,7 @@ describe('BackupNotice', () => {
     });
     expect(notices().map((row) => row.textContent)).toEqual([
       'A backup stopped at 40%. It continues when Asha reconnects.Dismiss',
-      '1 backup file saved to your recording folder and verified.Dismiss',
+      'Bo’s safety copy saved and checked.It’s in your recording folder.Dismiss',
     ]);
   });
 
@@ -609,29 +626,101 @@ describe('BackupNotice offering a take recorded alone', () => {
       transfers: [item({ id: SOLO }), item({ id: SOLO_WAV, kind: 'audio', size: 500_000_000 })],
     });
     expect(
-      screen.getByText('Asha wants to send you 2 files (2.0 GB) recorded on their own.')
+      screen.getByText('Asha offers a recording made alone (2.0 GB)')
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save to folder' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Not now' })).toBeTruthy();
   });
 
-  it('counts one file in the singular and uses "want" for several senders', () => {
+  it('names several senders', () => {
     show({ transfers: [item({ id: SOLO, from: 'Asha' }), item({ id: SOLO_WAV, from: 'Ben' })] });
     expect(
-      screen.getByText(`Asha, Ben want to send you 2 files (${formatBytes(3_000_000_000)}) recorded on their own.`)
+      screen.getByText(`Asha and Ben offer recordings made alone (${formatBytes(3_000_000_000)})`)
     ).toBeTruthy();
-  });
-
-  it('uses the singular for one file', () => {
-    show({ transfers: [item({ id: SOLO })] });
-    expect(screen.getByText('Asha wants to send you 1 file (1.5 GB) recorded on their own.')).toBeTruthy();
   });
 
   it('keeps the usual sentence when a call backup is offered with them', () => {
     show({ transfers: [item({ id: SOLO }), item({ id: CALL })] });
     expect(
-      screen.getByText('Asha wants to send you 2 backup files (3.0 GB) from a recording in this room.')
+      screen.getByText('Asha offers a safety copy (3.0 GB)')
     ).toBeTruthy();
+  });
+});
+
+describe('a safety copy and the take it is of', () => {
+  const MB = 1_000_000;
+  const start = 1_700_000_000_000;
+  const takes = [
+    takeEntry({ take: 3, startedAt: start - 600_000 }),
+    takeEntry({ take: 4, startedAt: start }),
+  ];
+  const copy = (at: number, over: Partial<BackupTransfer> = {}) =>
+    item({ id: `openmeet-backup-${at}-abc-defg-hij.mp4`, size: 3 * MB, from: 'Sam Rivera', ...over });
+  const sam = [copy(start + 200), copy(start + 201, { id: `openmeet-backup-audio-${start + 201}-abc-defg-hij.wav`, kind: 'audio' })];
+
+  it('is offered with its take, the sender’s initials and the folder, in one row for all of its files', async () => {
+    const onAccept = vi.fn();
+    const { container } = show({ transfers: sam, takes, folderName: 'Podcast', onAccept });
+    expect(notice('offer')).toHaveTextContent(
+      'SRSam offers a safety copy of Take 4 (6 MB)It’s checked and saved in Podcast.Save to PodcastNot now'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Podcast' }));
+    expect(onAccept).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['no take fits', [copy(start + 90_000)], 'Sam offers a safety copy (3 MB)'],
+    ['the files are of two takes', [copy(start), copy(start - 600_000)], 'Sam offers a safety copy (6 MB)'],
+    ['one of the files fits none', [copy(start), copy(start + 90_000)], 'Sam offers a safety copy (6 MB)'],
+    ['two people send', [copy(start), copy(start + 1, { from: 'Ana' })], 'Sam and Ana offer safety copies (6 MB)'],
+  ])('is offered without a number when %s', (_when, transfers, title) => {
+    show({ transfers, takes });
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByText('It’s checked and saved in the folder you choose.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save to folder' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its take', sam, 'Sam’s copy of Take 4 saved and checked.'],
+    ['no take when none fits', [copy(start + 90_000)], 'Sam’s safety copy saved and checked.'],
+    ['two people', [copy(start), copy(start + 1, { from: 'Ana' })], 'Sam’s and Ana’s safety copies saved and checked.'],
+  ])('is said to be saved with %s and the folder', (_what, transfers, title) => {
+    show({ transfers: transfers.map((t) => ({ ...t, status: 'saved' as const, folderName: 'Podcast' })), takes });
+    expect(notice('toast')).toHaveTextContent(`${title}It’s in Podcast.`);
+  });
+});
+
+describe('a guest whose copy the host put off', () => {
+  const later = item({ status: 'failed', declined: true });
+
+  it('reads that the host takes it later, and nothing red', async () => {
+    const { container } = show({ role: 'guest', transfers: [later], hostName: 'Maya', onDownload: vi.fn() });
+    expect(notices().map((n) => n.textContent)).toEqual([
+      'Maya will take it laterYour safety copy stays in this browser. To offer it again, open the room link and press Send to host.Dismiss',
+    ]);
+    expect(notice('toast')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notices()).toEqual([]);
+  });
+
+  it('is asked to download one that is only in this tab, as long as the links are there', () => {
+    const onDownload = vi.fn();
+    const only = { role: 'guest' as const, transfers: [later], tabOnlyIds: [BACKUP], onDownload };
+    const { unmount } = show(only);
+    expect(notice('toast')).toHaveTextContent('The host will take it laterIt’s only in this tab. Download it before you close it.');
+    fireEvent.click(screen.getByRole('button', { name: 'Download my copy' }));
+    expect(onDownload).toHaveBeenCalledTimes(1);
+    unmount();
+    show({ ...only, downloadsHidden: true });
+    expect(screen.queryByRole('button', { name: 'Download my copy' })).toBeNull();
+  });
+
+  it('still reads the red words about another copy that did not get through', () => {
+    show({ role: 'guest', transfers: [later, item({ id: BACKUP_2, status: 'failed' })], tabOnlyIds: [BACKUP] });
+    expect(notices().map((n) => n.dataset.kind)).toEqual(['alert', 'toast']);
+    expect(notice('alert')).toHaveTextContent('It’s still on this device — rejoin to send it again.');
   });
 });
 

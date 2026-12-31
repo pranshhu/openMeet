@@ -249,6 +249,7 @@ describe('guest fatal close hold and stop-and-save action', () => {
     const onEnd = vi.fn();
     render(
       <CallStage
+        hostName={null}
         role="guest"
         phase="recording"
         localStream={null}

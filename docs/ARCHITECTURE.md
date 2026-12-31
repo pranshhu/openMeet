@@ -1459,7 +1459,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   both host keys stay mounted and off, the pill reading "Saving…" at the same width, so the focus stays on it;
   **Leave** is off with its reason in a tooltip (`LeaveKey`). The badge reads "Saving Take 2…", for a guest
   "Saving…", the status bar's line "Keep this tab open", and `finalizingCopy` in `CallStage` says who sends
-  what to whom. A layout effect there hands the focus from the pill to Record, or to Chat, as the save ends. Record stays off for one second after a save (`justSaved`),
+  what to whom. A layout effect there hands the focus from the pill or **Marker** to Record, or to Chat, as the save ends. Record stays off for one second after a save (`justSaved`),
   because it takes the place of End & save and a double press would start the next take. A break is
   End & save, then **Record another take**: a new take with a new id, whose files end in `_take<n>`.
 
@@ -1514,7 +1514,7 @@ whose Backup sits safely in OPFS, or whose save threw, is asked once more than n
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
 mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
 rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
-same for the WAV with `wavBackup`), so "Sent to the host." does not show and its Backup is offered to the
+same for the WAV with `wavBackup`), so "Your recording reached …" does not show and its Backup is offered to the
 host. With no OPFS (Safari 15.2 to 25, a private window) the Backup has no name to be offered under, so it
 stays in the tab as a download and `heldInTab` stays true. A guest whose camera arrived in full but whose
 WAV channel never opened offers both files again; the host's intake writes under a free name, so nothing
@@ -1602,11 +1602,9 @@ A guest's `endRecording` calls it too, with the backups of the take that just en
 stretch's, only those whose directory opened in browser storage, eight at most), when the host's
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
-and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of "Some of your recording may not have reached the host", which points to the
-download links below it and never to a rejoin. `state.backupUnsent` turns true when a take
-that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
-or all of them when the take ended another way. A shared screen counts by itself,
+and the guest reads that the offer waits for the host. `state.backupUnsent` turns true when a take
+that did not all arrive has a file that was not offered: one with no backup, one kept in memory only, a
+ninth one, or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
 it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
@@ -1616,12 +1614,13 @@ host has not confirmed its last piece (`unconfirmed` from `endGuestRecording`). 
 come, or nothing new was confirmed for 30 s, or two minutes have passed, that file's Backup is offered,
 unless the guest has left, was removed or is set as not recorded by then, or the take ended another way than
 by the host's stop. `drained` speaks of the camera and
-the WAV master only, and of what left this device, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
-and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
-has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
+the WAV master only, and of what left this device, so `reachedHost` decides for the guest's line, the toast and the notice after a take: `backupUnsent` is false
+and the latest send of every backup is saved (`latestBackupStatuses`). Then a guest reads "Your recording reached
+<host>", else "Your recording may not have reached <host>"; the line opens a dialog with the downloads. The name is the last
+host's that `RoomView` saw, so it stays when the host leaves. With nothing unconfirmed, a
 Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line, and no more does a
 guest after a take it was left out of, also once it is ticked again: `lastTakeRecorded` turns false as such a
-take starts, and the lines about "this take" are then never shown. The downloads stay.
+take starts. `recordedHere` says that some take of this visit recorded on this device, and never turns back.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -2271,8 +2270,8 @@ minute (`readingMinutes`).
   records `folderName` (`record.dir?.name || 'your folder'`). A verified backup
   gets a `<name>.json` note beside it; a take a guest recorded alone (`solo: true` from
   `parseBackupName`) is written as `solo_<who>_<kind>_<UTC start>.<ext>`, its note carries
-  `recordedAlone: true` and says it belongs to no take, and the host's offer reads "recorded on
-  their own" when every file offered is one; a failed or cut-off transfer keeps the bytes that arrived with
+  `recordedAlone: true` and says it belongs to no take, and the host's offer reads "a recording
+  made alone" when every file offered is one; a failed or cut-off transfer keeps the bytes that arrived with
   no note (an empty file is removed), and a dropped connection shows `stalled` until the sender asks
   where to resume on a new channel. `BackupSend` is the same backup from the guest's side: it offers
   its name, size and one key per item, reads nothing until the host's `resume_offset`, then streams
@@ -2293,7 +2292,9 @@ minute (`readingMinutes`).
   opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart` and to 96 bytes, and the host is
   shown that name, never the one the sender gave. It gets no note, and one that is stopped, cut
   off or fails its check is removed from the folder whole. `decline` takes the offers to turn
-  down, so backups and picked files can be answered apart.
+  down, so backups and picked files can be answered apart. It says `backup-declined` before the empty
+  finalize that ends the send, so the guest reads that the host takes the copy later (`declined`). A page that
+  does not know the message reads a send that failed, and so does the guest of a host that does not say it.
   The note beside a returned WAV backup also holds a `flac` entry: the `encode` and `check`
   commands of `lib/sync-report.ts` (`flacCmd`, `flacCheckCmd`) for the file's name in the
   host's folder. A camera or a screen backup's note has none.
@@ -2394,7 +2395,7 @@ minute (`readingMinutes`).
    (`ChunkReceiver.confirm`).
    `endGuestRecording` hands back a promise for each file whose last piece is not confirmed yet (`unconfirmed`)
    and waits for none of them. The page does, screen stretches included, for one second at most
-   (`HOST_WORD_WAIT_MS`), so that a take the host confirms goes straight from `finalizing` to "Sent to the host.". A
+   (`HOST_WORD_WAIT_MS`), so that a take the host confirms goes straight from `finalizing` to "Your recording reached …". A
    next take or a Leave ends that wait (`hurryRef`), and so does a removal. A sender that still keeps pieces back when the take ends, as after a reconnect until the
    host answers, does not hold the end up: it counts as not drained, so the Backup is offered, and it sends the
    finish message itself behind its last piece (`finishDue`), so the host's file comes whole all the same.
@@ -2659,8 +2660,8 @@ minute (`readingMinutes`).
   what came before the connection was lost: it is in the folder, marked as ended early, if the first file
   opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
   screen backup holds all of it. The host is told nothing when the newer channel came but brought
-  nothing, because End & save came first or the connection dropped again. The sharer reads only that the
-  host has not confirmed everything recorded on this device, not which part is missing.
+  nothing, because End & save came first or the connection dropped again. The sharer reads only that part
+  of the recording may not have reached the host, not which part.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
@@ -2852,7 +2853,7 @@ minute (`readingMinutes`).
   leaves. The call screen does not offer the control while that take can still be resumed or saved
   (`resumeOffer`), so the host's page never sends it then. If the setting does arrive while a
   guest's browser is capturing, that capture ends there, as on the host's stop.
-- **A guest can read "Sent to the host." for a file that the host's folder did not keep.** The host
+- **A guest can read "Your recording reached <host>" for a file that the host's folder did not keep.** The host
   confirms a piece once it is written, and a file reaches the folder only when it is closed. When that
   close fails, the host reads "Saving stopped part-way" and the guest is not told.
 - **After a save that failed, Save what was recorded brings back no screen the host shared.** The crash copy holds the
@@ -3050,7 +3051,7 @@ minute (`readingMinutes`).
   still finds it in the lobby of any ordinary room link, unless the browser clears it.
 - **A guest whose connection to the host is broken while the host is still in the room reads
   "Sending your last few seconds to <host>." while the take is saved.** Nothing gets through: the page goes
-  by who is in the room. A guest whose host has left, who was removed or who sends later reads "Saving your files."
+  by who is in the room. A guest whose host has left, who was removed or who sends later reads "Saving your files."; one removed while the take still starts can read "Sending …" for a moment.
 - **A present-only device removed during a take gets a download link only for a screen that is not
   whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
   in the lobby of an ordinary room link until it is deleted or the browser clears it.

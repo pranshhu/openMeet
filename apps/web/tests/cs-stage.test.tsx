@@ -839,7 +839,7 @@ describe('CallStage: whether what you share is recorded', () => {
   const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
   const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
   const deck = { count: 3, index: 0, show: vi.fn().mockResolvedValue(undefined), stop: vi.fn(), stream: stream('deck') };
-  const guest = { ...baseProps, role: 'guest' as const, canRecord: false, screenSharing: true, remotePeers: [maya, sam] };
+  const guest = { ...baseProps, role: 'guest' as const, canRecord: false, screenSharing: true, remotePeers: [maya, sam], hostName: 'Maya' };
   const host = { ...baseProps, screenSharing: true, remotePeers: [sam] };
   const recording = { phase: 'recording' as const, roomRecording: true };
   const IDLE = 'If Maya is recording, your screen is saved on Maya’s computer too.';
@@ -859,8 +859,8 @@ describe('CallStage: whether what you share is recorded', () => {
     // The take is lost for this share, or the host is gone: "is saved" would be false.
     ['a guest whose share is not saved', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, IDLE, false],
     ['a guest with another problem', { ...guest, ...recording, recordingError: 'Something else.' }, 'Maya is recording. Your screen is saved on Maya’s computer.', true],
-    ['a guest whose host is gone', { ...guest, ...recording, remotePeers: [sam] }, 'If the host is recording, your screen is saved on the host’s computer too.', false],
-    ['a guest whose host has no name', { ...guest, ...recording, remotePeers: [{ ...maya, name: null }] }, 'The host is recording. Your screen is saved on the host’s computer.', true],
+    ['a guest whose host is gone', { ...guest, ...recording, remotePeers: [sam] }, IDLE, false],
+    ['a guest whose host has no name', { ...guest, ...recording, hostName: null, remotePeers: [{ ...maya, name: null }] }, 'The host is recording. Your screen is saved on the host’s computer.', true],
   ])('%s', (_, props, note, live) => {
     render(<CallStage {...props} />);
     expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();

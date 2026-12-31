@@ -715,7 +715,7 @@ the screen that follows offers them too.
    A guest who reopens the room link in the same browser reads **Part of your last recording may not have reached
    the host** when the newest such take is not confirmed. **Send it to the host when I join** is already ticked, so
    the guest only has to join while the host is in the room; the host presses
-   **Save to folder** in the in-call notice, and the file lands in the recording folder as
+   **Save to <folder>** in the in-call notice, and the file lands in the recording folder as
    `backup_<name>_<camera|audio|screen>_<UTC start>.<ext>` (`_2`, `_3` when that name is taken; a take a guest
    recorded alone is `solo_<name>_<camera|audio>_<UTC start>.<ext>`), with a `.json`
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
@@ -725,7 +725,7 @@ the screen that follows offers them too.
    lobby opened in that browser after that deletes it. After trouble in the take or a crash it stays until the
    host deletes it. The browser can delete either sooner. Check the files in the folder soon after the take.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
-   by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
+   by itself as soon as the host ends the take: the host gets the same **Save to <folder>** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
    `"recordedAlone": true`. It is never ticked by itself. The `?solo=1` page lists the takes kept in that browser too, under
    **Backups on this device**, with Download and Delete. A take just recorded there also has **Save to folder**, for the
