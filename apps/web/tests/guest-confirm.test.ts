@@ -635,9 +635,10 @@ describe('the host’s word on a file', () => {
 
   /** A host's file with its crash copy, and a guest's page that has sent one byte and the finish message. */
   async function finishedFile() {
+    const disk = new FakeDirectoryHandle();
     const journal = (await openTakeJournal(
       { room: ROOM, recordingId: 'take', take: 1, hostStartMs: Date.now() },
-      async () => storage as never
+      async () => disk as never
     ))!;
     const copy = journal.file('guest.mp4');
     const writer = { isClosed: false, write: async () => {} };
