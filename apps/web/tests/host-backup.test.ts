@@ -237,6 +237,86 @@ describe('host backup recording', () => {
     expect(screen.close).toHaveBeenCalled();
   });
 
+  describe('while a shared screen and a guest are in the take', () => {
+    /** The guest's file is on its way until `guestDone`; the screen's file closes as `closeScreen` says. */
+    async function takeWithScreen(closeScreen: () => Promise<void> = async () => {}) {
+      const closed: string[] = [];
+      const dir = {
+        getFileHandle: async (name: string) => ({
+          name,
+          createWritable: async () => ({
+            write: async () => {},
+            close: async () => {
+              if (name.includes('screen')) await closeScreen();
+              closed.push(name);
+            },
+          }),
+        }),
+      };
+      const handles = await startHostRecording({ recordingId: 'rec', localStream: fakeStream(), dir: dir as never });
+      const ch = {
+        label: '',
+        binaryType: '',
+        readyState: 'open',
+        onmessage: null as ((ev: { data: unknown }) => void) | null,
+        send() {},
+      };
+      await bindHostGuestChannel(ch as unknown as RTCDataChannel, handles, 'peer-a');
+      ch.onmessage?.({ data: JSON.stringify({ idx: 0, offset: 0, size: 4, ts: 0 }) });
+      ch.onmessage?.({ data: new ArrayBuffer(4) });
+      const track = { readyState: 'live', getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
+      const screen = { getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [] };
+      await startScreenRecording(handles, screen as unknown as MediaStream, 'host', null);
+      // The camera, its backup and the screen, which feeds its own backup.
+      expect(recorders()).toEqual(['recording', 'recording', 'recording']);
+      for (const mr of FakeMediaRecorder.instances) mr.emit(64);
+      const guestDone = () =>
+        ch.onmessage?.({
+          data: JSON.stringify({ type: 'recording-finalized', recordingId: 'rec', totalBytes: 4, sha256: 'abc' }),
+        });
+      return { handles, closed, guestDone };
+    }
+    const recorders = () => FakeMediaRecorder.instances.map((mr) => mr.state);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    it.each<[string, (() => Promise<void>) | undefined]>([
+      ['a guest file that never finishes', undefined],
+      ['a screen file whose close hangs', () => new Promise(() => {})],
+    ])('says once that the host is recorded, while the save still waits for %s', async (_what, closeScreen) => {
+      const { handles } = await takeWithScreen(closeScreen);
+      const onCaptured = vi.fn(recorders);
+      let ended = false;
+      void endHostRecording(handles, { onCaptured }).then(() => (ended = true));
+      await settle();
+      expect(onCaptured).toHaveBeenCalledTimes(1);
+      expect(onCaptured).toHaveReturnedWith(['inactive', 'inactive', 'inactive']);
+      expect(ended).toBe(false);
+    });
+
+    it.each([
+      ['no one asks when the host is recorded', undefined],
+      ['the answer to it throws', { onCaptured: () => { throw new Error('teardown boom'); } }],
+    ])('closes the screen first and the other files once the guest is done, when %s', async (_when, opts) => {
+      const { handles, closed, guestDone } = await takeWithScreen();
+      const ending = endHostRecording(handles, opts);
+      await settle();
+      expect(closed).toEqual([handles.screenWriters![0]!.fileName]);
+
+      guestDone();
+      const { backup } = await ending;
+      expect(backup?.size).toBe(64);
+      expect([...closed].sort()).toEqual(['guest_rec.mp4', 'host_rec.mp4', handles.screenWriters![0]!.fileName]);
+    });
+
+    it('stops every recorder of the host when the screen’s file cannot be closed, and says why', async () => {
+      const { handles } = await takeWithScreen(async () => {
+        throw new Error('disk full');
+      });
+      await expect(endHostRecording(handles)).rejects.toThrow('disk full');
+      expect(recorders()).toEqual(['inactive', 'inactive', 'inactive']);
+    });
+  });
+
   it('starts a WAV backup for host when PCM capture is supported and audio is present', async () => {
     class FakeTrackProcessor {
       readable = new ReadableStream({

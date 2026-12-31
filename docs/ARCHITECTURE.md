@@ -2176,6 +2176,10 @@ minute (`readingMinutes`).
    tracks and sends presence once every recorder flush finishes (that wait is capped at
    `RECORDER_STOP_TIMEOUT_MS`; the Backup's own stop waits for its last piece up to
    `BACKUP_STOP_TIMEOUT_MS`, 30 s), while data channels stay open for draining.
+   The host's Leave does the same: `endHostRecording` tells every recorder and Backup of the host to stop before
+   it waits for anything, and calls its own optional `onCaptured` once they have flushed, while the socket and the
+   connections stay open for the guests' files. `endTake` passes it only for Leave: after **End & save** the host
+   stays in the call, live.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
    up, or the host has confirmed nothing new for 30 s, or two minutes have passed. It goes on by itself after the guest's take has ended, which does not wait for

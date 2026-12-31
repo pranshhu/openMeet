@@ -3662,13 +3662,24 @@ export function useRoom(slug: string) {
           }
           setState((s) => ({ ...s, peerRecording: false }));
         }
+        const fromLeave = typeof opts === 'object' && opts.from === 'leave';
+        /** Turn this person's devices off: all of them is recorded, while files can still be on their way. Not `release`, which closes the connections those come on. */
+        const devicesOff = () => {
+          // `stopCaptures` is declared below, so it cannot be named in the list of dependencies; it never changes.
+          stopCaptures();
+          // What the others hear is the sounds board's mix once there is a board.
+          boardRef.current?.outputTrack?.stop();
+          micOnRef.current = false;
+          camOnRef.current = false;
+          sendPresence();
+          setState((s) => ({ ...s, ...NOT_PRESENTING }));
+        };
         if (guest) {
           fatalCloseRef.current = false;
           if (hostLeftTakeRef.current) {
             hostLeftTakeRef.current = false;
             setState((s) => ({ ...s, peerRecording: false }));
           }
-          const fromLeave = typeof opts === 'object' && opts.from === 'leave';
           const hurried = new Promise<void>((resolve) => (hurryRef.current = resolve));
           // The word mostly comes within a moment, and without it the page reads that something is not confirmed.
           const hearHost = async (ended: Awaited<ReturnType<typeof endGuestRecording>>) => {
@@ -3690,18 +3701,7 @@ export function useRoom(slug: string) {
           };
           const { drained, backup, wavBackup, unconfirmed } = await endGuestRecording(
             h,
-            fromLeave || removedRef.current
-              ? () => {
-                  // `stopCaptures` is declared below, so it cannot be named in the list of dependencies; it never changes.
-                  stopCaptures();
-                  // What the others hear is the sounds board's mix once there is a board.
-                  boardRef.current?.outputTrack?.stop();
-                  micOnRef.current = false;
-                  camOnRef.current = false;
-                  sendPresence();
-                  setState((s) => ({ ...s, ...NOT_PRESENTING }));
-                }
-              : undefined
+            fromLeave || removedRef.current ? devicesOff : undefined
           )
             .then(hearHost)
             .finally(() => (h.leaving ? closeSentChannels(h) : undefined));
@@ -3813,9 +3813,13 @@ export function useRoom(slug: string) {
             const name = typeof p.name === 'string' ? sanitizeText(p.name).trim() : '';
             if (name) peerNameMap.set(p.peerId, name);
           }
+          // Read before Leave stops the microphone. Anything but false or nothing is on, as in the lobby.
+          const hostEcho = Boolean(switchableMediaRef.current?.currentMicTrack?.getSettings?.().echoCancellation);
           const { backup, wavBackup } = await endHostRecording(h, {
             onProgress: (pending) => setState((s) => ({ ...s, finalizingGuests: pending })),
             getPeerName: (peerId) => peerNameMap.get(peerId),
+            // After End & save the host stays in the call.
+            ...(fromLeave ? { onCaptured: devicesOff } : {}),
           });
           // The part from before the reload may still be on its way into the folder.
           if (h.hostCopies) {
@@ -3881,8 +3885,7 @@ export function useRoom(slug: string) {
             callCopies: collectCallCopies(h),
             callCopiesCapped: h.callCopiesCapped,
             echoCancelled: {
-              // Anything but false or nothing is on, as in the lobby.
-              host: Boolean(switchableMediaRef.current?.currentMicTrack?.getSettings?.().echoCancellation),
+              host: hostEcho,
               slots: guestReports
                 .filter((g) => echoPeersRef.current.has(h.slotPeerIds?.get(g.slot) ?? ''))
                 .map((g) => g.slot),
