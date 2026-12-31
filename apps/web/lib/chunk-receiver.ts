@@ -526,9 +526,7 @@ export class ChunkReceiver {
   }
 
   /** The word on a last piece that can come after the finish message. One limit for the file, so a new channel buys no more commits. */
-  readonly confirm = oncePerTimeslice(() => {
-    if (!this.writer.isClosed) this.flushAck();
-  });
+  readonly confirm = oncePerTimeslice(() => this.flushAck());
 
   // Echo the guest's clock ping with the host receive time so the guest can
   // estimate the host<->guest clock offset (see ClockSync).

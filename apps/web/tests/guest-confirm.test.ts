@@ -695,15 +695,17 @@ describe('the host’s word on a file', () => {
     expect(words).toEqual([0, 1]);
   });
 
-  it('is not said any more once the file is closed', async () => {
-    const { journal, writer, receiver, words, piece } = await finishedFile();
-    const word = vi.spyOn(receiver, 'flushAck');
+  // A closing file still takes the writes it was given, so those pieces are in it and the guest has to hear so.
+  it.each([
+    ['stands', false],
+    ['is finished', true],
+  ])('comes also for a piece that was being written when the file was closed, while the crash copy %s', async (_how, ends) => {
+    const { journal, writer, words, piece } = await finishedFile();
+    writer.write = () => new Promise((resolve) => setTimeout(resolve, 300));
     piece();
-    await waits(100);
     writer.isClosed = true;
-    await journal.finish();
+    if (ends) await journal.finish();
     await waits(5000);
-    expect(word).not.toHaveBeenCalled();
-    expect(words).toEqual([0]);
+    expect(words).toEqual([0, 1]);
   });
 });
