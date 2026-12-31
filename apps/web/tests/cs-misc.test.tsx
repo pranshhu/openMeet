@@ -72,7 +72,7 @@ describe('CallStage layout', () => {
     expect(summary).not.toHaveClass('absolute');
     expect(summary).toHaveClass('min-h-0', 'shrink-0', 'basis-3/5');
     // Or the stage would run on under the summary in a very low window.
-    expect(screen.getByTestId('stage-column')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
+    expect(screen.getByTestId('stage-column')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-[max(8rem,var(--least,0px))]');
     expect(screen.getByTestId('stage-main')).toContainElement(screen.getByTestId('notice-tray'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));

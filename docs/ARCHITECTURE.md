@@ -1010,7 +1010,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   The key of **Tracks** is the line in the status bar. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
   change the tab, Escape closes it and the focus goes to the key of that tab. A key of the bar moves the focus into the
   panel, to the message field where there is a mouse and to its tab otherwise; a drawer that opens by itself, as at the end of a take, takes none,
-  and a take that ends while the host is in chat or has the focus in a panel leaves that panel open. On a phone
+  and a take that ends while the host is in chat or has put the focus in a panel leaves that panel open. On a phone
   there is no drawer: chat, People and Tracks are a sheet each, the summary stands under the stage, and the control bar is hidden while
   one is open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
@@ -1018,7 +1018,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `components/ui/Sheet.tsx`. The sheet is a `dialog` that is not modal, takes the focus itself so
   that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
   over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
-  `visualViewport`; the sheet sits that far above the bottom, so the message box is above the
+  `visualViewport`, less what lies under the sheet's box, as the bar does under the **Show** tab; the sheet sits that far above the bottom, so the message box is above the
   keyboard. **To**, the line under it, the chip that names the person chosen and the message box are one block that stays at the sheet's
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
@@ -1219,7 +1219,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
   markup. It can lie over the top left corner of the first tile, where a raised hand and a reaction
   are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
-  marks of every tile, and the sentence over a shared screen, start below the logo. It does the same while the rundown's line is on the stage. Without either they take `VideoTile`'s own distance.
+  marks and the status of every tile, and the sentence over a shared screen, start below the logo. It does the same while the rundown's line is on the stage. Without either they take `VideoTile`'s own distance.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
@@ -1348,7 +1348,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   key. On a phone the tab is a `Sheet` named after its tool. What lies on the stage for these tools is one column in `stage-main`,
   beside `Stage` and never around it, so no `<video>` moves: the teleprompter's text and the rundown's line. The column lets presses
   through and starts under the red alerts, whose height `ui/NoticeTray.tsx` writes as `--alerts` on `stage-main`. `CallStage` measures the
-  column and writes `--dock`, the height of a text at the bottom, above which the notices, the note field and the chat pop-up stay, and
+  column and writes `--least`, what every key of the text and two of its lines need, on the box around the stage and the panel, so that a
+  window too low for them scrolls; `--dock`, the height of a text at the bottom, above which the notices, the note field and the chat pop-up stay, and
   `--over`, where the last thing at the top ends.
 - **`components/Rundown.tsx`** — the host's running order for a show. `useRundown` is called by `CallStage`
   (`hasRundown`: only for a host who can record), so the place in the show outlives the panel, which is mounted only

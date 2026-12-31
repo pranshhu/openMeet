@@ -547,6 +547,8 @@ export function CallStage({
   const wasInPanel = inPanel();
   // True only for the render that follows a press, so a drawer that a wider window or a guest who is back brings takes no focus.
   const pressed = useRef(false);
+  // What the effect below gave the focus to: nobody went there.
+  const placed = useRef<HTMLElement | null>(null);
   // Who the next chat message is for: '' is everyone, otherwise a peerId. Kept
   // outside the panel, which unmounts when chat closes: a person chosen for
   // one message must still be chosen when chat opens again, or the next
@@ -593,7 +595,9 @@ export function CallStage({
   useEffect(() => {
     // What was pressed in the open panel, or on the stage for it, can go with the press: the focus never falls on the page.
     if (shown && (pressed.current || wasInPanel) && document.activeElement === document.body) {
-      panelBox.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="dialog"]')?.focus();
+      placed.current =
+        panelBox.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="dialog"], aside button') ?? null;
+      placed.current?.focus();
     }
     pressed.current = false;
   });
@@ -601,7 +605,12 @@ export function CallStage({
   // another panel: someone may be typing there. Both are read, not
   // dependencies: this runs when a take ends, never because a panel closed.
   useEffect(() => {
-    if (summaryOffered && !chatOpen && !inPanel()) setPanel('take');
+    if (!summaryOffered || chatOpen || shown === 'take') return;
+    const held = inPanel();
+    if (held && document.activeElement !== placed.current) return;
+    // The focus goes along, as what it is on goes or is no longer the tab that is open.
+    pressed.current = held;
+    setPanel('take');
   }, [phase, summary]);
   function openPanel(id: PanelId) {
     pressed.current = id !== shown;
@@ -690,6 +699,7 @@ export function CallStage({
   const prompter = usePrompter(slug);
   // Counts the presses of Read on stage: each one starts at the first line.
   const [readings, setReadings] = useState(0);
+  const [startsLow, setStartsLow] = useState(false);
   const rundown = useRundown(slug, phase === 'recording', onMark);
   const chipShown = rundown.index !== null;
   // A present-only device has no More key to open it from, so its list keeps a button of its own in the status bar.
@@ -901,26 +911,47 @@ export function CallStage({
       health: isHost && phase === 'recording' ? health : undefined,
     });
   // Until somebody chooses: at the top, near the camera, or with rows of tiles at the bottom, off the faces of the first.
-  const textAtBottom = prompter.dock ? prompter.dock === 'bottom' : 1 + (remote ? 1 : 0) + others.length >= 3;
+  // Asked at the press of Read on stage: a text does not move under the eyes of its reader when people come and go.
+  const rowsOfTiles = 1 + (remote ? 1 : 0) + others.length >= 3;
+  const textAtBottom = prompter.dock ? prompter.dock === 'bottom' : startsLow;
   const linesRef = useRef<HTMLDivElement>(null);
   // Measured, never computed: how high a text is follows the browser's text size. `--dock` is what the one at the bottom
-  // takes of the stage, `--over` where the last thing at the top ends.
+  // takes of the stage, `--over` where the last thing at the top ends. `--least` is what the stage needs for every key of the
+  // text and two of its lines: the page grows to that and scrolls.
   useLayoutEffect(() => {
     const lines = linesRef.current;
     const drawn = [...(lines?.children ?? [])] as HTMLElement[];
-    const low = prompter.reading && textAtBottom ? drawn[0] : undefined;
+    const text = prompter.reading ? drawn[0] : undefined;
+    const low = textAtBottom ? text : undefined;
+    const [words, keys] = [...(text?.children ?? [])] as HTMLElement[];
     const last = drawn.filter((el) => el !== low).at(-1);
     const measure = () => {
-      const { style } = stageRef.current!;
+      const main = stageRef.current!;
+      const { style } = main;
       style.setProperty('--dock', `${lines && low ? lines.offsetHeight - low.offsetTop : 0}px`);
       style.setProperty('--over', `${last ? last.offsetTop + last.offsetHeight : 0}px`);
+      // 8 is the gap over the chip; 16 is the room under the column, the borders of both boxes and what is lost in whole pixels.
+      const least =
+        lines && words && keys
+          ? lines.offsetTop + parseFloat(getComputedStyle(words).minHeight) + keys.offsetHeight + (chipShown ? drawn[1]!.offsetHeight + 8 : 0) + 16
+          : 0;
+      // On the box around the stage and the panel: the bar comes after it.
+      main.parentElement!.parentElement!.style.setProperty('--least', `${least}px`);
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(measure);
-    for (const el of drawn) watch.observe(el);
-    return () => watch.disconnect();
-  }, [prompter.reading, readings, textAtBottom, chipShown]);
+    if (!lines || typeof ResizeObserver === 'undefined') return;
+    // In the next frame: `--least` changes the height of what is watched. The column itself tells of an alert that comes or goes.
+    let frame = 0;
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    for (const el of [lines, ...drawn, ...(text?.children ?? [])]) watch.observe(el);
+    return () => {
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [prompter.reading, prompter.size, readings, textAtBottom, chipShown]);
   const topTaken = chipShown || (prompter.reading && !textAtBottom);
   const readShare = screenSharing && phase === 'recording' ? readOwnShare : undefined;
   // Undefined while nothing is asked, which leaves it to what this page knows by itself.
@@ -1140,6 +1171,7 @@ export function CallStage({
                     prompter.setReading(on);
                     if (!on) return;
                     setReadings((n) => n + 1);
+                    setStartsLow(rowsOfTiles);
                     // The sheet would lie over a text at the bottom. Not closePanel(): the text takes the focus, not More.
                     if (narrow) setPanel(null);
                   },
@@ -1379,9 +1411,9 @@ export function CallStage({
           sheet is placed in, so it never covers the status bar and its Recording pill. No `z-index`, here or on the stage
           column: a red notice lies over the bar. It is as high as the stage needs at least, or the bar would lie over it. */}
       <div
-        className={`relative flex flex-1 ${underStage ? 'min-h-0 flex-col max-sm:[@media(max-height:20rem)]:min-h-56' : chatSheet ? `${stageMin} [@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]` : `${stageMin} ${stageLowMin}`}`}
+        className={`relative flex flex-1 shrink-0 basis-[var(--least,0px)] ${underStage ? 'min-h-0 flex-col max-sm:[@media(max-height:20rem)]:min-h-56' : chatSheet ? `${stageMin} [@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]` : `${stageMin} ${stageLowMin}`}`}
       >
-        <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
+        <div data-testid="stage-column" className="relative flex min-h-[var(--least,0px)] min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-[max(8rem,var(--least,0px))]">
           <main
             ref={stageRef}
             tabIndex={-1}

@@ -241,6 +241,14 @@ describe('VideoTile: who it is, at a glance', () => {
     expect(img('Not recorded')).toBeInTheDocument();
   });
 
+  it('starts below the logo or the line over the tile, as the marks at the left do', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);
+    expect(img('Not recorded')!.parentElement).toHaveClass(
+      'top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)]',
+      '@[320px]:top-[var(--om-marks-top,0.75rem)]'
+    );
+  });
+
   // A narrow tile hides the words, so the name must not come from them.
   it('names Not recorded without its words', () => {
     render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);

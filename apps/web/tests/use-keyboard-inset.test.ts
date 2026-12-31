@@ -42,6 +42,61 @@ describe('useKeyboardInset', () => {
     expect(kb(el)).toBe('300px');
   });
 
+  // jsdom lays nothing out, so the box is stubbed.
+  function boxedAt(bottom: number) {
+    const at = { bottom };
+    const box = document.createElement('div');
+    vi.spyOn(box, 'getBoundingClientRect').mockImplementation(() => at as DOMRect);
+    const el = document.createElement('div');
+    Object.defineProperty(el, 'offsetParent', { value: box });
+    return { at, box, el };
+  }
+
+  it.each([
+    ['takes off what lies under the box, which the keyboard covers first', 744, '200px'],
+    ['is nothing while the keyboard ends below the box', 500, '0px'],
+    ['is the whole keyboard over a box that ends at or below the window', 900, '300px'],
+  ])('%s', (_what, bottom, inset) => {
+    viewport(544);
+    const { el } = boxedAt(bottom);
+    renderHook(() => useKeyboardInset({ current: el }));
+    expect(kb(el)).toBe(inset);
+  });
+
+  it('follows the box when the bar under it changes its height, and when the page scrolls', () => {
+    let resized = () => {};
+    const watched: Element[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(changed: () => void) {
+          resized = changed;
+        }
+        observe(it: Element) {
+          watched.push(it);
+        }
+        disconnect() {
+          watched.length = 0;
+        }
+      }
+    );
+    viewport(544);
+    const { at, box, el } = boxedAt(744);
+    const { unmount } = renderHook(() => useKeyboardInset({ current: el }));
+    expect(watched).toEqual([box]);
+    at.bottom = 700;
+    resized();
+    expect(kb(el)).toBe('156px');
+    at.bottom = 720;
+    // Inside the page, where the event does not bubble.
+    document.body.dispatchEvent(new Event('scroll'));
+    expect(kb(el)).toBe('176px');
+    unmount();
+    expect(watched).toEqual([]);
+    document.body.dispatchEvent(new Event('scroll'));
+    expect(kb(el)).toBe('');
+  });
+
   it('takes the property away with it, and no longer listens', () => {
     const vv = viewport(544);
     const el = document.createElement('div');

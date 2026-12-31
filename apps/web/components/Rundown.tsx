@@ -182,7 +182,7 @@ export function RundownPanel({
           </p>
         )}
       </div>
-      <div className="mt-auto flex flex-col gap-2 border-t border-hairline px-4 pt-3 pb-4 text-sm/5 text-fg-2">
+      <div className="mt-auto flex flex-col gap-2 border-t border-hairline px-4 pt-3 pb-4 text-sm/5 text-fg-2 max-sm:[&_button]:min-h-[44px]">
         {/* A status, so that a press of Start segment is heard. */}
         <p role="status" className="wrap-anywhere">
           {next ? `Next: ${next.name}` : 'Last segment'}

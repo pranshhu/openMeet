@@ -173,7 +173,7 @@ export function PrompterEditor({
             <p className="wrap-anywhere">
               {`${hostName ?? 'The host'} sent a script, about ${incomingMinutes} min to read.${empty ? '' : ' Using it replaces yours.'}`}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 max-sm:[&_button]:min-h-[44px]">
               <Button onClick={() => answer(true)}>Use it</Button>
               <Button kind="secondary" onClick={() => answer(false)}>
                 Ignore
@@ -214,7 +214,7 @@ export function PrompterEditor({
         />
       </div>
       <div className="mt-auto flex flex-col gap-2 border-t border-hairline px-4 pt-3 pb-4 text-sm/5 text-fg-2">
-        <div ref={keys} className="flex flex-wrap gap-2">
+        <div ref={keys} className="flex flex-wrap gap-2 max-sm:[&_button]:min-h-[44px]">
           <Button disabled={empty} onClick={() => setReading(true)}>
             Read on stage
           </Button>
@@ -285,7 +285,8 @@ export function PrompterStage({
         data-testid="prompter-text"
         // Reached with Tab, so that the arrow keys can scroll it.
         tabIndex={0}
-        className="h-36 min-h-0 overflow-y-auto px-4 py-3 leading-[1.3] tracking-[-0.012em] focus-visible:-outline-offset-2 sm:px-6"
+        // Never lower than two lines and the padding round them.
+        className="h-36 min-h-[calc(2.6em+1.5rem)] overflow-y-auto px-4 py-3 leading-[1.3] tracking-[-0.012em] focus-visible:-outline-offset-2 sm:px-6"
         style={{ fontSize: size }}
       >
         <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>

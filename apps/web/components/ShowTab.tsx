@@ -18,7 +18,7 @@ export function ShowTab({
   return (
     <div className="flex min-h-full flex-col">
       {tools.length > 1 && (
-        <div className="px-4 pt-4">
+        <div className="px-4 pt-4 max-sm:[&_label]:min-h-[44px]">
           <Segmented label="Show tools" options={tools} value={tool} onChange={(value) => onTool(value as ShowTool)} />
         </div>
       )}
