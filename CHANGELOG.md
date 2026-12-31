@@ -183,7 +183,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   click cuts it.
 - The host's screen counts down the three seconds before a take: "Recording
   starts in 3".
-- Everyone in the call sees the countdown before a take, not only the host.
+- Everyone in the call sees the countdown before a take, not only the host; it
+  covers the stage and the host can cancel it before anything is recorded.
 - A person who presents a video from a computer hears it too. A phone and a
   Present-only device stay silent, so the sound is not picked up again by a
   microphone.
@@ -455,6 +456,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
+  after **End & save** when the browser refuses at first. A copy that still can't be removed is
+  listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
+- When the folder did not take back all of a guest's recording at a resume, **End & save** no
+  longer deletes the crash copy. The room's lobby lists it, and **Save to folder** with the same
+  folder fills the gap and leaves the take's other files as they are. **Save to folder** also
+  keeps the crash copy when the browser could not read all of it.
 - A guest no longer reads "Sent to the host." while the host has not confirmed a shared screen
   or the backup of an earlier take of the visit. For the camera and the microphone the line
   still means that everything left this device, not that the host wrote it. A device that

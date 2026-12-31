@@ -811,7 +811,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   each person at the door and the lock and waiting room checkboxes and the passcode field or the
   line saying one is set (`RoomView` passes them as
   the optional `extra`, in `waiting`, `connecting` and `peer-left`; a guest gets none);
-  CallStage's status bar keeps the host's Copy invite link during `in-call`.
+  CallStage's status bar keeps the host's Copy invite link during `in-call`, except while a count runs.
   Beside both an arrow (`components/RoleLinks.tsx`) opens a panel that copies the producer link,
   the Present-only link, the microphone-only link, the host view link, the stage view link and
   the record-alone link (the plain link plus `?producer=1`, `?present=1`, `?audio=1`,
@@ -1144,7 +1144,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
   whether the field is open for the take that is running and listens for **N** (ignored while
   typing, as **M** is); the pencil button beside the marker button opens it too. `MarkerNote` is
-  the field: it sits where the countdown goes (`toastPlace`) and before the notices in the page, so
+  the field: it sits at the top of the stage, or at the bottom from 640 px up while the teleprompter
+  is open (`toastPlace`), and before the notices in the page, so
   the recording notice is drawn over it, and on a phone it hides with the control bar while chat
   is open. Enter hands the trimmed note to `onMark`, the entry the marker button and the media
   board use, so a note has no path of its own: it is the marker's label in `chapters_<id>.txt`,
@@ -1494,14 +1495,20 @@ once another take runs, nothing is said. A guest's file that is refused or fails
 message on the page. The two sentences
 that send the host back to Record for a folder come from `folderErrorMessage`, which only
 `startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
-`recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once, and a
-press while a folder is being chosen, or while a take runs, does nothing): it counts
-`RECORD_COUNTDOWN_S` seconds (`CallStage`
-draws `RecordingCountdown` over the stage and `bar/RecordKeys` keeps Record disabled), then calls `startRecording`.
-A take that took the room while it counted (a resume) keeps it, and `resumeRecording` never counts
-down. The host sends `recording-countdown` as its count starts; every other tab counts from the
-cue's arrival on its own clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on
-`recording-started`, or at the count's own end when no take follows it. A lost cue costs the count, never the take.
+`recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once):
+`CallStage`'s `askingRef` refuses a second press while a folder is being chosen, and
+`recordWithCountdown` refuses one during the count, while a take runs, or while a resume or a save
+of the interrupted take is still working. It counts `RECORD_COUNTDOWN_S` seconds (`CallStage` draws
+`CountdownOverlay` over `stage-main`, `StatusBar` shows `CountdownLeft` in the countdown badge with
+the host's next Take number, and `bar/RecordKeys` keeps Record and its arrow `aria-disabled`), then
+calls `startRecording`. `cancelCountdown` settles the pending wait so `startingRef` is freed without
+starting a take and sends `recording-countdown` with `seconds: 0`; once the timer has fired, it does
+nothing and sends nothing. Losing the host role, `release()`, `leave()` (which also sends `0`) and
+unmount settle a pending count the same way. A press on **Resume recording** or on **Save what was
+recorded** ends a count, and `resumeRecording` never counts down. The host sends
+`recording-countdown` as its count starts; every other tab counts from the cue's arrival on its own
+clock, for at most `RECORD_COUNTDOWN_S`, and takes the count down on `recording-started`, on `0`, or
+at the count's own end when no take follows it. A lost cue costs the count, never the take.
 A tab that records nothing itself (`capturing()`: a guest left out, a producer, a Present-only device
 whose screen is not being recorded) sets `peerRecording` to false on `peer-left` with `recordingEnded`, and
 on the cue too: the host counts only when no take runs. The next `recording-started` then shows the
@@ -1712,12 +1719,14 @@ minute (`readingMinutes`).
   small closed parts. A journal whose part failed twice leaves a `dead` mark that the next open
   reads back, so a take whose crash copy stopped part-way is not offered for a resume.
   `findTakeJournals` lists what a crash left; a directory with no part and no usable record is
-  removed, but not while a tab holds that room's take lock, because a live take's directory is
-  empty until its first commit. The lobby's Save to folder is `saveRecoveredTake`
-  (`lib/take-recovery.ts`): it rebuilds every file directory the journal holds, named in
-  `take.json` or not (`fileNames`), copies in the host's own backups, writes the sync file, and
-  removes the journal only when every part reached the folder and the sync file was written;
-  otherwise the result says `kept` and names the files that fell short in `unsaved`. A folder
+  removed, but not when the browser refused to read something in it, nor while a tab holds that
+  room's take lock, because a live take's directory is empty until its first commit. The lobby's
+  Save to folder is `saveRecoveredTake` (`lib/take-recovery.ts`): it rebuilds every file
+  directory the journal holds, named in `take.json` or not (`fileNames`), copies in the host's
+  own backups, writes the sync file, and removes the journal only when every part reached the
+  folder, the sync file was written and nothing in the copy was refused when it was opened
+  (`unread`); otherwise the result says `kept`, and `unsaved` names the files the folder did not
+  take in full (a file whose parts could not be read is not named). A folder
   file at least as long as its crash copy is kept as it is, except that a kept `.wav` whose
   header does not match its length gets its two size fields set from the length
   (`repairWavHeader`: the file's own handle opened with `keepExistingData`, the header from
@@ -1738,6 +1747,24 @@ minute (`readingMinutes`).
   At End & save that length is the file's own (`FileWriter.size`) when it is more than the
   receiver saw: a file reopened after a reload has the folder's bytes carried into it, past
   the crash copy's end where its receiver starts.
+  When `finish()` runs, it marks `state.finished` so `pump()` and `writeRuns()` drop remaining
+  work without writing more parts or `take.json`, writes the `finished` marker, and retries
+  `removeEntry` every 250 ms for up to 20 s on `NoModificationAllowedError`, rewriting the
+  `finished` marker after any refused removal so Resume never offers a saved take.
+  `undoHostStart` caps its wait on `journal.finish()` at `RECORDER_STOP_TIMEOUT_MS`.
+  `findTakeJournals` never returns directories marked `finished`; `findFinishedTakeJournals`
+  lists any that could not be removed (without writing `.probe`) so the lobby offers **Delete**
+  only, and `deleteTakeJournal` restores any `finished`, `ended`, or `dead` mark after a refused
+  removal and rejects on any error other than `NotFoundError` so the row stays when deletion
+  fails. When a resumed take ends with a short guest file (`h.shortFiles`, a short resumed
+  screen, or `note.short === true` persisted across a second crash), `endTake` calls
+  `markEnded()` instead of `finish()`: `markEnded()` writes `take.json` itself and sets the
+  `ended` mark only when that write worked. `offerResume` skips
+  `ended` journals, the lobby lists them under the missing-part callout and reads the copy
+  again before saving, and `saveRecoveredTake` carries the longer folder file before replaying
+  a `short` file over it (aborting the writable instead of closing if replay stops short or
+  the folder file grew, repairing a carried WAV header only after close) while leaving existing
+  non-empty `sync_<id>.json` and `chapters_<id>.txt` untouched.
   A take reopened from that journal replays the parts into the same folder files
   and seeds each receiver from them: the far-offset rule is measured from the resumed end, not from
   zero, and the hash state the commit stored beside its position lets the digest cover the part

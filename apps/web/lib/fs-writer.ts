@@ -174,6 +174,14 @@ export class FileWriter {
     })());
   }
 
+  /** Drops an open stream without committing it. Never rejects. */
+  async abort(): Promise<void> {
+    const writable = this.writable;
+    this.writable = null;
+    if (!writable || this.closing) return;
+    await writable.abort?.().catch(() => {});
+  }
+
   /**
    * Lets go of a file that opened too late to be used. The stream is dropped, not closed: a close would put an
    * empty file over one that another writer has saved under this name since. Only an empty file is removed.

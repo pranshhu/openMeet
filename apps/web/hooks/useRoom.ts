@@ -979,8 +979,8 @@ export function useRoom(slug: string) {
   // A Record click, from its count until its take has started or been
   // dropped: a press while the countdown is up is the same press again.
   const startingRef = useRef(false);
-  // The countdown's timer, so a page that goes away takes it along.
-  const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The countdown's resolver, so cancelling or leaving frees startingRef.
+  const countdownSettleRef = useRef<((go: boolean) => void) | null>(null);
   // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
   const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The host's record of who was told that the take in progress was being
@@ -1406,15 +1406,15 @@ export function useRoom(slug: string) {
   /**
    * Offer to continue or save this room's interrupted take.
    *
-   * Only a crash copy whose notes parsed and whose commits have not stopped can
-   * be continued: a resume would promise crash safety it cannot keep. A take
-   * another tab is still running is not ours to offer either.
+   * Only a crash copy whose notes parsed, whose commits have not stopped and whose
+   * take has not ended can be continued: a resume would promise crash safety it
+   * cannot keep. A take another tab is still running is not ours to offer either.
    */
   const offerResume = useCallback(async () => {
     if (recordingRef.current || roleRef.current !== 'host') return;
     const take = takeRef.current;
     const found = await findTakeJournals();
-    const journal = found.find((j) => j.notesOk && j.notes.room === slug && !j.dead);
+    const journal = found.find((j) => j.notesOk && j.notes.room === slug && !j.dead && !j.ended);
     // With no crash copy that could be continued, a guest whose channels are
     // already waiting has nothing to wait for. One that another tab holds is
     // still one: its guests are left alone.
@@ -1934,8 +1934,9 @@ export function useRoom(slug: string) {
 
       signal.on('role-assigned', (m) => {
         // A take started as host is ended as the host's, so its ending starts before this tab is a guest.
-        if (roleRef.current === 'host' && m.role !== 'host' && recordingRef.current) {
-          void endRecordingRef.current({ internal: true });
+        if (roleRef.current === 'host' && m.role !== 'host') {
+          if (recordingRef.current) void endRecordingRef.current({ internal: true });
+          countdownSettleRef.current?.(false);
         }
         roleRef.current = m.role;
         hostLeftTakeRef.current = false;
@@ -2558,6 +2559,14 @@ export function useRoom(slug: string) {
     [recordMarker]
   );
 
+  /** Once the timer fired, the take goes on. */
+  const cancelCountdown = useCallback(() => {
+    const settle = countdownSettleRef.current;
+    if (!settle) return;
+    settle(false);
+    signalRef.current?.send({ type: 'recording-countdown', seconds: 0 });
+  }, []);
+
   /**
    * Continue the take whose crash copy the offer came from, binding whatever
    * guest channels are still waiting and re-announcing the same take id so the
@@ -2566,6 +2575,7 @@ export function useRoom(slug: string) {
   const resumeRecording = useCallback(async () => {
     const journal = resumeJournalRef.current;
     if (!journal || recordingRef.current || recoveryBusyRef.current) return;
+    cancelCountdown();
     recoveryBusyRef.current = true;
     // Cleared here and not after the call: what the resume reports while it
     // runs is about the take that follows, and has to stay on screen.
@@ -2639,7 +2649,8 @@ export function useRoom(slug: string) {
       // report are measured from it, across both host files.
       hostStartRef.current = h.hostStartMs ?? Date.now();
       // The markers placed before the crash belong to this take; its report is
-      // built from this list and the crash copy is removed when the take ends.
+      // built from this list and the crash copy is removed when the take ends
+      // unless the folder did not take back all of a guest's file at the resume.
       markersRef.current = [...journal.notes.markers];
       relayedMarkersCountRef.current = markersRef.current.filter((m) => m.from !== 'host').length;
       // A screen share that was already running sent its channel before the
@@ -2698,17 +2709,22 @@ export function useRoom(slug: string) {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
     }
-  }, [setFolder]);
+  }, [cancelCountdown, setFolder]);
 
   /** Rebuild the interrupted take into a folder this browser can write to. */
   const saveRecordingFromCall = useCallback(async () => {
     const journal = resumeJournalRef.current;
     if (!journal || recoveryBusyRef.current) return;
+    cancelCountdown();
     recoveryBusyRef.current = true;
     setState((s) => ({ ...s, recoveryBusy: true }));
     try {
       const folder = await pickRecordingDirectory();
-      const result = await saveRecoveredTake(journal, folder);
+      // `unread` never clears by itself: a copy that was not read in full at the join is read again.
+      const now = journal.unread
+        ? ((await findTakeJournals()).find((j) => j.dirName === journal.dirName) ?? journal)
+        : journal;
+      const result = await saveRecoveredTake(now, folder);
       const failed = result.unsaved ?? [];
       const saved = result.files.filter((f) => f.source !== 'failed').length;
       const line =
@@ -2739,7 +2755,7 @@ export function useRoom(slug: string) {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
     }
-  }, []);
+  }, [cancelCountdown]);
 
   /**
    * Leave the summary and go back to the call so another take can be recorded.
@@ -3405,7 +3421,7 @@ export function useRoom(slug: string) {
 
   /** The Record click. With no folder it does nothing, so nobody sits through a count while the host looks for one. */
   const recordWithCountdown = useCallback(async () => {
-    if (startingRef.current || !dirRef.current || takeRuns()) return;
+    if (startingRef.current || recoveryBusyRef.current || !dirRef.current || takeRuns()) return;
     startingRef.current = true;
     try {
       const ms = RECORD_COUNTDOWN_S * 1000;
@@ -3413,12 +3429,17 @@ export function useRoom(slug: string) {
       setState((s) => ({ ...s, countdownEndsAt: endsAt }));
       // A cue for the other screens. The take does not wait to hear it arrived.
       signalRef.current?.send({ type: 'recording-countdown', seconds: RECORD_COUNTDOWN_S });
-      await new Promise<void>((resolve) => {
-        countdownTimerRef.current = setTimeout(resolve, ms);
+      const go = await new Promise<boolean>((resolve) => {
+        const settle = (ok: boolean) => {
+          clearTimeout(timer);
+          countdownSettleRef.current = null;
+          resolve(ok);
+        };
+        const timer = setTimeout(() => settle(true), ms);
+        countdownSettleRef.current = settle;
       });
       setState((s) => ({ ...s, countdownEndsAt: null }));
-      // A take that took the room while this one counted, a resume, keeps it.
-      if (recordingRef.current) return;
+      if (!go) return;
       await startRecording();
     } catch (e) {
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
@@ -3652,9 +3673,18 @@ export function useRoom(slug: string) {
             onProgress: (pending) => setState((s) => ({ ...s, finalizingGuests: pending })),
             getPeerName: (peerId) => peerNameMap.get(peerId),
           });
-          // Every file is closed; the crash copy has nothing left to prove. Removal is
-          // not awaited: nothing optional may sit between the closed files and `done`.
-          if (h.journal) void h.journal.finish();
+          // Every file is closed. Keep the crash copy when a resumed guest file stayed short;
+          // neither call is awaited so nothing optional sits between the closed files and `done`.
+          // The note outlives a second crash; `shortFiles` knows only this page's resume.
+          const hasShort = Boolean(
+            h.shortFiles?.size ||
+              h.resumedScreens?.some((s) => s.short) ||
+              h.journal?.notes.files.some((f) => f.short)
+          );
+          if (h.journal) {
+            if (hasShort) void h.journal.markEnded();
+            else void h.journal.finish();
+          }
           // An empty host file leaves its backup as the only copy of that track, so
           // the backups stay for the lobby to list.
           const hostFileEmpty = [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0);
@@ -3730,6 +3760,11 @@ export function useRoom(slug: string) {
               ...syncInput,
               markers: [],
             });
+          }
+          if (hasShort && h.journal) {
+            report.data.warnings.push(
+              "Part of a guest's recording is missing in your folder. This browser still has a copy. In this room's lobby, press Save to folder and choose the same folder."
+            );
           }
           if (syncReportUrlRef.current) URL.revokeObjectURL(syncReportUrlRef.current);
           const syncReportUrl = URL.createObjectURL(
@@ -3913,8 +3948,8 @@ export function useRoom(slug: string) {
     peersRef.current.clear();
     peerRef.current?.close();
     peerRef.current = null;
-    // The tracks are stopped below. startRecording reads this ref, so a
-    // countdown that is still running when the host leaves starts nothing.
+    countdownSettleRef.current?.(false);
+    // startRecording starts nothing without this stream.
     localStreamRef.current = null;
     stopCaptures();
   }, [stopCaptures]);
@@ -3931,6 +3966,7 @@ export function useRoom(slug: string) {
   }, [state.phase, release]);
 
   const leave = useCallback(async () => {
+    cancelCountdown();
     fatalCloseRef.current = false;
     nextTakeRef.current = null;
     // "Leave call" sits directly beside "End & save" during a recording. It used
@@ -3961,7 +3997,7 @@ export function useRoom(slug: string) {
         connectionWarning: null,
       })
     );
-  }, [endRecording, release]);
+  }, [cancelCountdown, endRecording, release]);
 
   // Last-resort commit. A FileSystemWritableFileStream only writes through to
   // the real file on close(), so an unclosed handle means a zero-byte MP4.
@@ -3987,7 +4023,7 @@ export function useRoom(slug: string) {
 
   useEffect(() => {
     return () => {
-      if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
+      countdownSettleRef.current?.(false);
       clearTimeout(countdownExpiryRef.current);
       // Same reason as pagehide: never unmount holding an open writer.
       for (const b of backupSendsRef.current) b.cancel();
@@ -4029,6 +4065,7 @@ export function useRoom(slug: string) {
     startRecording,
     chooseFolder,
     recordWithCountdown,
+    cancelCountdown,
     resumeRecording,
     saveRecordingFromCall,
     endRecording,

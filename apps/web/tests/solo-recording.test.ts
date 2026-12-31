@@ -4,6 +4,7 @@ import { useRoom } from '@/hooks/useRoom';
 import { startHostRecording, startScreenRecording } from '@/hooks/recording-controller';
 import { pickRecordingDirectory } from '@/lib/fs-writer';
 import { getScreenStream } from '@/lib/screen';
+import { SignalClient } from '@/lib/signal';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
@@ -176,6 +177,152 @@ describe('a host records with nobody else in the room', () => {
     });
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.remotePeers.map((p) => p.name)).toEqual(['Bob']);
+  });
+
+  const setupCounting = async () => {
+    vi.mocked(pickRecordingDirectory).mockResolvedValue({ name: 'Podcast' } as never);
+    const rendered = await joinAs('host', []);
+    await act(async () => {
+      await rendered.result.current.chooseFolder();
+    });
+    vi.useFakeTimers();
+    let settled = false;
+    let done = Promise.resolve();
+    await act(async () => {
+      done = rendered.result.current.recordWithCountdown().then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(rendered.result.current.state.countdownEndsAt).toBe(Date.now() + 3000);
+    return { ...rendered, done, isSettled: () => settled };
+  };
+
+  it('cancels a count at 1 s, settles the press, starts nothing, and lets the next press start one take', async () => {
+    const { result, done, isSettled } = await setupCounting();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+      result.current.cancelCountdown();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(signalSent).toContainEqual({ type: 'recording-countdown', seconds: 0 });
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(isSettled()).toBe(true);
+    await done;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+
+    let next = Promise.resolve();
+    await act(async () => {
+      next = result.current.recordWithCountdown();
+      await vi.advanceTimersByTimeAsync(3000);
+      await next;
+    });
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    expect(result.current.state.phase).toBe('recording');
+  });
+
+  it('cancels a count and settles the press when this tab is no longer the host', async () => {
+    const { result, done, isSettled } = await setupCounting();
+    await act(async () => {
+      emit('role-assigned', { role: 'guest', peerId: 'me', ordinal: 2, peers: [], recording: false });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(isSettled()).toBe(true);
+    await done;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+  });
+
+  it('cancels a count, sends 0, and settles the press on leave', async () => {
+    const { result, done, isSettled } = await setupCounting();
+    await act(async () => {
+      await result.current.leave();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(signalSent).toContainEqual({ type: 'recording-countdown', seconds: 0 });
+    expect(result.current.state.countdownEndsAt).toBeNull();
+    expect(isSettled()).toBe(true);
+    await done;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+  });
+
+  it('cancels a count and settles the press on unmount', async () => {
+    const { unmount, done, isSettled } = await setupCounting();
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(isSettled()).toBe(true);
+    await done;
+    expect(vi.getTimerCount()).toBe(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+  });
+
+  it('ignores cancel once the timer has fired and lets the take start', async () => {
+    let finishStart!: (value: { recordingId: string; hostStartMs: number }) => void;
+    vi.mocked(startHostRecording).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStart = resolve;
+        })
+    );
+    const { result, done } = await setupCounting();
+    signalSent.length = 0;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+      result.current.cancelCountdown();
+    });
+    expect(signalSent).not.toContainEqual({ type: 'recording-countdown', seconds: 0 });
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishStart({ recordingId: 'rec-host', hostStartMs: 0 });
+      await done;
+    });
+    expect(result.current.state.phase).toBe('recording');
+  });
+
+  it('does nothing and sends nothing when cancel is called with no count running', async () => {
+    const { result } = await joinAs('host', []);
+    signalSent.length = 0;
+    act(() => {
+      result.current.cancelCountdown();
+    });
+    expect(signalSent).toEqual([]);
+  });
+
+  it('cancels a count and settles the press when the room closes the page for good', async () => {
+    const { result, done, isSettled } = await setupCounting();
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    await act(async () => {
+      onFatalClose?.(4006, 'signal_lost');
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(isSettled()).toBe(true);
+    await done;
+    expect(result.current.state.countdownEndsAt).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
   });
 });
 

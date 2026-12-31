@@ -31,6 +31,8 @@ export interface JournalFileNote {
   startedAtMs?: number | null;
   /** The hash state of everything committed so far, and the wire index it was committed at. */
   sha256State?: { nextIdx: number; words: number[]; remainder: number[]; length: number };
+  /** Set when a resume could not put all of this file's parts into the folder; Save to folder then writes the parts over the longer folder file. */
+  short?: true;
 }
 
 /** What a take cannot read back from its parts: which take it is, and what each file is. */
@@ -59,8 +61,8 @@ export interface JournalFile {
   append(offset: number, data: ArrayBuffer): void;
   /** Close the runs appended before this call, one closed part per run, in order; a call waits behind a part already being written, so it resolves only once its own bytes are on disk (or the journal gave up). Never rejects. */
   commit(nextIdx: number, hashState?: Sha256State): Promise<void>;
-  /** What the parts on disk prove. Null when nothing usable is committed. */
-  position(): Promise<{ nextIdx: number; end: number } | null>;
+  /** What the parts on disk prove. Null when nothing usable is committed. `cut` is true when parts were left behind a gap or unreadable part. */
+  position(): Promise<{ nextIdx: number; end: number; cut?: true } | null>;
   /** The committed parts of this file, in seq order: where each one's bytes go and how long it is. */
   parts(): Promise<{ offset: number; size: number }[]>;
   /** A commit failed twice on this file, or anywhere in its journal, so this file takes no more bytes. */
@@ -77,9 +79,13 @@ export interface TakeJournal {
   readonly notesOk: boolean;
   /** Bytes in every part of this journal, including parts written by an earlier session. */
   readonly bytes: number;
+  /** The browser refused to read a part, a directory or take.json when this journal was opened: `bytes` or `notes` can miss something, so the copy must not be removed as saved. */
+  readonly unread: boolean;
   /** A commit failed twice: no file of this journal takes another byte. The failure may have happened in this session or in the one that wrote the journal. */
   readonly dead: boolean;
-  /** Change the notes; the next commit of any file writes them to take.json. */
+  /** The take ended with a short guest file; kept only for Save to folder, never offered for Resume. */
+  readonly ended: boolean;
+  /** Change the notes; the next commit of any file or `markEnded` writes them to take.json. */
   note(change: (n: TakeNotes) => void): void;
   /** The journal file for a folder file name. A name that is not a plain file name gets a dead no-op: `dead` true, `position()` null, `parts()` empty, `commit()` resolves without writing. */
   file(name: string): JournalFile;
@@ -87,7 +93,9 @@ export interface TakeJournal {
   fileNames(): Promise<string[]>;
   /** Write every committed part of `name`, in order, at its own offset. Resolves with the file's end offset; a part it cannot read ends the walk. Never rejects. */
   replay(name: string, into: { write(position: number, data: Blob): Promise<void> }): Promise<number>;
-  /** Mark finished and remove the journal. Never rejects. */
+  /** Flush notes and mark the take ended without deleting the copy. Never rejects. */
+  markEnded(): Promise<void>;
+  /** Mark finished and remove the journal, trying for up to 20 s while the browser holds the directory. Never rejects. */
   finish(): Promise<void>;
 }
 
@@ -96,6 +104,9 @@ const NOTES_FILE = 'take.json';
 const ROOM_RE = new RegExp(`^${ROOM_SLUG_PATTERN}$`);
 const PART_RE = /^(\d{6})-(\d+)-(\d+)\.part$/;
 const FINISHED_MARK = 'finished';
+// Left when a resumed take saved with a short guest file, so the lobby keeps
+// the copy for Save to folder while Resume ignores it.
+const ENDED_MARK = 'ended';
 // Left when a part failed twice, so the next session knows the take went on
 // without its crash copy.
 const DEAD_MARK = 'dead';
@@ -112,6 +123,9 @@ const KEY_RE = /^[A-Za-z0-9-]{0,64}$/;
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_NOTES_TEXT = 200;
 const MAX_BACKUPS = 16;
+// Removal retries for up to 20 s while the browser holds the directory.
+const FINISH_MAX_RETRIES = 80;
+const FINISH_RETRY_DELAY_MS = 250;
 
 /** A file's name in the recording folder, and so its directory's name in the journal: no separators, no leading dot, one known recording extension. */
 export function isJournalFileName(name: string): boolean {
@@ -141,9 +155,12 @@ interface PartRef {
 /** Shared by every file of one journal, so one double failure stops them all. */
 interface JournalState {
   dead: boolean;
-  /** The take ended cleanly and the directory is gone: no more parts go in, and a write that fails is not storage refusing a live take. */
+  ended: boolean;
+  /** The take ended cleanly and no more parts go in; the directory can still be there while the browser refuses to delete it. A write that fails is not storage refusing a live take. */
   finished: boolean;
   bytes: number;
+  /** The browser refused to read something in here when it was opened, so `bytes` or the notes can be short of what is there. */
+  unread: boolean;
 }
 
 function partName(seq: number, offset: number, nextIdx: number): string {
@@ -218,21 +235,22 @@ class JournalFileImpl implements JournalFile {
     return this.waiting.promise;
   }
 
-  async position(): Promise<{ nextIdx: number; end: number } | null> {
-    const parts = await this.readParts();
-    if (!parts || parts.length === 0) return null;
-    return { nextIdx: parts[parts.length - 1]!.nextIdx, end: endOf(parts) };
+  async position(): Promise<{ nextIdx: number; end: number; cut?: true } | null> {
+    const read = await this.readParts();
+    if (!read || read.parts.length === 0) return null;
+    const pos = { nextIdx: read.parts[read.parts.length - 1]!.nextIdx, end: endOf(read.parts) };
+    return read.cut ? { ...pos, cut: true } : pos;
   }
 
   async parts(): Promise<{ offset: number; size: number }[]> {
-    const parts = await this.readParts();
-    return (parts ?? []).map((part) => ({ offset: part.offset, size: part.size }));
+    const read = await this.readParts();
+    return (read?.parts ?? []).map((part) => ({ offset: part.offset, size: part.size }));
   }
 
   async replayInto(into: { write(position: number, data: Blob): Promise<void> }): Promise<number> {
-    const parts = await this.readParts();
+    const read = await this.readParts();
     let end = 0;
-    for (const part of parts ?? []) {
+    for (const part of read?.parts ?? []) {
       let blob: Blob;
       try {
         blob = await part.handle.getFile();
@@ -254,7 +272,7 @@ class JournalFileImpl implements JournalFile {
     const waiting = this.waiting;
     if (!waiting) return;
     this.waiting = null;
-    if (this.dead) {
+    if (this.dead || this.journal.state.finished) {
       this.runs = [];
       waiting.resolve();
       return;
@@ -272,6 +290,7 @@ class JournalFileImpl implements JournalFile {
     const runs = this.runs;
     this.runs = [];
     for (const run of runs) {
+      if (this.journal.state.finished) return;
       const name = partName(this.seq, run.offset, nextIdx);
       if (!(await this.writePart(name, run))) {
         // A journal finished under this commit lost its directory on purpose:
@@ -324,7 +343,7 @@ class JournalFileImpl implements JournalFile {
   }
 
   /** The parts that count, in seq order: the walk stops at the first missing number or unreadable size. */
-  private async readParts(): Promise<PartRef[] | null> {
+  private async readParts(): Promise<{ parts: PartRef[]; cut: boolean } | null> {
     const dir = await this.journal.openFileDir(this.name, false);
     if (!dir) return null;
     let entries: Array<OpfsFileHandle | OpfsDir>;
@@ -347,7 +366,8 @@ class JournalFileImpl implements JournalFile {
     }
 
     const counted: PartRef[] = [];
-    for (let seq = 0; bySeq.has(seq); seq++) {
+    let seq = 0;
+    for (; bySeq.has(seq); seq++) {
       const part = bySeq.get(seq)!;
       let size: number;
       try {
@@ -357,7 +377,7 @@ class JournalFileImpl implements JournalFile {
       }
       if (size > 0) counted.push({ offset: part.offset, nextIdx: part.nextIdx, size, handle: part.handle });
     }
-    return counted;
+    return { parts: counted, cut: bySeq.size > seq };
   }
 }
 
@@ -373,7 +393,7 @@ const DEAD_FILE: JournalFile = {
 class TakeJournalImpl implements TakeJournal {
   readonly state: JournalState;
   private readonly files = new Map<string, JournalFileImpl>();
-  /** A note change that is not on disk yet; the next commit writes it. */
+  /** A note change that is not on disk yet; the next commit or `markEnded` writes it. */
   private notesDirty = false;
 
   constructor(
@@ -392,8 +412,16 @@ class TakeJournalImpl implements TakeJournal {
     return this.state.bytes;
   }
 
+  get unread(): boolean {
+    return this.state.unread;
+  }
+
   get dead(): boolean {
     return this.state.dead;
+  }
+
+  get ended(): boolean {
+    return this.state.ended;
   }
 
   note(change: (n: TakeNotes) => void): void {
@@ -402,21 +430,24 @@ class TakeJournalImpl implements TakeJournal {
   }
 
   /**
-   * Write the notes once a commit's parts are durable. A failed write leaves
-   * them dirty for the next commit: the parts are the take and the notes are
-   * only its label, so a bad label must not kill the journal. Never called
-   * outside a commit, so notes alone never drive disk writes.
+   * Write the notes when a commit or `markEnded` calls it. A failed write
+   * leaves them dirty for the next call: the parts are the take and the notes
+   * are only its label, so a bad label must not kill the journal. False means
+   * this call's own write failed; true does not prove the notes are on disk,
+   * because an earlier write can still be running.
    */
-  async flushNotes(): Promise<void> {
-    if (!this.notesDirty) return;
+  async flushNotes(): Promise<boolean> {
+    if (this.state.finished || !this.notesDirty) return true;
     this.notesDirty = false;
     try {
       const handle = await this.dir.getFileHandle(NOTES_FILE, { create: true });
       const writable = await handle.createWritable();
       await writable.write(new Blob([JSON.stringify(this.notes)]));
       await writable.close();
+      return true;
     } catch {
       this.notesDirty = true;
+      return false;
     }
   }
 
@@ -455,6 +486,18 @@ class TakeJournalImpl implements TakeJournal {
     return file instanceof JournalFileImpl ? file.replayInto(into) : 0;
   }
 
+  async markEnded(): Promise<void> {
+    this.state.ended = true;
+    // A write of its own: one that is still running can fail, and a note that comes in meanwhile is no failure.
+    this.notesDirty = true;
+    if (!(await this.flushNotes())) return;
+    try {
+      await this.dir.getFileHandle(ENDED_MARK, { create: true });
+    } catch {
+      // Without the mark the next session reads this journal as resumable.
+    }
+  }
+
   async finish(): Promise<void> {
     this.state.finished = true;
     try {
@@ -462,10 +505,10 @@ class TakeJournalImpl implements TakeJournal {
     } catch {
       // A marker that cannot be written leaves removal as the only cleanup.
     }
-    try {
-      await this.root.removeEntry?.(this.dirName, { recursive: true });
-    } catch {
-      // The marker stays for the next listing to drop the directory.
+    for (let attempt = 0; attempt <= FINISH_MAX_RETRIES; attempt++) {
+      const result = await removeFinishedDir(this.root, this.dir, this.dirName);
+      if (result !== 'locked' || attempt === FINISH_MAX_RETRIES) return;
+      await new Promise<void>((r) => setTimeout(r, FINISH_RETRY_DELAY_MS));
     }
   }
 
@@ -514,6 +557,7 @@ function fileNoteFrom(value: unknown): JournalFileNote | null {
   if (typeof value.startedAtMs === 'number' && Number.isFinite(value.startedAtMs)) note.startedAtMs = value.startedAtMs;
   const sha256State = sha256StateFrom(value.sha256State);
   if (sha256State) note.sha256State = sha256State;
+  if (value.short === true) note.short = true;
   return note;
 }
 
@@ -579,16 +623,33 @@ function notesFrom(value: unknown): TakeNotes | null {
   return { room, recordingId, take: value.take, hostStartMs: value.hostStartMs, files, backups, markers };
 }
 
-/** The notes a take directory already holds, or the fallback with `ok` false. Never rejects. */
-async function adoptNotes(dir: TakeDir, fallback: TakeNotes): Promise<{ notes: TakeNotes; ok: boolean }> {
-  let handle: OpfsFileHandle;
+/** A file handle if present, null if missing, or false if refused (marking `state.unread`). */
+async function readHandle(dir: TakeDir, name: string, state: JournalState): Promise<OpfsFileHandle | null | false> {
   try {
-    handle = await dir.getFileHandle(NOTES_FILE);
+    return await dir.getFileHandle(name);
+  } catch (err) {
+    if ((err as { name?: string } | null | undefined)?.name === 'NotFoundError') return null;
+    state.unread = true;
+    return false;
+  }
+}
+
+/** The notes a take directory already holds, or the fallback with `ok` false. Never rejects. */
+async function adoptNotes(
+  dir: TakeDir,
+  fallback: TakeNotes,
+  state: JournalState,
+): Promise<{ notes: TakeNotes; ok: boolean }> {
+  const handle = await readHandle(dir, NOTES_FILE, state);
+  if (!handle) return { notes: fallback, ok: handle === null };
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await (await handle.getFile()).arrayBuffer();
   } catch {
-    return { notes: fallback, ok: true }; // never written: the init-built notes stand
+    state.unread = true;
+    return { notes: fallback, ok: false };
   }
   try {
-    const bytes = await (await handle.getFile()).arrayBuffer();
     const record = notesFrom(JSON.parse(new TextDecoder().decode(bytes)));
     return record ? { notes: record, ok: true } : { notes: fallback, ok: false };
   } catch {
@@ -635,8 +696,9 @@ export async function openTakeJournal(
 
     // A continued journal starts where the last session stopped: its bytes and
     // the next seq of every file directory are read back once, here.
-    const dead = await dir.getFileHandle(DEAD_MARK).then(() => true, () => false);
-    const state: JournalState = { dead, finished: false, bytes: 0 };
+    const state: JournalState = { dead: false, ended: false, finished: false, bytes: 0, unread: false };
+    state.dead = Boolean(await readHandle(dir, DEAD_MARK, state));
+    state.ended = Boolean(await readHandle(dir, ENDED_MARK, state));
     const seqByName = new Map<string, number>();
     try {
       for (const entry of await getDirEntries(dir)) {
@@ -651,13 +713,15 @@ export async function openTakeJournal(
           try {
             state.bytes += (await part.getFile()).size;
           } catch {
-            // A part whose size cannot be read contributes nothing.
+            // A part whose size cannot be read contributes nothing and marks the journal unread.
+            state.unread = true;
           }
         }
         seqByName.set(entry.name, nextSeq);
       }
     } catch {
       // An unreadable listing leaves an empty journal rather than no journal.
+      state.unread = true;
     }
 
     const fallback: TakeNotes = {
@@ -669,7 +733,7 @@ export async function openTakeJournal(
       backups: [],
       markers: [],
     };
-    const adopted = await adoptNotes(dir, fallback);
+    const adopted = await adoptNotes(dir, fallback, state);
 
     return new TakeJournalImpl(dirName, rootDir, dir, state, seqByName, adopted.notes, adopted.ok);
   } catch {
@@ -690,6 +754,82 @@ async function hasPart(dir: OpfsDir): Promise<boolean> {
     return true; // a directory that cannot be walked may still hold a take
   }
   return false;
+}
+
+/** Remove a finished take directory, restoring its mark if removal is refused so Resume never offers it. */
+async function removeFinishedDir(
+  rootDir: OpfsDir,
+  dir: OpfsDir,
+  dirName: string,
+): Promise<'gone' | 'locked' | 'other'> {
+  try {
+    await rootDir.removeEntry?.(dirName, { recursive: true });
+    return 'gone';
+  } catch (err) {
+    const name = (err as { name?: string } | null | undefined)?.name;
+    if (name === 'NotFoundError') return 'gone';
+    try {
+      await dir.getFileHandle(FINISHED_MARK, { create: true });
+    } catch {
+      // Best effort: the next listing tries again.
+    }
+    return name === 'NoModificationAllowedError' ? 'locked' : 'other';
+  }
+}
+
+export interface FinishedTakeJournal {
+  dirName: string;
+  room: string;
+  startedMs: number;
+  bytes: number;
+}
+
+/**
+ * Finished take journals that could not be deleted, newest first. Never opens
+ * `.probe` (a locked directory can refuse it) and never rejects.
+ */
+export async function findFinishedTakeJournals(root?: OpfsRootGetter): Promise<FinishedTakeJournal[]> {
+  const getRoot = root ?? defaultOpfsRoot();
+  if (!getRoot) return [];
+  let rootDir: OpfsDir;
+  try {
+    rootDir = await getRoot();
+  } catch {
+    return [];
+  }
+
+  const found: FinishedTakeJournal[] = [];
+  try {
+    for (const entry of await getDirEntries(rootDir)) {
+      if (!isDirectoryHandle(entry) || !entry.name) continue;
+      const match = TAKE_DIR_RE.exec(entry.name);
+      if (!match) continue;
+      if (!(await entry.getFileHandle(FINISHED_MARK).then(() => true, () => false))) continue;
+
+      if ((await removeFinishedDir(rootDir, entry, entry.name)) === 'gone') continue;
+
+      let bytes = 0;
+      try {
+        for (const sub of await getDirEntries(entry)) {
+          if (!isDirectoryHandle(sub)) continue;
+          try {
+            for (const part of await getDirEntries(sub)) {
+              if (isDirectoryHandle(part) || !part.name || !PART_RE.test(part.name)) continue;
+              try {
+                bytes += (await part.getFile()).size;
+              } catch {}
+            }
+          } catch {}
+        }
+      } catch {}
+      found.push({ dirName: entry.name, room: match[2]!, startedMs: Number(match[1]), bytes });
+    }
+  } catch {
+    return [];
+  }
+
+  found.sort((a, b) => b.startedMs - a.startedMs);
+  return found;
 }
 
 /**
@@ -716,7 +856,7 @@ export async function findTakeJournals(root?: OpfsRootGetter): Promise<TakeJourn
       const dirName = entry.name;
 
       if (await entry.getFileHandle(FINISHED_MARK).then(() => true, () => false)) {
-        await rootDir.removeEntry?.(dirName, { recursive: true }).catch(() => {});
+        await removeFinishedDir(rootDir, entry, dirName);
         continue;
       }
 
@@ -729,7 +869,7 @@ export async function findTakeJournals(root?: OpfsRootGetter): Promise<TakeJourn
       if (!journal) continue;
 
       const recordOnDisk = await entry.getFileHandle(NOTES_FILE).then(() => true, () => false);
-      if (!(await hasPart(entry)) && (!recordOnDisk || !journal.notesOk)) {
+      if (!journal.unread && !(await hasPart(entry)) && (!recordOnDisk || !journal.notesOk)) {
         // A take's directory holds nothing until its first commit, so while a
         // tab records this room an empty one may be that take's, not a leftover.
         if (!(await isTakeLockHeld(match[2]!))) {
@@ -747,23 +887,28 @@ export async function findTakeJournals(root?: OpfsRootGetter): Promise<TakeJourn
   return found.map((item) => item.journal);
 }
 
-/** Remove one take journal by directory name. A name this app never wrote deletes nothing; the row goes away either way. */
+/** Remove one take journal by directory name. A name this app never wrote deletes nothing; errors other than a missing directory reject so the lobby keeps the row. */
 export async function deleteTakeJournal(dirName: string, root?: OpfsRootGetter): Promise<void> {
   const getRoot = root ?? defaultOpfsRoot();
   if (!getRoot) return;
-  let dir: OpfsDir;
-  try {
-    dir = await getRoot();
-  } catch {
-    return;
-  }
-  if (!dir || typeof dir.removeEntry !== 'function') return;
   if (!TAKE_DIR_RE.test(dirName)) return;
+
+  const dir = await getRoot();
+  if (!dir || typeof dir.removeEntry !== 'function') {
+    throw new Error('Browser storage is unavailable');
+  }
+
+  const sub = await dir.getDirectoryHandle?.(dirName).catch(() => null);
+  const marks: string[] = [];
+  for (const mark of [FINISHED_MARK, ENDED_MARK, DEAD_MARK]) {
+    if (await sub?.getFileHandle(mark).then(() => true, () => false)) marks.push(mark);
+  }
 
   try {
     await dir.removeEntry(dirName, { recursive: true });
-  } catch {
-    // A missing directory is success, and anything else is swallowed: the
-    // lobby row goes away either way.
+  } catch (err) {
+    if ((err as { name?: string } | null | undefined)?.name === 'NotFoundError') return;
+    for (const mark of marks) await sub?.getFileHandle(mark, { create: true }).catch(() => {});
+    throw err;
   }
 }

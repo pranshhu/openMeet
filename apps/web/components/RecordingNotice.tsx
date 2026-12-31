@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import { Notice } from './ui/Notice';
+import { Button } from './ui/Button';
 
 /** After it the REC pill alone says that a take runs. */
 export const NOTICE_MS = 8000;
@@ -58,24 +59,10 @@ export function RecordingNotice({
   );
 }
 
-/**
- * The seconds before a take, counted down on screen. Display only: the take
- * starts on the host's own timer whether or not this was ever shown, and the
- * figure is read from this tab's clock.
- */
-export function RecordingCountdown({
-  endsAt,
-  className = 'top-3',
-}: {
-  /** When the take is due, in this tab's own time; null while nothing is counted. */
-  endsAt: number | null;
-  /** Where it sits in its positioned parent. */
-  className?: string;
-}) {
+function useSecondsLeft(endsAt: number | null): number {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
-  // Four times a second, so the figure changes within a quarter of a second
-  // of its moment, and not at all once the count is over.
+  // Four times a second so each change shows within a quarter second.
   useEffect(() => {
     if (endsAt === null) return;
     const id = setInterval(() => {
@@ -85,10 +72,77 @@ export function RecordingCountdown({
     return () => clearInterval(id);
   }, [endsAt]);
 
-  const left = endsAt === null ? 0 : Math.ceil((endsAt - Date.now()) / 1000);
+  return endsAt === null ? 0 : Math.ceil((endsAt - Date.now()) / 1000);
+}
+
+/** Keeps the redraw out of the status bar. */
+export function CountdownLeft({ endsAt }: { endsAt: number | null }): ReactNode {
+  const left = useSecondsLeft(endsAt);
+  return left > 0 ? left : null;
+}
+
+/** The digit is aria-hidden because the status bar says the count. */
+export function CountdownOverlay({
+  endsAt,
+  host,
+  hostName,
+  onCancel,
+}: {
+  endsAt: number | null;
+  host: boolean;
+  hostName: string | null;
+  onCancel?: (() => void) | undefined;
+}): ReactNode {
+  const left = useSecondsLeft(endsAt);
   if (left <= 0) return null;
   return (
-    <div className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${className}`}>
+    <div
+      role={host ? 'status' : 'alert'}
+      className="absolute inset-0 z-20 flex items-center justify-center bg-scrim p-4"
+    >
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div
+          aria-hidden="true"
+          className="flex size-30 items-center justify-center rounded-full border-2 border-rec text-[3.5rem]/[3.75rem] font-semibold tabular-nums text-fg"
+        >
+          {left}
+        </div>
+        <div className="text-xl/7 font-semibold tracking-[-0.006em] text-fg">
+          {host ? (
+            'Recording starts'
+          ) : hostName ? (
+            <>
+              <bdi>{hostName}</bdi> is starting the recording
+            </>
+          ) : (
+            'The host is starting the recording'
+          )}
+        </div>
+        {host && onCancel && (
+          <Button kind="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The seconds before a take, counted down on screen. Display only: the take
+ * starts on the host's own timer whether or not this was ever shown, and the
+ * figure is read from this tab's clock.
+ */
+export function RecordingCountdown({
+  endsAt,
+}: {
+  /** When the take is due, in this tab's own time; null while nothing is counted. */
+  endsAt: number | null;
+}) {
+  const left = useSecondsLeft(endsAt);
+  if (left <= 0) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-4">
       <div
         role="status"
         className="rounded-3xl bg-[#3c4043] px-5 py-2.5 text-sm font-medium tabular-nums text-white shadow-2xl"

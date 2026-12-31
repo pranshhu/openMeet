@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
 import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
-import { openTakeJournal, findTakeJournals, deleteTakeJournal, isJournalFileName } from '@/lib/take-journal';
+import { openTakeJournal, findTakeJournals, findFinishedTakeJournals, deleteTakeJournal, isJournalFileName } from '@/lib/take-journal';
 import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { presetById } from '@/lib/quality';
@@ -1355,13 +1355,14 @@ describe('take journal — small closed parts in browser storage', () => {
   });
 
   it('a missing seq or an unreadable part ends the file', async () => {
+    // Removal that must fail this test: returning cut only when bySeq.size > seq in readParts.
     const root = new FakeDirectoryHandle('root');
     const journal = (await open(root))!;
     const dir = await takeDirOf(root).getDirectoryHandle('guest_r.mp4', { create: true });
     await putPart(dir, '000000-0-1.part', new Uint8Array(4));
     await putPart(dir, '000002-4-3.part', new Uint8Array(8));
 
-    expect(await journal.file('guest_r.mp4').position()).toEqual({ nextIdx: 1, end: 4 });
+    expect(await journal.file('guest_r.mp4').position()).toEqual({ nextIdx: 1, end: 4, cut: true });
 
     const unreadable = await takeDirOf(root).getDirectoryHandle('guest_u.mp4', { create: true });
     await putPart(unreadable, '000000-0-1.part', new Uint8Array(4));
@@ -1371,7 +1372,14 @@ describe('take journal — small closed parts in browser storage', () => {
     };
     await putPart(unreadable, '000002-12-3.part', new Uint8Array(8));
 
-    expect(await journal.file('guest_u.mp4').position()).toEqual({ nextIdx: 1, end: 4 });
+    expect(await journal.file('guest_u.mp4').position()).toEqual({ nextIdx: 1, end: 4, cut: true });
+
+    const zeroMiddle = await takeDirOf(root).getDirectoryHandle('guest_z.mp4', { create: true });
+    await putPart(zeroMiddle, '000000-0-1.part', new Uint8Array(4));
+    await putPart(zeroMiddle, '000001-4-2.part', new Uint8Array(0));
+    await putPart(zeroMiddle, '000002-4-3.part', new Uint8Array(4));
+
+    expect(await journal.file('guest_z.mp4').position()).toStrictEqual({ nextIdx: 3, end: 8 });
   });
 
   it('a refused append and a commit with no runs write nothing', async () => {
@@ -1665,6 +1673,346 @@ describe('take journal — small closed parts in browser storage', () => {
     expect(root.entries.has(TAKE_DIR)).toBe(false);
   });
 
+  it('finish() retries locked removals, rewrites finished, and drops queued commits', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    const file = journal.file('guest_r.mp4');
+    file.append(0, ab(4));
+    await file.commit(1);
+
+    vi.useFakeTimers();
+    try {
+
+      const fileDir = fileDirOf(root, 'guest_r.mp4');
+      const createdParts: string[] = [];
+      const realFileGet = fileDir.getFileHandle.bind(fileDir);
+      let closeHeld = true;
+      let releaseClose!: () => void;
+      const closeGate = new Promise<void>((r) => {
+        releaseClose = r;
+      });
+      fileDir.getFileHandle = async (name, opts) => {
+        if (name.endsWith('.part')) createdParts.push(name);
+        const handle = await realFileGet(name, opts);
+        if (name.startsWith('000001-')) {
+          const realCreate = handle.createWritable.bind(handle);
+          handle.createWritable = async () => {
+            const w = await realCreate();
+            return {
+              write: w.write,
+              close: async () => {
+                await closeGate;
+                closeHeld = false;
+                await w.close();
+              },
+            };
+          };
+        }
+        return handle;
+      };
+
+      const realRemove = root.removeEntry.bind(root);
+      let removeCalls = 0;
+      root.removeEntry = async (name, opts) => {
+        removeCalls += 1;
+        if (closeHeld) {
+          dir.entries.delete('finished');
+          throw Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' });
+        }
+        return realRemove(name, opts);
+      };
+
+      file.append(4, ab(4));
+      const active = file.commit(2);
+      file.append(8, ab(4));
+      const queued = file.commit(3);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const finishing = journal.finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(removeCalls).toBe(1);
+      expect(dir.entries.has('finished')).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(250);
+      expect(removeCalls).toBe(2);
+      expect(dir.entries.has('finished')).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(250);
+      expect(removeCalls).toBe(3);
+      expect(dir.entries.has('finished')).toBe(true);
+
+      releaseClose();
+      await active;
+      await queued;
+      await vi.advanceTimersByTimeAsync(250);
+      await finishing;
+
+      expect(root.entries.has(TAKE_DIR)).toBe(false);
+      expect(createdParts.filter((p) => p.startsWith('000002-'))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('findTakeJournals and findFinishedTakeJournals rewrite finished when removal is refused', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    journal.file('guest_r.mp4').append(0, ab(6));
+    await journal.file('guest_r.mp4').commit(1);
+    await dir.getFileHandle('finished', { create: true });
+
+    root.removeEntry = async () => {
+      dir.entries.delete('finished');
+      throw Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' });
+    };
+
+    expect(await findTakeJournals(async () => root as never)).toEqual([]);
+    expect(dir.entries.has('finished')).toBe(true);
+
+    const finished = await findFinishedTakeJournals(async () => root as never);
+    expect(dir.entries.has('finished')).toBe(true);
+    expect(finished).toEqual([
+      { dirName: TAKE_DIR, room: INIT.room, startedMs: INIT.hostStartMs, bytes: 6 },
+    ]);
+  });
+
+  it('findFinishedTakeJournals skips .probe, handles unreadable .part listings, and omits gone dirs', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const lockedName = 'openmeet-take-1759824000001-abc-defg-hij';
+    const unreadableName = 'openmeet-take-1759824000002-abc-defg-hij';
+    const removedName = 'openmeet-take-1759824000003-abc-defg-hij';
+    const missingName = 'openmeet-take-1759824000004-abc-defg-hij';
+
+    const lockedDir = await root.getDirectoryHandle(lockedName, { create: true });
+    await lockedDir.getFileHandle('finished', { create: true });
+    const realLockedGet = lockedDir.getFileHandle.bind(lockedDir);
+    lockedDir.getFileHandle = async (name, opts) => {
+      if (name === '.probe') throw new Error('probe refused');
+      return realLockedGet(name, opts);
+    };
+    const lockedFileDir = await lockedDir.getDirectoryHandle('guest_r.mp4', { create: true });
+    await putPart(lockedFileDir, '000000-0-1.part', new Uint8Array(12).fill(1));
+    const badPart = await lockedFileDir.getFileHandle('000001-12-2.part', { create: true });
+    badPart.getFile = async () => {
+      throw new Error('unreadable');
+    };
+
+    const unreadableDir = await root.getDirectoryHandle(unreadableName, { create: true });
+    await unreadableDir.getFileHandle('finished', { create: true });
+    const unreadableFileDir = await unreadableDir.getDirectoryHandle('guest_r.mp4', { create: true });
+    unreadableFileDir.values = () => {
+      throw new Error('list failed');
+    };
+    unreadableFileDir[Symbol.asyncIterator] = () => {
+      throw new Error('list failed');
+    };
+
+    const removedDir = await root.getDirectoryHandle(removedName, { create: true });
+    await removedDir.getFileHandle('finished', { create: true });
+    const missingDir = await root.getDirectoryHandle(missingName, { create: true });
+    await missingDir.getFileHandle('finished', { create: true });
+
+    const realRemove = root.removeEntry.bind(root);
+    root.removeEntry = async (name, opts) => {
+      if (name === lockedName || name === unreadableName) {
+        throw Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' });
+      }
+      if (name === missingName) {
+        throw Object.assign(new Error('gone'), { name: 'NotFoundError' });
+      }
+      return realRemove(name, opts);
+    };
+
+    expect(await findTakeJournals(async () => root as never)).toEqual([]);
+    expect(await findFinishedTakeJournals(async () => root as never)).toEqual([
+      { dirName: unreadableName, room: 'abc-defg-hij', startedMs: 1759824000002, bytes: 0 },
+      { dirName: lockedName, room: 'abc-defg-hij', startedMs: 1759824000001, bytes: 12 },
+    ]);
+  });
+
+  it('finish() stops retrying NoModificationAllowedError after 20 s and leaves finished on disk', async () => {
+    vi.useFakeTimers();
+    try {
+      const root = new FakeDirectoryHandle('root');
+      const journal = (await open(root))!;
+      const dir = takeDirOf(root);
+      let removeCalls = 0;
+      root.removeEntry = async () => {
+        removeCalls += 1;
+        throw Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' });
+      };
+
+      let done = false;
+      const finishing = journal.finish().then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await finishing;
+
+      expect(done).toBe(true);
+      expect(removeCalls).toBe(81);
+      expect(dir.entries.has('finished')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('finish() stops immediately on non-retryable error and leaves finished on disk', async () => {
+    vi.useFakeTimers();
+    try {
+      const root = new FakeDirectoryHandle('root');
+      const journal = (await open(root))!;
+      const dir = takeDirOf(root);
+      let removeCalls = 0;
+      root.removeEntry = async () => {
+        removeCalls += 1;
+        throw Object.assign(new Error('denied'), { name: 'SecurityError' });
+      };
+
+      await journal.finish();
+      expect(removeCalls).toBe(1);
+      expect(dir.entries.has('finished')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('finish() mid-commit skips remaining runs and take.json', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    const file = journal.file('guest_r.mp4');
+    file.append(0, ab(4));
+    await file.commit(1);
+
+    const fileDir = fileDirOf(root, 'guest_r.mp4');
+    const realFileGet = fileDir.getFileHandle.bind(fileDir);
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((r) => {
+      releaseClose = r;
+    });
+    let closeStarted!: () => void;
+    const closeStartedP = new Promise<void>((r) => {
+      closeStarted = r;
+    });
+    fileDir.getFileHandle = async (name, opts) => {
+      const handle = await realFileGet(name, opts);
+      if (name.startsWith('000001-')) {
+        const realCreate = handle.createWritable.bind(handle);
+        handle.createWritable = async () => {
+          const w = await realCreate();
+          return {
+            write: w.write,
+            close: async () => {
+              closeStarted();
+              await closeGate;
+              await w.close();
+            },
+          };
+        };
+      }
+      return handle;
+    };
+    root.removeEntry = async () => {
+      throw Object.assign(new Error('denied'), { name: 'SecurityError' });
+    };
+
+    journal.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera' }));
+    file.append(4, ab(4));
+    file.append(12, ab(4));
+    const committing = file.commit(2);
+    await closeStartedP;
+    await journal.finish();
+    releaseClose();
+    await committing;
+
+    const partNames = [...fileDir.entries.keys()].filter((n) => n.endsWith('.part')).sort();
+    expect(partNames).toEqual(['000000-0-1.part', '000001-4-2.part']);
+    expect(dir.entries.has('take.json')).toBe(false);
+  });
+
+  it('finish() during the only run of a commit with a note waiting writes no take.json', async () => {
+    // Removal that must fail this test: the finished check in flushNotes.
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    const file = journal.file('guest_r.mp4');
+    const fileDir = await dir.getDirectoryHandle('guest_r.mp4', { create: true });
+    const realFileGet = fileDir.getFileHandle.bind(fileDir);
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((r) => {
+      releaseClose = r;
+    });
+    let closeStarted!: () => void;
+    const closeStartedP = new Promise<void>((r) => {
+      closeStarted = r;
+    });
+    fileDir.getFileHandle = async (name, opts) => {
+      const handle = await realFileGet(name, opts);
+      const realCreate = handle.createWritable.bind(handle);
+      handle.createWritable = async () => {
+        const w = await realCreate();
+        return {
+          write: w.write,
+          close: async () => {
+            closeStarted();
+            await closeGate;
+            await w.close();
+          },
+        };
+      };
+      return handle;
+    };
+    root.removeEntry = async () => {
+      throw Object.assign(new Error('denied'), { name: 'SecurityError' });
+    };
+
+    journal.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera' }));
+    file.append(0, ab(4));
+    const committing = file.commit(1);
+    await closeStartedP;
+    await journal.finish();
+    releaseClose();
+    await committing;
+
+    expect(dir.entries.has('take.json')).toBe(false);
+  });
+
+  it('finish() does not wait for a hung inFlight commit when removeEntry succeeds', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const file = journal.file('guest_r.mp4');
+    file.append(0, ab(4));
+    await file.commit(1);
+
+    const fileDir = fileDirOf(root, 'guest_r.mp4');
+    const realFileGet = fileDir.getFileHandle.bind(fileDir);
+    fileDir.getFileHandle = async (name, opts) => {
+      const handle = await realFileGet(name, opts);
+      if (name.startsWith('000001-')) {
+        const realCreate = handle.createWritable.bind(handle);
+        handle.createWritable = async () => {
+          const w = await realCreate();
+          return {
+            write: w.write,
+            close: () => new Promise<void>(() => {}),
+          };
+        };
+      }
+      return handle;
+    };
+
+    file.append(4, ab(4));
+    void file.commit(2);
+    await Promise.resolve();
+    await journal.finish();
+    expect(root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
   it('a finished journal writes nothing more', async () => {
     const root = new FakeDirectoryHandle('root');
     const journal = (await open(root))!;
@@ -1865,6 +2213,241 @@ describe('take journal — small closed parts in browser storage', () => {
     expect(second.notesOk).toBe(true);
     expect(second.notes.files[0]?.sha256State).toEqual({ nextIdx: 1, ...state });
     expect(await second.file('guest_r.mp4').position()).toEqual({ nextIdx: 1, end: 4 });
+  });
+
+  it('markEnded flushes a dirty short note, writes ended, and survives reopening', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const first = (await open(root))!;
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0 }));
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    first.note((n) => {
+      n.files[0]!.short = true;
+    });
+    await first.markEnded();
+
+    expect(first.ended).toBe(true);
+    expect(takeDirOf(root).entries.has('ended')).toBe(true);
+
+    const second = (await open(root))!;
+    expect(second.ended).toBe(true);
+    expect(second.notes.files[0]?.short).toBe(true);
+  });
+
+  it('markEnded still writes ended when a note arrives during its take.json write', async () => {
+    // Change that must fail this test: deciding by notesDirty in markEnded instead of the write result.
+    const root = new FakeDirectoryHandle('root');
+    const first = (await open(root))!;
+    const dir = takeDirOf(root);
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0, short: true }));
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    const realGetFile = dir.getFileHandle.bind(dir);
+    let closeStarted!: () => void;
+    const closeStartedP = new Promise<void>((r) => {
+      closeStarted = r;
+    });
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((r) => {
+      releaseClose = r;
+    });
+    dir.getFileHandle = async (name, opts) => {
+      const handle = await realGetFile(name, opts);
+      if (name === 'take.json') {
+        const realCreate = handle.createWritable.bind(handle);
+        handle.createWritable = async () => {
+          const w = await realCreate();
+          return {
+            write: w.write,
+            close: async () => {
+              closeStarted();
+              await closeGate;
+              await w.close();
+            },
+          };
+        };
+      }
+      return handle;
+    };
+
+    const marking = first.markEnded();
+    await closeStartedP;
+    first.note((n) => n.markers.push({ atMs: 100, label: 'late', from: 'guest' }));
+    releaseClose();
+    await marking;
+
+    expect(dir.entries.has('ended')).toBe(true);
+    const reopened = (await open(root))!;
+    expect(reopened.ended).toBe(true);
+    expect(reopened.notes.files[0]?.short).toBe(true);
+  });
+
+  it('markEnded writes take.json itself while a commit write is held, and skips ended if its write fails', async () => {
+    // Change that must fail this test: (a) making the writes of take.json wait for one another; (b) dropping this.notesDirty = true in markEnded or ignoring flushNotes().
+    const root = new FakeDirectoryHandle('root');
+    const first = (await open(root))!;
+    const dir = takeDirOf(root);
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0 }));
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    const realGetFile = dir.getFileHandle.bind(dir);
+    let writeCount = 0;
+    let firstStarted!: () => void;
+    const firstStartedP = new Promise<void>((r) => {
+      firstStarted = r;
+    });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    dir.getFileHandle = async (name, opts) => {
+      const handle = await realGetFile(name, opts);
+      if (name === 'take.json') {
+        const realCreate = handle.createWritable.bind(handle);
+        handle.createWritable = async () => {
+          const nth = ++writeCount;
+          const w = await realCreate();
+          return {
+            write: w.write,
+            close: async () => {
+              if (nth === 1) {
+                firstStarted();
+                await firstGate;
+              }
+              await w.close();
+            },
+          };
+        };
+      }
+      return handle;
+    };
+
+    first.note((n) => {
+      n.files[0]!.short = true;
+    });
+    first.file('guest_r.mp4').append(4, ab(4));
+    const committing = first.file('guest_r.mp4').commit(2);
+    await firstStartedP;
+
+    await first.markEnded();
+    expect(dir.entries.has('ended')).toBe(true);
+    const during = (await open(root))!;
+    expect(during.notes.files[0]?.short).toBe(true);
+
+    releaseFirst();
+    await committing;
+    expect(dir.entries.has('ended')).toBe(true);
+    const after = (await open(root))!;
+    expect(after.notes.files[0]?.short).toBe(true);
+
+    // (b) Both the held commit write and markEnded's own write fail: ended must not be written.
+    const root2 = new FakeDirectoryHandle('root');
+    const second = (await open(root2))!;
+    const dir2 = takeDirOf(root2);
+    second.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', short: true }));
+    const realGet2 = dir2.getFileHandle.bind(dir2);
+    let rejectFirst!: (err: Error) => void;
+    let first2Started!: () => void;
+    const first2StartedP = new Promise<void>((r) => {
+      first2Started = r;
+    });
+    let writeCount2 = 0;
+    dir2.getFileHandle = async (name, opts) => {
+      const handle = await realGet2(name, opts);
+      if (name === 'take.json') {
+        handle.createWritable = async () => {
+          const nth = ++writeCount2;
+          return {
+            write: async () => {},
+            close: () => {
+              if (nth === 1) {
+                first2Started();
+                return new Promise<void>((_res, rej) => {
+                  rejectFirst = rej;
+                });
+              }
+              return Promise.reject(new Error('disk full'));
+            },
+          };
+        };
+      }
+      return handle;
+    };
+
+    second.file('guest_r.mp4').append(0, ab(4));
+    const committing2 = second.file('guest_r.mp4').commit(1);
+    await first2StartedP;
+
+    await second.markEnded();
+    expect(dir2.entries.has('ended')).toBe(false);
+    rejectFirst(new Error('disk full'));
+    await committing2;
+    expect(dir2.entries.has('ended')).toBe(false);
+  });
+
+  it('a take.json write that never settles does not hold up another file commit', async () => {
+    // Change that must fail this test: making the writes of take.json wait for one another.
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    const realGetFile = dir.getFileHandle.bind(dir);
+    let hungStarted!: () => void;
+    const hungStartedP = new Promise<void>((r) => {
+      hungStarted = r;
+    });
+    dir.getFileHandle = async (name, opts) => {
+      const handle = await realGetFile(name, opts);
+      if (name === 'take.json') {
+        handle.createWritable = async () => ({
+          write: async () => {},
+          close: () => {
+            hungStarted();
+            return new Promise<void>(() => {});
+          },
+        });
+      }
+      return handle;
+    };
+
+    journal.note((n) => n.files.push({ file: 'guest_a.mp4', kind: 'camera' }));
+    journal.file('guest_a.mp4').append(0, ab(4));
+    void journal.file('guest_a.mp4').commit(1);
+    await hungStartedP;
+
+    journal.file('guest_b.mp4').append(0, ab(4));
+    await expect(journal.file('guest_b.mp4').commit(1)).resolves.toBeUndefined();
+    expect(fileDirOf(root, 'guest_b.mp4').entries.has('000000-0-1.part')).toBe(true);
+  });
+
+  it('fileNoteFrom keeps short: true and drops non-true values', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const dir = await root.getDirectoryHandle(TAKE_DIR, { create: true });
+    await putPart(
+      dir,
+      'take.json',
+      new TextEncoder().encode(
+        JSON.stringify({
+          room: INIT.room,
+          recordingId: 'r1',
+          take: 1,
+          hostStartMs: INIT.hostStartMs,
+          files: [
+            { file: 'a.mp4', kind: 'camera', short: true },
+            { file: 'b.mp4', kind: 'camera', short: false },
+            { file: 'c.mp4', kind: 'camera', short: 'yes' },
+          ],
+          backups: [],
+          markers: [],
+        })
+      )
+    );
+    const reopened = (await open(root))!;
+    expect(reopened.notes.files[0]?.short).toBe(true);
+    expect('short' in reopened.notes.files[1]!).toBe(false);
+    expect('short' in reopened.notes.files[2]!).toBe(false);
   });
 
   it('drops a sha256State that does not describe a running hash, keeping the note', async () => {
@@ -2083,6 +2666,53 @@ describe('take journal — small closed parts in browser storage', () => {
     found[0]!.file('guest_r.mp4').append(4, ab(4));
     await found[0]!.file('guest_r.mp4').commit(2);
     expect(new TextDecoder().decode(broken.content)).toBe('{}');
+  });
+
+  it('keeps and lists a take directory holding only a take.json whose getFile() refuses', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const onlyNotesDir = 'openmeet-take-1759824000002-abc-defg-hij';
+    const onlyNotes = await root.getDirectoryHandle(onlyNotesDir, { create: true });
+    const refusedNotes = await putText(onlyNotes, 'take.json', '{}');
+    refusedNotes.getFile = async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+
+    const found = await listed(root);
+
+    expect(root.entries.has(onlyNotesDir)).toBe(true);
+    expect(found.map((j) => j.dirName)).toEqual([onlyNotesDir]);
+    expect(found[0]!.unread).toBe(true);
+  });
+
+  it('tracks unread separately from bad JSON, zero-byte parts, and missing take.json', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const badJson = await root.getDirectoryHandle(TAKE_DIR, { create: true });
+    await putText(badJson, 'take.json', '{');
+    await putPart(await badJson.getDirectoryHandle('guest_r.mp4', { create: true }), '000000-0-1.part', new Uint8Array(4));
+
+    const cleanDir = 'openmeet-take-1759824000001-abc-defg-hij';
+    const clean = await root.getDirectoryHandle(cleanDir, { create: true });
+    await putPart(await clean.getDirectoryHandle('guest_r.mp4', { create: true }), '000000-0-1.part', new Uint8Array(0));
+
+    const refusedMarkDir = 'openmeet-take-1759824000003-abc-defg-hij';
+    const refusedMark = await root.getDirectoryHandle(refusedMarkDir, { create: true });
+    await putPart(await refusedMark.getDirectoryHandle('guest_r.mp4', { create: true }), '000000-0-1.part', new Uint8Array(4));
+    const realGetHandle = refusedMark.getFileHandle.bind(refusedMark);
+    refusedMark.getFileHandle = async (name, opts) => {
+      if (name === 'ended') throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+      return realGetHandle(name, opts);
+    };
+
+    const found = await listed(root);
+    const byDir = new Map(found.map((j) => [j.dirName, j]));
+
+    expect(byDir.get(TAKE_DIR)!.notesOk).toBe(false);
+    expect(byDir.get(TAKE_DIR)!.unread).toBe(false);
+
+    expect(byDir.get(cleanDir)!.notesOk).toBe(true);
+    expect(byDir.get(cleanDir)!.unread).toBe(false);
+
+    expect(byDir.get(refusedMarkDir)!.unread).toBe(true);
   });
 
   it('one bad entry does not cost the record its other files', async () => {
@@ -2459,17 +3089,18 @@ describe('take journal — small closed parts in browser storage', () => {
     expect(remove).toHaveBeenCalledTimes(1);
     expect(root.entries.has('openmeet-take-xyz')).toBe(true);
 
-    // A missing directory, an unreachable root, a root that cannot remove and a
-    // refused removal are all quiet: the lobby row goes away either way
+    // A missing directory succeeds; unreachable root, missing removeEntry, and
+    // non-NotFoundError failures reject so the lobby keeps the row.
     await expect(deleteTakeJournal(TAKE_DIR, async () => root as never)).resolves.toBeUndefined();
-    await expect(deleteTakeJournal(TAKE_DIR, async () => { throw new Error('no storage'); })).resolves.toBeUndefined();
-    await expect(deleteTakeJournal(TAKE_DIR, async () => null as never)).resolves.toBeUndefined();
+    await expect(deleteTakeJournal(TAKE_DIR, async () => { throw new Error('no storage'); })).rejects.toThrow('no storage');
+    await expect(deleteTakeJournal(TAKE_DIR, async () => null as never)).rejects.toThrow();
+    await expect(deleteTakeJournal(TAKE_DIR, async () => ({}) as never)).rejects.toThrow();
     root.removeEntry = async () => {
       const err = new Error('denied');
       err.name = 'SecurityError';
       throw err;
     };
-    await expect(deleteTakeJournal(TAKE_DIR, async () => root as never)).resolves.toBeUndefined();
+    await expect(deleteTakeJournal(TAKE_DIR, async () => root as never)).rejects.toThrow('denied');
     root.removeEntry = realRemove;
 
     const byDefaultRoot = 'openmeet-take-1759824000001-abc-defg-hij';
@@ -2489,6 +3120,27 @@ describe('take journal — small closed parts in browser storage', () => {
     };
     await expect(listed(angry)).resolves.toEqual([]);
   });
+
+  it.each(['finished', 'ended', 'dead'] as const)(
+    'deleteTakeJournal restores the %s mark when removeEntry deletes it and then rejects',
+    async (mark) => {
+      // Removal that must fail this test: restoring the saved marks in deleteTakeJournal's catch.
+      const root = new FakeDirectoryHandle('root');
+      const dir = await root.getDirectoryHandle(TAKE_DIR, { create: true });
+      await dir.getFileHandle(mark, { create: true });
+      root.removeEntry = async () => {
+        dir.entries.delete(mark);
+        throw Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' });
+      };
+
+      await expect(deleteTakeJournal(TAKE_DIR, async () => root as never)).rejects.toMatchObject({
+        name: 'NoModificationAllowedError',
+      });
+      for (const other of ['finished', 'ended', 'dead']) {
+        expect(dir.entries.has(other)).toBe(other === mark);
+      }
+    }
+  );
 });
 
 describe('a room with a chosen name', () => {

@@ -1281,9 +1281,36 @@ describe('countdown', () => {
   });
 
   it('shows the call the count the hook reports', () => {
-    Object.assign(state, inCall, { role: 'guest', countdownEndsAt: Date.now() + 3000 });
+    Object.assign(state, inCall, {
+      role: 'guest',
+      remotePeers: [{ peerId: 'h1', role: 'host', name: 'Maya Chen', stream: null }],
+      countdownEndsAt: Date.now() + 3000,
+    });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText('Recording starts in 3')).toBeInTheDocument();
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3/);
+    expect(screen.getByRole('alert')).toHaveTextContent('Maya is starting the recording');
+  });
+
+  it('cancels the host’s countdown through the hook', async () => {
+    const cancelCountdown = vi.fn();
+    Object.assign(hook, { cancelCountdown });
+    Object.assign(state, inCall, {
+      role: 'host',
+      remoteStream: new EventTarget() as MediaStream,
+      remotePeers: [{ peerId: 'p-carol', name: 'Carol', stream: null, role: 'guest' }],
+      countdownEndsAt: Date.now() + 3000,
+    });
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', () => {});
+    try {
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(cancelCountdown).toHaveBeenCalledTimes(1);
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      Reflect.deleteProperty(globalThis, 'MediaRecorder');
+      Reflect.deleteProperty(globalThis, 'showDirectoryPicker');
+    }
   });
 });
 
