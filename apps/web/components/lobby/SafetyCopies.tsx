@@ -135,7 +135,8 @@ export function SafetyCopies({ slug, kept }: { slug: string; kept: LobbyBackups 
               Couldn’t delete this copy. Reload the page and try again.
             </p>
           )}
-          <div ref={listRef} tabIndex={-1} className="flex max-h-[50dvh] flex-col gap-3 overflow-y-auto outline-offset-2">
+          {/* shrink-0: in a low window or with large text the dialog scrolls, instead of leaving this list no height. */}
+          <div ref={listRef} tabIndex={-1} className="flex max-h-[50dvh] shrink-0 flex-col gap-3 overflow-y-auto outline-offset-2">
             {backups.length === 0 ? (
               <p className="text-base/6 text-fg-2">No safety copies in this browser.</p>
             ) : (

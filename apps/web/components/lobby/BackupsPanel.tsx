@@ -4,6 +4,9 @@ import { formatBytes } from '@/lib/sync-report';
 import { focusRing } from './classes';
 import type { LobbyBackups } from './types';
 
+/** The list can be longer than the window, and the row that was pressed far above its end. */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
+
 /** The copies a host or a record-alone page holds. Nothing is sent from here; a guest has SafetyCopies. */
 export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups }): ReactNode {
   const { backups, deleteFailed, removeBackup } = kept;
@@ -73,7 +76,7 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
       </ul>
       {deleteFailed && (
         // The light scope's red: this card is light on both of its pages.
-        <div className="theme-light mt-2">
+        <div ref={reveal} className="theme-light mt-2">
           <p role="alert" className="text-sm/5 font-semibold text-rec">
             Couldn’t delete this copy. Reload the page and try again.
           </p>

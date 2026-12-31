@@ -511,16 +511,24 @@ describe('Lobby', () => {
     const deleteBackupSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'deleteBackup').mockRejectedValue(new Error('no'));
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
+    const shown: (string | null)[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      shown.push(this.textContent);
+    };
     try {
       asHost();
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       fireEvent.click(await screen.findByRole('button', { name: /^Delete backup/ }));
       answer(await asked(DELETE_BACKUP), 'Delete');
-      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t delete this copy. Reload the page and try again.');
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Couldn’t delete this copy. Reload the page and try again.');
+      // It stands under the last row, which can be below the window.
+      expect(shown).toEqual([alert.textContent]);
       expect(screen.getByRole('button', { name: /^Delete backup/ })).toBeInTheDocument();
       expect(URL.revokeObjectURL).not.toHaveBeenCalled();
       expect(await axe(container)).toHaveNoViolations();
     } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
       findBackupsSpy.mockRestore();
       deleteBackupSpy.mockRestore();
     }

@@ -248,6 +248,8 @@ describe('the guest’s safety copies in the lobby', () => {
         [cam(T - 7_200_000)]
       );
       const dialog = openCopies();
+      // jsdom lays nothing out: without this the list has no height in a low window or with large text.
+      expect(dialog.querySelector('[tabindex="-1"]')).toHaveClass('max-h-[50dvh]', 'shrink-0', 'overflow-y-auto');
       expect(
         within(dialog).getByText(
           'This browser keeps safety copies of your takes until you delete them. A browser can also clear them by itself when space runs low, so download a copy you need. Sending a copy puts it on the host’s computer, not on a server.'
