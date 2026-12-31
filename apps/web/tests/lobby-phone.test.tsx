@@ -234,6 +234,34 @@ describe('GuestLobby on a phone', () => {
       const consentAll = screen.getAllByText(GUEST_CAN_RECORD);
       expect(consentAll).toHaveLength(1);
       expectOrder(joinButton, earlyLine, consentAll[0]!);
+      const heading = screen.getByText('Allow camera and microphone');
+      const overlay = heading.parentElement!;
+      const statusStrip = screen.getByText('Waiting for permission').parentElement!;
+      const frame = overlay.parentElement!;
+      expect(frame).toHaveClass('@container');
+      expect(overlay).toHaveClass(
+        'absolute',
+        'inset-0',
+        'pb-14',
+        'sm:pb-12',
+        '@max-[16rem]:relative',
+        '@max-[16rem]:inset-auto',
+        '@max-[16rem]:col-start-1',
+        '@max-[16rem]:row-start-1',
+        '@max-[16rem]:rounded-b-none',
+        '@max-[16rem]:py-3'
+      );
+      expect(statusStrip).toHaveClass(
+        'absolute',
+        'inset-x-0',
+        'bottom-0',
+        '@max-[16rem]:relative',
+        '@max-[16rem]:inset-auto',
+        '@max-[16rem]:col-start-1',
+        '@max-[16rem]:row-start-2',
+        '@max-[16rem]:flex-wrap'
+      );
+      expect(frame.firstElementChild).toHaveClass('@max-[16rem]:row-span-2');
       expect(await axe(container)).toHaveNoViolations();
     });
 

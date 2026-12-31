@@ -186,10 +186,10 @@ export function PreviewTile({
 
   return (
     <div className={`w-full lg:col-start-1 lg:row-start-1 ${hostLobby ? 'max-w-180' : 'max-w-2xl'}`}>
-      {/* The tile and a failed preview's callout share one grid cell, so the box is as high as the callout needs. */}
-      <div className="relative grid">
+      {/* The tile and a failed preview's callout share one grid cell; below 16rem the waiting text and strip stack so large letters stay readable. */}
+      <div className="@container relative grid">
         <VideoTile
-          className="col-start-1 row-start-1 aspect-video w-full self-stretch"
+          className={`col-start-1 row-start-1 aspect-video w-full self-stretch${!stream && !previewError ? ' @max-[16rem]:row-span-2' : ''}`}
           stream={stream}
           muted
           label={name.trim() || 'You'}
@@ -230,7 +230,7 @@ export function PreviewTile({
           /* No stream yet: the browser is asking, or it said no. Either way,
              say so and what to do, instead of a blank tile. */
           <div
-            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-14 sm:pb-12'}`}
+            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-14 sm:pb-12 @max-[16rem]:relative @max-[16rem]:inset-auto @max-[16rem]:col-start-1 @max-[16rem]:row-start-1 @max-[16rem]:rounded-b-none @max-[16rem]:py-3'}`}
           >
             {previewError ? (
               // Inserted, not toggled, so a screen reader announces it.
@@ -273,7 +273,9 @@ export function PreviewTile({
         {/* Mounted before its words change, so a screen reader hears them; a failed preview has its own alert.
             Large text makes it cover the buttons: its words stay on top, and a press goes through to the button. */}
         {!previewError && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12">
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-1 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12${!stream ? ' @max-[16rem]:relative @max-[16rem]:inset-auto @max-[16rem]:col-start-1 @max-[16rem]:row-start-2 @max-[16rem]:flex-wrap' : ''}`}
+          >
             <Icon name="mic" size={20} className="shrink-0" />
             <div aria-hidden="true" className="h-2 min-w-0 grow basis-12 overflow-hidden rounded-full bg-(--stage-3) sm:max-w-50">
               <div ref={meter} className="h-full rounded-full bg-(--ok)" style={{ width: 0 }} />
