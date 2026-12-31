@@ -263,25 +263,34 @@ describe('the lines', () => {
 
 describe('the other screens', () => {
   it.each([
-    ['full', 'This room is full'],
-    ['not-found', 'Room not found or expired'],
-    ['left', 'You left the call'],
+    ['full', 'The room is full right now'],
+    ['not-found', 'This room link doesn’t work'],
+    ['left', 'You left the waiting room'],
     ['removed', 'The host removed you from this call'],
     ['refused', 'The host didn’t let you in'],
-    ['replaced', 'You joined from another tab or device'],
+    ['replaced', 'This call is open in another tab or device'],
     ['error', 'Can’t reach openMeet'],
-  ])('keeps the %s screen', (phase, title) => {
+  ])('keeps the %s screen', async (phase, title) => {
     Object.assign(state, { phase, role: 'producer', refusal: 'refused', takes: [], error: 'x' });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
-  it('names view links among what the full room seats beyond its people', () => {
-    Object.assign(state, { phase: 'full', takes: [] });
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(
-      screen.getByText(/plus 2 producers, view links or present‑only screens\. Try again once someone leaves\./)
-    ).toBeInTheDocument();
+  // The page runs in OBS, under a name like "View of Ana" that asked nobody.
+  it.each([
+    ['full', null],
+    ['refused', 'refused'],
+    ['refused', 'locked'],
+    ['refused', null],
+  ])('offers no message for the host on the %s screen (%s): Try again leads', async (phase, refusal) => {
+    Object.assign(state, { phase, refusal, role: null, takes: [] });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.queryByRole('button', { name: 'Copy a message for the host' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(container).not.toHaveTextContent('View of Ana');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('draws the black page while the room is still being checked', () => {

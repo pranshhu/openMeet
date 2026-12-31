@@ -487,14 +487,15 @@ describe('the screens of a person asked for a passcode', () => {
       expect(screen.getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
     });
 
-    it('leaves the other refusals their words and buttons', () => {
+    it('keeps its words and its key off the other refusals', async () => {
       fake = { state: { ...lockedOut, refusal: 'locked' }, hook: {} };
       const { container } = render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('heading', { name: 'This room is locked' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
-      expect(screen.queryByRole('button', { name: 'Copy a message for the host' })).toBeNull();
+      expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+      expect(screen.queryByText(/passcode/)).toBeNull();
       expect(keyGlyph(container)).toBeNull();
+      expect(await axe(document.body)).toHaveNoViolations();
     });
   });
 });

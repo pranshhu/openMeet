@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, renderHook, act } from '@testing-library/react';
 import { WS_CLOSE_NOT_ADMITTED } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
 import { PeoplePanel } from '@/components/PeoplePanel';
 import { RoomAccess } from '@/components/RoomAccess';
 import { phaseOnConnectionStateChange, phaseOnFatalClose, useRoom, type RemotePeer } from '@/hooks/useRoom';
@@ -255,15 +256,17 @@ describe('the refused screen', () => {
     wavBackupBlobUrl: null,
   };
 
-  it('says the room is locked, and offers the lobby and a way home', () => {
+  it('says the room is locked, with a message for the host, a way to try again and a way out', async () => {
     fake = { state: { ...baseState, phase: 'refused', refusal: 'locked' }, hook: {} };
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'This room is locked' })).toBeInTheDocument();
-    expect(
-      screen.getByText('The host locked it, so nobody new can join. Ask the host to unlock it, then try again.')
-    ).toBeInTheDocument();
+    expect(screen.getByText(/The host isn’t letting anyone new in right now\./)).toHaveTextContent(
+      'The host isn’t letting anyone new in right now. Ask them to unlock it, then try again.'
+    );
+    expect(screen.getByRole('button', { name: 'Copy a message for the host' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('says less when it was not told why', () => {

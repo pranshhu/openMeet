@@ -362,22 +362,24 @@ describe('the screens of a person at the door', () => {
     expect(screen.getByRole('button', { name: 'Turn off camera' })).toBeInTheDocument();
   });
 
-  it('says the host did not let them in, with a way to try again and a way home', () => {
+  it('says the host did not let them in, with a way to try again and a way out', async () => {
     fake = { state: { ...baseState, phase: 'refused', refusal: 'refused', door: null }, hook: {} };
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'The host didn’t let you in' })).toBeInTheDocument();
-    expect(screen.getByText('Ask the host, then try again.')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveTextContent('You asked to join as Bo.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('says the waiting list is full, with a way to try again and a way home', () => {
+  it('says the waiting list is full, with a way to try again and a way out', async () => {
     fake = { state: { ...baseState, phase: 'refused', refusal: 'busy', door: null }, hook: {} };
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'Too many people are waiting' })).toBeInTheDocument();
     expect(screen.getByText('The room’s waiting list is full. Try again in a minute.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 });
 

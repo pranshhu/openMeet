@@ -569,24 +569,32 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
-  with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
-  `replaced` (4006: another tab/device took the host seat), `refused` (4008: the room is locked,
-  "This room is locked" with Try again + Back to home; `refused` reads "The host didn’t let you
-  in", `busy` "Too many people are waiting" and `passcode` "Too many wrong tries", with a key glyph,
-  **Copy a message for the host**, Try again and Leave; a reason
-  other than these reads "You
-  can’t join this room right now"), `removed` (4007: the host removed
-  this participant; Back to the lobby + Back to home, plus **Download your backup** and
-  **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
+  with its h1 focused as it appears, an icon over it, the next step as `Button`s) `not-found` ("This room link doesn’t
+  work", with Go to openMeet), `full` (4001, "The room is full right now"),
+  `replaced` (4006: another tab/device took the host seat, "This call is open in another tab or device"; Back to
+  home + Use this tab instead), `refused` (4008; `REFUSALS` holds the words, the icon and the kind of message by
+  reason: `locked` "This room is locked", `refused` "The host didn’t let you
+  in" with the name the person asked with, `busy` "Too many people are waiting", `passcode` "Too many wrong tries";
+  a reason other than these reads "You
+  can’t join this room right now"). `full` and every refusal draw `DoorActions`: **Copy a message for the host**
+  (`hostMessage` with the room link without its query, so no producer or view link is handed on), Try again and Leave;
+  a view link, which runs in OBS, gets no message, and then Try again leads. `removed` (4007: the host removed
+  this participant; Back to the lobby + Back to home; when this tab holds files, the first one is the primary button
+  **Download my copy** and the others are links under it: the backup of a recording it saved, its WAV, and the links
   to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
   call's status bar too (for a host it makes the links to its own shared screens, also in the summary);
   `tabFiles` collects them and `FileLinks` draws them, as on the `left`
   screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
-  says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
+  says whether one of them may be only in this tab), `left` ("You left the waiting room" with Join again + Back to
+  home for somebody other than a host whose page never reached `in-call`, `recording`, `finalizing` or `done`
+  (`wasInCall`) and holds no file, which Join again, a reload, would drop; everyone else reads "You left the call"
+  with Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error` ("Can’t reach openMeet" with Try again; with `connectFailed` it reads "We couldn’t connect you to
-  the call", with Try again, Leave and a closed Disclosure "Details" that holds `state.error`); the terminal ones
+  the call", with `DoorActions` without a message and a closed Disclosure "Details" that holds `state.error`, which the
+  plain one does not draw). The paragraphs of `removed`, `replaced` and the plain `error` are one `role="alert"`,
+  without the h1, which takes the focus and is read already; the terminal ones
   release the shared screen, camera and mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
@@ -2537,7 +2545,7 @@ minute (`readingMinutes`).
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
   four.** A browser keeps, per room, that its person joined with the microphone only, and the
   lobby opens that way again after a reload; a browser that blocks storage starts on the camera,
-  and joining that way a room of five or more ends on "This room is full". The lobby's
+  and joining that way a room of five or more ends on "The room is full right now". The lobby's
   size figures and the take's 50 call-copy files (`CALL_COPY_MAX_FILES`) are still those of a
   four-person room.
 - **A microphone-only seat can still present a screen to everyone.** The seat is held to
@@ -2779,7 +2787,7 @@ minute (`readingMinutes`).
 - **A view link is the invite link with a flag, so it is exactly as private.** Anyone who has it
   can watch. It shows the call's live picture, not the recording, and it adds one more connection,
   by which everyone's live budget is divided. It takes one of the two unrecorded slots; refused at
-  the cap it reads "This room is full" until the source is reloaded.
+  the cap it reads "The room is full right now" until the source is reloaded.
 - **The stage view's grid is fixed and has no names.** It carries the live picture of up to eight
   cameras and the shared screens, so on a weak link it is the first to stutter.
 - **Two people of one name: the one listed first is shown by a view link.** The order is that of
@@ -2789,7 +2797,7 @@ minute (`readingMinutes`).
   view does nothing. Opened on a computer that is in the call, its sound plays the person a second
   time: mute that tab.
 - **A check link works only while its room does, and it is the invite link.** The checks
-  run against the room, so an expired room shows "Room not found or expired"; opening a
+  run against the room, so an expired room shows "This room link doesn’t work"; opening a
   check link joins nothing and so does not extend the room's 30 days. Without `?check=1`
   it is the invite link, so it is exactly as private. The page starts on the browser's
   default camera and microphone, like the lobby, and no device choice is remembered for
