@@ -3715,6 +3715,33 @@ describe('Room DO — only a joined socket is in the room', () => {
       back.close();
     });
 
+    it('keeps the seat of a guest whose page reconnects while the host is one too many, and gives nobody another', async () => {
+      const slug = 'hdr-keep-aaa';
+      const { h, a, p } = await room(slug);
+      const b = await enter(slug, 'B', { clientId: 'tab-b' });
+      const c = await enter(slug, 'C');
+      h.ws.close();
+      await until(() => endings(a).length > 0);
+      const d = await enter(slug, 'D');
+      const comp = await enter(slug, 'S', { companion: true, clientId: 'tab-s' });
+      const back = await enter(slug, 'H', {}, cookieOf(slug));
+
+      const answerTo = async (clientId: string) => {
+        const ws = await openWs(slug);
+        const answer = Promise.race([waitForRoleAssigned(ws), waitForClose(ws)]);
+        ws.send(JSON.stringify({ type: 'join', displayName: 'X', userAgent: 'ua', clientId }));
+        return { ws, answer: await answer };
+      };
+      const again = await answerTo('tab-b');
+      expect(again.answer).toMatchObject({ role: 'guest', peerCount: 7 });
+
+      const full = { code: 4001, reason: 'room_full' };
+      expect((await answerTo('tab-x')).answer).toEqual(full);
+      // It held no recorded seat, so it brings none along.
+      expect((await answerTo('tab-s')).answer).toEqual(full);
+      [a, b, c, d, p, comp, back, again].forEach((w) => w.ws.close());
+    });
+
     it('seats the socket that replaced the host when its seat was taken, and the take goes on', async () => {
       const slug = 'hdr-full-aaa';
       const { a, p } = await room(slug);

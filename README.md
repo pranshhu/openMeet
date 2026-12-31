@@ -521,7 +521,8 @@ switched during the call is opened the same way as the one chosen in the lobby.
 ### Producers and Present only
 
 A room has 4 recorded seats (8 when every recorded person joined with **Microphone
-only**) plus 2 unrecorded slots, and the unrecorded slots are shared by these three:
+only**), and a returning host is always let in, as one person too many until somebody
+leaves. It also has 2 unrecorded slots, shared by these three:
 
 - **Producer.** Add `?producer=1` to the invite link
   (`https://<your-site>/r/<room>/?producer=1`). A producer joins with no camera or

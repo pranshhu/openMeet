@@ -300,6 +300,19 @@ describe('Room DO: the seat of the host', () => {
     closeAll(opened);
   });
 
+  it('keeps a microphone-only seat past the fourth for a reconnecting page only while it brings no camera', async () => {
+    const slug = 'aud-hosk-aaa';
+    await seedRoom(slug, 'tok-aud-hosk');
+    const opened: WebSocket[] = [];
+    await joinAll(slug, 7, { audioOnly: true }, opened);
+    const tab = { clientId: 'tab-g' };
+    expect((await join(slug, { audioOnly: true, ...tab }, opened)).kind).toBe('role-assigned');
+    expect((await join(slug, { hostToken: 'tok-aud-hosk' }, opened)).kind).toBe('role-assigned');
+    expect((await join(slug, { audioOnly: true, ...tab }, opened)).kind).toBe('role-assigned');
+    expect(await join(slug, tab, opened)).toEqual(refused);
+    closeAll(opened);
+  });
+
   it('seats a microphone-only host as the ninth, and still refuses the next guest', async () => {
     const slug = 'aud-hosn-aaa';
     await seedRoom(slug, 'tok-aud-hosn');

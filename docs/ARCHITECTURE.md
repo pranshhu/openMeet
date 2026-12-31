@@ -2142,7 +2142,7 @@ minute (`readingMinutes`).
 
 1. **Room create/join/auth** — New Room → `POST /api/rooms` (token+cookie) → nav `/r/slug/` →
    `getRoom` → lobby → join → WS → DO assigns host (cookie match or token in join) / guest (invite link, no token)
-   → `role-assigned` + `peer-joined`. Peer past capacity → close 4001 (a recorded seat with a camera past the fourth, or any recorded seat past the eighth). A host is never past capacity: it is seated as one person too many.
+   → `role-assigned` + `peer-joined`. Peer past capacity → close 4001 (a recorded seat with a camera past the fourth, or any recorded seat past the eighth). A host is never past capacity: it is seated as one person too many. While it is, a guest whose page reconnects keeps its seat only if the Room has not yet seen that guest's old socket close (the new one replaces it by client id); after that it is a newcomer and is refused.
 2. **WebRTC signaling** — perfect negotiation over WS relay; guest creates DataChannel, host
    `ondatachannel`; ICE trickled in parallel; DO never inspects SDP.
 3. **Recording happy path** — **host-driven**: only the host has a Record button (it owns the disk).
