@@ -375,6 +375,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
   top bar is one row: the openMeet mark, the recording badge and the number of people. Two people
   on a phone fill the screen, one over the other, and stay in view side by side above an open chat.
+- On a guest's phone **More**, the camera's menu and the microphone's menu open as sheets above the keys,
+  in larger rows and with **Close**, and the pictures and the notices stay in view above them. The four
+  reactions can now be sent from a phone too. **Share** is a second step in **More**, the camera's sheet has
+  **Front camera** and **Back camera** where the browser says which way a camera looks, and the
+  teleprompter shows and scrolls the script in its own sheet; **Top** moves it to the top of the screen.
+- The line under **Send my recording later** reads "Offered to" the host "after the take. Keep this tab
+  open." It said that the recording goes to the host by itself.
 - The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
   beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
   over the pictures and a strip above the bar. A sound that plays says "Playing", also after another
