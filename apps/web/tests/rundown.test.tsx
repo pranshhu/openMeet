@@ -553,9 +553,9 @@ describe('CallStage: the rundown of a take, in the panel and on the stage', () =
   const chip = () => screen.queryByTestId('rundown-chip');
   const tick = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
-  it('lists each segment with its length, the total, and where the markers go', () => {
+  it('lists each segment with its length, the total, and where the markers go', async () => {
     localStorage.setItem(KEY, 'Intro 2:00\nInterview 25:00\nQuestions');
-    const { rerender } = render(<CallStage {...props} phase="recording" />);
+    const { container, rerender } = render(<CallStage {...props} phase="recording" />);
     togglePanel();
     const rows = () => within(panel()).getAllByRole('listitem').map((r) => r.textContent);
     expect(rows()).toEqual(['Intro2:00', 'Interview25:00', 'Questions']);
@@ -566,6 +566,8 @@ describe('CallStage: the rundown of a take, in the panel and on the stage', () =
     fireEvent.click(start());
     expect(current()).toHaveClass('border-fg');
     expect(current()).toHaveTextContent('Intro0:00 / 2:00');
+    expect(chip()).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
 
     // Without a length on any segment there is no total.
     rerender(<CallStage {...props} phase="done" />);

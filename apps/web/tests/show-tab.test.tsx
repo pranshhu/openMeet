@@ -327,6 +327,8 @@ describe('the Show tab on a phone', () => {
     const { container } = render(<CallStage {...host} />);
     pressMore(name);
     expect(sheet(name)).toHaveFocus();
+    // The word gives way to the close button in large text.
+    expect(screen.getByRole('heading', { name })).toHaveClass('min-w-0', 'wrap-anywhere');
     expect(bar().parentElement).toHaveClass('flex');
     expect(bar().parentElement).not.toHaveClass('hidden');
     expect(screen.getByTestId('notice-tray').parentElement).toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');

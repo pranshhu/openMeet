@@ -292,7 +292,7 @@ export function PrompterStage({
         {/* Trailing space so the last line can scroll to the middle of the box. */}
         <div aria-hidden className="h-24" />
       </div>
-      <div ref={keys} className="flex shrink-0 flex-wrap items-center gap-2 bg-scrim-strong px-2 py-2 max-sm:[&_button]:min-h-11 sm:px-6">
+      <div ref={keys} className="flex shrink-0 flex-wrap items-center gap-[8px] bg-scrim-strong p-[8px] max-sm:[&_button]:min-h-[44px] sm:px-6">
         <Button kind="secondary" size="sm" icon={scrolling ? 'pause' : 'play_arrow'} onClick={() => setScrolling((on) => !on)}>
           {scrolling ? 'Stop scrolling' : 'Start scrolling'}
         </Button>
@@ -349,7 +349,7 @@ export function Teleprompter({ slug, onClose }: { slug: string; onClose: () => v
           className="pointer-events-auto flex min-h-0 w-full max-w-[360px] flex-col rounded-2xl border border-hairline bg-surface text-fg shadow-elev"
         >
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline py-2 pr-2 pl-4">
-            <h2 className="text-sm/5 font-semibold">Teleprompter</h2>
+            <h2 className="min-w-0 text-sm/5 font-semibold wrap-anywhere">Teleprompter</h2>
             <Button kind="ghost" icon="close" onClick={onClose}>
               <span className="sr-only">Close teleprompter</span>
             </Button>
