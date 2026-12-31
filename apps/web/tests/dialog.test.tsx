@@ -51,6 +51,12 @@ describe('useConfirm', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  // jsdom lays nothing out, so this reads the class: with large text on a phone Cancel was out of reach on the left.
+  it('puts its buttons on two lines where one is too narrow for both', () => {
+    const { dialog } = open();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' }).parentElement).toHaveClass('flex-wrap', 'justify-end');
+  });
+
   it('resolves true when the confirm button is pressed, and closes', async () => {
     const { dialog, answered } = open();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));

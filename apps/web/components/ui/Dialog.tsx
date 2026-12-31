@@ -111,7 +111,7 @@ export function useConfirm(): {
       <div id={bodyId} className="text-base/6 text-fg-2">
         {asked.o.body}
       </div>
-      <div className="mt-2 flex justify-end gap-2">
+      <div className="mt-2 flex flex-wrap justify-end gap-2">
         {/* Focused first, and the body read with it: the safe answer to a destructive question. */}
         <Button kind="ghost" data-autofocus aria-describedby={bodyId} onClick={close('cancel')}>
           Cancel
