@@ -6,14 +6,11 @@ import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 /** No `z-index`: it would hold every Notice on one layer, and an open bar menu goes over some and under others. */
 export function NoticeTray({
   covered,
-  chatSheet,
   last,
   children,
 }: {
-  /** On a phone an open panel hides the bar. The summary is no sheet and has its close button at the top, so the notices start lower. */
+  /** On a phone an open panel is a sheet that hides the bar: the notices end above it, and start at the top. */
   covered: boolean;
-  /** The panel is a sheet, chat or People: the top is free, so the notices start there. */
-  chatSheet?: boolean | undefined;
   last?: ReactNode;
   children: ReactNode;
 }): ReactNode {
@@ -44,13 +41,13 @@ export function NoticeTray({
     <div
       ref={ref}
       // The top edge of Sheet: its max-height plus the keyboard. The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free.
-      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-16'} sm:peer-data-note:bottom-18 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-0'}`}
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 sm:peer-data-note:bottom-18 ${covered ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-0 max-sm:peer-data-note:top-16'}`}
     >
       <div
         ref={box}
         data-testid="notice-tray"
         // As high as the alerts, so that a low stage does not clip them: they lie over the bar. The limit keeps many of them scrolling.
-        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
+        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'}`}
       >
         <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
         {children}

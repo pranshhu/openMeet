@@ -197,11 +197,12 @@ metadata are kept, with no end date, and the
   recording is reaching the host
 
 **Afterwards**
-- A session summary beside the stage, with one-click **Record another take**
+- One line that says whether everything was saved, and beside the stage which file needs
+  attention, whose it is and what to ask that person, with one-click **Record another take**
 - `sync.json` with the start-time offset between tracks, the size of every file and a
   verdict on whether it is complete, and ready-to-run `ffmpeg` commands for remuxing,
   for pairing each video with its WAV master and for aligned copies that start at
-  00:00, downloaded from the summary; when people gave a title, each recorded person's
+  00:00, saved in the folder; when people gave a title, each recorded person's
   name and title with their files, ready for lower thirds
 - Smaller audio masters when you want them: an `ffmpeg` command per WAV that writes a
   lossless FLAC copy beside it, and one that checks the copy before you delete the WAV
@@ -669,16 +670,16 @@ copy lists those guests only, without times.
 ## After the session
 
 `sync_<id>.json`, `chapters_<id>.txt` and `chat_<id>.txt` are saved in the recording
-folder next to the recordings. The session summary beside the stage also provides
-download links (**Download sync.json**, **Download chapters**, saved as
+folder next to the recordings. When the folder did not take them, the **Take** panel beside the
+stage says so and has the links (**Download sync.json**, **Download chapters**, saved as
 `openmeet-<room>-take<n>-sync.json` and `…-chapters.txt`). If the host leaves the call,
 the screen that follows offers them too.
 
 1. **Remux:** Run the `+faststart` remux commands in `sync.json` (`seekability`) so clips are seekable:
    `ffmpeg -i "<file>.mp4" -c copy -tag:v avc1 -movflags +faststart "<file>_seekable.mp4"`
 2. **Timeline:** Import everything and offset each guest clip by its `offsetMs` in `timeline.guests` (`timeline.guestMinusHostMs` in a two-person session); screen segments carry their own offset in `timeline.screenSegments`. For a take whose host reloaded, `hostParts` lists the host's own files, each with its offset from the start. If an offset is null, align by waveform.
-   Or run the aligned-copy commands first (`aligned` in `sync.json`, also under Editor
-   commands in the summary): each writes an `_aligned` copy that starts at the host's
+   Or run the aligned-copy commands first (`aligned` in `sync.json`, also under
+   **Commands for ffmpeg** in the **Take** panel): each writes an `_aligned` copy that starts at the host's
    start, so the copies and the host's files all go at 00:00. WAV copies get real silence;
    MP4 copies are not re-encoded (the delay is stored in the file), and an editor that
    ignores it still needs the offset. Call-audio copies are listed under
@@ -730,7 +731,7 @@ the screen that follows offers them too.
    guest's own copy: `openmeet-solo-<room>-take<n>_<UTC start>.mp4` and `.wav`.
 4. **Constant frame rate (only if needed):** The files can have a variable frame rate. `sync.json` (`frameRate`) lists the rate cameras are asked for by default and, where known, the rate each one reported, with two commands per video file: `measure` shows how much the frame intervals vary, and `conform` re-encodes the file to a constant rate. Conforming is not lossless and is slow; run it only if an editor drifts or refuses a file.
 5. **Smaller audio masters (optional):** openMeet records WAV. `sync.json` (`flac`) and
-   Editor commands in the summary give two commands for each WAV master. The first
+   **Commands for ffmpeg** in the **Take** panel give two commands for each WAV master. The first
    writes a FLAC beside it, the same samples in a file that is usually smaller:
    `ffmpeg -i "<file>.wav" -c:a flac "<file>.flac"`
    The second decodes both files and prints two `MD5=` lines:

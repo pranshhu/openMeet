@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 const DOT = {
   ok: ['bg-ok', '✓'],
   warn: ['bg-warn', '!'],
-  rec: ['bg-rec', ''],
+  rec: ['bg-rec', '!'],
   wait: ['bg-fg-3', '…'],
 } as const;
 
@@ -21,23 +21,49 @@ export function StatusDot({ dot }: { dot: keyof typeof DOT }): ReactNode {
   );
 }
 
-/** The one line at the right of the status bar. With `details` a press opens them under it. */
+const BOX =
+  '-my-2 sm:my-0 inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-fg hover:bg-hover sm:min-h-8 sm:px-3';
+
+/** The one line at the right of the status bar. With `details` a press opens them under it; with `press` it opens something elsewhere. */
 export function StatusLine({
   dot,
   text,
   details,
+  press,
 }: {
   dot: keyof typeof DOT | null;
   text: ReactNode;
   details?: ReactNode;
+  press?: { open: boolean; onPress: () => void } | undefined;
 }): ReactNode {
   const line = (
     <>
       {dot && <StatusDot dot={dot} />}
       {/* The words do not fit beside the clock on a phone; they stay for screen readers. */}
-      <span className="sr-only sm:not-sr-only">{text}</span>
+      <span className="max-sm:in-data-clock:sr-only">{text}</span>
     </>
   );
+  const chevron = (turned: string) => (
+    <Icon
+      name="expand_more"
+      size={16}
+      className={`shrink-0 transition-transform motion-reduce:transition-none max-sm:in-data-clock:hidden ${turned}`}
+    />
+  );
+  if (press) {
+    return (
+      <button
+        type="button"
+        data-panel-line
+        aria-expanded={press.open}
+        onClick={press.onPress}
+        className={`${BOX} ${press.open ? 'bg-control' : ''}`}
+      >
+        {line}
+        {chevron(press.open ? 'rotate-180' : '')}
+      </button>
+    );
+  }
   if (!details) return <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">{line}</span>;
   return (
     <details
@@ -50,13 +76,9 @@ export function StatusLine({
       }}
     >
       {/* 44px to tap on a phone; the negative margin keeps the status bar from growing. From sm up the words can take two lines. */}
-      <summary className="-my-2 sm:my-0 inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-fg hover:bg-hover sm:min-h-8 sm:px-3 [&::-webkit-details-marker]:hidden">
+      <summary className={`${BOX} [&::-webkit-details-marker]:hidden`}>
         {line}
-        <Icon
-          name="expand_more"
-          size={16}
-          className="hidden shrink-0 transition-transform group-open/line:rotate-180 motion-reduce:transition-none sm:block"
-        />
+        {chevron('group-open/line:rotate-180')}
       </summary>
       {details}
     </details>

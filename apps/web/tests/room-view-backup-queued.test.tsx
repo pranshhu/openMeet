@@ -40,7 +40,7 @@ beforeEach(() => {
     incomingScript: null,
     drained: false,
     backupQueued: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
 });
 

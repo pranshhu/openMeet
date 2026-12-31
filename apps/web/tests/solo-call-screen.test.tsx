@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { takeEntry } from './helpers/call-stage';
 import { WaitingRoom } from '@/components/WaitingRoom';
 import { axe } from './helpers/axe';
 
@@ -158,16 +159,17 @@ describe('another take with nobody else in the room', () => {
     backupNote: '',
     integrity: { ok: true, text: 'Every file is complete.' },
     warnings: [],
+    lost: [],
     markers: [],
     commands: [],
   };
   const done = {
     phase: 'done',
     summary,
-    takes: [{ take: 1, startedAt: 0, durationMs: 60_000, discarded: false }],
+    takes: [takeEntry({ take: 1 })],
   };
 
-  it('starts it from the summary and keeps the call screen up while it counts', () => {
+  it('starts it from the panel and keeps the call screen up while it counts', () => {
     canRecord();
     hook.newTake = vi.fn();
     hook.recordWithCountdown = vi.fn();

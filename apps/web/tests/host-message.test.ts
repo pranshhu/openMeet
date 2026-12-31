@@ -28,6 +28,13 @@ describe('hostMessage', () => {
     );
   });
 
+  it('cut: asks a guest to send the rest from the same browser, by name when there is one', () => {
+    const rest =
+      'part of your recording didn’t reach my computer. Your browser may still have all of it. Open https://openmeet.example/r/abc-defg-hij/ in the same browser, press Send to host, then join and keep that tab open until it’s sent.';
+    expect(hostMessage('cut', 'Sam', link)).toBe(`Hi Sam, ${rest}`);
+    expect(hostMessage('cut', '', link)).toBe(`Hi, ${rest}`);
+  });
+
   it('holds the name and the link as given, nothing else', () => {
     const text = hostMessage('door', 'Ana María', 'http://localhost:3000/r/my-show/');
     expect(text).toContain('Ana María');

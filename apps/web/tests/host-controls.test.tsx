@@ -56,7 +56,7 @@ beforeEach(() => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
 });
 

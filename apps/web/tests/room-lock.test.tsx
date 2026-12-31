@@ -306,7 +306,7 @@ describe('Nobody new in the People panel', () => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
     access,
   });
 

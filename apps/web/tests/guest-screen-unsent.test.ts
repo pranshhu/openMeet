@@ -679,7 +679,7 @@ describe('a guest who only presents and becomes the host without a reload', () =
     expect(room.current.state.phase).toBe('recording');
     await settled();
     await act(async () => void (await room.current.endRecording()));
-    expect(room.current.state).toMatchObject({ phase: 'done', recordingError: null, sidecarsSaved: true });
+    expect(room.current.state).toMatchObject({ phase: 'done', recordingError: null, sidecarFiles: { chapters: null } });
     expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'screen', tabOnly: false }]);
     expectKept(room, url);
   });

@@ -1000,12 +1000,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   away, while the drawer is open, when it is never under 15rem, so that the message field is in view, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
   and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   a full-width row under the stage and the panel beside it. That panel is one: `panel` in `CallStage` is `chat`, `people`,
-  `take` (the summary) or null, and `shown` is null too while the tab of `panel` is not offered, so the start of a take
-  closes the summary. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
-  change the tab, Escape closes it and the focus goes to the key of that tab. A key of the bar moves the focus into the
+  `take` or null, and `shown` is null too while the tab of `panel` is not offered, so the start of a take
+  closes the last one's. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
+  change the tab, Escape closes it and the focus goes to the key of that tab; the key of `take` is the host's line in the status bar. A key of the bar moves the focus into the
   panel, to the message field where there is a mouse and to its tab otherwise; a drawer that opens by itself, as at the end of a take, takes none,
   and a take that ends while the host is in chat or has the focus in a panel leaves that panel open. On a phone
-  there is no drawer: chat and People are a sheet each, the summary stands under the stage, and the control bar is hidden while
+  there is no drawer: chat, People and the take are a sheet each, and the control bar is hidden while
   one is open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
   `matchMedia` change events) puts it in the drawer or, as `variant="sheet"`, in
@@ -1068,8 +1068,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
   over the control bar (never over a sheet), and an alert that is new or has new words is scrolled
   into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
-  Over the sheet of chat or People (`chatSheet`) they start at the very top and end at its top edge, also while the
-  keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
+  Over a sheet (`covered`) they start at the very top and end at its top edge, also while the
+  keyboard is up. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).
@@ -1469,7 +1469,7 @@ reason `disconnect`, and nothing draws it yet),
 `heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
 The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
 `sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
-sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+sets it when `sync.json` or the chapters did not reach the folder (`!sidecarFiles`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
 last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
@@ -2027,11 +2027,15 @@ minute (`readingMinutes`).
   past `peer-left` (`echoPeersRef` in `useRoom`, at most 64 ids). When a recorded person gave a
   title, the report has a `nameTags` section: each recorded person's name, title and files, for an
   editor's lower thirds. The host's title is the one it joined with; a guest's is kept by peer id
-  past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is the **Summary** tab of the drawer
-  (under the stage on phones, where opening it closes the media board); "Record another take" runs `newTake` then
+  past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host reads what it came to in
+  one line of the status bar and in the **Take** tab of the drawer (`components/TakePanel.tsx`). `takeCheck` (`lib/take-words.ts`)
+  judges the report once, in `endTake`, and the verdict stays in the take's entry in `takes`: `attention` when a file is
+  incomplete or `lost` names something that has no file, `checked` when every file is complete, else `saved`. A save that
+  threw leaves an entry `failed`, no summary and so no tab: the line itself holds the downloads. The line is also red while
+  `sidecarFiles` is null. "Record another take" runs `newTake` then
   `recordWithCountdown` in one click (same folder, no second prompt). It is offered with nobody else
   in the room too: the take that follows is the host's alone, and `RoomView` keeps the call screen up
-  through the count. The summary's file list leaves out a
+  through the count. The report's file list leaves out a
   guest WAV that was never opened, host files a host companion never opened, empty guest screen
   segments (deleted) and the first guest's camera file when no guest sent into it (deleted); every
   file it lists shows its verdict and, when it was checked, its size (a file that was never created
@@ -2070,7 +2074,7 @@ minute (`readingMinutes`).
   is not open. A take that is ended because the host started another one takes none:
   `handleGuestRecordingStarted` (`useRoom`) stops its clock sync first, so the new capture
   does not wait for an answer that cannot come.
-  The report's `flac` section and the summary's Editor commands give two `ffmpeg` commands
+  The report's `flac` section and **Commands for ffmpeg** in the Take panel give two `ffmpeg` commands
   for each WAV master the report lists (the `fileList` rows of kind `audio`: the host's, each
   guest's, and the host's file from before a reload): `encode` writes a FLAC beside the WAV
   (`flacCmd`) and `check` decodes both and prints one MD5 line for each, hashed as PCM at

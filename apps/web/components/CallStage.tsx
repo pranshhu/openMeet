@@ -8,7 +8,7 @@ import { Drawer, type PanelId } from './Drawer';
 import { SlideControls } from './SlideControls';
 import { Button } from './ui/Button';
 import { Teleprompter } from './Teleprompter';
-import { SessionSummary } from './SessionSummary';
+import { TakePanel } from './TakePanel';
 import { MediaBoardPanel } from './MediaBoardPanel';
 import { PeoplePanel } from './PeoplePanel';
 import { RoomAccess } from './RoomAccess';
@@ -30,7 +30,7 @@ import { Shortcuts } from './Shortcuts';
 import { RecordingHealth } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
 import { StatusLine } from './StatusLine';
-import { guestBackupLinks } from './guest-backup-links';
+import { guestBackupLinks, type DownloadLink } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
@@ -44,6 +44,7 @@ import { useTakeGuard } from '@/hooks/use-take-guard';
 import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
+import { takeWords, type TakeCheck, type TakeEntry } from '@/lib/take-words';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
 import { useTrackHealth } from '@/hooks/use-track-health';
 import type { MicWarning } from '@/lib/mic-watch';
@@ -60,8 +61,8 @@ function everySecond(ask: () => void): () => void {
 const never = () => () => {};
 const EVERYONE_LEFT = 'Everyone else left. Your recording is still running.';
 
-/** The word on a panel's tab, which the name of its key in the bar starts with. */
-const PANEL_WORD: Record<PanelId, string> = { chat: 'Chat', people: 'People', take: 'Summary' };
+/** The word on a panel's tab, which the name of its key in the bar starts with. The take's key is the host's line. */
+const PANEL_WORD: Record<PanelId, string> = { chat: 'Chat', people: 'People', take: 'Take' };
 
 export function CallStage({
   role,
@@ -90,7 +91,7 @@ export function CallStage({
   micWarning = null,
   recordUnavailableReason,
   syncReportUrl,
-  sidecarsSaved,
+  sidecarFiles,
   drained = true,
   backupQueued = false,
   lastTakeBackups,
@@ -218,7 +219,8 @@ export function CallStage({
   backupUrl: string | null;
   wavBackupUrl: string | null;
   syncReportUrl: string | null;
-  sidecarsSaved?: boolean;
+  /** Host: null while the sync file of the last take is only in this tab. */
+  sidecarFiles?: RoomState['sidecarFiles'] | undefined;
   /** Guest: every chunk of the last take reached the host before the drain cap. */
   drained?: boolean;
   /** Guest: the last take's backups were offered to the host, because not all of it arrived while it recorded. */
@@ -267,7 +269,7 @@ export function CallStage({
   markerCount: number;
   chaptersUrl: string | null;
   summary: SyncReportData | null;
-  takes: { take: number; durationMs: number; discarded: boolean; folder?: string }[];
+  takes: TakeEntry[];
   onNewTake: () => void;
   onDiscardTake: (take: number) => void;
   onOpenMediaBoard: () => MediaBoard | null;
@@ -515,7 +517,7 @@ export function CallStage({
     .map((id) => ({ id, label: PANEL_WORD[id] }));
   // The one panel beside the stage, or on a phone over or under it.
   const [panel, setPanel] = useState<PanelId | null>(summaryOffered ? 'take' : null);
-  // A panel whose tab is gone is not drawn, so the start of a take closes the summary.
+  // A panel whose tab is gone is not drawn, so the start of a take closes the take's panel.
   const shown = panel && offered[panel] ? panel : null;
   const chatOpen = shown === 'chat';
   // Around whatever draws the panel. Asked while rendering: what held the focus may be gone after it.
@@ -544,7 +546,8 @@ export function CallStage({
   const chatNumbers = roomNumbers ?? ownNumbers;
   // People are numbered as they are listed, not as each one first writes.
   useEffect(() => numberPeers(remotePeers, chatNumbers), [remotePeers, chatNumbers]);
-  const keyOf = (id: PanelId) => document.querySelector<HTMLElement>(`button[aria-label^="${PANEL_WORD[id]}"]`);
+  const keyOf = (id: PanelId) =>
+    document.querySelector<HTMLElement>(id === 'take' ? '[data-panel-line]' : `button[aria-label^="${PANEL_WORD[id]}"]`);
   function closePanel() {
     pressed.current = true;
     setPanel(null);
@@ -878,8 +881,6 @@ export function CallStage({
     () => setDeviceError('Could not open the pop-out window. Try again once you can see them.')
   );
 
-  const summaryFiles = summary?.fileList ?? [];
-  const fileCount = summaryFiles.length;
   const unconfirmed =
     backupUnsent ||
     [...latestBackupStatuses(backupTransfers ?? []).values()].some((status) => status !== 'saved');
@@ -891,11 +892,15 @@ export function CallStage({
   const tabOnlyIds = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].flatMap((f) =>
     f.tabOnly && f.transferId !== null ? [f.transferId] : []
   );
-  const savedWithWarnings = !!summary?.warnings.length;
 
-  const ownFiles = { room: slug, take: takes[takes.length - 1]?.take, localName, role };
+  const lastTake = takes.at(-1);
+  const ownFiles = { room: slug, take: lastTake?.take, localName, role };
   const downloadNames = downloadNamesFor(ownFiles);
-  const backupLinks = guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers });
+  const copies: DownloadLink[] = [
+    ...(backupUrl ? [{ url: backupUrl, name: downloadNames.backup, label: 'Download your backup' }] : []),
+    ...(wavBackupUrl ? [{ url: wavBackupUrl, name: downloadNames.wav, label: 'Download your WAV backup' }] : []),
+    ...guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers }),
+  ];
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
@@ -973,9 +978,7 @@ export function CallStage({
 
   const narrow = useNarrow();
   const covered = narrow && shown !== null;
-  const chatSheet = covered && shown !== 'take';
-  const underStage = covered && shown === 'take';
-  // Above a sheet or the summary nothing of the media board would show. The teleprompter stays: the host reads it. Closed
+  // Above a sheet nothing of the media board would show. The teleprompter stays: the host reads it. Closed
   // while rendering, so the effect below does not give the focus back to a panel that is about to go.
   if (covered && boardOpen) setBoardOpen(false);
   // A change of width puts the panel in another place, with new fields, and a sheet takes the focus as it opens there. Asked
@@ -1018,26 +1021,58 @@ export function CallStage({
     </PeoplePanel>
   );
   const summaryPanel = summary && (
-    <SessionSummary
-      files={summaryFiles}
-      markers={summary.markers}
-      warnings={summary.warnings}
-      integrity={summary.integrity}
-      alignment={summary.alignment}
-      commands={summary.commands}
-      syncReportUrl={syncReportUrl}
-      chaptersUrl={chaptersUrl}
-      backupUrl={backupUrl}
-      wavBackupUrl={wavBackupUrl}
-      screenBackups={backupLinks}
-      downloadNames={downloadNames}
+    <TakePanel
+      summary={summary}
       takes={takes}
-      sidecarsSaved={sidecarsSaved ?? false}
+      localName={localName}
+      // Without what else is in the address, such as a passcode: it is copied into a message.
+      roomLink={`${location.origin}${location.pathname}`}
+      transfers={backupTransfers ?? []}
+      sidecarFiles={sidecarFiles ?? null}
+      downloads={{
+        sync: syncReportUrl ? { url: syncReportUrl, name: downloadNames.sync, label: 'Download sync.json' } : null,
+        chapters: chaptersUrl ? { url: chaptersUrl, name: downloadNames.chapters, label: 'Download chapters' } : null,
+        copies,
+      }}
       onNewTake={recordNextTake}
       onDiscardTake={onDiscardTake}
-      {...(narrow && { onClose: closePanel })}
+      onDone={closePanel}
     />
   );
+  const takeLine = () => {
+    // A save that failed on a take that never started leaves no entry, and the last one is then another take's.
+    const ended: TakeCheck & { take: number } =
+      lastTake && (summary || lastTake.take === (take ?? lastTake.take))
+        ? lastTake
+        : { take: take ?? 1, files: 0, verdict: 'failed', trouble: [] };
+    // The last copy of the sync file can be the one in this tab.
+    const bad = ended.verdict === 'attention' || ended.verdict === 'failed' || (summary !== null && !sidecarFiles);
+    const line = { dot: bad ? 'rec' : 'ok', text: takeWords(bad ? { ...ended, verdict: 'attention' } : ended, []).line } as const;
+    if (summary) return <StatusLine {...line} press={{ open: shown === 'take', onPress: togglePanel('take') }} />;
+    return (
+      <StatusLine
+        {...line}
+        details={
+          (bad || copies.length > 0) && (
+            // Over the red notice that says why the save failed: on a phone both are at the top.
+            <div className="absolute top-full right-4 z-60 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14">
+              {/* No summary means the finalize threw; the notice says why. */}
+              {bad && <p>Saving didn’t finish.</p>}
+              <ul>
+                {copies.map(({ url, name, label }) => (
+                  <li key={url}>
+                    <Button kind="link" href={url} download={name} onClick={() => onBackupDownloaded?.(url)}>
+                      <span className="whitespace-normal">{label}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        }
+      />
+    );
+  };
   // The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it. While
   // somebody shares it is never less than their picture needs, and more for your own, which has the sentence over it and
   // the slide keys: a page that is too low for it scrolls. Beside the drawer it is never less than a message field needs.
@@ -1058,7 +1093,7 @@ export function CallStage({
   const togglePanel = (id: PanelId) => () => (shown === id ? closePanel() : openPanel(id));
 
   const popupEl = popup ? (
-    // z-30: above the phone summary sheet, which hides the bar and its badge.
+    // z-30: above a phone's sheet, which hides the bar and its badge.
     <div className="absolute bottom-11 left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-14 sm:left-5 sm:max-w-sm">
       <button
         type="button"
@@ -1105,13 +1140,14 @@ export function CallStage({
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
         line={
-          phase === 'recording' &&
-          (presentsFile && ownShare === null ? (
-            // A screen is judged on what this browser recorded, so its own row cannot say this.
-            <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
-          ) : (
-            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
-          ))
+          (isHost && phase === 'done' && !roomRecording && takeLine()) ||
+          (phase === 'recording' &&
+            (presentsFile && ownShare === null ? (
+              // A screen is judged on what this browser recorded, so its own row cannot say this.
+              <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+            ) : (
+              <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
+            )))
         }
         shortcuts={companion && shortcuts}
         spoken={[
@@ -1144,19 +1180,12 @@ export function CallStage({
             </>
           )
         }
-        // The host's downloads live in the summary; here is only the verdict. A guest, or a host whose save failed, has no summary, so the backups stay here.
         verdict={
           phase === 'done' &&
-          !roomRecording && (
+          !roomRecording &&
+          !isHost && (
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-            {isHost && summary ? (
-              <span className={savedWithWarnings ? 'text-[#fdd663]' : 'text-[#81c995]'}>
-                {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in ${takes[takes.length - 1]?.folder ?? 'your recording folder'}.`}
-              </span>
-            ) : isHost ? (
-              // No summary means the finalize threw; the notice says why.
-              <span className="text-[#fdd663]">Saving didn’t finish.</span>
-            ) : lastTakeSettled && !unconfirmed ? (
+            {lastTakeSettled && !unconfirmed ? (
               lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
             ) : (
               <span className="text-[#fdd663]">
@@ -1173,32 +1202,11 @@ export function CallStage({
                       `Some of your recording may not have reached the host${hasBackupDownload ? ' — download your backup.' : '.'}`}
               </span>
             )}
-            {!(isHost && summary) && backupUrl && (
-              <a
-                href={backupUrl}
-                download={downloadNames.backup}
-                className={guestLink}
-                onClick={() => onBackupDownloaded?.(backupUrl)}
-              >
-                Download your backup
+            {copies.map(({ url, name, label }) => (
+              <a key={url} href={url} download={name} className={guestLink} onClick={() => onBackupDownloaded?.(url)}>
+                {label}
               </a>
-            )}
-            {!(isHost && summary) && wavBackupUrl && (
-              <a
-                href={wavBackupUrl}
-                download={downloadNames.wav}
-                className={guestLink}
-                onClick={() => onBackupDownloaded?.(wavBackupUrl)}
-              >
-                Download your WAV backup
-              </a>
-            )}
-            {!(isHost && summary) &&
-              backupLinks.map(({ url, name, label }) => (
-                <a key={url} href={url} download={name} className={guestLink} onClick={() => onBackupDownloaded?.(url)}>
-                  {label}
-                </a>
-              ))}
+            ))}
           </span>
           )
         }
@@ -1208,14 +1216,14 @@ export function CallStage({
           sheet is placed in, so it never covers the status bar and its Recording pill. No `z-index`, here or on the stage
           column: a red notice lies over the bar. It is as high as the stage needs at least, or the bar would lie over it. */}
       <div
-        className={`relative flex flex-1 ${underStage ? 'min-h-0 flex-col max-sm:[@media(max-height:20rem)]:min-h-56' : chatSheet ? `${stageMin} [@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]` : `${stageMin} ${stageLowMin}`}`}
+        className={`relative flex flex-1 ${covered ? `${stageMin} [@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]` : `${stageMin} ${stageLowMin}`}`}
       >
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
           <main
             ref={stageRef}
             tabIndex={-1}
             data-testid="stage-main"
-            className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${underStage ? 'min-h-0' : stageMin} flex-1 ${stageLowMin}`}
+            className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${stageMin} flex-1 ${stageLowMin}`}
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
@@ -1233,7 +1241,6 @@ export function CallStage({
             {popupEl}
             <CallNotices
               covered={covered}
-              chatSheet={chatSheet}
               role={role}
               phase={phase}
               companion={companion}
@@ -1306,7 +1313,7 @@ export function CallStage({
                   : undefined
               }
               ownNoteLive={share.recorded && share.recording && !share.later}
-              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
+              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={covered} />}
               card={leftCard}
               onStopPresenting={() => onToggleScreen()}
               onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
@@ -1362,18 +1369,18 @@ export function CallStage({
             </Drawer>
           )}
           {/* A key each: a sheet takes the focus as it mounts, and the chat pop-up puts one in the place of the other. */}
-          {chatSheet && (
+          {covered && (
             <Sheet key={shown} title={PANEL_WORD[shown]} onClose={closePanel}>
-              {chatOpen ? chatPanel : peoplePanel}
+              {chatOpen ? (
+                chatPanel
+              ) : shown === 'people' ? (
+                peoplePanel
+              ) : (
+                <div data-testid="summary-column" className="min-h-0 overflow-y-auto px-4 py-2 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin]">
+                  {summaryPanel}
+                </div>
+              )}
             </Sheet>
-          )}
-          {/* On a phone the summary stands under the stage, so no notice lies over its buttons. */}
-          {underStage && (
-            <aside data-testid="summary-column" aria-label="Session summary" className="relative z-20 min-h-0 shrink-0 basis-3/5">
-              <div className="h-full overflow-y-auto bg-[#202124] px-4 py-5 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]">
-                {summaryPanel}
-              </div>
-            </aside>
           )}
         </div>
       </div>
@@ -1427,7 +1434,6 @@ export function CallStage({
         panels={{
           chat: { open: chatOpen, unread, onToggle: togglePanel('chat') },
           people: peopleOffered ? { open: shown === 'people', waiting: waitingCount, onToggle: togglePanel('people') } : null,
-          summary: summaryOffered ? { open: shown === 'take', onToggle: togglePanel('take') } : null,
         }}
         more={{
           menu: moreMenu,

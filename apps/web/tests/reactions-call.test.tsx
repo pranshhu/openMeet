@@ -254,7 +254,7 @@ describe('RoomView: reactions', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
       handRaised: false,
       reactions: new Map([[OWN_REACTION, { reaction: 'laugh', at: Date.now() }]]),
     };

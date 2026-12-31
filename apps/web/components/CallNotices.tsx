@@ -18,7 +18,6 @@ import { NoticeTray } from './ui/NoticeTray';
 export interface CallNoticesProps {
   /** On a phone an open panel hides the bar. */
   covered: boolean;
-  chatSheet?: boolean | undefined;
   role: Role | null;
   phase: CallPhase;
   companion?: boolean | undefined;
@@ -89,7 +88,6 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   return (
     <NoticeTray
       covered={props.covered}
-      chatSheet={props.chatSheet}
       last={
         <RecordingNotice
           key={props.roomRecordingSeq ?? 0}

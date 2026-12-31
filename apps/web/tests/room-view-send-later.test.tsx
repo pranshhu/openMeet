@@ -47,7 +47,7 @@ beforeEach(() => {
     recordingError: null,
     incomingScript: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
 });
 

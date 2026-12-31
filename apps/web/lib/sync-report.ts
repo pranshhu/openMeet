@@ -185,6 +185,8 @@ export interface SyncReportData {
   backupNote: string;
   integrity: { ok: boolean; text: string };
   warnings: string[];
+  /** What is missing and has no row in `fileList`. For the page only: `sync.json` has it in `integrity` and `warnings`. */
+  lost: string[];
   markers: { at: string; atMs: number; label: string; from: string; name?: string }[];
   commands: { label: string; cmd: string }[];
   guests?: {
@@ -373,7 +375,7 @@ const FLAC_NOTE =
   'deleting it.';
 
 const ALIGNED_HINT =
-  "The aligned-copy commands under Editor commands write copies that start when the host's recording starts, " +
+  "The aligned-copy commands under Commands for ffmpeg write copies that start when the host's recording starts, " +
   "so each copy lines up with the host's files at 00:00 on a timeline. Audio copies get real silence. " +
   'Video copies are not re-encoded: the delay is stored in the file, and an editor that ignores it needs ' +
   'the clip moved by the time shown with its command.';
@@ -482,7 +484,7 @@ export function fileVerdict(
           // sentence names none.
           kind === 'screen'
           ? 'Empty. Nothing was recorded.'
-          : "Empty. Nothing was recorded. Your browser's backup, if it caught anything, is under Safety copies in the session summary; download it before you leave the call."
+          : "Empty. Nothing was recorded. Your browser's backup, if it caught anything, is under Safety copies in the Take panel; download it before you leave the call."
     );
   }
   if (c.recovered) {
@@ -819,10 +821,7 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
 
   const flagged = fileList.filter((f) => f.verdict?.status !== 'complete').length;
   const missing = [...new Set((input.missingFor ?? []).map((name) => whoOf(name, 'a guest')))];
-  const problems = [
-    ...(flagged > 0
-      ? [`Not every file is complete and verified (${flagged} of ${fileList.length}). Each file's verdict says why.`]
-      : []),
+  const noFile = [
     ...(input.shareLost ?? []),
     ...(missing.length > 0 ? [lateFilesText(missing)] : []),
     ...new Set(
@@ -832,6 +831,12 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
           : `No recording from ${whoOf(g.name, 'a guest')} arrived. Their browser may still have a safety copy: ask them to open the room link again.`
       )
     ),
+  ];
+  const problems = [
+    ...(flagged > 0
+      ? [`Not every file is complete and verified (${flagged} of ${fileList.length}). Each file's verdict says why.`]
+      : []),
+    ...noFile,
     ...(input.missingHostCamera && flagged === 0 ? [HOST_MISSING_TEXT] : []),
   ];
   const overallIntegrity = { ok: problems.length === 0, text: problems.join(' ') || 'Every file is complete.' };
@@ -997,6 +1002,7 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
       backupNote,
       integrity: overallIntegrity,
       warnings,
+      lost: [...noFile, ...(input.missingHostCamera ? [HOST_MISSING_TEXT] : [])],
       markers: report.markers,
       commands,
       ...(guests.length > 0 ? { guests: guestReports } : {}),
