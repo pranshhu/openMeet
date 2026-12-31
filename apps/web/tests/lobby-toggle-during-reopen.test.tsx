@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 
 /** A lobby stream whose tracks start on, as a fresh capture's do. */
@@ -39,7 +39,8 @@ function stubMedia() {
 async function reopenLate(getUserMedia: ReturnType<typeof stubMedia>) {
   let open!: (s: MediaStream) => void;
   getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
-  fireEvent.change(screen.getByLabelText('Recording quality'), { target: { value: '720p' } });
+  fireEvent.click(screen.getByText('Trouble with camera or mic?').closest('summary')!);
+  fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Quality' })).getByRole('radio', { name: '720p' }));
   await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
   return (s: MediaStream) => open(s);
 }

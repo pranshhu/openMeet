@@ -223,13 +223,11 @@ describe('RecordingSettings', () => {
   });
 });
 
-describe('DevicePickers with recordingSelects=false', () => {
+describe('DevicePickers', () => {
   it('shows only Camera, Microphone, Speaker and micTest', () => {
     render(
       <DevicePickers
-        solo={false}
         capture={fakeCapture({ canStereo: true })}
-        recordingSelects={false}
         micTest={<p>Mic test slot</p>}
       />
     );
@@ -237,10 +235,10 @@ describe('DevicePickers with recordingSelects=false', () => {
     expect(screen.getByLabelText('Microphone')).toBeInTheDocument();
     expect(screen.getByLabelText('Speaker')).toBeInTheDocument();
     expect(screen.getByText('Mic test slot')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Audio channels')).toBeNull();
-    expect(screen.queryByLabelText('Recording quality')).toBeNull();
-    expect(screen.queryByLabelText('Picture shape')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Audio' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Quality' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull();
     expect(screen.queryByLabelText('Recording bitrate')).toBeNull();
-    expect(screen.queryByLabelText('Frame rate')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Frame rate' })).toBeNull();
   });
 });

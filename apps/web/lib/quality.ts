@@ -59,10 +59,6 @@ export function sizePerHour(p: QualityPreset, channels = 1): string {
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1000)} MB`;
 }
 
-export function formatPerHour(p: QualityPreset, channels = 1): string {
-  return `~${sizePerHour(p, channels)}/hr`;
-}
-
 /**
  * Presets this camera can actually deliver.
  *

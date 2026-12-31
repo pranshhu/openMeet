@@ -218,7 +218,6 @@ describe('PreflightPanel', () => {
     expect(container.querySelector('#preflight > [role="status"]')).toHaveClass('empty:sr-only');
     expect(screen.queryByText(/This browser can record MP4/)).toBeNull();
     expect(screen.queryByRole('meter')).toBeNull();
-    expect(screen.getByText(/Speakers leak into your mic and your recording/)).toBeInTheDocument();
     expect(onLevel.mock.calls).toEqual([['ok']]);
   });
 
@@ -244,9 +243,10 @@ describe('PreflightPanel', () => {
   it('asks only about the connection where nothing can be recorded', async () => {
     const { writeText, estimate } = browser({ mp4: false, wav: false });
     const { rerender } = render(panel({ recording: false }));
-    await waitFor(() => expect(copied(writeText)).toHaveLength(4));
-    expect(copied(writeText).slice(1, 3)).toEqual([
+    await waitFor(() => expect(copied(writeText)).toHaveLength(5));
+    expect(copied(writeText).slice(1, 4)).toEqual([
       'OK: Mic is picking up sound.',
+      'Problem: This browser cannot record MP4. Use Google Chrome.',
       'OK: Relay available — this call can connect from any network.',
     ]);
     expect(callouts()).toHaveLength(0);

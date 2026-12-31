@@ -16,7 +16,6 @@ import {
   atBitrate,
   cameraVideoBps,
   chooseBitrate,
-  formatPerHour,
   presetAt,
   presetById,
   sizePerHour,
@@ -161,14 +160,29 @@ describe('Lobby', () => {
   const recorderBps = () =>
     cameraVideoBps({ getSettings: () => ({ height: 1080 }) } as unknown as MediaStreamTrack);
 
+  const openRow = (title: string) => {
+    const summary = screen.getByText(title).closest('summary')!;
+    const details = summary.closest('details')!;
+    if (!details.open) fireEvent.click(summary);
+    return details;
+  };
+  const openTrouble = () => openRow('Trouble with camera or mic?');
+  const openAdvanced = () => {
+    openTrouble();
+    return openRow('Advanced');
+  };
+  const radio = (group: string, name: string) =>
+    within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name }) as HTMLInputElement;
+
   it('offers Standard, High and Maximum bitrate and remembers the pick', async () => {
     stubDevices(fakeStream());
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    openAdvanced();
     const select = (await screen.findByLabelText('Recording bitrate')) as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      'Bitrate: Standard · up to 5 Mbps',
-      'Bitrate: High · up to 7.5 Mbps',
-      'Bitrate: Maximum · up to 10 Mbps',
+      'Standard · up to 5 Mbps',
+      'High · up to 7.5 Mbps',
+      'Maximum · up to 10 Mbps',
     ]);
     expect(select).toHaveValue('standard');
     fireEvent.change(select, { target: { value: 'high' } });
@@ -222,6 +236,7 @@ describe('Lobby', () => {
     const onJoin = vi.fn();
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+      openAdvanced();
       const select = await screen.findByLabelText('Recording bitrate');
       fireEvent.change(select, { target: { value: 'high' } });
       expect(select).toHaveValue('high');
@@ -254,17 +269,12 @@ describe('Lobby', () => {
       stubDevices(cam4k);
       const onJoin = vi.fn();
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
-      await waitFor(() => expect(screen.getByLabelText('Recording quality')).toHaveValue('4k'));
+      openAdvanced();
+      await waitFor(() => expect(radio('Quality', '4K')).toBeChecked());
       const select = screen.getByLabelText('Recording bitrate') as HTMLSelectElement;
-      expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-        'Bitrate: Standard · up to 25 Mbps',
-      ]);
-      // Each quality is priced at the remembered level, not at the Standard one.
-      expect(
-        screen.getByRole('option', {
-          name: `Quality: 1080p · ${formatPerHour(atBitrate(presetById('1080p'), 'max'), 1)} per person`,
-        })
-      ).toBeInTheDocument();
+      expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['Standard · up to 25 Mbps']);
+      // The foot prices the selected quality at the level shown (Standard at 4K).
+      expect(screen.getByText(`About ${sizePerHour(presetById('4k'), 1)} an hour.`)).toBeInTheDocument();
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       fireEvent.click(screen.getByRole('button', { name: 'Join now' }));
       await waitFor(() => expect(onJoin).toHaveBeenCalled());
@@ -282,12 +292,13 @@ describe('Lobby', () => {
     try {
       stubDevices(cam720Stream());
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await waitFor(() => expect(screen.getByLabelText('Recording quality')).toHaveValue('720p'));
+      openAdvanced();
+      await waitFor(() => expect(radio('Quality', '720p')).toBeChecked());
       const select = screen.getByLabelText('Recording bitrate') as HTMLSelectElement;
       expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-        'Bitrate: Standard · up to 2.5 Mbps',
-        'Bitrate: High · up to 3.75 Mbps',
-        'Bitrate: Maximum · up to 5 Mbps',
+        'Standard · up to 2.5 Mbps',
+        'High · up to 3.75 Mbps',
+        'Maximum · up to 5 Mbps',
       ]);
       expect(select).toHaveValue('max');
     } finally {
@@ -318,7 +329,7 @@ describe('Lobby', () => {
   it('puts Join now before the device checks', async () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
-    const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
+    const checklist = document.getElementById('preflight')!;
     const join = screen.getByRole('button', { name: /join now/i });
     expect(join.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -334,7 +345,7 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
       await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
-      const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
+      const checklist = document.getElementById('preflight')!;
       const invite = screen.getByRole('button', { name: /copy invite link/i });
       expect(backups.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(backups.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -574,7 +585,7 @@ describe('Lobby', () => {
       const unsaved = await screen.findByText(UNSAVED);
       const nameInput = screen.getByLabelText('Your name');
       await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
-      const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
+      const checklist = document.getElementById('preflight')!;
       const invite = screen.getByRole('button', { name: /copy invite link/i });
       expect(unsaved.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(unsaved.compareDocumentPosition(backups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1628,6 +1639,7 @@ describe('Lobby', () => {
     // A 720p webcam, with 4K remembered from another machine. The picker can only
     // offer 720p, so the estimate must be for 720p too — not for a hidden 4K.
     localStorage.setItem('om_quality', '4k');
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
     try {
       vi.stubGlobal('navigator', {
         userAgent: 'test',
@@ -1641,8 +1653,10 @@ describe('Lobby', () => {
       const expected = diskCheck(5e9, 0, presetById('720p')).message;
       // The DOM query collapses the message's non-breaking space.
       await waitFor(() => expect(screen.getByText(expected.replace(/\s+/g, ' '))).toBeInTheDocument());
-      expect(screen.getByLabelText('Recording quality')).toHaveValue('720p');
+      openTrouble();
+      expect(radio('Quality', '720p')).toBeChecked();
     } finally {
+      delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
       localStorage.removeItem('om_quality');
     }
   });
@@ -1718,31 +1732,29 @@ describe('Lobby', () => {
       vi.stubGlobal('MediaStreamTrackProcessor', class {});
       stubDevices(cam720Stream());
       const plain = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await screen.findByLabelText('Recording quality');
-      expect(screen.queryByLabelText('Audio channels')).toBeNull();
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Quality' });
+      expect(screen.queryByRole('radiogroup', { name: 'Audio' })).toBeNull();
       plain.unmount();
 
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
       stubDevices(cam720Stream(30, 48000, 2));
       const noMaster = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await screen.findByLabelText('Recording quality');
-      expect(screen.queryByLabelText('Audio channels')).toBeNull();
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Quality' });
+      expect(screen.queryByRole('radiogroup', { name: 'Audio' })).toBeNull();
       noMaster.unmount();
 
       vi.stubGlobal('MediaStreamTrackProcessor', class {});
       stubDevices(cam720Stream(30, 48000, 2));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const select = await screen.findByLabelText('Audio channels');
-      expect(select).toHaveValue('mono');
-      expect(select.closest('label')?.className).toMatch(/focus-within:ring/);
-      // Full width in the same grid, right after the microphone picker, and a
-      // plain setting rather than a notice.
-      expect(select.closest('label')?.className).toMatch(/sm:col-span-2/);
-      expect(select.closest('label')).not.toHaveAttribute('role');
-      expect([...select.closest('label')!.previousElementSibling!.querySelectorAll('select')].at(-1)).toHaveAttribute(
-        'aria-label',
-        'Microphone'
-      );
+      openTrouble();
+      const group = await screen.findByRole('radiogroup', { name: 'Audio' });
+      expect(within(group).getByRole('radio', { name: 'Mono, for speech' })).toBeChecked();
+      expect(within(group).getByRole('radio', { name: 'Stereo' })).not.toBeChecked();
+      expect(group).not.toHaveAttribute('role', 'status');
+      const mic = screen.getByLabelText('Microphone');
+      expect(mic.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
     }
@@ -1754,19 +1766,24 @@ describe('Lobby', () => {
       localStorage.removeItem('om_stereo');
       stubDevices(cam720Stream(30, 48000, 2));
       const first = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      fireEvent.change(await screen.findByLabelText('Audio channels'), { target: { value: 'stereo' } });
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      fireEvent.click(radio('Audio', 'Stereo'));
       expect(localStorage.getItem('om_stereo')).toBe('1');
       expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
       first.unmount();
 
       const second = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await waitFor(() => expect(screen.getByLabelText('Audio channels')).toHaveValue('stereo'));
-      fireEvent.change(screen.getByLabelText('Audio channels'), { target: { value: 'mono' } });
+      openTrouble();
+      await waitFor(() => expect(radio('Audio', 'Stereo')).toBeChecked());
+      fireEvent.click(radio('Audio', 'Mono, for speech'));
       expect(localStorage.getItem('om_stereo')).toBe('0');
       second.unmount();
 
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      expect(await screen.findByLabelText('Audio channels')).toHaveValue('mono');
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      expect(radio('Audio', 'Mono, for speech')).toBeChecked();
     } finally {
       localStorage.removeItem('om_stereo');
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
@@ -1795,15 +1812,18 @@ describe('Lobby', () => {
         },
       });
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      fireEvent.change(await screen.findByLabelText('Audio channels'), { target: { value: 'stereo' } });
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      fireEvent.click(radio('Audio', 'Stereo'));
 
       fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic2' } });
-      await waitFor(() => expect(screen.queryByLabelText('Audio channels')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'Audio' })).toBeNull());
       expect(screen.getByText(/Capturing 1280x720/).textContent).toMatch(/24-bit mono uncompressed/);
       expect(localStorage.getItem('om_stereo')).toBe('1');
 
       fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic1' } });
-      expect(await screen.findByLabelText('Audio channels')).toHaveValue('stereo');
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      expect(radio('Audio', 'Stereo')).toBeChecked();
     } finally {
       localStorage.removeItem('om_stereo');
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
@@ -1819,7 +1839,9 @@ describe('Lobby', () => {
     try {
       stubDevices(cam720Stream(30, 48000, 2));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      expect(await screen.findByLabelText('Audio channels')).toHaveValue('mono');
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      expect(radio('Audio', 'Mono, for speech')).toBeChecked();
     } finally {
       getItem.mockRestore();
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
@@ -1832,16 +1854,15 @@ describe('Lobby', () => {
       localStorage.removeItem('om_stereo');
       stubDevices(cam720Stream(30, 48000, 2));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const quality = await screen.findByLabelText('Recording quality');
-      expect(quality.textContent).toContain(formatPerHour(presetById('720p'), 1));
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      expect(screen.getByText(`About ${sizePerHour(presetById('720p'), 1)} an hour.`)).toBeInTheDocument();
       expect((await screen.findByText(/Capturing 1280x720/)).textContent).toMatch(
         /audio 48kHz\/24-bit mono uncompressed/
       );
 
-      fireEvent.change(screen.getByLabelText('Audio channels'), { target: { value: 'stereo' } });
-      expect(screen.getByLabelText('Recording quality').textContent).toContain(
-        formatPerHour(presetById('720p'), 2)
-      );
+      fireEvent.click(radio('Audio', 'Stereo'));
+      expect(screen.getByText(`About ${sizePerHour(presetById('720p'), 2)} an hour.`)).toBeInTheDocument();
       expect(screen.getByText(/Capturing 1280x720/).textContent).toMatch(/24-bit stereo uncompressed/);
     } finally {
       localStorage.removeItem('om_stereo');
@@ -1857,7 +1878,9 @@ describe('Lobby', () => {
       stubDevices(cam720Stream(30, 48000, 2));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      fireEvent.change(await screen.findByLabelText('Audio channels'), { target: { value: 'stereo' } });
+      openTrouble();
+      await screen.findByRole('radiogroup', { name: 'Audio' });
+      fireEvent.click(radio('Audio', 'Stereo'));
       const join = screen.getByRole('button', { name: /join now/i });
       await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(join);
@@ -1891,19 +1914,14 @@ describe('Lobby', () => {
     findBackupsSpy.mockRestore();
   });
 
-  it('shows a visible focus ring on the camera, microphone and quality pickers', async () => {
+  it('shows a visible focus ring on the camera, microphone and bitrate pickers', async () => {
     (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockResolvedValue(DEVICES);
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    // These two keep the page's own focus outline.
-    for (const name of ['Camera', 'Microphone']) {
+    openAdvanced();
+    for (const name of ['Camera', 'Microphone', 'Recording bitrate']) {
       const select = await screen.findByLabelText(name);
       expect(select).toHaveClass('ds-select');
       expect(select.className).not.toMatch(/outline-(none|hidden)/);
-    }
-    for (const name of ['Recording quality', 'Recording bitrate', 'Frame rate']) {
-      const select = await screen.findByLabelText(name);
-      // The select drops its native outline, so its visible box must take over.
-      expect(select.closest('label')?.className).toMatch(/focus-within:ring/);
     }
   });
 
@@ -1915,55 +1933,118 @@ describe('Lobby', () => {
   });
 
   it('tells a host on the check page that Brave works as host only after enabling brave://flags/#file-system-access-api and does not list Brave as a plain working host', async () => {
-    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => false };
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
-      const msg = await screen.findByText(/Recording needs a Chromium browser/i);
+      vi.stubGlobal('MediaRecorder', { isTypeSupported: () => false });
+      const first = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
+      expect(await screen.findByText('This browser can’t save recordings')).toBeInTheDocument();
+      const msg = screen.getByText(/Recording needs a Chromium browser/i);
       expect(msg.textContent).toMatch(/brave:\/\/flags\/#file-system-access-api/);
       expect(msg.textContent).not.toMatch(/\(Chrome, Edge, Brave\)/);
       expect(msg.textContent).toMatch(/Brave works as host only after enabling/i);
+      expect(screen.queryByRole('button', { name: 'Copy link to open in Chrome' })).toBeNull();
+      first.unmount();
+
+      vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+      delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+      const second = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
+      expect(await screen.findByText('This browser can’t save recordings')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy link to open in Chrome' })).toBeNull();
+      second.unmount();
+
+      vi.stubGlobal('showDirectoryPicker', vi.fn());
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+      expect(screen.queryByText('This browser can’t save recordings')).toBeNull();
     } finally {
       delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
+      delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
       localStorage.removeItem('om_host_xyz-abcd-pqr');
     }
   });
 
   // The Brave flag only matters to a host (it is about saving files); a guest
   // just needs to know they won't be recorded and what to do about it.
-  it('tells a guest on a browser that cannot record what that means for them, without host-only flags', async () => {
-    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => false };
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const msg = await screen.findByText(/This browser can’t record you/);
-      expect(msg.textContent).toMatch(/Chrome or Edge/);
-      expect(screen.queryByText(/brave:\/\/flags/)).toBeNull();
-    } finally {
-      delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
-    }
-  });
-
-  it('shows guest on Safari "Safari: video only, no uncompressed WAV" before joining', async () => {
-    const safariUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15';
+  it('tells a guest on a browser that cannot record once, before the form, while Copy result still names MP4', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', {
-      userAgent: safariUa,
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/123.0 Safari/537.36',
+      clipboard: { writeText },
       mediaDevices: {
         getUserMedia: vi.fn().mockResolvedValue(fakeStream()),
         enumerateDevices: vi.fn().mockResolvedValue([]),
       },
     });
-    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => false });
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await waitFor(() => {
-        expect(screen.getByText(/Safari: video only, no uncompressed WAV/i)).toBeInTheDocument();
-      });
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const title = await screen.findByText('This browser can’t record you');
+      expect(
+        screen.getByText('You can still join the call. To be recorded, open the link in Chrome or Edge on a computer.')
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/brave:\/\/flags/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Copy link to open in Chrome' })).toBeInTheDocument();
+      const form = container.querySelector('form#join')!;
+      expect(title.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.getElementById('preflight')).not.toHaveTextContent(/MP4|WAV|storage/);
+      expect(screen.queryByRole('link', { name: /fix before recording/i })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
+      expect(writeText.mock.lastCall![0]).toContain('Problem: This browser cannot record MP4. Use Google Chrome.');
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
     }
   });
 
-  it('shows guest on iPhone "iPhone/iPad: keep the tab in front, recording stops in the background" before joining', async () => {
+  it('shows guest on Safari the studio-audio note with a copy button that handles copied and refused states', async () => {
+    const safariUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', {
+      userAgent: safariUa,
+      clipboard: { writeText },
+      mediaDevices: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream()),
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+      },
+    });
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    window.history.replaceState({}, '', '/r/xyz-abcd-pqr/?audio=1');
+    try {
+      const { container } = render(
+        <>
+          <Announcer />
+          <Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />
+        </>
+      );
+      const title = await screen.findByText('This browser can’t record studio audio');
+      expect(
+        screen.getByText('Your video and compressed sound are still recorded. For the best recording, open the link in Chrome or Edge.')
+      ).toBeInTheDocument();
+      const form = container.querySelector('form#join')!;
+      expect(title.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      const copy = screen.getByRole('button', { name: 'Copy link to open in Chrome' });
+      expect(copy.querySelector('svg')).toBeNull();
+      fireEvent.click(copy);
+      expect(writeText).toHaveBeenLastCalledWith(location.href);
+      expect(location.search).toBe('?audio=1');
+      expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+      expect(liveRegion()).toHaveTextContent('Link copied');
+
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      fireEvent.click(screen.getByRole('button', { name: 'Link copied' }));
+      expect(await screen.findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
+      const help = screen.getByText('Use the address bar.');
+      expect(help.closest('[role], [aria-live]')).toBeNull();
+      expect(liveRegion('assertive')).toHaveTextContent('Couldn’t copy. Use the address bar.');
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      window.history.replaceState({}, '', '/');
+      delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
+    }
+  });
+
+  it('shows guest on iPhone the keep-tab-open note with no copy button', async () => {
     const iphoneUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1';
     vi.stubGlobal('navigator', {
       userAgent: iphoneUa,
@@ -1972,14 +2053,13 @@ describe('Lobby', () => {
         enumerateDevices: vi.fn().mockResolvedValue([]),
       },
     });
-    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      await waitFor(() => {
-        expect(
-          screen.getByText(/iPhone\/iPad: keep the tab in front, recording stops in the background/i)
-        ).toBeInTheDocument();
-      });
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      expect(await screen.findByText('Keep this tab open and in front while recording')).toBeInTheDocument();
+      expect(screen.getByText('Phones can stop recording in the background.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy link to open in Chrome' })).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       delete (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
     }
@@ -2024,8 +2104,9 @@ describe('Lobby', () => {
     const onJoin = vi.fn();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
 
-    // Present only button exists and is disabled when name is blank
-    const presentBtn = screen.getByRole('button', { name: /present only/i });
+    // Present only sits inside closed More ways to join and is disabled when name is blank
+    const more = openRow('More ways to join');
+    const presentBtn = within(more).getByRole('button', { name: /present only/i });
     expect(presentBtn).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
@@ -2063,6 +2144,7 @@ describe('Lobby', () => {
   it('hides Present-only button in lobby when screen share is not supported', () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     expect(screen.getByRole('button', { name: /join now/i })).toBeInTheDocument();
+    expect(screen.queryByText('More ways to join')).toBeNull();
     expect(screen.queryByRole('button', { name: /present only/i })).toBeNull();
   });
 
@@ -2077,6 +2159,9 @@ describe('Lobby', () => {
   it('shows Present-only button when screen share is supported, saying what it does', () => {
     navigator.mediaDevices.getDisplayMedia = vi.fn();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const more = screen.getByText('More ways to join').closest('details')!;
+    expect(more.open).toBe(false);
+    fireEvent.click(more.querySelector('summary')!);
     expect(screen.getByRole('button', { name: /present only/i })).toHaveAccessibleDescription(
       /only to share a screen, with no camera or mic/
     );
@@ -2281,6 +2366,7 @@ describe('Lobby', () => {
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toHaveAttribute('aria-disabled'));
+    openRow('More ways to join');
     fireEvent.click(screen.getByRole('button', { name: /present only/i }));
     await settle();
 
@@ -2549,6 +2635,7 @@ describe('Lobby', () => {
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
       await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
+      openRow('More ways to join');
       fireEvent.click(screen.getByRole('button', { name: /present only/i }));
 
       await waitFor(() => expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Bob', true, expect.anything()));
@@ -2636,12 +2723,20 @@ describe('Lobby', () => {
 
   // On a phone the checklist is below Join, so a failing check would go unseen.
   it('points to the checks from the Join panel when a check fails', async () => {
-    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => false });
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('navigator', {
+      userAgent: 'test',
+      mediaDevices: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream()),
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+      },
+      storage: { estimate: vi.fn().mockResolvedValue({ quota: 1e6, usage: 0 }) },
+    });
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const link = await screen.findByRole('link', { name: /fix before recording/i });
       expect(link).toHaveAttribute('href', '#preflight');
-      expect(document.getElementById('preflight')).toHaveTextContent(/This browser cannot record MP4/);
+      expect(document.getElementById('preflight')).toHaveTextContent(/under an hour at this quality/);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -2675,38 +2770,39 @@ describe('Lobby', () => {
     });
     afterEach(() => localStorage.removeItem('om_fps'));
 
-    /** The lobby with its preview up, returning the frame-rate select. */
+    /** The lobby with its preview up, returning the frame-rate radiogroup inside the opened trouble row. */
     async function renderWithPicker() {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      return await screen.findByLabelText('Frame rate');
+      openTrouble();
+      return await screen.findByRole('radiogroup', { name: 'Frame rate' });
     }
 
     it('offers 24, 25, 29.97 and 30 fps, starting at 30', async () => {
       gum().mockResolvedValue(cam720Stream(30, undefined, undefined, 30));
       const picker = await renderWithPicker();
-      expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
-        'Frame rate: 24 fps',
-        'Frame rate: 25 fps',
-        'Frame rate: 29.97 fps',
-        'Frame rate: 30 fps',
+      expect(within(picker).getAllByRole('radio').map((r) => r.parentElement!.textContent)).toEqual([
+        '24 fps',
+        '25 fps',
+        '29.97 fps',
+        '30 fps',
       ]);
-      expect(picker).toHaveValue('30');
+      expect(within(picker).getByRole('radio', { name: '30 fps' })).toBeChecked();
       expect(lastVideo().frameRate).toEqual({ ideal: 30 });
     });
 
     it('adds 50 and 60 on a camera that reaches them, and asks for the pick', async () => {
       gum().mockResolvedValue(cam720Stream(30, undefined, undefined, 60));
       const picker = await renderWithPicker();
-      expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
-        'Frame rate: 24 fps',
-        'Frame rate: 25 fps',
-        'Frame rate: 29.97 fps',
-        'Frame rate: 30 fps',
-        'Frame rate: 50 fps',
-        'Frame rate: 60 fps',
+      expect(within(picker).getAllByRole('radio').map((r) => r.parentElement!.textContent)).toEqual([
+        '24 fps',
+        '25 fps',
+        '29.97 fps',
+        '30 fps',
+        '50 fps',
+        '60 fps',
       ]);
 
-      fireEvent.change(picker, { target: { value: '60' } });
+      fireEvent.click(within(picker).getByRole('radio', { name: '60 fps' }));
       await waitFor(() => expect(localStorage.getItem('om_fps')).toBe('60'));
       expect(lastVideo().frameRate).toEqual({ ideal: 60 });
     });
@@ -2715,9 +2811,10 @@ describe('Lobby', () => {
       localStorage.setItem('om_fps', '60');
       gum().mockResolvedValue(cam720Stream(30, undefined, undefined, 30));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      openTrouble();
 
       await screen.findByText(/Capturing 1280x720/);
-      expect(screen.getByLabelText('Frame rate')).toHaveValue('30');
+      expect(radio('Frame rate', '30 fps')).toBeChecked();
       // The pick stays in state and is still what the camera is asked for.
       expect(firstVideo().frameRate).toEqual({ ideal: 60 });
       expect(screen.queryByText(/This camera gives/)).toBeNull();
@@ -2728,6 +2825,7 @@ describe('Lobby', () => {
       localStorage.setItem('om_fps', '60');
       gum().mockResolvedValue(cam720Stream(15, undefined, undefined, 30));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      openTrouble();
 
       expect(
         await screen.findByText('This camera gives 15 fps at this quality, not 30.')
@@ -2738,12 +2836,14 @@ describe('Lobby', () => {
       localStorage.setItem('om_fps', '60');
       gum().mockResolvedValue(cam720Stream(59.94005994, undefined, undefined, 60));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      openTrouble();
 
-      const note = await screen.findByText(
-        '50 and 60 fps need a faster computer and make the video files larger. If the picture stutters, pick a lower frame rate.'
-      );
-      expect(note).toHaveAttribute('role', 'status');
-      expect(screen.getByLabelText('Frame rate')).toHaveValue('60');
+      const note = await screen.findByText('50 and 60 fps need a faster computer');
+      expect(note.closest('[role="status"]')).not.toBeNull();
+      expect(
+        screen.getByText('The video files are larger too. If the picture stutters, pick a lower frame rate.')
+      ).toBeInTheDocument();
+      expect(radio('Frame rate', '60 fps')).toBeChecked();
       expect(screen.queryByText(/This camera gives/)).toBeNull();
     });
 
@@ -2751,26 +2851,27 @@ describe('Lobby', () => {
       localStorage.setItem('om_fps', '60');
       gum().mockResolvedValue(cam720Stream(30, undefined, undefined, 60));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      openTrouble();
 
       expect(
         await screen.findByText('This camera gives 30 fps at this quality, not 60.')
       ).toBeInTheDocument();
-      expect(screen.getByLabelText('Frame rate')).toHaveValue('60');
+      expect(radio('Frame rate', '60 fps')).toBeChecked();
       expect(screen.queryByText(/need a faster computer/)).toBeNull();
     });
 
     it('asks the camera for the picked rate and remembers it', async () => {
-      const picker = await renderWithPicker();
-      fireEvent.change(picker, { target: { value: '29.97' } });
+      await renderWithPicker();
+      fireEvent.click(radio('Frame rate', '29.97 fps'));
       await waitFor(() => expect(localStorage.getItem('om_fps')).toBe('29.97'));
       expect(lastVideo().frameRate).toEqual({ ideal: 29.97 });
-      expect(picker).toHaveValue('29.97');
+      expect(radio('Frame rate', '29.97 fps')).toBeChecked();
     });
 
     it('starts at a rate remembered in this browser', async () => {
       localStorage.setItem('om_fps', '24');
-      const picker = await renderWithPicker();
-      expect(picker).toHaveValue('24');
+      await renderWithPicker();
+      expect(radio('Frame rate', '24 fps')).toBeChecked();
       // The first preview, not a later switch: a remembered rate is asked for
       // from the moment the camera opens.
       expect(firstVideo().frameRate).toEqual({ ideal: 24 });
@@ -2778,33 +2879,33 @@ describe('Lobby', () => {
 
     it('ignores a remembered rate that is not on offer', async () => {
       localStorage.setItem('om_fps', '999');
-      const picker = await renderWithPicker();
-      expect(picker).toHaveValue('30');
+      await renderWithPicker();
+      expect(radio('Frame rate', '30 fps')).toBeChecked();
       expect(firstVideo().frameRate).toEqual({ ideal: 30 });
     });
 
     it('keeps the rate when the camera or the quality changes', async () => {
-      const picker = await renderWithPicker();
-      fireEvent.change(picker, { target: { value: '25' } });
+      await renderWithPicker();
+      fireEvent.click(radio('Frame rate', '25 fps'));
       // The handlers read state, so the switches below wait for this to settle.
-      await waitFor(() => expect(picker).toHaveValue('25'));
+      await waitFor(() => expect(radio('Frame rate', '25 fps')).toBeChecked());
 
       fireEvent.change(screen.getByLabelText('Camera'), { target: { value: 'cam2' } });
       await waitFor(() => expect(lastVideo().deviceId).toEqual({ exact: 'cam2' }));
       expect(lastVideo().frameRate).toEqual({ ideal: 25 });
 
-      fireEvent.change(screen.getByLabelText('Recording quality'), { target: { value: '720p' } });
+      fireEvent.click(radio('Quality', '720p'));
       await waitFor(() => expect(lastVideo().width).toEqual({ ideal: 1280 }));
       expect(lastVideo().frameRate).toEqual({ ideal: 25 });
-      expect(picker).toHaveValue('25');
+      expect(radio('Frame rate', '25 fps')).toBeChecked();
     });
 
     it('changes nothing when the camera refuses the switch', async () => {
-      const picker = await renderWithPicker();
+      await renderWithPicker();
       gum().mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
-      fireEvent.change(picker, { target: { value: '25' } });
+      fireEvent.click(radio('Frame rate', '25 fps'));
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('busy'));
-      expect(picker).toHaveValue('30');
+      expect(radio('Frame rate', '30 fps')).toBeChecked();
       expect(localStorage.getItem('om_fps')).toBeNull();
     });
 
@@ -2814,7 +2915,8 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
       fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-      expect(await screen.findByLabelText('Frame rate')).toHaveValue('25');
+      openTrouble();
+      await waitFor(() => expect(radio('Frame rate', '25 fps')).toBeChecked());
       expect(gum()).toHaveBeenCalledTimes(2);
       expect(lastVideo().frameRate).toEqual({ ideal: 25 });
     });
@@ -2822,9 +2924,10 @@ describe('Lobby', () => {
     it('says the camera gives another rate than the pick, with both figures exact', async () => {
       gum().mockResolvedValue(cam720Stream(14.985014915466309));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      openTrouble();
 
       const notice = await screen.findByText('This camera gives 14.985 fps at this quality, not 30.');
-      expect(notice).toHaveAttribute('role', 'status');
+      expect(notice.closest('[role="status"]')).not.toBeNull();
       expect(screen.getByText(/Capturing 1280x720 @ 14\.985fps/)).toBeInTheDocument();
     });
 
@@ -2880,13 +2983,12 @@ describe('Lobby', () => {
     it('sits under the Capturing line, at the same size and alignment', async () => {
       gum().mockResolvedValue(cam720Stream(14.985014915466309));
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      openTrouble();
 
       const capturing = await screen.findByText(/Capturing 1280x720 @ 14\.985fps/);
       const notice = await screen.findByText('This camera gives 14.985 fps at this quality, not 30.');
-      expect(capturing.nextElementSibling).toBe(notice);
-      expect(notice.className).toMatch(/\bmt-1\b/);
+      expect(capturing.nextElementSibling?.firstElementChild).toBe(notice);
       expect(notice.className).toMatch(/\btext-xs\b/);
-      expect(notice.className).toMatch(/\btext-center\b/);
       expect(notice.className).toMatch(/\btext-warn\b/);
     });
 
@@ -3047,10 +3149,12 @@ describe('Lobby', () => {
     it('keeps the panel closed until the button is pressed, and a slider changes the previewed camera', async () => {
       const { stream, video } = exposureOf('t1', 100);
       lobbyWith(vi.fn().mockResolvedValue(stream));
+      openTrouble();
       const button = await screen.findByRole('button', { name: 'Camera settings' });
       expect(button).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
-      const micOnlyButton = screen.getByRole('button', { name: 'Microphone only' });
+      expect(screen.getByText(/Brightness, zoom and focus\./)).toBeInTheDocument();
+      const micOnlyButton = screen.getByRole('button', { name: 'Use microphone only' });
       expect(button.compareDocumentPosition(micOnlyButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       fireEvent.click(button);
@@ -3064,6 +3168,7 @@ describe('Lobby', () => {
 
     it('hides the panel when the button is pressed again', async () => {
       lobbyWith(vi.fn().mockResolvedValue(exposureOf('t1', 100).stream));
+      openTrouble();
       const button = await screen.findByRole('button', { name: 'Camera settings' });
       fireEvent.click(button);
       expect(screen.getByRole('dialog', { name: 'Camera settings' })).toBeInTheDocument();
@@ -3085,6 +3190,7 @@ describe('Lobby', () => {
         },
       });
       lobbyWith(vi.fn().mockResolvedValue(stream));
+      openTrouble();
       await screen.findByRole('button', { name: 'Camera settings' });
       const asked = reads;
       expect(asked).toBeGreaterThan(0);
@@ -3095,18 +3201,22 @@ describe('Lobby', () => {
       expect(reads).toBe(asked);
     });
 
-    it('closes the panel from its own Close button', async () => {
+    it('closes the panel from its own Close button and returns focus to Camera settings', async () => {
       lobbyWith(vi.fn().mockResolvedValue(exposureOf('t1', 100).stream));
-      fireEvent.click(await screen.findByRole('button', { name: 'Camera settings' }));
+      openTrouble();
+      const button = await screen.findByRole('button', { name: 'Camera settings' });
+      fireEvent.click(button);
 
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
       expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
-      expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(button).toHaveFocus();
     });
 
     it('offers no button for a camera that lists none of the controls', async () => {
       lobbyWith(vi.fn().mockResolvedValue(exposureOf('t1', 100, false).stream));
+      openTrouble();
 
       await screen.findByLabelText('Camera');
 
@@ -3119,11 +3229,12 @@ describe('Lobby', () => {
           c.video === false ? micStream() : exposureOf('t1', 100).stream
         )
       );
+      openTrouble();
       await screen.findByRole('button', { name: 'Camera settings' });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
 
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Microphone only' })).toHaveAttribute('aria-pressed', 'true'));
+      await waitFor(() => expect(screen.getByText('Microphone only')).toBeInTheDocument());
       expect(settingsButton()).toBeNull();
     });
 
@@ -3133,15 +3244,20 @@ describe('Lobby', () => {
           c.video === false ? micStream() : exposureOf('t1', 100).stream
         )
       );
+      openTrouble();
       fireEvent.click(await screen.findByRole('button', { name: 'Camera settings' }));
 
-      fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
 
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+      await screen.findByRole('button', { name: 'Camera settings' });
+      expect(screen.queryByRole('dialog', { name: 'Camera settings' })).toBeNull();
     });
 
     it('is on the check page too', async () => {
       lobbyWith(vi.fn().mockResolvedValue(exposureOf('t1', 100).stream), true);
+      openTrouble();
 
       expect(await screen.findByRole('button', { name: 'Camera settings' })).toBeInTheDocument();
     });
@@ -3150,6 +3266,7 @@ describe('Lobby', () => {
       const first = exposureOf('t1', 100);
       const getUserMedia = vi.fn().mockResolvedValue(first.stream);
       lobbyWith(getUserMedia);
+      openTrouble();
       fireEvent.click(await screen.findByRole('button', { name: 'Camera settings' }));
       expect(screen.getByRole('slider', { name: 'Exposure time' })).toHaveValue('100');
 
@@ -3741,7 +3858,8 @@ describe('Lobby: the host’s page', () => {
       expect(panel).not.toHaveTextContent(/MP4|WAV|storage/);
       const writeText = navigator.clipboard.writeText as ReturnType<typeof vi.fn>;
       fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-      expect(writeText.mock.lastCall![0]).not.toMatch(/MP4|WAV|storage/);
+      expect(writeText.mock.lastCall![0]).toContain('Problem: This browser cannot record MP4. Use Google Chrome.');
+      expect(writeText.mock.lastCall![0]).not.toMatch(/WAV|storage/);
       expect(screen.queryByRole('link', { name: /fix before recording/i })).toBeNull();
     });
 
@@ -4053,16 +4171,24 @@ describe('Lobby: the host’s page', () => {
       }
     });
 
-    it('gives a guest only Try again in the callout, and the focus on the microphone when it works', async () => {
+    it('gives a guest Try again and Use microphone only in the callout, and focuses the microphone when Try again works', async () => {
       localStorage.removeItem(`om_host_${SLUG}`);
       gum().mockRejectedValueOnce(denied());
       const { container } = lobby();
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveClass('theme-dark');
-      expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again']);
-      expect(button('Microphone only')).toHaveAttribute('aria-pressed', 'false');
+      expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual([
+        'Try again',
+        'Use microphone only',
+      ]);
+      const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+      fireEvent.click(trouble.querySelector('summary')!);
+      const rowBtn = within(trouble).getByRole('button', { name: 'Use microphone only' });
+      expect(rowBtn).not.toHaveAttribute('aria-pressed');
       expect(await axe(container)).toHaveNoViolations();
-      press('Try again');
+      const tryAgain = within(alert).getByRole('button', { name: 'Try again' });
+      tryAgain.focus();
+      fireEvent.click(tryAgain);
       await waitFor(() => expect(button('Turn off microphone')).toHaveFocus());
     });
 
@@ -4070,28 +4196,37 @@ describe('Lobby: the host’s page', () => {
       localStorage.removeItem(`om_host_${SLUG}`);
       gum().mockRejectedValueOnce(denied());
       lobby();
-      await screen.findByRole('alert');
-      expect(button('Microphone only')).not.toHaveAttribute('aria-disabled');
+      const alert = await screen.findByRole('alert');
+      const blockedBtn = within(alert).getByRole('button', { name: 'Use microphone only' });
+      const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+      fireEvent.click(trouble.querySelector('summary')!);
+      const rowBtn = within(trouble).getByRole('button', { name: 'Use microphone only' });
+      expect(blockedBtn).not.toHaveAttribute('aria-disabled');
+      expect(rowBtn).not.toHaveAttribute('aria-disabled');
       let open!: (s: MediaStream) => void;
       gum().mockReturnValue(new Promise<MediaStream>((resolve) => (open = resolve)));
       press('Try again');
-      expect(button('Microphone only')).toHaveAttribute('aria-disabled', 'true');
-      press('Microphone only');
+      expect(blockedBtn).toHaveAttribute('aria-disabled', 'true');
+      expect(rowBtn).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(blockedBtn);
       expect(gum()).toHaveBeenCalledTimes(2);
       await act(async () => open(fakeStream()));
-      expect(button('Microphone only')).not.toHaveAttribute('aria-disabled');
-      expect(button('Microphone only')).toBeEnabled();
+      expect(rowBtn).not.toHaveAttribute('aria-disabled');
+      expect(rowBtn).toBeEnabled();
     });
 
     it('greys out a guest’s Microphone only while its own press is answered, and does not disable it', async () => {
       localStorage.removeItem(`om_host_${SLUG}`);
       lobby();
       await ready();
+      const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+      fireEvent.click(trouble.querySelector('summary')!);
+      const rowBtn = within(trouble).getByRole('button', { name: 'Use microphone only' });
       gum().mockReturnValue(new Promise(() => {}));
-      press('Microphone only');
-      expect(button('Microphone only')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(rowBtn);
+      expect(rowBtn).toHaveAttribute('aria-disabled', 'true');
       // A disabled button would lose the focus in a browser.
-      expect(button('Microphone only')).toBeEnabled();
+      expect(rowBtn).toBeEnabled();
     });
   });
 
@@ -4366,7 +4501,7 @@ describe('Lobby: the host’s page', () => {
     expect(gear).toHaveFocus();
   });
 
-  it('leaves a guest the two buttons, one under the preview and one on it, and no gear', async () => {
+  it('leaves a guest the Camera settings button inside Trouble with camera or mic?, Framing guide on the tile, and no gear', async () => {
     localStorage.removeItem(`om_host_${SLUG}`);
     const camera = { kind: 'video', enabled: true, readyState: 'live', stop() {}, getCapabilities: () => ({ exposureTime: { min: 10, max: 1000, step: 10 } }), getSettings: () => ({ exposureTime: 100 }) };
     gum().mockResolvedValue(
@@ -4377,7 +4512,10 @@ describe('Lobby: the host’s page', () => {
       })
     );
     const { container } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    const settings = await screen.findByRole('button', { name: 'Camera settings' });
+    const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+    expect(trouble.open).toBe(false);
+    fireEvent.click(trouble.querySelector('summary')!);
+    const settings = await within(trouble).findByRole('button', { name: 'Camera settings' });
     expect(settings).toHaveTextContent('Camera settings');
     expect(screen.getByRole('button', { name: 'Framing guide' })).toBeInTheDocument();
     fireEvent.click(settings);
@@ -4877,7 +5015,8 @@ describe('Guest lobby', () => {
 
     fireEvent.change(nameInput, { target: { value: '' } });
     gum.mockReturnValueOnce(new Promise<MediaStream>((resolve) => (resolveMic = resolve)));
-    fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
+    fireEvent.click(screen.getByText('Trouble with camera or mic?').closest('summary')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
     await waitFor(() => expect(join).toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(join);
     fireEvent.submit(join.closest('form')!);
@@ -5009,5 +5148,190 @@ describe('Guest lobby', () => {
     expect(privacyLinks[0]).toHaveAttribute('href', DATA_MAP_URL);
     expect(main2.lastElementChild).toBe(privacyLinks[0]!.closest('p'));
     await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+  });
+
+  it('starts Trouble with camera or mic? and More ways to join closed, keeps them open while typing, hides Test mic without audio, and passes axe', async () => {
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    });
+    const audio = { kind: 'audio', enabled: true, stop: vi.fn(), getSettings: () => ({ deviceId: 'mic1' }) };
+    const video = { kind: 'video', enabled: true, stop: vi.fn(), getSettings: () => ({ deviceId: 'cam1', width: 1280, height: 720, frameRate: 30 }) };
+    const withAudio = Object.assign(new EventTarget(), {
+      getTracks: () => [audio, video],
+      getAudioTracks: () => [audio],
+      getVideoTracks: () => [video],
+    }) as unknown as MediaStream;
+    const videoOnly = Object.assign(new EventTarget(), {
+      getTracks: () => [video],
+      getAudioTracks: () => [],
+      getVideoTracks: () => [video],
+    }) as unknown as MediaStream;
+    vi.stubGlobal('navigator', {
+      userAgent: 'test',
+      mediaDevices: {
+        getUserMedia: vi.fn().mockResolvedValueOnce(withAudio).mockResolvedValueOnce(videoOnly),
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { kind: 'videoinput', deviceId: 'cam1', label: 'Webcam' },
+          { kind: 'audioinput', deviceId: 'mic1', label: 'Mic' },
+          { kind: 'audiooutput', deviceId: 'spk1', label: 'Headphones' },
+        ]),
+        getDisplayMedia: vi.fn(),
+      },
+    });
+    try {
+      const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+      const more = screen.getByText('More ways to join').closest('details')!;
+      expect(trouble.open).toBe(false);
+      expect(more.open).toBe(false);
+      expect(screen.getAllByText(/Wear headphones\./)).toHaveLength(1);
+
+      fireEvent.click(trouble.querySelector('summary')!);
+      fireEvent.click(more.querySelector('summary')!);
+      expect(trouble.open).toBe(true);
+      expect(more.open).toBe(true);
+
+      fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ana' } });
+      expect(trouble.open).toBe(true);
+      expect(more.open).toBe(true);
+
+      expect(await within(trouble).findByLabelText('Camera')).toBeInTheDocument();
+      expect(within(trouble).getByLabelText('Microphone')).toBeInTheDocument();
+      expect(within(trouble).getByLabelText('Speaker')).toBeInTheDocument();
+      expect(within(trouble).getByRole('button', { name: 'Test mic' })).toBeInTheDocument();
+      expect(within(trouble).getByText(/Records 5 seconds, then plays it back\./)).toBeInTheDocument();
+      expect(within(trouble).getByRole('button', { name: 'Use microphone only' })).toBeInTheDocument();
+      expect(within(trouble).getByText(/Join with microphone only\./)).toBeInTheDocument();
+      expect(within(trouble).getByRole('radiogroup', { name: 'Quality' })).toBeInTheDocument();
+      expect(within(trouble).getByRole('radiogroup', { name: 'Frame rate' })).toBeInTheDocument();
+      expect(within(trouble).getByRole('radiogroup', { name: 'Shape' })).toBeInTheDocument();
+      expect(within(trouble).getByText('Advanced').closest('details')!.open).toBe(false);
+      expect(within(more).getByRole('button', { name: 'Present only' })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+      unmount();
+
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const noAudioTrouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+      fireEvent.click(noAudioTrouble.querySelector('summary')!);
+      await within(noAudioTrouble).findByLabelText('Camera');
+      expect(within(noAudioTrouble).queryByRole('button', { name: 'Test mic' })).toBeNull();
+      expect(within(noAudioTrouble).queryByText(/Records 5 seconds/)).toBeNull();
+    } finally {
+      delete (HTMLMediaElement.prototype as { setSinkId?: unknown }).setSinkId;
+    }
+  });
+
+  it('moves focus across mic-only, camera, and retry on the guest page without pulling focus away from Your name', async () => {
+    const mic = { kind: 'audio', enabled: true, stop: vi.fn(), getSettings: () => ({ deviceId: 'mic1' }) };
+    const cam = { kind: 'video', enabled: true, stop: vi.fn(), getSettings: () => ({ deviceId: 'cam1', width: 1280, height: 720, frameRate: 30 }) };
+    const streamOf = (...tracks: unknown[]) =>
+      Object.assign(new EventTarget(), {
+        getTracks: () => tracks,
+        getAudioTracks: () => tracks.filter((t) => (t as { kind: string }).kind === 'audio'),
+        getVideoTracks: () => tracks.filter((t) => (t as { kind: string }).kind === 'video'),
+      }) as unknown as MediaStream;
+    const getUserMedia = vi.fn().mockImplementation(async (c: MediaStreamConstraints) =>
+      c.video === false ? streamOf(mic) : streamOf(mic, cam)
+    );
+    stubMedia(getUserMedia);
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+
+    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Turn off camera' });
+    const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+    fireEvent.click(trouble.querySelector('summary')!);
+    const rowBtn = within(trouble).getByRole('button', { name: 'Use microphone only' });
+
+    // Refused switch keeps camId and shows alert; second press while waiting asks once.
+    let rejectMic!: (e: unknown) => void;
+    getUserMedia.mockImplementationOnce(() => new Promise((_, reject) => (rejectMic = reject)));
+    rowBtn.focus();
+    fireEvent.click(rowBtn);
+    fireEvent.click(rowBtn);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    await act(async () => rejectMic(Object.assign(new Error('Mic busy'), { name: 'NotReadableError' })));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mic busy');
+    expect(screen.queryByText('Microphone only')).toBeNull();
+
+    // Switching to mic-only focuses Use camera; switching back with camera off focuses Turn on camera.
+    rowBtn.focus();
+    fireEvent.click(rowBtn);
+    const useCam = await screen.findByRole('button', { name: 'Use camera' });
+    await waitFor(() => expect(useCam).toHaveFocus());
+
+    let openCam!: (s: MediaStream) => void;
+    getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (openCam = resolve)));
+    useCam.focus();
+    fireEvent.click(useCam);
+    const nameInput = screen.getByLabelText('Your name');
+    nameInput.focus();
+    await act(async () => openCam(streamOf(mic, cam)));
+    expect(nameInput).toHaveFocus();
+
+    const rowBtn2 = within(trouble).getByRole('button', { name: 'Use microphone only' });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off camera' }));
+    rowBtn2.focus();
+    fireEvent.click(rowBtn2);
+    const useCam2 = await screen.findByRole('button', { name: 'Use camera' });
+    useCam2.focus();
+    fireEvent.click(useCam2);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Turn on camera' })).toHaveFocus());
+    unmount();
+
+    // Blocked mic-only callout offers Use camera, which asks for the camera again.
+    localStorage.setItem('om_mic_only_xyz-abcd-pqr', '1');
+    const gum2 = stubMedia(vi.fn().mockRejectedValueOnce(Object.assign(new Error('no mic'), { name: 'NotAllowedError' })).mockResolvedValueOnce(streamOf(mic, cam)));
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const alert = await screen.findByRole('alert');
+    const blockedCam = within(alert).getByRole('button', { name: 'Use camera' });
+    blockedCam.focus();
+    fireEvent.click(blockedCam);
+    await screen.findByRole('button', { name: 'Turn off camera' });
+    expect(gum2.mock.calls.at(-1)![0].video).not.toBe(false);
+    localStorage.removeItem('om_mic_only_xyz-abcd-pqr');
+    cleanup();
+
+    // Blocked camera callout offers Use microphone only, which focuses Use camera once the mic opens.
+    const gum3 = stubMedia(
+      vi.fn().mockRejectedValueOnce(Object.assign(new Error('no cam'), { name: 'NotFoundError' })).mockResolvedValueOnce(streamOf(mic))
+    );
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const blockedMic = within(await screen.findByRole('alert')).getByRole('button', { name: 'Use microphone only' });
+    blockedMic.focus();
+    fireEvent.click(blockedMic);
+    const useCam3 = await screen.findByRole('button', { name: 'Use camera' });
+    expect(gum3.mock.calls.at(-1)![0].video).toBe(false);
+    await waitFor(() => expect(useCam3).toHaveFocus());
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['check', { checkOnly: true }],
+    ['record-alone', { checkOnly: true, solo: true }],
+  ])('folds controls into a closed trouble row on the %s page and shows Wear headphones once', async (_label, props) => {
+    const mic = { kind: 'audio', enabled: true, stop: vi.fn(), getSettings: () => ({ deviceId: 'mic1' }) };
+    const cam = { kind: 'video', enabled: true, stop: vi.fn(), getSettings: () => ({ deviceId: 'cam1', width: 1280, height: 720, frameRate: 30 }) };
+    const getUserMedia = vi.fn().mockImplementation(async (c: MediaStreamConstraints) =>
+      Object.assign(new EventTarget(), {
+        getTracks: () => (c.video === false ? [mic] : [mic, cam]),
+        getAudioTracks: () => [mic],
+        getVideoTracks: () => (c.video === false ? [] : [cam]),
+      })
+    );
+    stubMedia(getUserMedia);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
+    await screen.findByRole('button', { name: 'Turn off microphone' });
+    const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+    expect(trouble.open).toBe(false);
+    expect(screen.getAllByText(/Wear headphones\./)).toHaveLength(1);
+    fireEvent.click(trouble.querySelector('summary')!);
+    fireEvent.click(within(trouble).getByRole('button', { name: 'Use microphone only' }));
+    const useCam = await screen.findByRole('button', { name: 'Use camera' });
+    expect(screen.getByText('Microphone only')).toBeInTheDocument();
+    fireEvent.click(useCam);
+    await waitFor(() => expect(screen.queryByText('Microphone only')).toBeNull());
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

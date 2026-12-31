@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { recordCapability } from '@/components/RoomView';
 import {
-  guestRecordingGuidance,
+  guestGuidance,
   hostTagNote,
   detectBrowserDevice,
+  type GuestGuidance,
 } from '@/lib/browser-guidance';
 import { computeRecordingCapability } from '@/hooks/useRoom';
 
@@ -24,7 +25,7 @@ describe('host-block copy for Brave', () => {
   });
 });
 
-describe('detectBrowserDevice and guestRecordingGuidance', () => {
+describe('detectBrowserDevice and guestGuidance', () => {
   const SAFARI_MACOS_UA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
   const IPHONE_UA =
@@ -33,63 +34,53 @@ describe('detectBrowserDevice and guestRecordingGuidance', () => {
     'Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
   const ANDROID_UA =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36';
+  const MOBILE_UA = 'Mozilla/5.0 (X11; Mobile; rv:124.0) Gecko/20100101 Firefox/124.0';
   const FIREFOX_UA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:124.0) Gecko/20100101 Firefox/124.0';
   const CHROME_MACOS_UA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36';
 
-  it('identifies Safari on desktop and shows "Safari: video only, no uncompressed WAV"', () => {
-    const info = detectBrowserDevice(SAFARI_MACOS_UA);
-    expect(info.isSafari).toBe(true);
-    expect(info.isMobile).toBe(false);
-    expect(guestRecordingGuidance(SAFARI_MACOS_UA)).toBe('Safari: video only, no uncompressed WAV');
+  const CANT_RECORD: GuestGuidance = {
+    title: 'This browser can’t record you',
+    text: 'You can still join the call. To be recorded, open the link in Chrome or Edge on a computer.',
+    copyLink: true,
+  };
+  const SAFARI: GuestGuidance = {
+    title: 'This browser can’t record studio audio',
+    text: 'Your video and compressed sound are still recorded. For the best recording, open the link in Chrome or Edge.',
+    copyLink: true,
+  };
+  const PHONE: GuestGuidance = {
+    title: 'Keep this tab open and in front while recording',
+    text: 'Phones can stop recording in the background.',
+    copyLink: false,
+  };
+
+  it.each<[string, boolean, string, number | undefined, GuestGuidance | null]>([
+    ['desktop Chromium (can record)', true, CHROME_MACOS_UA, undefined, null],
+    ['desktop Chromium (cannot record)', false, CHROME_MACOS_UA, undefined, CANT_RECORD],
+    ['desktop Safari (can record)', true, SAFARI_MACOS_UA, undefined, SAFARI],
+    ['desktop Safari (cannot record)', false, SAFARI_MACOS_UA, undefined, CANT_RECORD],
+    ['iPhone (can record)', true, IPHONE_UA, undefined, PHONE],
+    ['iPhone (cannot record)', false, IPHONE_UA, undefined, CANT_RECORD],
+    ['iPad (can record)', true, IPAD_UA, undefined, PHONE],
+    ['iPad with MacIntel touch points (can record)', true, SAFARI_MACOS_UA, 5, PHONE],
+    ['Android (can record)', true, ANDROID_UA, undefined, PHONE],
+    ['other mobile (can record)', true, MOBILE_UA, undefined, PHONE],
+    ['desktop Firefox (cannot record)', false, FIREFOX_UA, undefined, CANT_RECORD],
+    ['desktop Firefox (can record)', true, FIREFOX_UA, undefined, null],
+  ])('%s', (_label, canRecord, ua, touchPoints, expected) => {
+    expect(guestGuidance(canRecord, ua, touchPoints)).toEqual(expected);
   });
 
-  it('identifies iPhone and shows "iPhone/iPad: keep the tab in front, recording stops in the background"', () => {
-    const info = detectBrowserDevice(IPHONE_UA);
-    expect(info.isIOS).toBe(true);
-    expect(info.isMobile).toBe(true);
-    expect(guestRecordingGuidance(IPHONE_UA)).toBe(
-      'iPhone/iPad: keep the tab in front, recording stops in the background'
-    );
-  });
-
-  it('identifies iPad and shows "iPhone/iPad: keep the tab in front, recording stops in the background"', () => {
-    const info = detectBrowserDevice(IPAD_UA);
-    expect(info.isIOS).toBe(true);
-    expect(info.isMobile).toBe(true);
-    expect(guestRecordingGuidance(IPAD_UA)).toBe(
-      'iPhone/iPad: keep the tab in front, recording stops in the background'
-    );
-  });
-
-  it('identifies iPad with MacIntel touch platform and shows iPhone/iPad guidance', () => {
-    const info = detectBrowserDevice(SAFARI_MACOS_UA, 5);
-    expect(info.isIOS).toBe(true);
-    expect(guestRecordingGuidance(SAFARI_MACOS_UA, 5)).toBe(
-      'iPhone/iPad: keep the tab in front, recording stops in the background'
-    );
-  });
-
-  it('identifies Firefox on desktop and tells guest MP4 cannot be recorded', () => {
-    const info = detectBrowserDevice(FIREFOX_UA);
-    expect(info.isFirefox).toBe(true);
-    expect(guestRecordingGuidance(FIREFOX_UA)).toMatch(/Firefox.*cannot record MP4.*won’t be recorded/i);
-  });
-
-  it('identifies Android mobile and reminds guest to keep tab in front', () => {
-    const info = detectBrowserDevice(ANDROID_UA);
-    expect(info.isAndroid).toBe(true);
-    expect(guestRecordingGuidance(ANDROID_UA)).toBe(
-      'Android: keep the tab in front, recording stops in the background'
-    );
-  });
-
-  it('returns null guidance for standard desktop Chromium', () => {
-    const info = detectBrowserDevice(CHROME_MACOS_UA);
-    expect(info.isChromium).toBe(true);
-    expect(info.isMobile).toBe(false);
-    expect(guestRecordingGuidance(CHROME_MACOS_UA)).toBeNull();
+  it('classifies browsers and devices', () => {
+    expect(detectBrowserDevice(SAFARI_MACOS_UA)).toMatchObject({ isSafari: true, isMobile: false });
+    expect(detectBrowserDevice(IPHONE_UA)).toMatchObject({ isIOS: true, isMobile: true });
+    expect(detectBrowserDevice(IPAD_UA)).toMatchObject({ isIOS: true, isMobile: true });
+    expect(detectBrowserDevice(SAFARI_MACOS_UA, 5).isIOS).toBe(true);
+    expect(detectBrowserDevice(FIREFOX_UA).isFirefox).toBe(true);
+    expect(detectBrowserDevice(ANDROID_UA).isAndroid).toBe(true);
+    expect(detectBrowserDevice(CHROME_MACOS_UA)).toMatchObject({ isChromium: true, isMobile: false });
   });
 });
 

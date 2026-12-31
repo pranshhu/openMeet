@@ -1,13 +1,12 @@
 'use client';
 
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { MAX_TITLE_LENGTH, WAV_SAMPLE_RATE } from '@openmeet/protocol';
+import { MAX_TITLE_LENGTH } from '@openmeet/protocol';
 import { NO_CAMERA } from '@/lib/media';
-import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
-import { isHighFrameRate } from '@/lib/quality';
-import { isScreenShareSupported } from '@/lib/screen';
+import { isRecordingSupported } from '@/lib/recorder';
 import type { CheckLevel } from '@/lib/preflight';
 import { recallName, rememberName } from '@/lib/join-name';
+import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
 import { Button } from '@/components/ui/Button';
@@ -16,12 +15,13 @@ import { RecBadge } from '@/components/ui/RecBadge';
 import type { LobbyBodyProps, MicStatus } from './types';
 import { LobbyHeader } from './LobbyHeader';
 import { RecordingDisclosure } from './RecordingDisclosure';
+import { BrowserNote } from './BrowserNote';
 import { NameField } from './NameField';
 import { InviteLinks } from './InviteLinks';
 import { SingleKeysSwitch } from './SingleKeysSwitch';
 import { ListeningField } from './ListeningField';
 import { PreviewTile } from './PreviewTile';
-import { DevicePickers } from './DevicePickers';
+import { TroubleRow } from './TroubleRow';
 import { BackupsPanel } from './BackupsPanel';
 import { UnsavedRecordings } from './UnsavedRecordings';
 
@@ -33,17 +33,10 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
     reopening,
     pendingCam,
     camId,
-    actual,
     shownQuality,
     shownBitrate,
-    shownFrameRate,
     deliveredFps,
-    otherFps,
-    wideForPortrait,
-    channels,
-    echoOn,
   } = capture;
-  const canShareScreen = isScreenShareSupported();
   // Kept for this tab, so a reload from a status screen does not ask again.
   const [name, setName] = useState(recallName);
   // Typed per visit: nothing keeps it for the next one.
@@ -101,6 +94,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
           </p>
           {/* Consent has to be read while declining still costs nothing. */}
           <RecordingDisclosure isHost={isHost} />
+          <BrowserNote isHost={false} />
           <UnsavedRecordings kept={kept} />
           <BackupsPanel slug={slug} isHost={isHost} solo={false} kept={kept} />
           <form id="join" className="flex flex-col gap-4" onSubmit={join}>
@@ -151,22 +145,6 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
               )}
             </div>
           </form>
-          {/* Quiet on purpose: picked by mistake, it joins a guest unrecorded. */}
-          {canShareScreen && (
-            <div className="flex flex-col items-center text-center">
-              <Button
-                kind="ghost"
-                disabled={noName}
-                onClick={() => void onPresentOnly(name)}
-                aria-describedby="present-only-hint"
-              >
-                Present only
-              </Button>
-              <span id="present-only-hint" className="text-xs text-fg-2">
-                Joins from this device only to share a screen, with no camera or mic.
-              </span>
-            </div>
-          )}
           <div className="flex flex-col gap-1 text-left text-sm/5 text-fg-2">
             <h2 className="text-sm/5 font-semibold text-fg">Before you join</h2>
             <p>Use Chrome or Edge on a computer.</p>
@@ -176,6 +154,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
           <p className="text-left text-sm/5 text-fg-2">
             Did you create this room? You can host it only in the browser where you made it.
           </p>
+          <MoreWaysToJoin presentOnly={{ disabled: noName, onPress: () => void onPresentOnly(name) }} />
           <div className="flex flex-col items-center gap-3">
             <InviteLinks slug={slug} isHost={isHost} />
             <SingleKeysSwitch />
@@ -184,36 +163,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
 
         {/* After the join column in the DOM, so a phone's single column reaches Join before the checklist. */}
         <div className="w-full max-w-2xl lg:col-start-1 lg:row-start-2">
-          <DevicePickers solo={false} capture={capture} />
-          {actual && (
-            <p className="mt-2 text-center text-xs text-fg-2">
-              Capturing {actual} · audio{' '}
-              {/* Only the WAV master is uncompressed; without it audio is the MP4's. */}
-              {isPcmCaptureSupported()
-                ? `${WAV_SAMPLE_RATE / 1000}kHz/24-bit ${channels === 2 ? 'stereo' : 'mono'} uncompressed`
-                : '(compressed)'}
-              {echoOn && ' · echo cancellation on'}
-            </p>
-          )}
-          {wideForPortrait && (
-            <p role="status" className="mt-1 text-center text-xs text-warn">
-              This camera gave a wide picture, not a portrait one.
-            </p>
-          )}
-          {otherFps !== null && (
-            <p role="status" className="mt-1 text-center text-xs text-warn">
-              This camera gives {otherFps} fps at this quality, not {shownFrameRate}.
-            </p>
-          )}
-          {isHighFrameRate(deliveredFps) && (
-            <p
-              role="status"
-              className="mt-2 rounded-2xl bg-warn-tint px-4 py-3 text-left text-sm leading-relaxed text-warn"
-            >
-              50 and 60 fps need a faster computer and make the video files larger. If the picture
-              stutters, pick a lower frame rate.
-            </p>
-          )}
+          <TroubleRow capture={capture} />
           {stream && (
             <div className="mt-3">
               <PreflightPanel
@@ -224,6 +174,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
                 frameRate={deliveredFps}
                 isHost={isHost}
                 onLevel={setCheckLevel}
+                recording={isRecordingSupported()}
                 micStatus={micStatus}
               />
             </div>

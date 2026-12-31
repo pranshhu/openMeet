@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 import { chooseListening, listeningField } from '@/lib/listening';
 import { axe } from './helpers/axe';
@@ -352,6 +352,7 @@ describe('Lobby: the speakers box', () => {
     const { getUserMedia, opened } = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const box = await ready();
+    fireEvent.click(screen.getByText('Trouble with camera or mic?').closest('summary')!);
     fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
     fireEvent.click(screen.getByRole('button', { name: 'Turn off camera' }));
 
@@ -359,8 +360,9 @@ describe('Lobby: the speakers box', () => {
     fireEvent.click(box);
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     await ready();
-    fireEvent.change(screen.getByLabelText('Recording quality'), { target: { value: '720p' } });
-    await waitFor(() => expect(screen.getByLabelText('Recording quality')).toHaveValue('720p'));
+    const quality720 = within(screen.getByRole('radiogroup', { name: 'Quality' })).getByRole('radio', { name: '720p' });
+    fireEvent.click(quality720);
+    await waitFor(() => expect(quality720).toBeChecked());
 
     expect(getUserMedia).toHaveBeenCalledTimes(4);
     const newest = opened.at(-1)!;
@@ -376,9 +378,13 @@ describe('Lobby: the speakers box', () => {
     const { getUserMedia } = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const box = await ready();
-    const pickers = ['Camera', 'Microphone', 'Recording quality', 'Frame rate'].map((name) =>
-      screen.getByLabelText(name)
-    );
+    fireEvent.click(screen.getByText('Trouble with camera or mic?').closest('summary')!);
+    const pickers = [
+      screen.getByLabelText('Camera'),
+      screen.getByLabelText('Microphone'),
+      ...within(screen.getByRole('radiogroup', { name: 'Quality' })).getAllByRole('radio'),
+      ...within(screen.getByRole('radiogroup', { name: 'Frame rate' })).getAllByRole('radio'),
+    ];
     for (const p of pickers) expect(p).not.toBeDisabled();
 
     let opened!: (s: MediaStream) => void;

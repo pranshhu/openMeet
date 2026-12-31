@@ -51,29 +51,42 @@ export function detectBrowserDevice(
   return { isIOS, isAndroid, isMobile, isSafari, isFirefox, isChromium };
 }
 
+export interface GuestGuidance {
+  title: string;
+  text: string;
+  copyLink: boolean;
+}
+
 /**
- * Explains to a guest on a non-Chromium or mobile browser exactly what will and
- * won't be recorded for them before they join.
+ * Explains to a guest when this browser cannot record, records without WAV, or
+ * runs on a phone where background tabs stop recording.
  */
-export function guestRecordingGuidance(
+export function guestGuidance(
+  canRecord: boolean,
   customUa?: string,
   customTouchPoints?: number
-): string | null {
+): GuestGuidance | null {
   const info = detectBrowserDevice(customUa, customTouchPoints);
-  if (info.isIOS) {
-    return 'iPhone/iPad: keep the tab in front, recording stops in the background';
+  if (!canRecord) {
+    return {
+      title: 'This browser can’t record you',
+      text: 'You can still join the call. To be recorded, open the link in Chrome or Edge on a computer.',
+      copyLink: true,
+    };
   }
   if (info.isSafari) {
-    return 'Safari: video only, no uncompressed WAV';
+    return {
+      title: 'This browser can’t record studio audio',
+      text: 'Your video and compressed sound are still recorded. For the best recording, open the link in Chrome or Edge.',
+      copyLink: true,
+    };
   }
-  if (info.isFirefox) {
-    return 'Firefox: cannot record MP4 (you won’t be recorded)';
-  }
-  if (info.isAndroid) {
-    return 'Android: keep the tab in front, recording stops in the background';
-  }
-  if (info.isMobile) {
-    return 'Mobile: keep the tab in front, recording stops in the background';
+  if (info.isIOS || info.isAndroid || info.isMobile) {
+    return {
+      title: 'Keep this tab open and in front while recording',
+      text: 'Phones can stop recording in the background.',
+      copyLink: false,
+    };
   }
   return null;
 }
