@@ -1313,6 +1313,31 @@ describe('a take whose files are not safe', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('says that some of the recording is only in this tab, and to keep it open', () => {
+    render(<CallStage {...props} {...unsaved} phase="done" resumeOffer={{ ...failedOffer, tabOnly: true }} />);
+    const text = 'Some of your recording exists only in this tab. Keep this tab open. Record is off until you choose.';
+    expect(said()).toEqual(['Saving stopped part-way', text]);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(text);
+  });
+
+  it('names the folder of the take that failed, not the one that is chosen now', () => {
+    render(<CallStage {...props} {...unsaved} phase="done" folderName="Folder B" recordingFolder="Podcast" />);
+    expect(said()).toEqual(['Saving stopped part-way', 'Some files in Podcast may be incomplete.']);
+  });
+
+  it('gives the focus to Record when Leave it for later goes with its offer, and takes it from nothing else', () => {
+    const { rerender } = render(<CallStage {...props} {...unsaved} phase="done" resumeOffer={failedOffer} />);
+    screen.getByRole('button', { name: 'Leave it for later' }).focus();
+    rerender(<CallStage {...props} {...unsaved} phase="done" resumeOffer={null} />);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveFocus();
+
+    rerender(<CallStage {...props} {...unsaved} phase="done" resumeOffer={failedOffer} />);
+    const chat = screen.getByRole('button', { name: 'Chat' });
+    chat.focus();
+    rerender(<CallStage {...props} {...unsaved} phase="done" resumeOffer={null} />);
+    expect(chat).toHaveFocus();
+  });
+
   it('goes on showing another problem beside the offer', () => {
     render(<CallStage {...props} phase="done" resumeOffer={failedOffer} recordingError="Something else" recordingReason="failed" />);
     expect(notices('alert')).toHaveLength(2);

@@ -781,6 +781,7 @@ export function RoomView({ slug }: { slug: string }) {
       recordingError={state.recordingError}
       recordingReason={state.recordingReason}
       recordingWho={state.recordingWho}
+      recordingFolder={state.recordingFolder}
       unrecordedScreens={state.unrecordedScreens}
       micWarning={state.micWarning}
       resumeOffer={state.resumeOffer}

@@ -190,7 +190,12 @@ interface Rebuilt {
   unsaved: string[];
 }
 
-async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: JournalFileNote[]): Promise<Rebuilt> {
+async function rebuild(
+  journal: TakeJournal,
+  folder: FsDirectoryHandle,
+  notes: JournalFileNote[],
+  tabOnly?: ReadonlyMap<string, Blob>
+): Promise<Rebuilt> {
   const files: RecoveredFile[] = [];
   const unsaved: string[] = [];
   let held = 0;
@@ -294,7 +299,7 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
   for (const entry of journal.notes.backups) {
     let result: RecoveredFile;
     try {
-      result = await copyBackupInto(journal, folder, entry);
+      result = await copyBackupInto(journal, folder, entry, tabOnly?.get(entry.file));
     } catch {
       result = { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
     }
@@ -317,24 +322,30 @@ export async function recoverTake(journal: TakeJournal, folder: FsDirectoryHandl
   return (await rebuild(journal, folder, await heldFiles(journal))).files;
 }
 
-/** Copy one of the host's own backups into `folder` under the file name the notes recorded. Never rejects. */
+/**
+ * Copy one of the host's own backups into `folder` under the file name the notes recorded, or `tabOnly`, the
+ * whole of one that browser storage did not take all of. Never rejects.
+ */
 export async function copyBackupInto(
   journal: TakeJournal,
   folder: FsDirectoryHandle,
-  entry: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true }
+  entry: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true },
+  tabOnly?: Blob
 ): Promise<RecoveredFile> {
-  let file: File | null = null;
+  let file: Blob | null = tabOnly ?? null;
   try {
     if (!isJournalFileName(entry.file)) {
       return { name: entry.file, bytes: 0, source: 'failed', reason: 'bad file name' };
     }
-    const root = journal.root;
-    const getDirectory = root.getDirectoryHandle;
-    if (typeof getDirectory !== 'function') {
-      return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
+    if (!file) {
+      const root = journal.root;
+      const getDirectory = root.getDirectoryHandle;
+      if (typeof getDirectory !== 'function') {
+        return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
+      }
+      const dir = await getDirectory.call(root, entry.dir);
+      file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
     }
-    const dir = await getDirectory.call(root, entry.dir);
-    file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
     if (!file) return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
 
     const checkPicture = entry.kind === 'camera' && !entry.audioOnly;
@@ -359,9 +370,12 @@ export async function copyBackupInto(
     const noPicture = checkPicture && (offered !== undefined ? offered : await mp4Seconds(file)) === 0;
     return { name: entry.file, bytes: file.size, source: 'backup', ...(noPicture ? { noPicture: true } : {}) };
   } catch {
-    return { name: entry.file, bytes: 0, source: 'failed', reason: file ? 'backup could not be written' : 'backup unavailable' };
+    return { name: entry.file, bytes: 0, source: 'failed', reason: file ? NOT_WRITTEN : 'backup unavailable' };
   }
 }
+
+/** The backup is there and the folder did not take it: another save can still write it. */
+const NOT_WRITTEN = 'backup could not be written';
 
 export interface SaveResult {
   files: RecoveredFile[];
@@ -369,7 +383,7 @@ export interface SaveResult {
   json: string | null;
   /** True when the chapters sidecar was written, or an ended take's was already there. */
   chapters: boolean;
-  /** Set when the crash copy was left in browser storage: part of it is not in the folder, it could not be read in full, or the sync file was not written. */
+  /** Set when the crash copy was left in browser storage: part of it is not in the folder, it could not be read in full, or the folder did not take the sync file or one of the host's own backups. */
   kept?: true;
   /** Set when a file is not in the folder in full: the names of those files. A guest file the crash copy holds no parts for, or whose parts could not be read, is not one. */
   unsaved?: string[];
@@ -377,12 +391,18 @@ export interface SaveResult {
 
 /**
  * Rebuild a journal into `folder` and write its sidecars. The journal is
- * removed only when every byte it holds is in the folder and the sync file was
- * written; otherwise it stays for another save. Never rejects.
+ * removed only when every byte it holds is in the folder and the sync file and
+ * the host's own backups were written; otherwise it stays for another save. A
+ * backup that is gone does not keep it. `tabOnly`: the host's own files that
+ * only this tab holds whole, by the name in the notes. Never rejects.
  */
-export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirectoryHandle): Promise<SaveResult> {
+export async function saveRecoveredTake(
+  journal: TakeJournal,
+  folder: FsDirectoryHandle,
+  tabOnly?: ReadonlyMap<string, Blob>
+): Promise<SaveResult> {
   const noted = await heldFiles(journal);
-  const { files, held, unsaved } = await rebuild(journal, folder, noted);
+  const { files, held, unsaved } = await rebuild(journal, folder, noted, tabOnly);
   const problems = unsaved.length > 0 ? { unsaved } : {};
   try {
     const notes = journal.notes;
@@ -480,7 +500,8 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
       hasChapters || (await writeTakeSidecars(folder, [{ name: chaptersName, content: report.chapters }]));
     // journal.bytes counts only what could be read when it was opened, so a
     // refusal (`unread`) or a part/directory this walk never opened keeps the journal too.
-    const whole = jsonOk && !journal.unread && held >= journal.bytes;
+    const whole =
+      jsonOk && !journal.unread && held >= journal.bytes && !files.some((f) => f.reason === NOT_WRITTEN);
     if (whole) {
       try {
         await journal.finish();

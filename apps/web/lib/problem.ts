@@ -31,19 +31,21 @@ export type ProblemReason =
 /** Hears a recorder's warning. `who` is the person whose part it is about. */
 export type OnWarn = (msg: string, reason?: ProblemReason, who?: string) => void;
 
-/** A problem as the room's state holds it. This and `NO_PROBLEM` are the only writers of these three fields. */
+/** A problem as the room's state holds it. This and `NO_PROBLEM` are the only writers of these four fields. */
 export function problem(
   reason: ProblemReason,
   text: string,
-  who?: string
-): { recordingError: string; recordingReason: ProblemReason; recordingWho: string | null } {
-  return { recordingError: text, recordingReason: reason, recordingWho: who || null };
+  who?: string,
+  folder?: string
+): { recordingError: string; recordingReason: ProblemReason; recordingWho: string | null; recordingFolder: string | null } {
+  return { recordingError: text, recordingReason: reason, recordingWho: who || null, recordingFolder: folder || null };
 }
 
-export const NO_PROBLEM: { recordingError: null; recordingReason: null; recordingWho: null } = {
+export const NO_PROBLEM: { recordingError: null; recordingReason: null; recordingWho: null; recordingFolder: null } = {
   recordingError: null,
   recordingReason: null,
   recordingWho: null,
+  recordingFolder: null,
 };
 
 /**
@@ -58,6 +60,8 @@ export function problemWords(p: {
   who: string | null;
   hostName: string | null;
   folderName: string | null;
+  /** The folder of the take whose save failed: another can be chosen since. */
+  recordingFolder?: string | null | undefined;
   safeCopy: boolean;
 }): { title: string; text?: string | undefined } {
   const folder = p.folderName || 'your recording folder';
@@ -75,7 +79,7 @@ export function problemWords(p: {
     case 'host-gone':
       return { title: HOST_GONE.slice(0, -1), text: p.raw === HOST_GONE_STILL_RECORDING ? HOST_GONE_TEXT : undefined };
     case 'save-failed':
-      return { title: 'Saving stopped part-way', text: `Some files in ${folder} may be incomplete.` };
+      return { title: 'Saving stopped part-way', text: `Some files in ${p.recordingFolder ?? folder} may be incomplete.` };
     default:
       return { title: p.raw };
   }

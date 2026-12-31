@@ -13,7 +13,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 ### Added
 
 - When saving stops part-way at **End & save**, the host is told whether the recording is still kept
-  in the browser, and saves it from there with **Save what was recorded**, or with **Leave it for
+  in the browser or only in this tab, and saves it from there with **Save what was recorded**, or with **Leave it for
   later** from the lobby another time. Before, the call said only that saving did not finish.
 - While a take runs, the host reads what a full disk or a lost folder means for it: some files have
   stopped, or the recording has. When every file has stopped, the status bar says "Stopped" with the

@@ -1184,12 +1184,12 @@ describe('host backup after a take in useRoom', () => {
   });
 
   it('is not marked unprotected when the take has a journal', async () => {
-    const { result } = await hostTake(undefined, { journal: { note: vi.fn() } });
+    const { result } = await hostTake(undefined, { journal: { note: vi.fn(), finish: vi.fn(), notes: { files: [] } } });
     expect(result.current.state.unprotectedRecording).toBe(false);
   });
 
   it('says in the take’s own line when one file’s crash copy stops part-way', async () => {
-    const journal = { note: vi.fn(), finish: vi.fn(), dead: false };
+    const journal = { note: vi.fn(), finish: vi.fn(), notes: { files: [] }, dead: false };
     const { result } = await startHostTake({ journal });
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
 
@@ -1213,7 +1213,7 @@ describe('host backup after a take in useRoom', () => {
 
   // Nothing else holds the host's own track after a crash.
   it('says it too when the host’s own Backup falls back to memory', async () => {
-    const { result } = await startHostTake({ journal: { note: vi.fn(), finish: vi.fn(), dead: false } });
+    const { result } = await startHostTake({ journal: { note: vi.fn(), finish: vi.fn(), notes: { files: [] }, dead: false } });
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
     act(() => warn('Storage write failed — backup is continuing in memory only.', 'no-crash-copy'));
     expect(result.current.state).toMatchObject({ unprotectedRecording: true, recordingReason: 'no-crash-copy' });
@@ -1268,7 +1268,7 @@ describe('host backup after a take in useRoom', () => {
   });
 
   it('reads a dead crash copy from the journal whatever the warning says', async () => {
-    const journal = { note: vi.fn(), finish: vi.fn(), dead: false };
+    const journal = { note: vi.fn(), finish: vi.fn(), notes: { files: [] }, dead: false };
     const { result } = await startHostTake({ journal });
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
     journal.dead = true;
@@ -1280,7 +1280,7 @@ describe('host backup after a take in useRoom', () => {
   });
 
   it('ignores a crash-copy warning that arrives after its take has ended', async () => {
-    const journal = { note: vi.fn(), finish: vi.fn(), dead: false };
+    const journal = { note: vi.fn(), finish: vi.fn(), notes: { files: [] }, dead: false };
     const { result } = await hostTake(undefined, { journal });
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
     const before = result.current.state.recordingError;
@@ -1497,7 +1497,7 @@ describe('host backup after a take in useRoom', () => {
         throw new Error('report blew up');
       },
     };
-    const { result } = await hostTake(undefined, { journal: { markEnded, notes: { files: [{ short: true }] } }, receiver });
+    const { result } = await hostTake(undefined, { journal: { markEnded, flushNotes: vi.fn(), notes: { files: [{ short: true }], backups: [] } }, receiver });
     expect(markEnded).toHaveBeenCalledTimes(1);
     expect(result.current.state.resumeOffer).toMatchObject({ canResume: false, failed: 'Error: report blew up' });
   });
@@ -1507,7 +1507,7 @@ describe('host backup after a take in useRoom', () => {
   it('keeps the crash journal when a file could not be closed', async () => {
     vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
     const finish = vi.fn().mockResolvedValue(undefined);
-    const { result } = await hostTake(undefined, { journal: { finish, notes: { files: [] } } });
+    const { result } = await hostTake(undefined, { journal: { finish, flushNotes: vi.fn(), notes: { files: [], backups: [] } } });
     expect(finish).not.toHaveBeenCalled();
     expect(result.current.state.phase).toBe('done');
     expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish \(disk full\)/);
@@ -5344,7 +5344,7 @@ describe('resuming a crashed take from inside the call', () => {
     let rec4 = '';
     vi.mocked(startHostRecording).mockImplementationOnce(async (args) => {
       rec4 = args.recordingId;
-      return { recordingId: rec4, journal: {}, backup: { stop: vi.fn().mockResolvedValue(null), markFinalized: vi.fn() }, hostStartMs: Date.now() } as never;
+      return { recordingId: rec4, journal: { flushNotes: vi.fn() }, backup: { stop: vi.fn().mockResolvedValue(null), markFinalized: vi.fn() }, hostStartMs: Date.now() } as never;
     });
     vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
     await act(async () => {

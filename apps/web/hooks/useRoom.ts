@@ -289,13 +289,15 @@ export interface RoomState {
   // Recording-specific failure, surfaced as a notice INSIDE the call rather than
   // as phase:'error'. Switching phase unmounts CallStage, which takes the
   // "End & save" button with it and strands the file unclosed — so a recording
-  // problem must never be allowed to end the call. The three fields are written
+  // problem must never be allowed to end the call. The four fields are written
   // together, by `problem` and `NO_PROBLEM` alone.
   recordingError: string | null;
   /** Why, for code to ask: the sentence is only for people. */
   recordingReason: ProblemReason | null;
   /** The person whose part it is about, when it is about one. */
   recordingWho: string | null;
+  /** The folder of the take whose save failed, when it is about one: `folderName` is the one chosen now. */
+  recordingFolder: string | null;
   /** The sharers whose screen a resumed take does not record, until they share again or leave. */
   unrecordedScreens: string[];
   // Peer-connection health, surfaced non-fatally. Without this an ICE failure is
@@ -408,8 +410,15 @@ export interface RoomState {
   /**
    * A take in this room ended without its files, and its crash copy is here. `failed`: its save on this page
    * did not finish, for this reason; such an offer changes only when the host chooses. `lengthMs`: how long it ran.
+   * `tabOnly`: browser storage does not hold all of the host's own files, and this tab does.
    */
-  resumeOffer: { take: number; canResume: boolean; failed?: string | undefined; lengthMs?: number | undefined } | null;
+  resumeOffer: {
+    take: number;
+    canResume: boolean;
+    failed?: string | undefined;
+    lengthMs?: number | undefined;
+    tabOnly?: true | undefined;
+  } | null;
   /** Host: the takes of this visit that met a full disk. */
   diskFullTakes: number[];
   /** Every Backup of the running take, or of the last one, is whole on this browser's disk. False until its first piece is. */
@@ -697,7 +706,7 @@ export function problemOf(e: unknown): ProblemReason {
   }
 }
 
-/** An error as the three fields of the state. */
+/** An error as the four fields of the state. */
 const problemFrom = (e: unknown) =>
   problem(problemOf(e), recordingErrorMessage(e), (e as { who?: string } | null)?.who);
 
@@ -724,7 +733,7 @@ const withProblem = (s: RoomState, p: ReturnType<typeof problem>): RoomState => 
 /** A folder's alert as the screen shows it, and the problem it took the place of. */
 type FolderAlert = {
   text: string;
-  replaced: Pick<RoomState, 'recordingError' | 'recordingReason' | 'recordingWho'>;
+  replaced: Pick<RoomState, keyof typeof NO_PROBLEM>;
 };
 
 /** A share that starts during a take and gets no recording: the take itself goes on. */
@@ -1006,6 +1015,8 @@ export function useRoom(slug: string) {
   const resumeJournalRef = useRef<TakeJournal | null>(null);
   // The crash copy of the last save that failed. While `resumeJournalRef` holds it too, its offer stands.
   const failedSaveRef = useRef<TakeJournal | null>(null);
+  // The host's own files of that save that only this tab holds whole, by their names in the folder.
+  const tabOnlyFilesRef = useRef(new Map<string, Blob>());
   // The files that save left to be closed.
   const failedFilesRef = useRef<Promise<unknown>>(Promise.resolve());
   // The crash copies the host left for later, by name: not offered again in this visit.
@@ -1163,8 +1174,11 @@ export function useRoom(slug: string) {
     setState((s) => {
       // Keep the first replaced alert across consecutive folder alerts; if
       // anything else changed recordingError in between, remember that instead.
-      const { recordingError, recordingReason, recordingWho } = s;
-      next.replaced = prev && recordingError === prev.text ? prev.replaced : { recordingError, recordingReason, recordingWho };
+      const { recordingError, recordingReason, recordingWho, recordingFolder } = s;
+      next.replaced =
+        prev && recordingError === prev.text
+          ? prev.replaced
+          : { recordingError, recordingReason, recordingWho, recordingFolder };
       return { ...s, ...problem('folder', msg) };
     });
   }, []);
@@ -3112,7 +3126,7 @@ export function useRoom(slug: string) {
       const now = journal.unread
         ? ((await findTakeJournals()).find((j) => j.dirName === journal.dirName) ?? journal)
         : journal;
-      const result = await saveRecoveredTake(now, folder);
+      const result = await saveRecoveredTake(now, folder, tabOnlyFilesRef.current);
       const failed = result.unsaved ?? [];
       const saved = result.files.filter((f) => f.source !== 'failed').length;
       const line =
@@ -3129,6 +3143,7 @@ export function useRoom(slug: string) {
         return;
       }
       resumeJournalRef.current = null;
+      tabOnlyFilesRef.current = new Map();
       nothingToResumeRef.current = true;
       // With the crash copy gone the take cannot be continued, so the guests
       // still recording it are told it ended, the way End & save tells them.
@@ -3161,7 +3176,10 @@ export function useRoom(slug: string) {
     const journal = resumeJournalRef.current;
     if (!journal || recoveryBusyRef.current) return;
     leftForLaterRef.current.add(journal.dirName);
+    // The full disk that failed the save can have refused them then.
+    void journal.flushNotes();
     resumeJournalRef.current = null;
+    tabOnlyFilesRef.current = new Map();
     setState((s) => ({ ...s, resumeOffer: null }));
   }, []);
 
@@ -4461,7 +4479,18 @@ export function useRoom(slug: string) {
         const diskFull = !guest && (name === 'DiskFullError' || name === 'QuotaExceededError');
         const take = h.take ?? 1;
         const journal = guest || removed || copyRemoved || h.journal?.dead ? undefined : h.journal;
-        if (journal) resumeJournalRef.current = failedSaveRef.current = journal;
+        if (journal) {
+          resumeJournalRef.current = failedSaveRef.current = journal;
+          // A take with no guest has no commit that writes them, and a lobby deletes a crash copy that holds nothing.
+          void journal.flushNotes();
+          tabOnlyFilesRef.current = new Map();
+          for (const [b, blob, kind] of [[h.backup, backup, 'camera'], [h.wavBackup, wavBackup, 'wav']] as const) {
+            if (!blob?.size || !b || b.wholeOnDisk) continue;
+            const note = journal.notes.backups.find((n) => n.dir === (b.dirName ?? '') && n.kind === kind);
+            if (note) tabOnlyFilesRef.current.set(note.file, blob);
+          }
+        }
+        const tabOnly = tabOnlyFilesRef.current.size > 0 || offered?.lastTakeBackups.some((f) => f.tabOnly);
         setState((s) => ({
           ...s,
           phase: removed ? 'removed' : 'done',
@@ -4473,6 +4502,7 @@ export function useRoom(slug: string) {
                   canResume: false,
                   failed: `${name}: ${message}`,
                   ...(h.hostStartMs !== undefined ? { lengthMs: stoppedAtMs - h.hostStartMs } : {}),
+                  ...(tabOnly ? { tabOnly } : {}),
                 },
               }
             : {}),
@@ -4510,7 +4540,9 @@ export function useRoom(slug: string) {
             ? problem('send-failed', `Sending your recording didn’t finish (${reason}).`)
             : problem(
                 'save-failed',
-                `Saving didn’t finish (${reason}). Some files in ${h.dir?.name || 'your recording folder'} may be incomplete.`
+                `Saving didn’t finish (${reason}). Some files in ${h.dir?.name || 'your recording folder'} may be incomplete.`,
+                undefined,
+                h.dir?.name || 'your recording folder'
               )),
         }));
       }
