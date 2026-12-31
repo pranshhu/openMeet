@@ -23,6 +23,12 @@ describe('CallStage layout', () => {
     expect(hint.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('has its three columns from a width that grows with the text, or a line of large words has no room beside the badge', () => {
+    render(<CallStage {...baseProps} />);
+    // 861px at the usual text size.
+    expect(screen.getByTestId('status-bar')).toHaveClass('min-[53.8125rem]:grid', 'min-[53.8125rem]:px-14');
+  });
+
   // A permanent pill between the status bar and the stage cost the guest a
   // row for the whole call and looked like the yellow warnings.
   it("puts the guest's recording hint in the status bar, not in a pill of its own", () => {

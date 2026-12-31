@@ -111,10 +111,11 @@ export function StatusBar({
                 : null;
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
+    // Three columns from 861px at the usual text size, in rem: with larger text they would leave the line no width.
     <div
       data-testid="status-bar"
       aria-live="polite"
-      className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14`}
+      className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[53.8125rem]:grid min-[53.8125rem]:min-h-14 min-[53.8125rem]:grid-cols-[1fr_auto_1fr] min-[53.8125rem]:px-14`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {/* Not a link: going home would drop the call. */}
