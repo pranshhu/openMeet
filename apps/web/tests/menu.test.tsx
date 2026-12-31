@@ -135,6 +135,22 @@ describe('Menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  // A row that closes its own menu is gone before its click reaches the window: the menu that it opens must not take that for a click outside.
+  it('stays open on a click whose target left the page on the way, when that was in a picker container', () => {
+    const onClose = vi.fn();
+    render(<Picker initialOpen onClose={onClose} />);
+    const pressed = screen.getByRole('button', { name: 'Choose microphone' });
+    pressed.parentElement!.addEventListener('click', () => pressed.remove(), { once: true });
+    fireEvent.click(pressed);
+    expect(pressed.isConnected).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    outside.addEventListener('click', () => outside.remove(), { once: true });
+    fireEvent.click(outside);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('on Escape puts focus on the trigger before it closes', async () => {
     let focusedAtClose: Element | null = null;
     const { container } = render(<Picker initialOpen onClose={() => (focusedAtClose = document.activeElement)} />);

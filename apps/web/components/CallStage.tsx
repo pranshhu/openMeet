@@ -33,7 +33,10 @@ import { RecordingHealth, TracksTab } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
 import { STATUS_LINE, StatusLine } from './StatusLine';
 import { guestBackupLinks } from './guest-backup-links';
+import { focusFirst } from './ui/Menu';
+import { ABOVE_SHEET } from './ui/NoticeTray';
 import { Sheet } from './ui/Sheet';
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
@@ -406,7 +409,11 @@ export function CallStage({
   // focus moves again even when that list is already open.
   const [focusArrow, setFocusArrow] = useState<{ device: 'microphone' | 'camera' } | null>(null);
   useEffect(() => {
-    if (focusArrow) (focusArrow.device === 'microphone' ? micArrowRef : camArrowRef).current?.focus();
+    if (!focusArrow) return;
+    const arrow = (focusArrow.device === 'microphone' ? micArrowRef : camArrowRef).current;
+    // A five-key bar has no arrow for the microphone: the list, the one menu that is open now, takes the focus itself.
+    if (arrow) arrow.focus();
+    else focusFirst(document.querySelector('[role="toolbar"] [role="menu"]'));
   }, [focusArrow]);
   const [presentMenuOpen, setPresentMenuOpen] = useState(false);
   const [recordMenuOpen, setRecordMenuOpen] = useState(false);
@@ -624,6 +631,9 @@ export function CallStage({
     onDismissHelpAsk?.();
     // On a phone the control bar is hidden while a panel is open. Not closePanel(): the focus goes to the arrow, not to that panel's key.
     setPanel(null);
+    openDeviceList(device);
+  }
+  function openDeviceList(device: 'microphone' | 'camera') {
     setMicMenuOpen(device === 'microphone');
     setCamMenuOpen(device === 'camera');
     setPresentMenuOpen(false);
@@ -1043,6 +1053,18 @@ export function CallStage({
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
+  const fiveFits = narrow && role === 'guest' && !companion;
+  const [five, setFive] = useState(fiveFits);
+  // Not while a menu with the rows for a file is open: the browser's file window may be over it, and a phone that is turned
+  // would take away the field that the file comes to.
+  if (five !== fiveFits && !moreMenuOpen && !presentMenuOpen) setFive(fiveFits);
+  // Without its arrow the microphone's menu gives the focus to More. On the page itself one letter switches the microphone.
+  useEffect(() => {
+    if (!five || !micMenuOpen) return;
+    return () => {
+      if (document.activeElement === document.body) keyOf('show')?.focus();
+    };
+  }, [five, micMenuOpen]);
   const underStage = narrow && shown === 'take' && !tracksOffered;
   const chatSheet = narrow && shown !== null && !underStage;
   // The bar stays under the Show sheet: somebody who reads a script needs the Mic key.
@@ -1073,6 +1095,11 @@ export function CallStage({
       (box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? box?.querySelector('button'))?.focus();
     }
   }, [narrow]);
+  // The bar of another width does not have every key.
+  const wasInBar = !!focused?.closest('[role="toolbar"]');
+  useEffect(() => {
+    if (wasInBar && document.activeElement === document.body) keyOf('show')?.focus();
+  }, [five]);
   // A save takes away what the focus can be on: the card's keys as it starts, the bar's pill as it ends. On the page
   // itself one letter would switch the microphone. The stage, where a narrow window hides the bar under the summary.
   useLayoutEffect(() => {
@@ -1085,6 +1112,9 @@ export function CallStage({
       if (document.activeElement === document.body) stageRef.current?.focus();
     }
   }, [phase]);
+  const stageBox = useRef<HTMLDivElement>(null);
+  useKeyboardInset(stageBox);
+  const present = { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu };
   const chatPanel = (
     <ChatPanel
       variant={narrow ? 'sheet' : 'panel'}
@@ -1464,29 +1494,32 @@ export function CallStage({
               marked={marked}
               onMarkedDone={() => setMarked(null)}
             />
-            <Stage
-              companion={companion}
-              local={local}
-              remote={remote}
-              others={others}
-              remoteScreen={remoteScreenStream}
-              otherScreens={otherScreens}
-              localScreen={localScreenStream}
-              localPresenting={screenSharing}
-              hasViewers={remotePeers.length > 0}
-              screenLabel={screenLabel}
-              sharingNote={sharingNote}
-              ownNote={
-                screenSharing && !shareMissed
-                  ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, ...share })
-                  : undefined
-              }
-              ownNoteLive={share.recorded && share.recording && !share.later}
-              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
-              card={leftCard}
-              onStopPresenting={() => onToggleScreen()}
-              onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
-            />
+            {/* One box at every width and with every sheet: another one would mount every picture again. */}
+            <div ref={stageBox} className={`absolute inset-x-0 top-0 ${chatSheet ? ABOVE_SHEET : 'bottom-0'}`}>
+              <Stage
+                companion={companion}
+                local={local}
+                remote={remote}
+                others={others}
+                remoteScreen={remoteScreenStream}
+                otherScreens={otherScreens}
+                localScreen={localScreenStream}
+                localPresenting={screenSharing}
+                hasViewers={remotePeers.length > 0}
+                screenLabel={screenLabel}
+                sharingNote={sharingNote}
+                ownNote={
+                  screenSharing && !shareMissed
+                    ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, ...share })
+                    : undefined
+                }
+                ownNoteLive={share.recorded && share.recording && !share.later}
+                slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
+                card={leftCard}
+                onStopPresenting={() => onToggleScreen()}
+                onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
+              />
+            </div>
             {/* Under the notices (z-30) and over the tiles. Only a value the page
                 accepted as a logo reaches here, and it is only ever an image source. */}
             {look?.logo && (
@@ -1595,6 +1628,7 @@ export function CallStage({
       </div>
       <ControlBar
         covered={covered}
+        five={five}
         strips={{
           levels: levelsOpen ? { peers: stagePeers, volumes, onVolume } : null,
           cameraSettings:
@@ -1637,7 +1671,7 @@ export function CallStage({
             currentCamId,
             mirror: { on: mirror, onChange: setMirror },
           },
-          present: { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu },
+          present,
         }}
         panels={{
           chat: { open: chatOpen, unread, onToggle: togglePanel('chat') },
@@ -1666,6 +1700,8 @@ export function CallStage({
           rundown: hasRundown ? { open: onScreen('rundown'), onToggle: () => toggleShow('rundown') } : null,
           markers:
             role === 'guest' && phase === 'recording' ? { onMark: () => mark(''), onNote: () => openNote() } : null,
+          share: five ? { present, onDeviceError: setDeviceError } : null,
+          micOptions: five ? () => openDeviceList('microphone') : null,
           hand: onSetHandRaised ? { raised: handRaised, onToggle: () => onSetHandRaised(!handRaised) } : null,
           onReact,
           popOut:
@@ -1726,7 +1762,7 @@ export function CallStage({
           dismissible
           onClose={() => {
             setMicTestOpen(false);
-            micArrowRef.current?.focus();
+            (micArrowRef.current ?? keyOf('show'))?.focus();
           }}
         >
           {/* MicTest's colours are made for white. */}

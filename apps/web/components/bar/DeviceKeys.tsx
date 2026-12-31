@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { PresentSource } from '@/hooks/useRoom';
 import { ControlButton, KeyChevron, SPLIT_KEY, type ControlVariant } from '../ControlButton';
@@ -61,9 +61,85 @@ export interface DeviceKeysProps {
     onToggleScreen: (source?: PresentSource) => void | Promise<string | null>;
     menu: MenuState;
   };
+  /** The bar has a guest's five keys: no arrow for the microphone and no Share key. More has both. */
+  five?: boolean | undefined;
 }
 
-export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic, camera, present }: DeviceKeysProps) {
+/** The ways to share, in the Share menu and in the More menu of a five-key bar. `onDone` closes that menu and gives the focus back. */
+export function PresentRows({
+  present: { screenShareSupported, onToggleScreen },
+  onDeviceError: setDeviceError,
+  onDone,
+}: {
+  present: DeviceKeysProps['present'];
+  onDeviceError: DeviceKeysProps['onDeviceError'];
+  onDone: () => void;
+}): ReactNode {
+  const slidesInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      {screenShareSupported && (
+        <MenuRow
+          icon="screen_share"
+          onClick={() => {
+            onDone();
+            onToggleScreen();
+          }}
+        >
+          Share your screen
+        </MenuRow>
+      )}
+      <MenuRow icon="slideshow" onClick={() => slidesInput.current?.click()}>
+        Present slides (PDF or pictures)
+      </MenuRow>
+      <MenuRow icon="add_photo_alternate" onClick={() => photoInput.current?.click()}>
+        A photo or video
+      </MenuRow>
+      {!screenShareSupported && (
+        <MenuRow
+          icon="videocam"
+          onClick={() => {
+            onDone();
+            onToggleScreen('rear-camera');
+          }}
+        >
+          Rear camera
+        </MenuRow>
+      )}
+      <input
+        ref={slidesInput}
+        hidden
+        type="file"
+        accept="image/*,application/pdf,.pdf"
+        multiple
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          if (files.length === 0) return;
+          onDone();
+          setDeviceError(null);
+          void Promise.resolve(onToggleScreen(files)).then((reason) => {
+            if (typeof reason === 'string') setDeviceError(reason);
+          });
+        }}
+      />
+      <input
+        ref={photoInput}
+        hidden
+        type="file"
+        accept="image/*,video/*"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          onDone();
+          onToggleScreen(file);
+        }}
+      />
+    </>
+  );
+}
+
+export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic, camera, present, five }: DeviceKeysProps) {
   const { micOn, setMicOn, onToggleMic, micArrowRef, devices, audioInputs, currentMicId, handleSwitchMic } = mic;
   const {
     camOn,
@@ -81,8 +157,6 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
     mirror,
   } = camera;
   const { screenSharing, screenShareSupported, onToggleScreen } = present;
-  const slidesInput = useRef<HTMLInputElement>(null);
-  const photoInput = useRef<HTMLInputElement>(null);
   const shareBox = useRef<HTMLDivElement>(null);
   // To the key, not its chevron: sharing disables the chevron, and a focused button that is disabled drops the keyboard's place.
   const leaveShareMenu = () => {
@@ -100,7 +174,7 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
       {/* A producer joins with no camera or mic, so these would do nothing. */}
       {!companion && role !== 'producer' && (
         <>
-          <div data-picker-container className={SPLIT_KEY}>
+          <div data-picker-container className={five ? 'contents' : SPLIT_KEY}>
             <ControlButton
               icon={micOn ? 'mic' : 'mic_off'}
               text={micWord}
@@ -113,13 +187,15 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
                 onToggleMic(next);
               }}
             />
-            <KeyChevron
-              ref={micArrowRef}
-              label={`${micWord} options`}
-              open={mic.menu.open}
-              variant={micFill}
-              onClick={mic.menu.toggle}
-            />
+            {!five && (
+              <KeyChevron
+                ref={micArrowRef}
+                label={`${micWord} options`}
+                open={mic.menu.open}
+                variant={micFill}
+                onClick={mic.menu.toggle}
+              />
+            )}
             <Menu
               open={mic.menu.open}
               onClose={mic.menu.close}
@@ -269,7 +345,7 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
           </div>
         </>
       )}
-      {(() => {
+      {!five && (() => {
         const canPresentFile =
           typeof window !== 'undefined' &&
           typeof HTMLCanvasElement !== 'undefined' &&
@@ -321,62 +397,7 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
               label="Present options"
               className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
             >
-              {screenShareSupported && (
-                <MenuRow
-                  icon="screen_share"
-                  onClick={() => {
-                    leaveShareMenu();
-                    onToggleScreen();
-                  }}
-                >
-                  Share your screen
-                </MenuRow>
-              )}
-              <MenuRow icon="slideshow" onClick={() => slidesInput.current?.click()}>
-                Present slides (PDF or pictures)
-              </MenuRow>
-              <MenuRow icon="add_photo_alternate" onClick={() => photoInput.current?.click()}>
-                A photo or video
-              </MenuRow>
-              {!screenShareSupported && (
-                <MenuRow
-                  icon="videocam"
-                  onClick={() => {
-                    leaveShareMenu();
-                    onToggleScreen('rear-camera');
-                  }}
-                >
-                  Rear camera
-                </MenuRow>
-              )}
-              <input
-                ref={slidesInput}
-                hidden
-                type="file"
-                accept="image/*,application/pdf,.pdf"
-                multiple
-                onChange={(e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  if (files.length === 0) return;
-                  leaveShareMenu();
-                  setDeviceError(null);
-                  void Promise.resolve(onToggleScreen(files)).then((reason) => {
-                    if (typeof reason === 'string') setDeviceError(reason);
-                  });
-                }}
-              />
-              <input
-                ref={photoInput}
-                hidden
-                type="file"
-                accept="image/*,video/*"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  leaveShareMenu();
-                  onToggleScreen(file);
-                }}
-              />
+              <PresentRows present={present} onDeviceError={setDeviceError} onDone={leaveShareMenu} />
             </Menu>
           </div>
         );

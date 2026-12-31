@@ -6,10 +6,11 @@ import type { RemotePeer } from '@/hooks/useRoom';
 import { useCopy } from '@/hooks/use-copy';
 import { useSingleKeys } from '@/hooks/use-single-keys';
 import type { Reaction } from '@/lib/reactions';
-import { ControlButton } from '../ControlButton';
+import { ControlButton, FIVE_KEY } from '../ControlButton';
 import type { MenuState } from '../ControlBar';
 import { ReactionMenu } from '../ReactionMenu';
 import { Menu } from '../ui/Menu';
+import { PresentRows, type DeviceKeysProps } from './DeviceKeys';
 import { MENU_GROUP, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
 
 const OBS_WORDS = { copied: 'Link copied', failed: 'Couldn’t copy. Add ?view=stage to this page’s address.' };
@@ -25,6 +26,10 @@ export interface MoreMenuProps {
   rundown: { open: boolean; onToggle(): void } | null;
   /** Only while a guest's own recording runs: the host has the Marker key. */
   markers: { onMark(): void; onNote(): void } | null;
+  /** Only where the bar has no Share key. */
+  share: { present: DeviceKeysProps['present']; onDeviceError: DeviceKeysProps['onDeviceError'] } | null;
+  /** Only where the bar has no arrow for the microphone's menu. */
+  micOptions: (() => void) | null;
   hand: { raised: boolean; onToggle(): void } | null;
   onReact: ((reaction: Reaction) => void) | undefined;
   popOut: { peers: readonly RemotePeer[]; popped: MediaStream | null; onPopOut(stream: MediaStream | null): void } | null;
@@ -44,6 +49,8 @@ export function MoreMenu({
   board,
   rundown,
   markers,
+  share,
+  micOptions,
   hand,
   onReact,
   popOut,
@@ -137,7 +144,7 @@ export function MoreMenu({
 
   return (
     // On a phone the menu is centred on the bar: centred on this key it would leave the screen.
-    <div data-picker-container className="relative inline-flex max-sm:static">
+    <div data-picker-container className={`relative inline-flex max-sm:static ${FIVE_KEY} group-data-five/bar:static`}>
       <ControlButton
         icon="more_horiz"
         text="More"
@@ -200,6 +207,18 @@ export function MoreMenu({
                 {volume}
                 {sounds}
               </MenuSection>
+              {share && (
+                <MenuSection title="Share">
+                  {share.present.screenSharing ? (
+                    <MenuRow icon="stop_screen_share" onClick={() => leave(() => share.present.onToggleScreen())}>
+                      Stop sharing
+                    </MenuRow>
+                  ) : (
+                    // The menu gives the focus back to its key by itself.
+                    <PresentRows {...share} onDone={menu.close} />
+                  )}
+                </MenuSection>
+              )}
               <MenuSection title="Connection and view">
                 {sendLater && (
                   <MenuRow
@@ -234,6 +253,11 @@ export function MoreMenu({
               onClick={() => void obs.copy(`${location.origin}${location.pathname}?view=stage`)}
             >
               Use in OBS
+            </MenuRow>
+          )}
+          {micOptions && (
+            <MenuRow icon="mic" onClick={() => leave(micOptions)}>
+              Microphone options
             </MenuRow>
           )}
           <MenuRow icon="keyboard" trailing={hint('?')} onClick={() => leave(onShortcuts)}>

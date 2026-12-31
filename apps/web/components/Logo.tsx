@@ -5,12 +5,23 @@
  * `.theme-light`). A given `tone` keeps its fixed colours until the screen that draws it moves to a scope.
  */
 export function Logo({
+  mark,
   tone,
   className = '',
 }: {
+  /** The red dot in a circle alone, for a bar with no room for the name. */
+  mark?: boolean | undefined;
   tone?: 'light' | 'dark' | undefined;
   className?: string | undefined;
 }) {
+  if (mark) {
+    return (
+      <span className={`inline-flex size-[32px] items-center justify-center rounded-full border border-hairline bg-control ${className}`}>
+        <span aria-hidden="true" className="size-[12px] rounded-full bg-rec" />
+        <span className="sr-only">openMeet</span>
+      </span>
+    );
+  }
   if (tone === undefined) {
     return (
       <span

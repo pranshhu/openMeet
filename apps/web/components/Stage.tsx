@@ -86,6 +86,15 @@ export function tileWidth(count: number): string {
   return `calc(max(${widths.join(', ')}) - 1px)`;
 }
 
+// Two people on a phone: over each other in a tall stage, as wide as it, and side by side in a low one, as above a sheet.
+// 13 px, not 12: a rounding error never wraps the row.
+const PAIR =
+  'max-[640px]:aspect-[2/3] max-[640px]:w-[min((100cqw-13px)/2,100cqh*2/3)] max-[640px]:[@container(orientation:portrait)]:aspect-auto max-[640px]:[@container(orientation:portrait)]:w-full';
+const PAIR_HEIGHT = [
+  'max-[640px]:[@container(orientation:portrait)]:h-[calc((100cqh-12px)*0.62)]',
+  'max-[640px]:[@container(orientation:portrait)]:h-[calc((100cqh-12px)*0.38)]',
+];
+
 /** A sentence at the top left of a shared picture. It wraps: it may be a promise about privacy, which is never cut off. */
 const PILL = 'mr-1 rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-anywhere @[320px]:mr-3 @[320px]:px-3 @[320px]:text-sm/5';
 
@@ -94,7 +103,7 @@ const PILL = 'mr-1 rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-an
  * container with everybody's tiles, other people first and yourself last. A
  * layout only changes classes: another tree or a wrapper here would mount every
  * <video> again.
- *  - nobody shares: tiles of one size fill the stage, however many people there are.
+ *  - nobody shares: tiles of one size fill the stage, however many people there are; two on a phone have sizes of their own.
  *  - somebody shares: from md up, and from sm up in landscape, the people are a
  *    column beside the screens, below that one low row under them. Somebody who shares their computer's
  *    screen sees a card with a Stop button instead of a picture of itself;
@@ -142,6 +151,7 @@ export function Stage({
   ];
   // A Present-only device has no camera, so it sees its own tile only while there is nothing else to see.
   const tiles = companion && (presenting || everyoneElse.length > 0) ? everyoneElse : [...everyoneElse, local];
+  const pair = tiles.length === 2 && !presenting && !card;
   const note = ownNote && (
     <>
       {ownNoteLive && <span aria-hidden="true" className="mr-2 inline-block size-2 rounded-full bg-rec align-middle" />}
@@ -218,8 +228,12 @@ export function Stage({
               {card}
             </div>
           )}
-          {tiles.map((f) => (
-            <VideoTile key={f.id} {...feedProps(f)} className="aspect-video w-(--tile) shrink-0" />
+          {tiles.map((f, i) => (
+            <VideoTile
+              key={f.id}
+              {...feedProps(f)}
+              className={`aspect-video w-(--tile) shrink-0 ${pair ? `${PAIR} ${PAIR_HEIGHT[i]}` : ''}`}
+            />
           ))}
         </div>
       )}

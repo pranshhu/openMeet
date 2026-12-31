@@ -3,6 +3,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 
+/** The top edge of Sheet, for what ends above it: its max-height plus the keyboard, `--kb`. */
+export const ABOVE_SHEET = 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]';
+
 /** No `z-index`: it would hold every Notice on one layer, and an open bar menu goes over some and under others. */
 export function NoticeTray({
   covered,
@@ -44,9 +47,9 @@ export function NoticeTray({
   return (
     <div
       ref={ref}
-      // The top edge of Sheet: its max-height plus the keyboard. The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free,
+      // The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free,
       // unless something on the stage is above it there: `--note-room`. `--dock` is the height of the teleprompter's text at the bottom.
-      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-[var(--note-room,4rem)]'} sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)] ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-[var(--dock,0px)]'}`}
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-[var(--note-room,4rem)]'} sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)] ${chatSheet ? ABOVE_SHEET : 'bottom-[var(--dock,0px)]'}`}
     >
       <div
         ref={box}

@@ -559,13 +559,13 @@ describe('CallStage: the pictures and the panel', () => {
 });
 
 describe('CallStage: choosing a device closes the panel', () => {
-  it.each([[true], [false]])('and the focus stays on that device’s arrow, also a moment later (phone: %s)', async (narrow) => {
+  it.each([[true], [false]])('and the focus stays on that device’s arrow, or in its list where the bar has no arrow, also a moment later (phone: %s)', async (narrow) => {
     windowThatIs(narrow);
     render(<CallStage {...baseProps} role="guest" helpAsk="microphone" onDismissHelpAsk={vi.fn()} onSwitchMic={vi.fn()} />);
     press('Chat');
     fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
     expect(screen.queryByLabelText('Message')).toBeNull();
     await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
-    expect(barKey('Mic options')).toHaveFocus();
+    expect(narrow ? screen.getByRole('menuitem', { name: 'Test your mic' }) : barKey('Mic options')).toHaveFocus();
   });
 });

@@ -12,7 +12,7 @@ const reachable = (item: HTMLElement) =>
 const enabled = (item: HTMLElement) =>
   reachable(item) && item.getAttribute('aria-disabled') !== 'true';
 
-function focusFirst(panel: Element | null) {
+export function focusFirst(panel: Element | null) {
   const items = Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []);
   (items.find(enabled) ?? items.find(reachable))?.focus();
 }
@@ -67,7 +67,8 @@ export function Menu({
     if (!open) return;
     const onClick = (e: MouseEvent) => {
       // The press that opens a menu (HelpAsk's too) is inside a picker container.
-      if ((e.target as Element | null)?.closest?.('[data-picker-container]')) return;
+      // The whole way of the click, not its target: a row that closed its own menu has left the page by now.
+      if (e.composedPath().some((el) => el instanceof Element && el.matches('[data-picker-container]'))) return;
       chosen.current = false;
       onClose();
     };

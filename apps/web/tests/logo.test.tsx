@@ -21,6 +21,16 @@ describe('Logo', () => {
     expect(container.firstElementChild!.className).toMatch(/\bshrink-0\b/);
   });
 
+  it('as a mark draws the red dot alone and still says the name', async () => {
+    const { container } = render(<Logo mark className="shrink-0" />);
+    const root = container.firstElementChild!;
+    expect(root).toHaveClass('shrink-0');
+    expect(root.querySelector('[aria-hidden="true"]')).toHaveClass('bg-rec');
+    expect(root.querySelector('.sr-only')).toHaveTextContent(/^openMeet$/);
+    expect(root).toHaveTextContent(/^openMeet$/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('renders dark tone with white text and light blue Meet', () => {
     const { container } = render(<Logo tone="dark" />);
     const root = container.firstElementChild!;
