@@ -1078,6 +1078,24 @@ describe('the recording badge across screens', () => {
     });
   });
 
+  it.each([
+    ['the passcode field', { phase: 'waiting', door: 'passcode' }],
+    ['waiting to be let in', { phase: 'waiting', door: 'waiting' }],
+    ['waiting for the host', { phase: 'waiting' }],
+    ['connecting', { phase: 'connecting' }],
+    ['everyone else left', { phase: 'peer-left' }],
+  ])('%s: shows a guest REC while a take runs, and takes it away when the take stops', (_, over) => {
+    Object.assign(state, { role: 'guest', localStream: empty, peerRecording: true }, over);
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const bar = within(screen.getByRole('banner'));
+    expect(bar.getByText('REC')).toBeInTheDocument();
+    expect(bar.queryByText('The host records this call')).toBeNull();
+    state = { ...state, peerRecording: false };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(bar.queryByText('REC')).toBeNull();
+    expect(bar.getByText('The host records this call')).toBeInTheDocument();
+  });
+
   it('draws no badge on a host’s own waiting screen, nor after everyone left', () => {
     Object.assign(state, { phase: 'waiting', role: 'host', localStream: empty });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);

@@ -30,7 +30,7 @@ export function RecBadge({
       className={`size-3 shrink-0 rounded-full border-2 ${state === 'countdown' ? 'border-rec' : 'border-fg-3'}`}
     />
   );
-  const clock = <span className="font-mono font-medium tabular-nums">{time}</span>;
+  const clock = time != null && <span className="font-mono font-medium tabular-nums">{time}</span>;
   const takeNo = take ? (
     <>
       <span aria-hidden="true" className="font-normal">

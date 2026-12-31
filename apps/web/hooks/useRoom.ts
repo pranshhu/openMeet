@@ -37,7 +37,7 @@ import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
-import { asksToKeepTake } from '@/lib/keep-take';
+import { asksToKeepTake, HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
 import { journalSpaceCheck } from '@/lib/preflight';
 import { afterRunningTime } from '@/lib/running-time';
 import { presetForTrack } from '@/lib/quality';
@@ -283,7 +283,10 @@ export interface RoomState {
   lastTakeBackups: GuestBackupFile[];
   /** Guest: what closing the tab would lose of the takes before the last one. */
   earlierTakeBackups: GuestBackupFile[];
-  /** Guest: the last take recorded something on this device. False for a Present-only device that recorded no screen in it. */
+  /**
+   * Guest: the last take recorded something on this device. False for a Present-only device that recorded no
+   * screen in it, and from the start of a take this guest is left out of until one it is recorded in ends.
+   */
   lastTakeRecorded: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
@@ -1296,7 +1299,13 @@ export function useRoom(slug: string) {
         );
       }
       if (handles.ending) return;
-      setState((s) => ({ ...s, phase: 'recording' }));
+      setState((s) => ({
+        ...s,
+        phase: 'recording',
+        ...(hostLeftTakeRef.current
+          ? { recordingError: handles.screenRecorder ? HOST_GONE_STILL_RECORDING : (s.recordingError ?? HOST_GONE) }
+          : {}),
+      }));
       return;
     }
     const mic = localStreamRef.current;
@@ -1337,7 +1346,12 @@ export function useRoom(slug: string) {
     };
     recordingRef.current = handles;
     // The local Backup may be the take's only copy until End & save.
-    setState((s) => ({ ...s, heldInTab: true }));
+    setState((s) => ({
+      ...s,
+      heldInTab: true,
+      // The host left while this take waited for the one before it.
+      ...(hostLeftTakeRef.current ? { recordingError: HOST_GONE_STILL_RECORDING } : {}),
+    }));
 
     try {
       // Chrome never negotiates a DataChannel created before this
@@ -2131,6 +2145,12 @@ export function useRoom(slug: string) {
           phase: phaseOnRoleAssigned(s.phase, anyoneHere),
           peerRecording: m.recording ?? false,
           notRecorded: m.notRecorded === true,
+          // A warning about the connection to someone who is gone; with others here, the next to connect clears it.
+          ...(anyoneHere ? {} : { connectionWarning: null }),
+          // The host came back while this tab was away, so no `peer-joined` says so.
+          ...(s.recordingError?.startsWith(HOST_GONE) && peers.some((pp) => pp.role === 'host')
+            ? { recordingError: null }
+            : {}),
           door: null,
           // The socket was opened again, which is what a restart ask wanted.
           // A device ask is about a device, which a new socket does not change.
@@ -2165,6 +2185,10 @@ export function useRoom(slug: string) {
         }
         if (m.role === 'guest' && !asProducer) {
           const rec = recordingRef.current;
+          // A take this tab has not heard of began while it was away, and left it out.
+          if (m.notRecorded === true && roomTake?.id && roomTake.id !== hostTakeIdRef.current) {
+            setState((s) => ({ ...s, lastTakeRecorded: false }));
+          }
           // An empty id (pre-upgrade row or overlong id) or an unknown local id never proves another take runs.
           const anotherTake = Boolean(rec && roomTake && !roomTake.ended && roomTake.id !== '' && hostTakeIdRef.current !== null && roomTake.id !== hostTakeIdRef.current);
           if (rec && !rec.ending && (m.notRecorded === true || roomTake?.ended === true)) {
@@ -2179,6 +2203,12 @@ export function useRoom(slug: string) {
               hostTakeIdRef.current = roomTake?.id || null;
               void beginGuestRecording();
             }
+          }
+          // The Room's flag went with the last host, and this browser records on. Asked after the
+          // checks above, which may have ended the take.
+          if (capturing() && !peers.some((pp) => pp.role === 'host')) {
+            hostLeftTakeRef.current = !m.recording;
+            setState((s) => ({ ...s, peerRecording: true, recordingError: HOST_GONE_STILL_RECORDING }));
           }
         }
         // Tell every peer already in the room what THIS browser can capture.
@@ -2296,6 +2326,7 @@ export function useRoom(slug: string) {
           peerRecording: true,
           countdownEndsAt: null,
           ...(!sameId && s.peerRecording ? { peerRecordingSeq: s.peerRecordingSeq + 1 } : {}),
+          ...(!sameId && notRecordedRef.current ? { lastTakeRecorded: false } : {}),
         }));
         const rec = recordingRef.current;
         if (rec && !rec.ending && id && !sameId && hostTakeIdRef.current !== null) overtake(rec, id);
@@ -2535,11 +2566,17 @@ export function useRoom(slug: string) {
           clearTimeout(countdownExpiryRef.current);
           if (capturing()) {
             hostLeftTakeRef.current = true;
-            setState((s) => (s.countdownEndsAt === null ? s : { ...s, countdownEndsAt: null }));
+            setState((s) => ({
+              ...s,
+              countdownEndsAt: null,
+              ...(roleRef.current === 'guest' ? { recordingError: HOST_GONE_STILL_RECORDING } : {}),
+            }));
           } else {
             setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
           }
         }
+        const stillRecording = capturing();
+        const restConnected = [...peersRef.current.values()].every((p) => p.connectionState === 'connected');
         setState((s) => {
           // A peer this tab never knew changes nothing. When a new tab takes
           // over the host seat, the DO announces the replaced socket's close,
@@ -2559,6 +2596,8 @@ export function useRoom(slug: string) {
               ...s,
               remotePeers,
               capabilities,
+              // Everyone still here is connected, so the warning was about the one who left.
+              ...(restConnected ? { connectionWarning: null } : {}),
               remoteStream: remotePeers.find(isStagePeer)?.stream ?? null,
             });
           }
@@ -2574,7 +2613,11 @@ export function useRoom(slug: string) {
               ? {
                   recordingError:
                     roleRef.current === 'guest'
-                      ? 'The host disconnected. Keep this tab open — they can resume this recording when they come back.'
+                      ? stillRecording
+                        ? HOST_GONE_STILL_RECORDING
+                        : s.phase === 'recording'
+                          ? HOST_GONE
+                          : s.recordingError
                       : 'The other person disconnected. Press End & save to keep this recording.',
                 }
               : {}),
@@ -3705,7 +3748,12 @@ export function useRoom(slug: string) {
       // The take ends at the press; the wait for the guests' tail is not part of its length.
       const stoppedAtMs = Date.now();
       phaseRef.current = 'finalizing';
-      setState((s) => ({ ...s, phase: 'finalizing' }));
+      setState((s) => ({
+        ...s,
+        phase: 'finalizing',
+        // Nothing records from here on, while the last of it can still be on its way.
+        ...(s.recordingError === HOST_GONE_STILL_RECORDING ? { recordingError: null } : {}),
+      }));
       try {
         if (!guest) {
           // Send FIRST. The guest needs a round trip plus an encoder flush plus
@@ -3833,6 +3881,8 @@ export function useRoom(slug: string) {
             backupBlobUrl,
             wavBackupBlobUrl,
             ...kept,
+            // The next take can run by now, without this guest.
+            ...(s.notRecorded && s.peerRecording ? { lastTakeRecorded: false } : {}),
           }));
           // Asked when the wait is over: by then the guest can have left, or been set as not recorded.
           const mayOffer = () =>

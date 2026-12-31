@@ -561,7 +561,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`lib/host-message.ts`: a name and the room link, never a passcode); while it is `'passcode'` or
   `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
   three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
-  waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
+  waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, or the REC badge without a clock while
+  `state.peerRecording` is set (a guest's Backup starts before any connection), in a live region, the role being
   taken from the link until the Room gives one; while it connects, a page that is neither present-only nor
   at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens
@@ -1522,7 +1523,9 @@ by the host's stop. `drained` speaks of the camera and
 the WAV master only, and of what left this device, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
 and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
 has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
-Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line.
+Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line, and no more does a
+guest after a take it was left out of, also once it is ticked again: `lastTakeRecorded` turns false as such a
+take starts, and the lines about "this take" are then never shown. The downloads stay.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -1610,7 +1613,9 @@ countdown's end and "Recording started." While `capturing()` is true, `recording
 `countdownEndsAt` (keeping `peerRecording` true), `peer-left` with `recordingEnded` clears
 `countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
 bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
-closes its open dialog. A guest that is recording goes on and keeps the badge;
+closes its open dialog. A guest that is recording goes on, keeps the badge and
+reads `HOST_GONE_STILL_RECORDING` (`lib/keep-take.ts`), alone or with others in the call, until a host
+joins, a `role-assigned` lists one, or the recording ends;
 `hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`), the host sets
 it as not recorded (`peer-recorded`), or a `recording-started` or `role-assigned` says anew what runs.
 `sendScript(text)` sends the host's teleprompter script as `script` and returns whether it went
@@ -2163,7 +2168,7 @@ minute (`readingMinutes`).
 
 1. **Room create/join/auth** — New Room → `POST /api/rooms` (token+cookie) → nav `/r/slug/` →
    `getRoom` → lobby → join → WS → DO assigns host (cookie match or token in join) / guest (invite link, no token)
-   → `role-assigned` + `peer-joined`. Peer past capacity → close 4001 (a recorded seat with a camera past the fourth, or any recorded seat past the eighth).
+   → `role-assigned` + `peer-joined`. Peer past capacity → close 4001 (a recorded seat with a camera past the fourth, or any recorded seat past the eighth). A host is never past capacity: it is seated as one person too many. While it is, a guest whose page reconnects keeps its seat only if the Room has not yet seen that guest's old socket close (the new one replaces it by client id); after that it is a newcomer and is refused.
 2. **WebRTC signaling** — perfect negotiation over WS relay; guest creates DataChannel, host
    `ondatachannel`; ICE trickled in parallel; DO never inspects SDP.
 3. **Recording happy path** — **host-driven**: only the host has a Record button (it owns the disk).
@@ -2372,7 +2377,7 @@ minute (`readingMinutes`).
   `present=1` does not take the seat from a host. A tab id, which a copied tab shares, never closes a
   host's socket. A take running in the
   replaced tab is not torn down (`phaseOnFatalClose` holds the phase and asks for End & save), but
-  its files end there — see Known gaps. The Room itself refuses a host only when every recorded seat is taken. A second tab
+  its files end there — see Known gaps. The Room itself never refuses a host because it is full: one whose seat was taken while it was away is seated as one person too many. A second tab
   is asked earlier, in its own lobby: while a host's take is live its tab holds a Web Lock
   (`lib/take-lock.ts`), and `Lobby` asks before it hands the stream to `join` while another tab
   holds it. It asks the same lock again before it saves or deletes an unsaved recording, because

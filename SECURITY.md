@@ -49,7 +49,8 @@ content.
 **A room holds up to 4 recorded participants plus 2 unrecorded slots.** The caps
 are per role: a 5th recorded participant is rejected even when an unrecorded slot
 is free (`MAX_RECORDED_PEERS` in `packages/protocol/src/constants.ts`), and so is
-a 3rd unrecorded one (`MAX_PRODUCERS` in `apps/worker/src/do/Room.ts`). The
+a 3rd unrecorded one (`MAX_PRODUCERS` in `apps/worker/src/do/Room.ts`), but a
+returning host is always let in, as one person too many until somebody leaves. The
 unrecorded slots are shared by producers and Present-only screens. Both flags are
 client-declared and nothing authenticates them, so anyone with the link can join
 as a producer (in the call, never written to a file) or as a Present-only screen

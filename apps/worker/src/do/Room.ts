@@ -593,6 +593,11 @@ export class Room implements DurableObject {
           this.save(ws, p);
           this.closeExistingHosts(ws);
         }
+        // The recorded seat this page's own old socket still holds, read before that socket is closed.
+        const ownSeat = this.joinedPeers().find(
+          ({ ws: pws, p: pp }) =>
+            pws !== ws && !!p.clientId && pp.clientId === p.clientId && pp.role === 'guest' && !pp.companion
+        )?.p;
         if (p.role !== 'host' && p.clientId) this.closeExistingClient(ws, p.clientId);
         if (parsed.companion === true) {
           p.companion = true;
@@ -698,7 +703,14 @@ export class Room implements DurableObject {
           );
           // Past four seats only when nobody in the room has a camera.
           const audioOnlyRoom = p.audioOnly === true && others.every(({ p: pp }) => pp.audioOnly === true);
-          if (others.length >= (audioOnlyRoom ? MAX_AUDIO_ONLY_PEERS : MAX_RECORDED_PEERS)) {
+          // A page that replaces its own seat adds nobody, unless it brings a camera to a microphone-only seat.
+          const keepsSeat = !!ownSeat && (p.audioOnly === true || !ownSeat.audioOnly);
+          // A returning host is never shut out: it may be one person too many until somebody leaves.
+          if (
+            p.role !== 'host' &&
+            !keepsSeat &&
+            others.length >= (audioOnlyRoom ? MAX_AUDIO_ONLY_PEERS : MAX_RECORDED_PEERS)
+          ) {
             await this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
             return;
           }

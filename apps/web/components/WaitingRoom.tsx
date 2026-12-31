@@ -33,6 +33,7 @@ export function WaitingRoom({
   waitingRoom,
   waitingFor,
   afterTake,
+  recording = false,
   camAfterShare,
 }: {
   role: Role | null;
@@ -56,6 +57,8 @@ export function WaitingRoom({
   waitingFor?: 'let-in' | 'host' | undefined;
   /** A take has run in this room: the guest's badge says the host records this call. */
   afterTake?: boolean | undefined;
+  /** A take runs in this room: a guest's browser can record before the call screen is up, so the badge says REC. */
+  recording?: boolean;
   /** What Camera returns to when a phone's rear camera share ends; null or absent when there is none. */
   camAfterShare?: boolean | null | undefined;
 }) {
@@ -114,7 +117,10 @@ export function WaitingRoom({
         <a href="/" aria-label="openMeet home" className="inline-flex justify-self-start rounded-lg">
           <Logo />
         </a>
-        {role === 'guest' && <RecBadge state="guest-idle" afterTake={afterTake} />}
+        {/* Always mounted and live, as the call's status bar: a screen reader hears that a take runs. */}
+        <div aria-live="polite" className="flex">
+          {role === 'guest' && <RecBadge state={recording ? 'recording' : 'guest-idle'} afterTake={afterTake} />}
+        </div>
       </header>
 
       <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 pb-10 lg:flex-row lg:gap-12">

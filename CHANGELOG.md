@@ -509,6 +509,28 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - When **Save to folder** in the lobby cannot write the host's own file, the page says that its
   copy is under **Backups on this device**. A present-only device that the host removed reads
   where a backup of its screen may be.
+- A guest who was left out of a take no longer reads "Sent to the host." or another verdict after
+  it, also when the host ticks them again: that line was about the take before. Their downloads
+  stay, and so does the word that something of this visit has not reached the host.
+- Under **Copy microphone-only link** the host now reads "No camera. Sound and any shared screen
+  can be recorded. For rooms of 5 to 8." Before, it said "Sound only, recorded.", although a
+  screen that guest shares is recorded too.
+- "Connection unstable — reconnecting…" and "Can’t connect to the other person" go away when the
+  person with the bad connection has left and everyone still in the call is connected, or when
+  this page reconnects and nobody is left. Before, they stayed until somebody connected again.
+- When the host drops out during a take, every guest who is still being recorded now reads so:
+  "The host is no longer connected. This browser is still recording you, and the host can get this
+  part if they come back. To stop recording, press Leave." Before, only a guest left alone in the
+  call was told that the host was gone, and not that the recording went on. A Present-only device
+  left alone in a take that it does not record reads "The host is no longer connected."
+- A guest who joins while a take runs sees the red REC badge from the moment their browser
+  records them, also on the waiting and connecting screens, and also after their own page
+  reconnects while the host is gone. Before, those screens said only "The host records this call",
+  for as long as the connection took.
+- A host whose connection dropped gets back into their own room when somebody else took the free
+  place in the meantime. Before, the host read "This room is full" and was shut out until
+  somebody left. Until then the room holds one person more than usual, and a guest whose page
+  reconnects in that time keeps their seat.
 - A host who presses **Leave call** during a take has their camera, microphone and shared screen
   turned off as soon as the last piece of their own recording is there. Before, the others still
   saw and heard the host until every guest's file had arrived, which could take two minutes. The

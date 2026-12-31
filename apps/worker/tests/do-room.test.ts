@@ -3692,21 +3692,71 @@ describe('Room DO — only a joined socket is in the room', () => {
       [a, p, late].forEach((w) => w.ws.close());
     });
 
-    it('ends the take when the socket that replaced the host finds its seat taken', async () => {
+    it('seats a host whose dropped connection lost its seat to a newcomer, as one person too many', async () => {
+      const slug = 'hdr-back-aaa';
+      const { h, a, p } = await room(slug);
+      const b = await enter(slug, 'B');
+      const c = await enter(slug, 'C');
+      h.ws.close();
+      await until(() => endings(a).length > 0);
+      const d = await enter(slug, 'D');
+
+      const back = await openWs(slug, cookieOf(slug));
+      const answer = Promise.race([waitForRoleAssigned(back), waitForClose(back)]);
+      sendJoin(back);
+      expect(await answer).toMatchObject({ role: 'host' });
+
+      // The extra seat is the host's alone.
+      const late = await openWs(slug);
+      const refused = waitForClose(late);
+      sendJoin(late);
+      expect(await refused).toEqual({ code: 4001, reason: 'room_full' });
+      [a, b, c, d, p].forEach((w) => w.ws.close());
+      back.close();
+    });
+
+    it('keeps the seat of a guest whose page reconnects while the host is one too many, and gives nobody another', async () => {
+      const slug = 'hdr-keep-aaa';
+      const { h, a, p } = await room(slug);
+      const b = await enter(slug, 'B', { clientId: 'tab-b' });
+      const c = await enter(slug, 'C');
+      h.ws.close();
+      await until(() => endings(a).length > 0);
+      const d = await enter(slug, 'D');
+      const comp = await enter(slug, 'S', { companion: true, clientId: 'tab-s' });
+      const back = await enter(slug, 'H', {}, cookieOf(slug));
+
+      const answerTo = async (clientId: string) => {
+        const ws = await openWs(slug);
+        const answer = Promise.race([waitForRoleAssigned(ws), waitForClose(ws)]);
+        ws.send(JSON.stringify({ type: 'join', displayName: 'X', userAgent: 'ua', clientId }));
+        return { ws, answer: await answer };
+      };
+      const again = await answerTo('tab-b');
+      expect(again.answer).toMatchObject({ role: 'guest', peerCount: 7 });
+
+      const full = { code: 4001, reason: 'room_full' };
+      expect((await answerTo('tab-x')).answer).toEqual(full);
+      // It held no recorded seat, so it brings none along.
+      expect((await answerTo('tab-s')).answer).toEqual(full);
+      [a, b, c, d, p, comp, back, again].forEach((w) => w.ws.close());
+    });
+
+    it('seats the socket that replaced the host when its seat was taken, and the take goes on', async () => {
       const slug = 'hdr-full-aaa';
       const { a, p } = await room(slug);
       const b = await enter(slug, 'B');
       const c = await enter(slug, 'C');
       const next = await replaceHost(slug, a);
       const d = await enter(slug, 'D');
+      const answer = Promise.race([waitForRoleAssigned(next.ws), next.gone]);
       sendJoin(next.ws);
-      expect(await next.gone).toEqual({ code: 4001, reason: 'room_full' });
+      expect(await answer).toMatchObject({ role: 'host', recording: true });
       await settle();
 
-      toldTakeEnded([a, b, c, d, p]);
-      const late = await enter(slug, 'L', { producer: true });
-      expect(late.me.recording).toBe(false);
-      [a, b, c, d, p, late].forEach((w) => w.ws.close());
+      expect([a, b, c, d, p].flatMap(endings)).toEqual([]);
+      [a, b, c, d, p].forEach((w) => w.ws.close());
+      next.ws.close();
     });
 
     it('ends the take when the socket that replaced the host joins as a producer', async () => {
@@ -3863,7 +3913,7 @@ describe('Room DO — only a joined socket is in the room', () => {
         return ofType(late.heard, 'role-assigned')[0]!;
       }
 
-      it('ends the take once when a camera host is promoted and refused in a microphone-only room', async () => {
+      it('keeps the take when a camera host is promoted into a microphone-only room of four guests', async () => {
         const slug = 'hds-toke-aaa';
         const hostToken = `tok-${slug}`;
         await seedRoom(slug, hostToken);
@@ -3879,17 +3929,20 @@ describe('Room DO — only a joined socket is in the room', () => {
           await h.say(take);
 
           const next = await slow.open();
-          const refused = next.join({ hostToken });
-          await until(() => next.codes.length > 0);
-          expect(next.codes).toEqual([4001]);
+          const answered = next.join({ hostToken });
+          await until(() => ofType(next.heard, 'role-assigned').length + next.codes.length > 0);
           expect(slow.done(held)).toBe(0);
           slow.release();
-          await refused;
+          await answered;
           await until(() => guests.every((g) => ofType(g.heard, 'peer-left').length > 0));
           await settle();
 
-          toldTakeEnded(guests);
-          expect((await lateProducer(slow)).recording).toBe(false);
+          expect(next.codes).toEqual([]);
+          expect(ofType(next.heard, 'role-assigned')).toEqual([
+            expect.objectContaining({ role: 'host', recording: true }),
+          ]);
+          expect(guests.flatMap(endings)).toEqual([]);
+          expect((await lateProducer(slow)).recording).toBe(true);
         });
       });
 

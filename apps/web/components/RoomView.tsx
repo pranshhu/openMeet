@@ -476,6 +476,7 @@ export function RoomView({ slug }: { slug: string }) {
       <WaitingRoom
         role={waitingRole}
         afterTake={afterTake}
+        recording={state.peerRecording}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
@@ -498,6 +499,7 @@ export function RoomView({ slug }: { slug: string }) {
       <WaitingRoom
         role={waitingRole}
         afterTake={afterTake}
+        recording={state.peerRecording}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
@@ -514,6 +516,7 @@ export function RoomView({ slug }: { slug: string }) {
       <WaitingRoom
         role={waitingRole}
         afterTake={afterTake}
+        recording={state.peerRecording}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
@@ -535,6 +538,7 @@ export function RoomView({ slug }: { slug: string }) {
       <WaitingRoom
         role={waitingRole}
         afterTake={afterTake}
+        recording={state.peerRecording}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}
@@ -556,6 +560,7 @@ export function RoomView({ slug }: { slug: string }) {
       <WaitingRoom
         role={waitingRole}
         afterTake={afterTake}
+        recording={state.peerRecording}
         localStream={state.localStream}
         localName={state.localName}
         onLeave={leave}

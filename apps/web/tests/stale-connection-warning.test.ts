@@ -21,7 +21,10 @@ class FakePC {
     this.connectionState = 'closed';
   }
   connect() {
-    this.connectionState = 'connected';
+    this.become('connected');
+  }
+  become(state: RTCPeerConnectionState) {
+    this.connectionState = state;
     this.onconnectionstatechange?.();
   }
 }
@@ -134,6 +137,44 @@ describe('the connection warning after a connection that never connected is clos
 
     expect(result.current.state.remotePeers.map((p) => p.peerId)).toEqual(['p-host']);
     expect(result.current.state.connectionWarning).toBeNull();
+  });
+
+  describe('when the person with the bad connection has left', () => {
+    const UNSTABLE = 'Connection unstable — reconnecting…';
+    const boLeft = { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-bo' };
+
+    /** A guest connected to the host and to Bo, whose connection then drops. */
+    async function boDrops() {
+      const result = await joinedGuest();
+      act(() => emit('role-assigned', roleAssigned([host, bo])));
+      act(() => pcs.forEach((pc) => pc.connect()));
+      act(() => pcs[1]!.become('disconnected'));
+      expect(result.current.state.connectionWarning).toBe(UNSTABLE);
+      return result;
+    }
+
+    it('goes when everyone still in the call is connected', async () => {
+      const result = await boDrops();
+      act(() => emit('peer-left', boLeft));
+      expect(result.current.state.remotePeers.map((p) => p.peerId)).toEqual(['p-host']);
+      expect(result.current.state.connectionWarning).toBeNull();
+    });
+
+    it('stays while someone still in the call is not connected', async () => {
+      const result = await boDrops();
+      act(() => pcs[0]!.become('disconnected'));
+      act(() => emit('peer-left', boLeft));
+      expect(result.current.state.connectionWarning).toBe(UNSTABLE);
+      act(() => pcs[0]!.connect());
+      expect(result.current.state.connectionWarning).toBeNull();
+    });
+
+    it('goes when this page reconnects and nobody is left in the room', async () => {
+      const result = await boDrops();
+      act(() => emit('role-assigned', roleAssigned([])));
+      expect(result.current.state.remotePeers).toEqual([]);
+      expect(result.current.state.connectionWarning).toBeNull();
+    });
   });
 
   it('still warns when a connection has not connected 10 seconds after it opened', async () => {

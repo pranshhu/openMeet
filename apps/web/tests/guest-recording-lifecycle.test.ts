@@ -416,7 +416,7 @@ describe('guest recording lifecycle in useRoom', () => {
     });
 
     expect(result.current.state.recordingError).toBe(
-      'The host disconnected. Keep this tab open — they can resume this recording when they come back.'
+      'The host is no longer connected. This browser is still recording you, and the host can get this part if they come back. To stop recording, press Leave.'
     );
     expect(result.current.state.recordingError).not.toContain('End & save');
 
@@ -6242,6 +6242,74 @@ describe('a guest set as not recorded', () => {
     expect(result.current.state.phase).toBe('recording');
   });
 
+  describe('what is known of the room’s last take after it was left out of one', () => {
+    const takeStarts = (recordingId: string) =>
+      act(async () => emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId }));
+    const setRecorded = (recorded: boolean) =>
+      act(async () => emitSignal('peer-recorded', peerRecorded('p-guest', recorded)));
+
+    /** Recorded in take 1, which reached the host, then set as not recorded. */
+    async function leftOutAfterTake1() {
+      const result = await joinGuest();
+      await takeStarts('take-1');
+      await stopTake();
+      await setRecorded(false);
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.lastTakeRecorded).toBe(true);
+      return result;
+    }
+
+    it('is that this device did not record it, also when it is recorded again, and its backup stays', async () => {
+      const result = await leftOutAfterTake1();
+      await takeStarts('take-2');
+      await stopTake();
+      expect(result.current.state.lastTakeRecorded).toBe(false);
+      expect(result.current.state.backupBlobUrl).toBe('blob:mock-url');
+      await setRecorded(true);
+      expect(result.current.state.lastTakeRecorded).toBe(false);
+
+      await takeStarts('take-3');
+      await stopTake();
+      expect(result.current.state.lastTakeRecorded).toBe(true);
+    });
+
+    it('is the same when its earlier take is still being saved as that take starts', async () => {
+      const result = await joinGuest();
+      const saved = { drained: true, backup: new Blob(['b']), wavBackup: null };
+      let save = (_: typeof saved) => {};
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+      await takeStarts('take-1');
+      await stopTake();
+      await setRecorded(false);
+      await takeStarts('take-2');
+      expect(result.current.state.phase).toBe('finalizing');
+      await act(async () => save(saved));
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.lastTakeRecorded).toBe(false);
+    });
+
+    it.each([
+      ['another take that runs', 'take-2', false, false],
+      ['another take that has ended', 'take-2', true, false],
+      ['the take it was recorded in', 'take-1', true, true],
+    ])('goes by the take the Room names when it reconnects: %s', async (_, id, ended, recorded) => {
+      const result = await leftOutAfterTake1();
+      await act(async () =>
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-guest-2',
+          ordinal: 4,
+          peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+          recording: !ended,
+          notRecorded: true,
+          take: { id, ended },
+        })
+      );
+      expect(result.current.state.lastTakeRecorded).toBe(recorded);
+    });
+  });
+
   it('starts no capture when it joins while a take runs and is already set', async () => {
     const result = await joinGuest({ recording: true, notRecorded: true });
 
@@ -6519,6 +6587,193 @@ describe('a take whose host dropped out of the room', () => {
     // Off, then on: what makes the page say "Recording started."
     await started('take-2');
     expect(result.current.state.peerRecording).toBe(true);
+  });
+
+  describe('what a guest who is still being recorded reads', () => {
+    const STILL_RECORDING =
+      'The host is no longer connected. This browser is still recording you, and the host can get this part if they come back. To stop recording, press Leave.';
+    const OTHER = { peerId: 'p-other', ordinal: 3, role: 'guest', displayName: 'Other' };
+    const reconnected = (peers: unknown[], extra: Record<string, unknown> = {}) =>
+      act(async () =>
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-me-2',
+          ordinal: 5,
+          peers,
+          recording: false,
+          ...extra,
+        })
+      );
+
+    it('says that the recording goes on, with another guest still in the call, until the host is back', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      hostLeft();
+      expect(result.current.state.remotePeers.map((p) => p.peerId)).toEqual(['p-other']);
+      expect(result.current.state.recordingError).toBe(STILL_RECORDING);
+      hostBack();
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('goes when this guest reconnects to a room the host is back in, and stays when the host is not', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      hostLeft();
+      await reconnected([OTHER]);
+      expect(result.current.state.phase).toBe('recording');
+      expect(result.current.state.recordingError).toBe(STILL_RECORDING);
+      await reconnected([OTHER, { ...HOST, peerId: 'p-host-2' }]);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('goes when the recording ends while the host is away', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      hostLeft();
+      await reconnected([OTHER], { notRecorded: true });
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('is not said once the take is being saved', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise(() => {}));
+      await act(async () => emitSignal('recording-stop', { type: 'recording-stop', from: 'host' }));
+      expect(result.current.state.phase).toBe('finalizing');
+      act(() => emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-other' }));
+      hostLeft({});
+      expect(result.current.state.remotePeers).toEqual([]);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('is said after this guest reconnects to a room the host has left meanwhile, also with another guest there', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      await reconnected([OTHER]);
+      expect(result.current.state.recordingError).toBe(STILL_RECORDING);
+      expect(result.current.state.peerRecording).toBe(true);
+    });
+
+    it('is not said after a reconnect when the take ended meanwhile', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      await reconnected([OTHER], { take: { id: 'take-1', ended: true } });
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.recordingError).toBeNull();
+      expect(result.current.state.peerRecording).toBe(false);
+    });
+
+    it('goes at the press of Leave, while the recording is still being sent', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      hostLeft();
+      expect(result.current.state.recordingError).toBe(STILL_RECORDING);
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise(() => {}));
+      await act(async () => void result.current.leave());
+      expect(result.current.state.phase).toBe('finalizing');
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it.each([
+      ['a recorded guest', 'recorded guest', false, STILL_RECORDING],
+      ['a Present-only device that shares', 'present-only device', true, STILL_RECORDING],
+      ['a Present-only device that shares nothing', 'present-only device', false, 'The host is no longer connected.'],
+    ] as const)('is true of %s once a take runs that was waiting to start when the host left', async (_label, who, shares, text) => {
+      const { result } = await pageOf(who);
+      if (shares) {
+        const track = { kind: 'video', stop: vi.fn(), addEventListener: vi.fn(), getSettings: () => ({}) };
+        const stream = { getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [] } as unknown as MediaStream;
+        vi.spyOn(screenLib, 'presentFile').mockResolvedValueOnce({ stream, stop: vi.fn() });
+        await act(async () => void (await result.current.toggleScreenShare(new File(['x'], 'x.png', { type: 'image/png' }))));
+      }
+      await started('take-1');
+      if (shares) {
+        vi.mocked(startScreenRecording).mockImplementationOnce(async (h) => {
+          h.screenRecorder = {} as never;
+        });
+      }
+      const sent = await vi.mocked(endGuestRecording).getMockImplementation()!({} as RecordingHandles);
+      let finish!: () => void;
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(sent))));
+      await act(async () => emitSignal('recording-stop', { type: 'recording-stop', from: 'host' }));
+      await started('take-2');
+      hostLeft();
+      await act(async () => {
+        finish();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(result.current.state.phase).toBe('recording');
+      expect(result.current.state.recordingError).toBe(text);
+    });
+
+    it('reads that the host is gone on a Present-only device left alone in a take it does not record', async () => {
+      const { result } = await pageOf('present-only device');
+      await started('take-1');
+      expect(result.current.state.phase).toBe('recording');
+      hostLeft();
+      act(() => emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-other' }));
+      expect(result.current.state.recordingError).toBe('The host is no longer connected.');
+      await reconnected([{ ...HOST, peerId: 'p-host-2' }]);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it.each(notRecording)('is not said to a %s', async (who) => {
+      const { result } = await pageOf(who);
+      await started('take-1');
+      hostLeft();
+      expect(result.current.state.recordingError).toBeNull();
+    });
+  });
+
+  describe('the REC badge after this guest’s own reconnect, with the host still gone', () => {
+    const reconnected = (extra: Record<string, unknown> = {}) =>
+      act(async () =>
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-me-2',
+          ordinal: 5,
+          peers: [],
+          recording: false,
+          ...extra,
+        })
+      );
+    /** A guest whose capture runs while the connection to the host never opens. */
+    async function connectingGuest() {
+      const connected = vi.mocked(PeerConnection).getMockImplementation() as unknown as () => object;
+      vi.mocked(PeerConnection).mockImplementationOnce(
+        () => ({ ...connected(), connectionState: 'connecting', whenConnected: () => new Promise(() => {}) }) as never
+      );
+      const result = await joinGuest();
+      await hostStartsTake();
+      expect(result.current.state.phase).toBe('connecting');
+      hostLeft();
+      return result;
+    }
+
+    it('stays on a waiting screen while this browser records, and goes when that ends', async () => {
+      const result = await connectingGuest();
+      await reconnected();
+      expect(result.current.state.phase).toBe('peer-left');
+      expect(result.current.state.peerRecording).toBe(true);
+      await act(async () => {
+        await result.current.leave();
+      });
+      expect(result.current.state.peerRecording).toBe(false);
+    });
+
+    it.each([
+      ['the take ended meanwhile', { take: { id: 'rec-x', ended: true } }],
+      ['this guest was left out meanwhile', { notRecorded: true }],
+    ])('goes when %s', async (_label, extra) => {
+      const result = await connectingGuest();
+      await reconnected(extra);
+      expect(vi.mocked(endGuestRecording)).toHaveBeenCalledTimes(1);
+      expect(result.current.state.peerRecording).toBe(false);
+      expect(result.current.state.recordingError).toBeNull();
+    });
   });
 
   it('goes on for a guest who is still recording it, badge and all, and shows the countdown for a new take', async () => {

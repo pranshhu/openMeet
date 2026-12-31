@@ -34,7 +34,7 @@ describe('RoleLinks', () => {
       'Shares a screen only. No camera or mic.'
     );
     expect(screen.getByRole('button', { name: /^Copy microphone-only link/ })).toHaveTextContent(
-      'Sound only, recorded. For rooms of 5 to 8.'
+      'No camera. Sound and any shared screen can be recorded. For rooms of 5 to 8.'
     );
     expect(screen.getByRole('button', { name: /^Copy record-alone link/ })).toHaveTextContent(
       'Records on their own. Sends it to you later.'
