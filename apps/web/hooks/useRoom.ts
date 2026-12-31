@@ -983,9 +983,10 @@ export function useRoom(slug: string) {
   const backupShownRef = useRef<BackupTransfer[]>([]);
   const backupSendsRef = useRef<BackupSend[]>([]);
   const takeRef = useRef(0);
-  // Anything that went wrong during a take — a recording error or connection
-  // warning, even one that later cleared — means its backup may hold the only
-  // complete copy, so it must not be marked finalized. Reset as a take starts.
+  // Anything that went wrong during a take — a recording error, a connection
+  // warning or what `markTakeTrouble` reports, even one that later cleared —
+  // means its backup may hold the only complete copy, so it must not be marked
+  // finalized. Reset as a take starts.
   const takeTroubleRef = useRef(false);
   // A Record click, from its count until its take has started or been
   // dropped: a press while the countdown is up is the same press again.
@@ -1139,6 +1140,11 @@ export function useRoom(slug: string) {
       takeTroubleRef.current = true;
     }
   }, [state.recordingError, state.connectionWarning, state.phase]);
+
+  /** The call screen saw this device fall behind, or no data on this person's own camera or microphone. Counts only while a take runs. */
+  const markTakeTrouble = useCallback(() => {
+    if (phaseRef.current === 'recording') takeTroubleRef.current = true;
+  }, []);
 
   useEffect(() => {
     remotePeersRef.current = state.remotePeers;
@@ -4273,6 +4279,7 @@ export function useRoom(slug: string) {
     newTake,
     discardTake,
     readTrackHealth,
+    markTakeTrouble,
     readLoad,
     setLowPower,
     setIncomingVideoOff,

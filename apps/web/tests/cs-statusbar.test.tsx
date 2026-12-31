@@ -312,6 +312,28 @@ describe('CallStage mic warning', () => {
 describe('CallStage track panel', () => {
   const read = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 1_500_000 }];
 
+  // The screen's backup is fed by the recorder that writes its file, so it is no better than the file.
+  it.each([
+    ['your own camera', { key: 'own:camera', track: 'camera' as const }, true],
+    ['your own microphone', { key: 'own:wav', track: 'wav' as const }, true],
+    ['your own shared screen', { key: 'own:screen', track: 'screen' as const }, false],
+    ['a guest’s camera', { key: 'g:camera', track: 'camera' as const, who: 'Bob' }, false],
+  ])('after “no data” on %s, tells the page of trouble only where the backup can be better', (_what, track, told) => {
+    vi.useFakeTimers();
+    try {
+      const onTakeTrouble = vi.fn();
+      const stalled = () => [{ ...track, bytes: 0 }];
+      render(<CallStage {...baseProps} phase="recording" readTrackHealth={stalled} onTakeTrouble={onTakeTrouble} />);
+      act(() => void vi.advanceTimersByTime(14_000));
+      expect(onTakeTrouble).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('track-health')).toHaveTextContent('Check tracks');
+      expect(onTakeTrouble.mock.calls.length > 0).toBe(told);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Against the call screen the panel would be positioned against the whole
   // viewport and land off the bottom of it; the status bar is its anchor.
   it('mounts the track panel inside a status bar it is positioned against', () => {

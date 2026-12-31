@@ -494,6 +494,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   device** for seven days after the take began. The first lobby opened in that browser after that
   deletes it. Before, the next lobby deleted it before the host could see it. The list no longer
   says that copies stay until you delete them, because openMeet or the browser can delete them.
+- A take in which the page said "This device is struggling to keep up…", or "No data" on the host's own
+  camera or microphone, keeps the host's safety copy until the host deletes it, and closing the tab
+  asks first. Before, the copy went although it could be better than the file in the folder.
 - After a take the host can also download the safety copy of a screen they shared, and of the
   uncompressed audio when there is no camera copy.
 - When **Save to folder** in the lobby cannot write the host's own file, the page says that its

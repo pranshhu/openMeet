@@ -121,6 +121,7 @@ export function CallStage({
   slides = null,
   readLoad,
   readTrackHealth,
+  onTakeTrouble,
   lowPower = false,
   onSetLowPower,
   incomingVideoOff = false,
@@ -270,6 +271,8 @@ export function CallStage({
   readLoad?: () => Promise<LoadSample>;
   /** Read on a timer by the track panel; it must keep its identity between renders. */
   readTrackHealth?: () => TrackReading[];
+  /** The running take may have lost something of this person's own, so the page keeps its backup. It must keep its identity between renders. */
+  onTakeTrouble?: (() => void) | undefined;
   /** This device is sending everyone a smaller live picture to spare its processor. */
   lowPower?: boolean;
   onSetLowPower?: (on: boolean) => void;
@@ -409,6 +412,9 @@ export function CallStage({
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
   const { backgroundNote, dismissBackgroundNote, batteryNote } = useTakeGuard(isTakeActive);
   const overloaded = useOverloadWatch(phase === 'recording', readLoad, lowPower);
+  useEffect(() => {
+    if (overloaded) onTakeTrouble?.();
+  }, [overloaded, onTakeTrouble]);
 
   // The invite link is only in the waiting room otherwise, and the host leaves
   // that as soon as the first guest arrives. origin+pathname drops ?producer=1
@@ -869,6 +875,7 @@ export function CallStage({
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
         readTrackHealth={readTrackHealth}
+        onTakeTrouble={onTakeTrouble}
         shortcuts={companion && shortcuts}
         spoken={[
           // Said from the bar, a live region that is always mounted: many screen readers skip one inserted with its text.

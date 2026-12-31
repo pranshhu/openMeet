@@ -1479,6 +1479,34 @@ describe('host backup after a take in useRoom', () => {
     expect(screenBackup.markFinalized).not.toHaveBeenCalled();
   });
 
+  it('keeps the host’s backups, and asks before the tab closes, after trouble the call screen reported during the take', async () => {
+    vi.mocked(endHostRecording).mockResolvedValueOnce({ backup: new Blob(['b']) });
+    const { backup, wavBackup, screenBackup, result } = await hostTake((_onError, hook) => hook.current.markTakeTrouble(), {
+      dir: fakeDirectory().dir,
+    });
+    for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
+    expect(result.current.state.sidecarsSaved).toBe(true);
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('does not count trouble reported while the take is being saved', async () => {
+    let saved!: (v: { backup: Blob }) => void;
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
+    const { result, backup } = await startHostTake();
+    let ended!: Promise<void>;
+    act(() => {
+      ended = result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('finalizing');
+    result.current.markTakeTrouble();
+    await act(async () => {
+      saved({ backup: new Blob(['b']) });
+      await ended;
+    });
+    expect(result.current.state.phase).toBe('done');
+    expect(backup.markFinalized).toHaveBeenCalled();
+  });
+
   it('marks backups when a silent-mic warning was shown during the take', async () => {
     const { backup, wavBackup, screenBackup, result } = await hostTake(() => mediaOptions.onMicWarning('silent'));
     expect(result.current.state.micWarning).toBe('silent');

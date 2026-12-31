@@ -587,9 +587,19 @@ describe('recording', () => {
       recordingError: null,
       drained: true,
     });
-    hook.readTrackHealth = () => [{ key: 'own:camera', track: 'camera', bytes: 1 }];
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByTestId('track-health')).toBeInTheDocument();
+    const stalled = [{ key: 'own:camera', track: 'camera', bytes: 1 }];
+    hook.readTrackHealth = () => stalled;
+    const trouble = (hook.markTakeTrouble = vi.fn());
+    vi.useFakeTimers();
+    try {
+      render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByTestId('track-health')).toBeInTheDocument();
+      expect(trouble).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(17_000));
+      expect(trouble).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Same wiring as the track panel: the flag the hook derives from the handles

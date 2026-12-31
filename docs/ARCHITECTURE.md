@@ -1806,7 +1806,10 @@ minute (`readingMinutes`).
   at once. The host's backups are marked only when the host ended the take, every writer in
   `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
-  before a reload does not count. No other notice counts. The backup of the part before a resume is
+  before a reload does not count. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
+  counts only while `phase` is `recording`: the verdict of `useOverloadWatch`, and "No data" on this person's own
+  camera or WAV in `RecordingHealth`. The own screen does not count, because the recorder that writes its file feeds
+  its backup too. No other notice counts. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
