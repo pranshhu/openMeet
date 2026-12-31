@@ -116,6 +116,7 @@ export function PreviewTile({
   name,
   capture,
   hostLobby,
+  recording,
   onMicStatus,
 }: {
   slug: string;
@@ -125,6 +126,8 @@ export function PreviewTile({
   capture: LobbyCapture;
   /** The host's own lobby: the camera's settings open from a gear on the tile, and Use microphone only sits under it. */
   hostLobby?: { canSave: boolean } | undefined;
+  /** A take of this picture is running: a red ring says so. */
+  recording?: boolean | undefined;
   onMicStatus?: ((status: MicStatus) => void) | undefined;
 }): ReactNode {
   const {
@@ -191,7 +194,8 @@ export function PreviewTile({
           Use camera stands in a second row, and row-[1/2] keeps what lies over the picture on the first. */}
       <div className="@container relative grid">
         <VideoTile
-          className={`col-start-1 row-start-1 aspect-video w-full self-stretch${!stream && !previewError ? ' @max-[16rem]:row-span-2' : ''}`}
+          // The ring is an outline: it takes no room, and it covers the tile's own hairline ring.
+          className={`col-start-1 row-start-1 aspect-video w-full self-stretch${!stream && !previewError ? ' @max-[16rem]:row-span-2' : ''}${recording ? ' outline-2 outline-rec' : ''}`}
           stream={stream}
           muted
           label={name.trim() || 'You'}

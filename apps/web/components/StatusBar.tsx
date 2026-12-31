@@ -16,7 +16,7 @@ function clock(ms: number): string {
 }
 
 /** How long this take has run. Mounts with the take, so its clock starts there. */
-function Elapsed() {
+export function Elapsed() {
   const [start] = useState(() => Date.now());
   const [now, setNow] = useState(start);
   useEffect(() => {

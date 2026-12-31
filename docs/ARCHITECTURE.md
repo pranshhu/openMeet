@@ -639,8 +639,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
   already the host's; the effect after it copies a token that an old version left in session storage
-  into local storage (`lib/host-token.ts`). `HostLobby`, `GuestLobby` and `CheckLobby` are
-  `theme-dark` and share `LobbyHeader`; `SoloLobby`,
+  into local storage (`lib/host-token.ts`). `HostLobby`, `GuestLobby`, `CheckLobby` and
+  `SoloLobby` are `theme-dark` and share `LobbyHeader`;
   `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
   `DevicePickers`, `TroubleRow`, `BrowserNote`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
@@ -842,28 +842,35 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `true`) is left out, and so is a screen they present. With no cell it reads "Waiting for someone
   to join".
   `?solo=1` (`isSoloLink`) renders `Lobby` with `checkOnly` and `solo`, which draws `SoloLobby`, so a guest
-  records themselves alone: the heading reads "Record on your own", the lobby draws closed
+  records themselves alone: the heading reads "Record on your own", there is no join form, the lobby draws closed
   `TroubleRow` (`solo`), **Wear headphones.** below `PreflightPanel`, no `RecordingDisclosure`, no
   recording notice and no **Audio** picker, and nothing joins
-  the room and no socket opens beyond the room lookup. `SoloTake`, drawn in the join panel, owns
-  Record: a `RECORD_COUNTDOWN_S` count (`RecordingCountdown`, **Cancel** to stop it), then two
+  the room and no socket opens beyond the room lookup. `SoloTake`, drawn beside the preview, owns
+  the recording: **Start recording** begins a `RECORD_COUNTDOWN_S` count (`CountdownLeft`, **Cancel** to stop it), then two
   `BackupRecorder`s on the preview stream, a camera one in the directory
   `openmeet-backup-solo-<ts>-<slug>` and, where PCM capture is supported and the stream has a
   microphone track, a WAV one in `openmeet-backup-solo-audio-<ts>-<slug>`. Nothing leaves the
-  browser. **Stop** lists the take as `Take <n>` with **Download** links named
-  `openmeet-solo-<slug>-take<n>.mp4` and `.wav`, and a line says whether it was kept in browser
-  storage; any warning from a recorder shows an alert for the take, and a `beforeunload` prompt
-  guards a running take and any take that was not kept. `useTakeGuard` holds the wake lock while
-  a take runs. From the Record press until the stop has answered, `Lobby` takes no capture
-  change: `onLive` writes a ref that `reacquire` checks first, and the camera, microphone,
+  browser. **Stop** lists the take as `Take <n>` with its length and **Download** links named
+  `openmeet-solo-<slug>-take<n>_<UTC start>.mp4` and `.wav` (take numbers begin at 1 on every visit, so the
+  start time keeps a later visit from replacing a file), and a callout says whether it was kept in browser
+  storage. Where `isFsAccessSupported()`, **Save to folder** asks for a folder on every press and writes the
+  take's blobs there with one `FileWriter` per file; the row then names the folder. A cancelled picker changes
+  nothing. Any other error says "Couldn’t save to that folder. Download the files instead." and leaves the row,
+  and `discard` removes the file that was open. Any warning from a recorder shows an alert for the take, and a
+  `beforeunload` prompt guards a running take and any take that is neither kept nor in a folder.
+  `useTakeGuard` holds the wake lock while a take runs. `onPhase` reports `idle`, `counting`, `recording` or
+  `saving` with the take number to `SoloLobby`, which draws them in the header's `RecBadge` (no badge for the
+  host, in a browser that cannot record, or without a preview) and the red ring on the preview. From the
+  **Start recording** press until both recorders have answered the stop, `Lobby` takes no capture
+  change: `SoloLobby` calls `capture.markLive`, which writes a ref that `reacquire` checks first, and the camera, microphone,
   quality, shape, bitrate and frame-rate controls, **Use microphone only** and **Use camera** are disabled.
   The browser that holds the room's host token is told to use the room, and a browser that
-  cannot record is told so, in both cases with no Record button. The take reaches the host
+  cannot record is told so, in both cases with no **Start recording**. The take reaches the host
   from the room's ordinary lobby: a guest finds it in **Safety copies in this browser** as "Recorded
   alone" with **Send to host**, and the host's `BackupIntake` saves it as a returned backup. The
   solo page lists the takes already kept in the browser under **Backups on this device**, read once when the
   page opens, with **Download** and **Delete** and no **Send to host**; a take recorded during the
-  visit is listed in the record panel until the page is opened again. The page has the
+  visit is listed under the record button until the page is opened again. The page has the
   teleprompter, the same script per room as the call's: **Teleprompter** opens it in a `fixed
   inset-0` wrapper so its saved position means the same as in the call, and opening it asks
   nothing of the capture.
@@ -3345,6 +3352,6 @@ minute (`readingMinutes`).
   storage, and **Download** is the second copy.
 - **A take recorded alone holds the channels the microphone delivers.** The lobby asks for two
   as `ideal`, and the mono or stereo choice of the call does not apply to the page.
-- **The record-alone page has no elapsed clock and no microphone warnings during the take.**
+- **The record-alone page has no microphone warnings during the take.**
 - **A host page loaded before a take recorded alone existed refuses the offer of its files.** The
   guest reads that the file was not saved.

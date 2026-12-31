@@ -8,7 +8,6 @@
   "components/MarkerNote.tsx": [5, 3],
   "components/MediaBoardPanel.tsx": [9, 3],
   "components/PeoplePanel.tsx": [7, 2],
-  "components/RecordingNotice.tsx": [1, 0],
   "components/RoleLinks.tsx": [5, 2],
   "components/RoomAccess.tsx": [7, 3],
   "components/RoomView.tsx": [2, 0],
@@ -17,14 +16,11 @@
   "components/SessionSummary.tsx": [17, 6],
   "components/Shortcuts.tsx": [1, 1],
   "components/SlideControls.tsx": [3, 1],
-  "components/SoloTake.tsx": [14, 0],
   "components/Stage.tsx": [10, 2],
   "components/TelemetryNotice.tsx": [1, 0],
   "components/Teleprompter.tsx": [5, 0],
   "components/WaitingRoom.tsx": [7, 1],
-  "components/lobby/BackupsPanel.tsx": [11, 0],
   "components/lobby/PresentLobby.tsx": [4, 0],
   "components/lobby/ProducerLobby.tsx": [2, 0],
-  "components/lobby/SoloLobby.tsx": [9, 0],
   "components/lobby/classes.ts": [6, 1]
 }

@@ -96,11 +96,12 @@ metadata are kept, with no end date, and the
   for guests, under the preview for hosts) joins a person with their microphone alone
 - Record alone: a host with nobody else in the room presses **Continue alone** and
   records from the call screen; anyone who joins during the take is recorded from then on
-- Record alone as a guest: open the room link with `?solo=1`, press **Record** and record
-  your own camera and microphone, with the teleprompter, and nobody else present. The take is
-  then only in your browser, and the browser can delete it by itself. Send it soon: from the
-  room's ordinary link, open **Safety copies in this browser**, press **Send to host** on it
-  and join while the host is there
+- Record alone as a guest: open the room link with `?solo=1`, press **Start recording** and
+  record your own camera and microphone, with the teleprompter, and nobody else present. The
+  take is then only in your browser, and the browser can delete it by itself. In Chrome and Edge
+  on a computer, press **Save to folder** to keep a copy on it; elsewhere, download it. Then send it
+  soon: from the room's ordinary link, open **Safety copies in this browser**, press **Send to
+  host** on it and join while the host is there
 
 **During the session**
 - Up to **4 recorded participants**, or **8** when everyone recorded, the host too,
@@ -720,7 +721,8 @@ the screen that follows offers them too.
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
    `"recordedAlone": true`. It is never ticked by itself. The `?solo=1` page lists the takes kept in that browser too, under
-   **Backups on this device**, with Download and Delete.
+   **Backups on this device**, with Download and Delete. A take just recorded there also has **Save to folder**, for the
+   guest's own copy: `openmeet-solo-<room>-take<n>_<UTC start>.mp4` and `.wav`.
 4. **Constant frame rate (only if needed):** The files can have a variable frame rate. `sync.json` (`frameRate`) lists the rate cameras are asked for by default and, where known, the rate each one reported, with two commands per video file: `measure` shows how much the frame intervals vary, and `conform` re-encodes the file to a constant rate. Conforming is not lossless and is slow; run it only if an editor drifts or refuses a file.
 5. **Smaller audio masters (optional):** openMeet records WAV. `sync.json` (`flac`) and
    Editor commands in the summary give two commands for each WAV master. The first

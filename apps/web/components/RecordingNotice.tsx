@@ -127,28 +127,3 @@ export function CountdownOverlay({
     </div>
   );
 }
-
-/**
- * The seconds before a take, counted down on screen. Display only: the take
- * starts on the host's own timer whether or not this was ever shown, and the
- * figure is read from this tab's clock.
- */
-export function RecordingCountdown({
-  endsAt,
-}: {
-  /** When the take is due, in this tab's own time; null while nothing is counted. */
-  endsAt: number | null;
-}) {
-  const left = useSecondsLeft(endsAt);
-  if (left <= 0) return null;
-  return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-4">
-      <div
-        role="status"
-        className="rounded-3xl bg-[#3c4043] px-5 py-2.5 text-sm font-medium tabular-nums text-white shadow-2xl"
-      >
-        {`Recording starts in ${left}`}
-      </div>
-    </div>
-  );
-}

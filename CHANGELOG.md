@@ -29,8 +29,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
-- Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
-  recording is only in their browser until they send it to the host from the lobby.
+- Guests can record on their own from the room link with `?solo=1`, with the teleprompter. The page
+  is dark like the lobbies and shows a clock and a red ring while it records. The recording is only
+  in their browser until they press **Save to folder** (Chrome and Edge on a computer), download it, or
+  send it to the host from the lobby. A second visit never replaces the files of the first.
 - Present a PDF as slides: pick one PDF in the Present menu and turn its pages like a deck
   of pictures. It is read in your own browser and never sent.
 - A PDF or a set of files that cannot be presented as slides says why: too big, a password,

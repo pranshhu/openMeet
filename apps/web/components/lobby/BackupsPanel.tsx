@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { backupRoom, isScreenBackup, parseBackupName } from '@/lib/backup-recorder';
 import { formatBytes } from '@/lib/sync-report';
-import { focusRing } from './classes';
+import { Button } from '@/components/ui/Button';
 import { sendable } from './SafetyCopies';
 import type { LobbyBackups } from './types';
 
@@ -15,12 +15,12 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
   return (
     <section
       aria-labelledby="backups-title"
-      className="w-full rounded-3xl border border-[#e1e5ea] bg-[#f8fafd] px-5 py-4 text-left"
+      className="w-full rounded-2xl border border-hairline bg-surface px-5 py-4 text-left"
     >
-      <h2 id="backups-title" className="text-sm font-medium text-[#202124]">
+      <h2 id="backups-title" className="text-sm/5 font-semibold text-fg">
         Backups on this device
       </h2>
-      <p className="mt-1 text-[13px] leading-relaxed text-[#5f6368]">
+      <p className="mt-1 text-sm/5 text-fg-2">
         {solo ? (
           <>
             Recordings kept in this browser.
@@ -36,7 +36,7 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
         {backups.some((b) => b.finalized) ? 'openMeet or the browser' : 'The browser'} can delete them, so download what
         you need soon.
       </p>
-      <ul className="mt-3 divide-y divide-[#e1e5ea]">
+      <ul className="mt-3 divide-y divide-hairline">
         {backups.map((b) => {
           const room = backupRoom(b.file.name);
           const isScreen = isScreenBackup(b.file.name);
@@ -50,41 +50,28 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
           return (
             <li
               key={b.file.name}
-              className="flex flex-col gap-1 py-2.5 text-[13px] text-[#202124]"
+              className="flex flex-col gap-2 py-3 text-sm/5"
             >
-              <p className="min-w-0">
+              <p className="min-w-0 wrap-anywhere">
                 <span>{title}</span>
-                <span className="whitespace-nowrap text-[#5f6368]"> · {formatBytes(b.file.size)}</span>
+                <span className="whitespace-nowrap text-fg-2"> · {formatBytes(b.file.size)}</span>
               </p>
-              <div className="-ml-4 flex shrink-0 flex-wrap items-center gap-1">
-                <a
-                  href={b.url}
-                  download={b.file.name}
-                  aria-label={`Download ${what}`}
-                  className={`inline-flex min-h-11 items-center rounded-full px-4 font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 sm:min-h-9 ${focusRing}`}
-                >
+              <div className="flex flex-wrap items-center gap-2">
+                <Button href={b.url} download={b.file.name} kind="secondary" aria-label={`Download ${what}`}>
                   Download
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void removeBackup(b.file.name)}
-                  aria-label={`Delete ${what}`}
-                  className={`inline-flex min-h-11 items-center rounded-full px-4 font-medium text-[#b3261e] transition-colors hover:bg-[#b3261e]/10 sm:min-h-9 ${focusRing}`}
-                >
+                </Button>
+                <Button kind="ghost" aria-label={`Delete ${what}`} onClick={() => void removeBackup(b.file.name)}>
                   Delete
-                </button>
+                </Button>
               </div>
             </li>
           );
         })}
       </ul>
       {deleteFailed && (
-        // The light scope's red: this card is light on both of its pages.
-        <div ref={reveal} className="theme-light mt-2">
-          <p role="alert" className="text-sm/5 font-semibold text-rec">
-            Couldn’t delete this copy. Reload the page and try again.
-          </p>
-        </div>
+        <p ref={reveal} role="alert" className="mt-2 text-sm/5 font-semibold text-rec">
+          Couldn’t delete this copy. Reload the page and try again.
+        </p>
       )}
     </section>
   );

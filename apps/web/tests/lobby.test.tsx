@@ -550,6 +550,8 @@ describe('Lobby', () => {
       expect(alert).toHaveTextContent('Couldn’t delete this copy. Reload the page and try again.');
       // It stands under the last row, which can be below the window.
       expect(shown).toEqual([alert.textContent]);
+      // The panel takes the colours of the page it stands on.
+      expect(alert.closest('.theme-light')).toBeNull();
       expect(screen.getByRole('button', { name: /^Delete backup/ })).toBeInTheDocument();
       expect(URL.revokeObjectURL).not.toHaveBeenCalled();
       expect(await axe(container)).toHaveNoViolations();
@@ -1629,9 +1631,10 @@ describe('Lobby', () => {
   it('tells the visitor about error reporting on solo recording too', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} solo />);
-      expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} solo />);
+      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       vi.unstubAllEnvs();
     }
