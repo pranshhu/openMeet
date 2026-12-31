@@ -1483,7 +1483,10 @@ The host's folder is chosen before the count, so guests never wait through one w
 looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecord` opens a dialog
 ("Choose where to save this recording"); its **Choose folder** calls `chooseFolder`, which runs
 `pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder` never throws and opens no picker while another picker (`choosingRef`, cleared in `finally`), a count, a start, a take, a resume or a
-recovery save runs. `join()` clears `recordingError: null` while keeping `dirRef` and `folderName`, so a lobby refusal never carries into the call. In the host lobby, `FolderRow` shows the row when the browser can save and hides the `"Ready to record"` badge while `folder.refused` is true (also while an earlier folder is kept). A pick that resolves after a take has started (or while `startHostRecording`
+recovery save runs. `join()` clears `recordingError` and keeps the folder, so a lobby refusal never carries
+into the call. The host lobby draws `FolderRow` where the browser can save, and hides "Ready to record"
+while `folder.refused` is true, also when an earlier folder is kept.
+A pick that resolves after a take has started (or while `startHostRecording`
 holds the folder it captured as `dir`) leaves the take's folder untouched and tells the host via
 `sayFolder` (`takeHadStarted`); a pick that resolves during the countdown becomes the folder the
 take starts in. Failing to pick a new folder keeps the old one, and appends `Still using <old>.`
