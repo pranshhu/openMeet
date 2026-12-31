@@ -29,6 +29,13 @@ describe('CallStage layout', () => {
     expect(screen.getByTestId('status-bar')).toHaveClass('min-[53.8125rem]:grid', 'min-[53.8125rem]:px-14');
   });
 
+  it('keeps the width of the whole room name in its three columns, so that a long badge wraps beside it', () => {
+    render(<CallStage {...baseProps} slug="the-long-name-of-a-weekly-show" role="producer" canRecord={false} />);
+    expect(screen.getByTestId('status-bar')).toHaveClass('min-[53.8125rem]:grid-cols-[minmax(min-content,1fr)_auto_1fr]');
+    // Without it the least width of a name is that of its longest part between two hyphens.
+    expect(screen.getByText('the-long-name-of-a-weekly-show')).toHaveClass('whitespace-nowrap');
+  });
+
   // A permanent pill between the status bar and the stage cost the guest a
   // row for the whole call and looked like the yellow warnings.
   it("puts the guest's recording hint in the status bar, not in a pill of its own", () => {
