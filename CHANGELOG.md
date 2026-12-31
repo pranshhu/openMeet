@@ -13,8 +13,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 ### Added
 
 - The host can now choose the recordings folder in the lobby before joining, so pressing
-  **Record** in the call starts the countdown with no dialog. A refused folder hides **Ready to
-  record** and clears when another folder is picked or when the host joins.
+  **Record** in the call starts the countdown with no dialog. While a refusal is shown,
+  **Ready to record** is off; the message goes away when another folder is picked or when the
+  host joins, and a folder chosen earlier is kept.
 - **Add to Outlook** in the host lobby's calendar entry (under **Room options**); pressing
   **Add to Google Calendar** or **Add to Outlook** sends the room link and session times to
   that company.
