@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button } from './Button';
 
-/** Whether a dialog is open. jsdom has no `:modal`, so the open attribute is asked; one modal at a time holds anyway. */
+/** Whether a dialog is open. jsdom has no `:modal`, so the open attribute is asked. A question can open over another dialog; the answer is the same. */
 export function modalOpen(): boolean {
   return document.querySelector('dialog[open]') !== null;
 }

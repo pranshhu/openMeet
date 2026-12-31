@@ -140,14 +140,14 @@ describe('check link', () => {
       // The ordinary lobby lists both, so the two fixtures are real.
       const { unmount } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
       await settle();
-      expect(screen.getByRole('heading', { name: 'Backups on this device' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Safety copies in this browser (1)' })).toBeInTheDocument();
       expect(screen.getByText('Your last recording wasn’t saved')).toBeInTheDocument();
       unmount();
 
       render(<Lobby slug={SLUG} onJoin={vi.fn()} checkOnly />);
       await settle();
       expect(screen.getByLabelText('Microphone')).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { name: 'Backups on this device' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Safety copies/ })).toBeNull();
       expect(screen.queryByText('Your last recording wasn’t saved')).toBeNull();
     } finally {
       findBackups.mockRestore();

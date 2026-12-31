@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RECORDING_CONSTRAINTS } from '@/lib/media';
 import { chooseBitrate } from '@/lib/quality';
-import { findBackups, deleteBackup } from '@/lib/backup-recorder';
+import { findBackups, deleteBackup, isDelivered } from '@/lib/backup-recorder';
 import {
   findFinishedTakeJournals,
   findTakeJournals,
@@ -25,6 +25,7 @@ import { ProducerLobby } from './lobby/ProducerLobby';
 import { PresentLobby } from './lobby/PresentLobby';
 import { HostLobby } from './lobby/HostLobby';
 import { GuestLobby } from './lobby/GuestLobby';
+import { lastUndelivered } from './lobby/SafetyCopies';
 import { CheckLobby } from './lobby/CheckLobby';
 import { SoloLobby } from './lobby/SoloLobby';
 
@@ -89,6 +90,7 @@ export function Lobby({
   backupsRef.current = backups;
   // Names, not rows: a backup deleted after being chosen no longer counts.
   const [toSend, setToSend] = useState<string[]>([]);
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [journals, setJournals] = useState<TakeJournal[]>([]);
   const [finishedJournals, setFinishedJournals] = useState<FinishedTakeJournal[]>([]);
   const [isHost, setIsHost] = useState(() => getHostToken(slug, { promote: false }) !== null);
@@ -105,14 +107,23 @@ export function Lobby({
 
   useEffect(() => {
     let cancelled = false;
-    void findBackups().then((files) => {
+    void (async () => {
+      const files = await findBackups();
       if (cancelled) return;
-      const items = files.map((file) => ({
+      const flags = await Promise.all(files.map((file) => isDelivered(file.name)));
+      if (cancelled) return;
+      // Only now: an address made before the wait would outlive a lobby that closed during it.
+      const items: BackupItem[] = files.map((file, i) => ({
         file,
         url: URL.createObjectURL(file),
+        delivered: flags[i] ?? false,
       }));
       setBackups(items);
-    });
+      // Only where the guest's page shows what is chosen: Present only sends the choice as well, and shows none.
+      if (getHostToken(slug, { promote: false }) === null && !solo && !checkOnly && !present && !producer) {
+        setToSend(lastUndelivered(items, slug).map((b) => b.file.name));
+      }
+    })();
     return () => {
       cancelled = true;
       for (const item of backupsRef.current) {
@@ -159,27 +170,63 @@ export function Lobby({
     setToSend((prev) => (prev.includes(fileName) ? prev.filter((n) => n !== fileName) : [...prev, fileName]));
   }
 
+  /** The row goes only once its copy is gone: it may be the only copy of someone's recording. */
+  async function dropBackup(fileName: string) {
+    try {
+      await deleteBackup(fileName);
+    } catch {
+      setDeleteFailed(true);
+      return;
+    }
+    const url = backupsRef.current.find((b) => b.file.name === fileName)?.url;
+    if (url) URL.revokeObjectURL(url);
+    setBackups((prev) => prev.filter((b) => b.file.name !== fileName));
+  }
+
   async function removeBackup(fileName: string) {
-    // It may be the only copy of someone's recording.
+    // A copy made here as a host can stand in a guest's list, and no host lacks that one.
+    const guestCopy =
+      !isHost && !solo && !checkOnly && !isPresent && !producer && !fileName.startsWith('openmeet-backup-host-');
+    const delivered = backupsRef.current.find((b) => b.file.name === fileName)?.delivered;
     const yes = await confirm({
-      title: 'Delete this backup?',
-      body: 'It can’t be recovered.',
+      title: guestCopy ? 'Delete this safety copy?' : 'Delete this backup?',
+      body: guestCopy ? (
+        <>
+          {delivered
+            ? 'The host received this one. If their file is lost, this is the only copy left.'
+            : 'The host may not have this one.'}
+          <br />
+          You can’t get it back.
+        </>
+      ) : (
+        'It can’t be recovered.'
+      ),
       confirmLabel: 'Delete',
       danger: true,
     });
     if (!yes) return;
-    try {
-      await deleteBackup(fileName);
-    } catch {
-      /* ignore */
-    }
-    setBackups((prev) => {
-      const match = prev.find((b) => b.file.name === fileName);
-      if (match) {
-        URL.revokeObjectURL(match.url);
-      }
-      return prev.filter((b) => b.file.name !== fileName);
+    setDeleteFailed(false);
+    await dropBackup(fileName);
+  }
+
+  async function removeDelivered() {
+    const targets = backupsRef.current.filter((b) => b.delivered).map((b) => b.file.name);
+    if (targets.length === 0) return;
+    const yes = await confirm({
+      title: 'Delete delivered copies?',
+      body: (
+        <>
+          The host received these. If their file is lost, this is the only copy left.
+          <br />
+          You can’t get it back.
+        </>
+      ),
+      confirmLabel: 'Delete',
+      danger: true,
     });
+    if (!yes) return;
+    setDeleteFailed(false);
+    for (const name of targets) await dropBackup(name);
   }
 
   /**
@@ -357,6 +404,8 @@ export function Lobby({
     saveNote,
     toggleSend,
     removeBackup,
+    removeDelivered,
+    deleteFailed,
     saveUnsaved,
     removeUnsaved,
     removeFinished,

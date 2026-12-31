@@ -1286,6 +1286,7 @@ export function useRoom(slug: string) {
     // RoomView's own alert already says that this browser can't record MP4.
     if (!mimeType) return;
     const backup = new BackupRecorder({ mimeType, stream: localStream, room: slug, onWarn });
+    const backupFrom = performance.now();
     backup.start();
 
     let wavBackup: BackupRecorder | undefined;
@@ -1378,6 +1379,8 @@ export function useRoom(slug: string) {
         for (const c of [channel, audioChannel]) if (c) giveUpGuestChannel(recordingId, c);
         return;
       }
+      // shortcut: up to 2 s of a take's start may be only in the Backup of a copy marked delivered, compare lengths if a host ever misses them
+      if (performance.now() - backupFrom > 2_000) handles.hostMissesStart = true;
       Object.assign(handles, startGuestRecording({
         recordingId,
         localStream,

@@ -41,6 +41,10 @@ export const BACKUP_PREFIX = 'openmeet-backup';
 // clutter. A crash never writes it, so crash backups are never cleared.
 const FINALIZED_MARK = 'finalized';
 
+// Empty file dropped into a guest's backup once the host has all of it. It only
+// words the lobby's list: nothing is deleted because of it.
+const DELIVERED_MARK = 'delivered';
+
 // How long a recorder waits for the browser's storage to open. Storage that has
 // not answered by then is treated as refused: a stop must not wait on it.
 const OPEN_LIMIT_MS = 5_000;
@@ -261,17 +265,35 @@ export async function findBackups(root?: OpfsRootGetter): Promise<File[]> {
   return files;
 }
 
-/** Remove one backup by name. Ignores NotFoundError only. */
-export async function deleteBackup(name: string, root?: OpfsRootGetter): Promise<void> {
+/** Look for the `delivered` mark of a backup, or put it there. The directory is never created: a copy deleted a moment ago stays deleted. */
+async function deliveredMark(name: string, root: OpfsRootGetter | undefined, create: boolean): Promise<boolean> {
+  const dirName = name.replace(/\.[^.]+$/, '');
   const getRoot = root ?? defaultOpfsRoot();
-  if (!getRoot) return;
-  let dir: OpfsDir;
+  if (!getRoot || !dirName.startsWith(BACKUP_PREFIX)) return false;
   try {
-    dir = await getRoot();
+    const dir = await (await getRoot()).getDirectoryHandle?.(dirName, { create: false });
+    if (!dir) return false;
+    await dir.getFileHandle(DELIVERED_MARK, { create });
+    return true;
   } catch {
-    return;
+    return false;
   }
-  if (typeof dir.removeEntry !== 'function') return;
+}
+
+/** Note that the host has all of this backup, given by its file or directory name. Never rejects. */
+export async function markDelivered(name: string, root?: OpfsRootGetter): Promise<void> {
+  await deliveredMark(name, root, true);
+}
+
+/** Whether the host is known to have all of this backup. False whenever that cannot be read. */
+export function isDelivered(name: string, root?: OpfsRootGetter): Promise<boolean> {
+  return deliveredMark(name, root, false);
+}
+
+/** Remove one backup by name. Resolves only when it is gone: a missing one is, a storage that cannot be asked is not. */
+export async function deleteBackup(name: string, root?: OpfsRootGetter): Promise<void> {
+  const dir = await (root ?? defaultOpfsRoot())?.().catch(() => null);
+  if (typeof dir?.removeEntry !== 'function') throw new Error('Storage is unavailable');
 
   const dirName = name.replace(/\.[^.]+$/, '');
   try {

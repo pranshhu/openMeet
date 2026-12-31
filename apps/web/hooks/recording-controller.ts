@@ -15,7 +15,7 @@ import {
 import { ChunkSender } from '@/lib/chunk-sender';
 import { ChunkReceiver, oncePerTimeslice } from '@/lib/chunk-receiver';
 import { afterRunningTime } from '@/lib/running-time';
-import { BackupRecorder, deleteBackup, type OpfsRootGetter } from '@/lib/backup-recorder';
+import { BackupRecorder, deleteBackup, markDelivered, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
@@ -148,6 +148,8 @@ export interface RecordingHandles {
   filesClosed?: true;
   /** The host has moved on to another take: nothing of this one may open a channel again. */
   overtaken?: true;
+  /** The host's files of this guest begin more than a moment after the guest's Backup: the Backup is the only whole copy. */
+  hostMissesStart?: boolean;
   hostWriter?: FileWriter;
   guestWriter?: FileWriter;
   hostRecorder?: ChunkRecorder;
@@ -2158,6 +2160,22 @@ export async function endHostRecording(
   return { backup, wavBackup };
 }
 
+/** Marks the Backup of a file the host has acknowledged to the last fragment. It runs beside the stop and never holds it up. */
+async function noteDelivery(
+  sender: ChunkSender | undefined,
+  backup: BackupRecorder | undefined
+): Promise<void> {
+  if (!sender || !backup || !(sender.lastSentIdx >= 0)) return;
+  const until = Date.now() + GUEST_TAIL_HARD_CAP_MS;
+  while (sender.lastAckedIdx < sender.lastSentIdx) {
+    if (sender.isAbandoned || Date.now() > until) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  // A short take can end before the browser's storage has opened.
+  await backup.whenOpen();
+  if (backup.dirName) await markDelivered(backup.dirName);
+}
+
 export async function endGuestRecording(
   h: RecordingHandles,
   onCaptured?: () => void
@@ -2204,6 +2222,7 @@ export async function endGuestRecording(
     const sha256 = (await h.sender?.digestHex()) ?? '';
     if (!h.sender?.isAbandoned) {
       finalizeChannel(h.channel, h.recordingId, h.sender?.lastAckedIdx ?? 0, sha256, h.videoFps, h.audioOnly, h.sender);
+      if (drained && !h.hostMissesStart && h.channel?.readyState === 'open') void noteDelivery(h.sender, h.backup);
     }
     return drained;
   })();
@@ -2220,6 +2239,7 @@ export async function endGuestRecording(
         undefined,
         h.wavSender
       );
+      if (wavDrained && !h.hostMissesStart && h.wavChannel?.readyState === 'open') void noteDelivery(h.wavSender, h.wavBackup);
     }
     return wavDrained;
   })();

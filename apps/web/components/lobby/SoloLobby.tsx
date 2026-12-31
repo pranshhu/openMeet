@@ -150,7 +150,7 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           </form>
           <TelemetryNotice />
           <InviteLinks slug={slug} isHost={isHost} />
-          <BackupsPanel slug={slug} isHost={isHost} solo kept={kept} />
+          <BackupsPanel solo kept={kept} />
         </div>
 
         {/* Devices + preflight. After the Join panel in the DOM, so a phone's

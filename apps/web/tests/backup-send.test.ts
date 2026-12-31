@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { DC_BUFFERED_HIGH_WATERMARK, DC_BUFFERED_LOW_WATERMARK, decodeChunkHeader } from '@openmeet/protocol';
 import {
   BACKUP_READ_BYTES,
@@ -7,6 +7,7 @@ import {
   attachBackupSends,
   type BackupTransfer,
 } from '@/hooks/backup-return';
+import * as backupRecorder from '@/lib/backup-recorder';
 import { fakeChannel, fakeFolder, fakePair, framesFor, type FakeChannel } from './backup-fakes';
 
 // jsdom ships no Blob.prototype.arrayBuffer, and the one a real browser has is
@@ -118,7 +119,12 @@ async function sentEverything(guest: FakeChannel, bytes: Uint8Array): Promise<st
 }
 
 describe('BackupSend', () => {
-  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+  let mark: MockInstance<typeof backupRecorder.markDelivered>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    mark = vi.spyOn(backupRecorder, 'markDelivered').mockResolvedValue(undefined);
+    vi.spyOn(backupRecorder, 'findBackups').mockResolvedValue([new File([bytesOf(FILE_BYTES)], NAME)]);
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -219,13 +225,30 @@ describe('BackupSend', () => {
     expect(offerOf(otherEnd).key).not.toBe(key);
   });
 
+  // The link was opened again while the first tab still recorded: the lobby lists the copy as it is at that moment.
+  it.each([
+    ['has grown since the lobby read it', [new File([bytesOf(FILE_BYTES + 1)], NAME)]],
+    ['can no longer be read', []],
+  ])('does not call a copy delivered that %s, although the host saved what was sent', async (_why, kept) => {
+    vi.spyOn(backupRecorder, 'findBackups').mockResolvedValue(kept);
+    const { state, intake, send } = await offered();
+    await intake.accept(fakeFolder(), state.items);
+    await tick(1000);
+
+    expect(await send.done).toBe('saved');
+    expect(mark).not.toHaveBeenCalled();
+  });
+
   it('writes the whole file on the host and settles saved on a matching verdict', async () => {
     const { bytes, state, intake, guest, send, shown } = await offered();
     const folder = fakeFolder();
     await intake.accept(folder, state.items);
+    expect(mark).not.toHaveBeenCalled();
     await tick(1000);
 
     expect(await send.done).toBe('saved');
+    // The host closed and checked the file, so the lobby may call this copy delivered.
+    expect(mark.mock.calls).toEqual([[NAME]]);
     expect(send.settled).toBe(true);
     expect(send.item).toMatchObject({ status: 'saved', percent: 100 });
     expect(state.items.map((i) => [i.status, i.percent])).toEqual([['saved', 100]]);
@@ -360,6 +383,7 @@ describe('BackupSend', () => {
     await tick(1000);
 
     expect(await send.done).toBe('failed');
+    expect(mark).not.toHaveBeenCalled();
     expect(send.settled).toBe(true);
     expect(send.item).toEqual({
       id: NAME,
@@ -391,6 +415,7 @@ describe('BackupSend', () => {
     await tick();
 
     expect(await send.done).toBe('failed');
+    expect(mark).not.toHaveBeenCalled();
     expect(send.item.status).toBe('failed');
   });
 
@@ -415,6 +440,7 @@ describe('BackupSend', () => {
     await tick();
 
     expect(await send.done).toBe('failed');
+    expect(mark).not.toHaveBeenCalled();
     expect(send.item.status).toBe('failed');
   });
 
@@ -431,6 +457,7 @@ describe('BackupSend', () => {
     await tick(1000);
 
     expect(await send.done).toBe('failed');
+    expect(mark).not.toHaveBeenCalled();
     expect(send.settled).toBe(true);
     expect(send.item.status).toBe('failed');
     expect(messages(guest, 'stream-abandoned')).toEqual([
