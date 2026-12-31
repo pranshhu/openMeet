@@ -94,21 +94,20 @@ describe('a guest’s bar on a phone', () => {
     ['where it cannot', false, ['Present slides (PDF or pictures)', 'A photo or video', 'Rear camera']],
   ])('keeps everything it gave up in More, %s', async (_where, screenShareSupported, rows) => {
     const { container, rerender } = await draw({ screenShareSupported });
-    fireEvent.click(moreKey());
-    const share = () => within(screen.getByRole('group', { name: 'Share' })).getAllByRole('menuitem').map((r) => r.textContent);
-    expect(share()).toEqual(rows);
-    expect(row('Microphone options')).toBeInTheDocument();
+    expect(moreRow('Microphone options')).toBeInTheDocument();
+    pressMore('Share');
+    expect(within(menu('Present options')!).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(rows);
     expect(await axe(container)).toHaveNoViolations();
 
     const direct = screenShareSupported ? 'Share your screen' : 'Rear camera';
     fireEvent.click(row(direct));
     expect(guest.onToggleScreen.mock.calls).toEqual([screenShareSupported ? [] : ['rear-camera']]);
-    expect(menu('More')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(moreKey()).toHaveFocus();
 
     rerender(<CallStage {...guest} screenShareSupported={screenShareSupported} screenSharing />);
     fireEvent.click(moreKey());
-    expect(share()).toEqual(['Stop sharing']);
+    expect(screen.queryByRole('menuitem', { name: 'Share' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(row('Stop sharing'));
     expect(guest.onToggleScreen).toHaveBeenCalledTimes(2);
@@ -123,7 +122,7 @@ describe('a guest’s bar on a phone', () => {
   it('keeps the file field from the press on its row until a file is there, also when the phone is turned', async () => {
     const turn = windowThatIs(true);
     await draw();
-    fireEvent.click(moreKey());
+    pressMore('Share');
     const input = fileInput()!;
     const opened = vi.spyOn(input, 'click');
     fireEvent.click(row('A photo or video'));
@@ -133,7 +132,7 @@ describe('a guest’s bar on a phone', () => {
     const file = photo();
     fireEvent.change(input, { target: { files: [file] } });
     expect(guest.onToggleScreen.mock.calls).toEqual([[file]]);
-    expect(menu('More')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
     // Only now the bar is the wide one.
     expect(keys()).toContain('Mic options');
   });
@@ -153,7 +152,7 @@ describe('a guest’s bar on a phone', () => {
   it('says in the call why files cannot be presented', async () => {
     guest.onToggleScreen.mockResolvedValueOnce('Could not open this PDF.');
     await draw();
-    fireEvent.click(moreKey());
+    pressMore('Share');
     const slides = document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!;
     fireEvent.change(slides, { target: { files: [new File(['x'], 'deck.pdf', { type: 'application/pdf' })] } });
     expect((await screen.findAllByText('Could not open this PDF.')).length).toBeGreaterThan(0);

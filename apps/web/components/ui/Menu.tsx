@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { isComposing } from '@/lib/ime';
 
 const ITEM = '[role^="menuitem"]';
 
@@ -18,7 +19,7 @@ export function focusFirst(panel: Element | null) {
 }
 
 // The trigger can unmount before its menu's focus comes back; no other button may stand in for it.
-function triggerOf(container: Element | null | undefined) {
+export function triggerOf(container: Element | null | undefined) {
   return container?.querySelector<HTMLElement>('[aria-haspopup]');
 }
 
@@ -90,7 +91,7 @@ export function Menu({
         focusFirst(panel.current);
         return;
       }
-      if (e.key !== 'Escape' && e.key !== 'Tab') return;
+      if ((e.key !== 'Escape' && e.key !== 'Tab') || isComposing(e)) return;
       if (e.key === 'Tab' && !(active && panel.current?.contains(active) && active.closest(ITEM))) return;
       // Here, not after the close: by then the panel is gone and focus is on <body>. Tab is not
       // prevented, so it goes on from the trigger.
@@ -175,7 +176,7 @@ export function toolbarKeyDown(e: KeyboardEvent<HTMLElement>): void {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
   const target = e.target as Element;
   const buttons = Array.from(e.currentTarget.querySelectorAll('button')).filter(
-    (b) => !b.disabled && !b.closest('[role="menu"]') && b.checkVisibility?.() !== false
+    (b) => !b.disabled && !b.closest('[role="menu"], [role="dialog"]') && b.checkVisibility?.() !== false
   );
   const at = buttons.indexOf(target as HTMLButtonElement);
   if (at < 0) return;

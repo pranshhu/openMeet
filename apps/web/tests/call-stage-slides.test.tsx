@@ -94,12 +94,12 @@ describe('CallStage: slides', () => {
     expect(screen.queryByRole('menu', { name: 'Present options' })).toBeNull();
   });
 
-  it('gives every item of the Share menu a 44 px minimum height on a phone', () => {
+  it('gives every item of the Share menu a 48 px minimum height on a phone', () => {
     render(<CallStage {...props} screenShareSupported={false} onToggleScreen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
     const items = within(screen.getByRole('menu', { name: 'Present options' })).getAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual(['Present slides (PDF or pictures)', 'A photo or video', 'Rear camera']);
-    expect(items.filter((item) => !item.className.split(' ').includes('min-h-11'))).toEqual([]);
+    expect(items.filter((item) => !item.className.split(' ').includes('min-h-12'))).toEqual([]);
   });
 
   it('does nothing when no file was chosen', () => {

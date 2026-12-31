@@ -8,7 +8,7 @@ import { Drawer, type PanelId } from './Drawer';
 import { SlideControls } from './SlideControls';
 import { Button } from './ui/Button';
 import { ShowTab, type ShowTool } from './ShowTab';
-import { PrompterEditor, PrompterStage, usePrompter } from './Teleprompter';
+import { PrompterEditor, PrompterSheet, PrompterStage, usePrompter } from './Teleprompter';
 import { RundownChip, RundownPanel, useRundown } from './Rundown';
 import { TakePanel } from './TakePanel';
 import { LevelsPanel } from './LevelsPanel';
@@ -430,8 +430,8 @@ export function CallStage({
   useEffect(() => {
     if (!focusArrow) return;
     const arrow = (focusArrow.device === 'microphone' ? micArrowRef : camArrowRef).current;
-    // A five-key bar has no arrow for the microphone: the list, the one menu that is open now, takes the focus itself.
-    if (arrow) arrow.focus();
+    // On a five-key bar the list, the one menu that is open now, takes the focus itself: the microphone has no arrow there.
+    if (arrow && !five) arrow.focus();
     else focusFirst(document.querySelector('[role="toolbar"] [role="menu"]'));
   }, [focusArrow]);
   const [presentMenuOpen, setPresentMenuOpen] = useState(false);
@@ -1202,8 +1202,13 @@ export function CallStage({
   const fiveFits = narrow && role === 'guest' && !companion;
   const [five, setFive] = useState(fiveFits);
   // Not while a menu with the rows for a file is open: the browser's file window may be over it, and a phone that is turned
-  // would take away the field that the file comes to.
-  if (five !== fiveFits && !moreMenuOpen && !presentMenuOpen) setFive(fiveFits);
+  // would take away the field that the file comes to. Any other menu closes: a sheet has no place in the other bar.
+  const mayPickFile = () =>
+    (moreMenuOpen || presentMenuOpen) && document.querySelector('[role="toolbar"] input[type="file"]') !== null;
+  if (five !== fiveFits && !mayPickFile()) {
+    setFive(fiveFits);
+    for (const set of menuSetters) set(false);
+  }
   // Without its arrow the microphone's menu gives the focus to More. On the page itself one letter switches the microphone.
   useEffect(() => {
     if (!five || !micMenuOpen) return;
@@ -1214,6 +1219,8 @@ export function CallStage({
   const chatSheet = narrow && shown !== null;
   // The bar stays under the Show sheet: somebody who reads a script needs the Mic key.
   const covered = chatSheet && shown !== 'show';
+  // A panel's sheet, or a menu's on the five keys.
+  const sheetOpen = chatSheet || (five && (moreMenuOpen || camMenuOpen || micMenuOpen));
   // On a phone a panel hides the note field, or leaves it no room beside the keyboard, so opening it closes the panel.
   // Closed while rendering: a field that is not displayed cannot take the focus.
   const [openedNote, setOpenedNote] = useState(note);
@@ -1240,7 +1247,8 @@ export function CallStage({
   // The bar of another width does not have every key.
   const wasInBar = !!focused?.closest('[role="toolbar"]');
   useEffect(() => {
-    if (wasInBar && document.activeElement === document.body) keyOf('show')?.focus();
+    // A key that only moved in the page has lost it too.
+    if (wasInBar && document.activeElement === document.body) (focused?.isConnected ? focused : keyOf('show'))?.focus();
   }, [five]);
   // A save takes away what the focus can be on: the card's keys as it starts, the bar's pill as it ends. On the page
   // itself one letter would switch the microphone. The stage, where a narrow window hides the bar under the summary.
@@ -1301,6 +1309,17 @@ export function CallStage({
       {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
     </PeoplePanel>
   );
+  const readable = {
+    ...prompter,
+    setReading(on: boolean) {
+      prompter.setReading(on);
+      if (!on) return;
+      setReadings((n) => n + 1);
+      setStartsLow(rowsOfTiles);
+      // The sheet would lie over a text at the bottom. Not closePanel(): the text takes the focus, not More.
+      if (narrow) setPanel(null);
+    },
+  };
   const showTools = [
     ...(companion
       ? []
@@ -1308,19 +1327,20 @@ export function CallStage({
           {
             value: 'prompter' as const,
             label: 'Prompter',
-            panel: (
-              <PrompterEditor
-                prompter={{
-                  ...prompter,
-                  setReading(on) {
-                    prompter.setReading(on);
-                    if (!on) return;
-                    setReadings((n) => n + 1);
-                    setStartsLow(rowsOfTiles);
-                    // The sheet would lie over a text at the bottom. Not closePanel(): the text takes the focus, not More.
-                    if (narrow) setPanel(null);
-                  },
+            panel: fiveFits ? (
+              <PrompterSheet
+                prompter={readable}
+                incoming={incomingScript}
+                onIncomingDone={onDismissScript}
+                hostName={hostName}
+                onTop={() => {
+                  prompter.setDock('top');
+                  readable.setReading(true);
                 }}
+              />
+            ) : (
+              <PrompterEditor
+                prompter={readable}
                 incoming={incomingScript}
                 onIncomingDone={onDismissScript}
                 hostName={hostName}
@@ -1620,7 +1640,7 @@ export function CallStage({
             {popupEl}
             <CallNotices
               covered={covered}
-              chatSheet={chatSheet}
+              chatSheet={sheetOpen}
               role={role}
               phase={phase}
               companion={companion}
@@ -1694,7 +1714,7 @@ export function CallStage({
               onMarkedDone={() => setMarked(null)}
             />
             {/* One box at every width and with every sheet: another one would mount every picture again. */}
-            <div ref={stageBox} className={`absolute inset-x-0 top-0 ${chatSheet ? ABOVE_SHEET : 'bottom-0'}`}>
+            <div ref={stageBox} className={`absolute inset-x-0 top-0 ${sheetOpen ? ABOVE_SHEET : 'bottom-0'}`}>
               <Stage
                 companion={companion}
                 local={local}
@@ -1714,7 +1734,7 @@ export function CallStage({
                     : undefined
                 }
                 ownNoteLive={share.recorded && share.recording && !share.later}
-                slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
+                slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={sheetOpen} />}
                 card={leftCard}
                 onStopPresenting={() => onToggleScreen()}
                 onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}

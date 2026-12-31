@@ -86,16 +86,18 @@ export function ControlBar({
   // plain `hidden`, as `sm:` asks in rem and the panels in px.
   return (
     <div
-      className={`relative z-35 shrink-0 flex-col items-center ${five ? 'border-t border-hairline bg-surface px-[8px] pt-[8px] pb-[max(8px,env(safe-area-inset-bottom))]' : 'px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'} ${covered ? 'hidden' : 'flex'}`}
+      className={`relative z-35 shrink-0 flex-col items-center ${five ? 'border-t border-hairline bg-surface' : 'px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'} ${covered ? 'hidden' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
           panel, and it hides with the bar while a panel is open on a phone. */}
       {strips.cameraSettings && (
-        <CameraSettings
-          key={strips.cameraSettings.key}
-          track={strips.cameraSettings.track}
-          onClose={strips.cameraSettings.onClose}
-        />
+        <div className={five ? 'flex w-full justify-center px-[8px] pt-[8px]' : 'contents'}>
+          <CameraSettings
+            key={strips.cameraSettings.key}
+            track={strips.cameraSettings.track}
+            onClose={strips.cameraSettings.onClose}
+          />
+        </div>
       )}
       {/* Below 384 px the gaps, the side padding and the buttons give up a few
           pixels, so that a recorded guest's bar during a take fills two rows at
@@ -109,7 +111,8 @@ export function ControlBar({
         // On a phone the Share, Record and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
         className={
           five
-            ? 'group/bar relative flex w-full flex-wrap gap-[4px]'
+            ? // The padding is here, not around it, so that a sheet of a menu is as wide as the window.
+              'group/bar relative flex w-full flex-wrap gap-[4px] px-[8px] pt-[8px] pb-[max(8px,env(safe-area-inset-bottom))]'
             : 'flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl'
         }
       >
@@ -118,10 +121,18 @@ export function ControlBar({
         <div
           className={`contents ${five ? '' : 'sm:@container sm:z-1 sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2'}`}
         >
-          <DeviceKeys {...devices} five={five} />
-          <PanelKeys {...panels} />
-          <RecordKeys {...record} five={five} />
-          <MoreMenu {...more} />
+          {/* In the page as they are drawn: a guest's Stop and save is over the five keys. In one list, so that a phone that is
+              turned moves them and starts none of them again. */}
+          {(five ? (['record', 'devices', 'panels'] as const) : (['devices', 'panels', 'record'] as const)).map((part) =>
+            part === 'record' ? (
+              <RecordKeys key={part} {...record} five={five} />
+            ) : part === 'devices' ? (
+              <DeviceKeys key={part} {...devices} five={five} />
+            ) : (
+              <PanelKeys key={part} {...panels} />
+            )
+          )}
+          <MoreMenu {...more} five={five} />
           {/* A present-only device has no More key, and its host still runs the show. */}
           {more.companion && more.rundown && (
             <ControlButton

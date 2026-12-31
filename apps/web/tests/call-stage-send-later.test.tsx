@@ -65,7 +65,7 @@ describe('CallStage: send my recording later', () => {
     const item = screen.getByRole('menuitemcheckbox', { name: ITEM });
     expect(item).toHaveAttribute('aria-checked', 'false');
     // Tall enough for a thumb, and next after the other switch for a weak connection.
-    expect(item).toHaveClass('min-h-11');
+    expect(item).toHaveClass('min-h-12');
     expect(item.nextElementSibling).toBe(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' }));
     fireEvent.click(item);
     expect(spy).toHaveBeenLastCalledWith(true);

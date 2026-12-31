@@ -6,8 +6,9 @@ import type { PresentSource } from '@/hooks/useRoom';
 import { ControlButton, KeyChevron, SPLIT_KEY, type ControlVariant } from '../ControlButton';
 import { SpeakerRow } from '../SpeakerRow';
 import { Menu } from '../ui/Menu';
+import { MenuSheet } from '../ui/Sheet';
 import type { MenuState } from '../ControlBar';
-import { MENU_GROUP, MENU_NOTE, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
+import { DrawnSwitch, MENU_GROUP, MENU_NOTE, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
 
 export interface MicTestSlot {
   /** Somebody's mic is, or is about to be, recorded. */
@@ -169,6 +170,84 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
   const camFill: ControlVariant = camWord === 'Camera off' ? 'off' : camera.menu.open ? 'open' : 'default';
   const shareWord = screenSharing ? 'Stop' : 'Share';
   const shareFill: ControlVariant = screenSharing ? 'active' : present.menu.open ? 'open' : 'default';
+  const micRows = (
+    <>
+      <MenuSection title="Microphone">
+        {mic.showFallbackNotice ? (
+          <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
+        ) : audioInputs.length === 0 ? (
+          <div className={`${MENU_NOTE} text-fg-2`}>No microphones found</div>
+        ) : (
+          audioInputs.map((d, i) => (
+            <MenuRow
+              key={d.deviceId || i}
+              role="menuitemradio"
+              checked={d.deviceId === currentMicId || (!currentMicId && i === 0)}
+              onClick={() => void handleSwitchMic(d.deviceId)}
+            >
+              {d.label || `Microphone ${i + 1}`}
+            </MenuRow>
+          ))
+        )}
+      </MenuSection>
+      <SpeakerRow devices={devices} />
+      <div className={MENU_GROUP}>
+        <MenuRow
+          icon="mic"
+          unavailable={mic.test.blocked ? 'Available between takes' : undefined}
+          onClick={() => {
+            mic.menu.close();
+            mic.test.onOpen();
+          }}
+        >
+          Test your mic
+        </MenuRow>
+      </div>
+    </>
+  );
+  // The cameras by name, or why there is none to pick.
+  const cameraRows = noCamera ? (
+    <MenuRow unavailable="You joined without a camera. To use one, leave and join again." onClick={() => {}}>
+      No camera in this call
+    </MenuRow>
+  ) : camera.showFallbackNotice ? (
+    <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
+  ) : videoInputs.length === 0 ? (
+    <div className={`${MENU_NOTE} text-fg-2`}>No cameras found</div>
+  ) : (
+    videoInputs.map((d, i) => (
+      <MenuRow
+        key={d.deviceId || i}
+        role="menuitemradio"
+        checked={d.deviceId === currentCamId || (!currentCamId && i === 0)}
+        onClick={() => void handleSwitchCamera(d.deviceId)}
+      >
+        {d.label || `Camera ${i + 1}`}
+      </MenuRow>
+    ))
+  );
+  const settingsRow = offersCameraSettings && (
+    <MenuRow
+      icon="tune"
+      onClick={() => {
+        camera.menu.close();
+        setCameraSettingsOpen(true);
+      }}
+    >
+      Camera settings…
+    </MenuRow>
+  );
+  const mirrorRow = (
+    <MenuRow
+      role="menuitemcheckbox"
+      checked={mirror.on}
+      icon="flip"
+      onClick={() => mirror.onChange(!mirror.on)}
+      trailing={<DrawnSwitch on={mirror.on} />}
+    >
+      Mirror my picture
+    </MenuRow>
+  );
   return (
     <>
       {/* A producer joins with no camera or mic, so these would do nothing. */}
@@ -196,44 +275,20 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
                 onClick={mic.menu.toggle}
               />
             )}
-            <Menu
-              open={mic.menu.open}
-              onClose={mic.menu.close}
-              label="Microphone and speaker"
-              className={`${MENU_PANEL} left-0 w-80`}
-            >
-              <MenuSection title="Microphone">
-                {mic.showFallbackNotice ? (
-                  <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
-                ) : audioInputs.length === 0 ? (
-                  <div className={`${MENU_NOTE} text-fg-2`}>No microphones found</div>
-                ) : (
-                  audioInputs.map((d, i) => (
-                    <MenuRow
-                      key={d.deviceId || i}
-                      role="menuitemradio"
-                      checked={d.deviceId === currentMicId || (!currentMicId && i === 0)}
-                      onClick={() => void handleSwitchMic(d.deviceId)}
-                    >
-                      {d.label || `Microphone ${i + 1}`}
-                    </MenuRow>
-                  ))
-                )}
-              </MenuSection>
-              <SpeakerRow devices={devices} />
-              <div className={MENU_GROUP}>
-                <MenuRow
-                  icon="mic"
-                  unavailable={mic.test.blocked ? 'Available between takes' : undefined}
-                  onClick={() => {
-                    mic.menu.close();
-                    mic.test.onOpen();
-                  }}
-                >
-                  Test your mic
-                </MenuRow>
-              </div>
-            </Menu>
+            {five ? (
+              <MenuSheet open={mic.menu.open} onClose={mic.menu.close} title="Microphone and speaker">
+                {micRows}
+              </MenuSheet>
+            ) : (
+              <Menu
+                open={mic.menu.open}
+                onClose={mic.menu.close}
+                label="Microphone and speaker"
+                className={`${MENU_PANEL} left-0 w-80`}
+              >
+                {micRows}
+              </Menu>
+            )}
           </div>
 
           <div data-picker-container className={SPLIT_KEY}>
@@ -263,85 +318,58 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
               variant={camFill}
               onClick={camera.menu.toggle}
             />
-            <Menu
-              open={camera.menu.open}
-              onClose={camera.menu.close}
-              label="Camera"
-              className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
-            >
-              <MenuSection title="Camera">
-                {noCamera ? (
-                  <MenuRow
-                    unavailable="You joined without a camera. To use one, leave and join again."
-                    onClick={() => {}}
-                  >
-                    No camera in this call
-                  </MenuRow>
-                ) : camera.showFallbackNotice ? (
-                  <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
-                ) : (
+            {five ? (
+              <MenuSheet open={camera.menu.open} onClose={camera.menu.close} title="Camera">
+                {hasFacingMode && !noCamera && !camera.showFallbackNotice ? (
                   <>
-                    {hasFacingMode && (
+                    {([['user', 'Front camera'], ['environment', 'Back camera']] as const).map(([facing, name]) => (
                       <MenuRow
-                        icon="refresh"
-                        onClick={() => void handleSwitchCamera(currentFacingMode === 'user' ? 'environment' : 'user')}
+                        key={facing}
+                        role="menuitemradio"
+                        checked={currentFacingMode === facing}
+                        onClick={() => void handleSwitchCamera(facing)}
                       >
-                        Flip camera
+                        {name}
                       </MenuRow>
-                    )}
-                    {videoInputs.length === 0 ? (
-                      <div className={`${MENU_NOTE} text-fg-2`}>No cameras found</div>
-                    ) : (
-                      videoInputs.map((d, i) => (
-                        <MenuRow
-                          key={d.deviceId || i}
-                          role="menuitemradio"
-                          checked={d.deviceId === currentCamId || (!currentCamId && i === 0)}
-                          onClick={() => void handleSwitchCamera(d.deviceId)}
-                        >
-                          {d.label || `Camera ${i + 1}`}
-                        </MenuRow>
-                      ))
-                    )}
+                    ))}
+                    {videoInputs.length > 2 && <MenuSection title="All cameras">{cameraRows}</MenuSection>}
                   </>
+                ) : (
+                  cameraRows
                 )}
-              </MenuSection>
-              {!noCamera && (
-                <div className={MENU_GROUP}>
-                  {offersCameraSettings && (
+                {!noCamera && (
+                  <div className={MENU_GROUP}>
+                    {mirrorRow}
+                    {settingsRow}
+                  </div>
+                )}
+              </MenuSheet>
+            ) : (
+              <Menu
+                open={camera.menu.open}
+                onClose={camera.menu.close}
+                label="Camera"
+                className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
+              >
+                <MenuSection title="Camera">
+                  {hasFacingMode && !noCamera && !camera.showFallbackNotice && (
                     <MenuRow
-                      icon="tune"
-                      onClick={() => {
-                        camera.menu.close();
-                        setCameraSettingsOpen(true);
-                      }}
+                      icon="refresh"
+                      onClick={() => void handleSwitchCamera(currentFacingMode === 'user' ? 'environment' : 'user')}
                     >
-                      Camera settings…
+                      Flip camera
                     </MenuRow>
                   )}
-                  <MenuRow
-                    role="menuitemcheckbox"
-                    checked={mirror.on}
-                    icon="flip"
-                    onClick={() => mirror.onChange(!mirror.on)}
-                    // Drawn, as a menu may not hold a switch. The knob is a border, so forced colours keep it.
-                    trailing={
-                      <span
-                        aria-hidden="true"
-                        className={`relative h-6 w-11 shrink-0 rounded-full border-2 ${mirror.on ? 'border-fg bg-fg' : 'border-edge bg-hover'}`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`absolute top-0.5 rounded-full border-8 ${mirror.on ? 'left-5.5 border-bg' : 'left-0.5 border-fg-2'}`}
-                        />
-                      </span>
-                    }
-                  >
-                    Mirror my picture
-                  </MenuRow>
-                </div>
-              )}
-            </Menu>
+                  {cameraRows}
+                </MenuSection>
+                {!noCamera && (
+                  <div className={MENU_GROUP}>
+                    {settingsRow}
+                    {mirrorRow}
+                  </div>
+                )}
+              </Menu>
+            )}
           </div>
         </>
       )}

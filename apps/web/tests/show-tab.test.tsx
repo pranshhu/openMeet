@@ -523,7 +523,7 @@ describe('the Show tab on a phone', () => {
   it('closes on Read on stage, and the focus is on Stop scrolling, not on More', () => {
     windowThatIs(true);
     localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
-    render(<CallStage {...guest} />);
+    render(<CallStage {...host} />);
     pressMore('Teleprompter');
     act(() => read().focus());
     fireEvent.click(read());
