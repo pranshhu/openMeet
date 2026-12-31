@@ -2103,6 +2103,8 @@ export function useRoom(slug: string) {
           phase: phaseOnRoleAssigned(s.phase, anyoneHere),
           peerRecording: m.recording ?? false,
           notRecorded: m.notRecorded === true,
+          // A warning about the connection to someone who is gone; with others here, the next to connect clears it.
+          ...(anyoneHere ? {} : { connectionWarning: null }),
           // The host came back while this tab was away, so no `peer-joined` says so.
           ...(s.recordingError === HOST_GONE_STILL_RECORDING && peers.some((pp) => pp.role === 'host')
             ? { recordingError: null }
@@ -2521,6 +2523,7 @@ export function useRoom(slug: string) {
           }
         }
         const stillRecording = capturing();
+        const restConnected = [...peersRef.current.values()].every((p) => p.connectionState === 'connected');
         setState((s) => {
           // A peer this tab never knew changes nothing. When a new tab takes
           // over the host seat, the DO announces the replaced socket's close,
@@ -2540,6 +2543,8 @@ export function useRoom(slug: string) {
               ...s,
               remotePeers,
               capabilities,
+              // Everyone still here is connected, so the warning was about the one who left.
+              ...(restConnected ? { connectionWarning: null } : {}),
               remoteStream: remotePeers.find(isStagePeer)?.stream ?? null,
             });
           }

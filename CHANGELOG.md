@@ -490,6 +490,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- "Connection unstable — reconnecting…" and "Can’t connect to the other person" go away when the
+  person with the bad connection has left and everyone still in the call is connected, or when
+  this page reconnects and nobody is left. Before, they stayed until somebody connected again.
 - When the host drops out during a take, every guest who is still being recorded now reads so:
   "The host is no longer connected. This browser is still recording you, and the host can get this
   part if they come back. To stop recording, press Leave." Before, only a guest left alone in the
