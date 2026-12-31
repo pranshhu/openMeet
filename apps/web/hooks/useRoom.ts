@@ -3448,7 +3448,7 @@ export function useRoom(slug: string) {
         // Stop via the browser's native "Stop sharing" affordance.
         track.addEventListener('ended', () => stopScreenShare());
         screenSharingRef.current = true;
-        // A desktop screen sharer sees a "You're presenting" placeholder, not a
+        // A desktop screen sharer sees a "You’re sharing your screen" card, not a
         // mirror of their screen (a hall of mirrors). A rear camera or a file has
         // nothing to mirror, and its presenter needs the viewfinder to see it.
         setState((s) => ({

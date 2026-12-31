@@ -155,7 +155,7 @@ describe('CallStage: levels', () => {
     }
   });
 
-  // A new layout draws new tiles: a level set before it has to reach them.
+  // The tiles only get another size and place: a level set before it stays.
   it('keeps a level when somebody starts to share a screen', () => {
     const { container, rerender } = render(<CallStage {...props} />);
     pressMore('Volume');
