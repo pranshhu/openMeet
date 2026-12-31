@@ -3243,6 +3243,8 @@ export interface TrackReading {
   key: string;
   /** Whose file, for a guest's track arriving at the host. Absent for this browser's own. */
   who?: string;
+  /** That guest's connection, as this room knows it. Absent for this browser's own. */
+  peerId?: string;
   track: 'camera' | 'wav' | 'screen';
   /** Own track: bytes that reached the disk, or the recorder's count when this
    *  browser has no writer. A guest's track on the host: bytes written. */
@@ -3251,6 +3253,8 @@ export interface TrackReading {
   acked?: number;
   /** The sender gave up streaming this file; the rest is only in its backup. */
   stopped?: boolean;
+  /** Own track on a guest who chose to send this take afterwards: this file is not streamed. */
+  deferred?: boolean;
 }
 
 /** Someone else in the room, as the health reading needs to know them. */
@@ -3270,7 +3274,9 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
   // What the host has confirmed of a track this browser streams to it. The
   // host's own tracks go straight to disk and have no sender.
   const sent = (s: ChunkSender | undefined) =>
-    s ? { acked: s.ackedBytes, ...(s.isAbandoned ? { stopped: true } : {}) } : {};
+    s
+      ? { acked: s.ackedBytes, ...(s.isAbandoned ? { stopped: true, ...(h.deferred ? { deferred: true } : {}) } : {}) }
+      : {};
   const camera = h.hostRecorder ?? h.guestRecorder;
   if (camera) {
     own.push({
@@ -3307,8 +3313,8 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
   // A name can be blank as easily as missing, and a blank row reads as nobody.
   const named = (name: unknown, fallback: string) =>
     (typeof name === 'string' && name.trim() ? name : fallback);
-  const received = (key: string, who: string, track: TrackReading['track'], r: ChunkReceiver) =>
-    guests.push({ key, who, track, bytes: r.bytesWritten, ...(r.isAbandoned ? { stopped: true } : {}) });
+  const received = (key: string, who: string, peerId: string, track: TrackReading['track'], r: ChunkReceiver) =>
+    guests.push({ key, who, peerId, track, bytes: r.bytesWritten, ...(r.isAbandoned ? { stopped: true } : {}) });
   // The file of a guest who left, or who reloaded into a new slot, never
   // grows again. Listed, it would read as a stalled track until the take
   // ends and hide the next real one.
@@ -3320,7 +3326,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
     if (count >= MAX_ROWS_PER_PEER) return;
     peerRows.set(peer.peerId, count + 1);
     const who = named(peer.name, slot === 0 ? 'Guest' : `Guest ${slot + 1}`);
-    received(`g${slot}:${wav ? 'wav' : 'mp4'}`, who, wav ? 'wav' : 'camera', r);
+    received(`g${slot}:${wav ? 'wav' : 'mp4'}`, who, peer.peerId, wav ? 'wav' : 'camera', r);
   };
 
   // A resumed take builds slot 0's camera receiver before its guest
@@ -3337,7 +3343,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
     const count = peerRows.get(peer.peerId) ?? 0;
     if (count >= MAX_ROWS_PER_PEER) continue;
     peerRows.set(peer.peerId, count + 1);
-    received(`s${segment}`, named(peer.name, 'Guest'), 'screen', r);
+    received(`s${segment}`, named(peer.name, 'Guest'), peer.peerId, 'screen', r);
   }
   // Host only. A recorded guest with no file yet is the one failure the host
   // has no other way to see, so it gets a row that stays at zero. At most one
@@ -3345,7 +3351,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
   if (h.dir) {
     for (const p of peers) {
       if (p.expected && !cameraPeers.has(p.peerId)) {
-        guests.push({ key: `p:${p.peerId}`, who: named(p.name, 'Guest'), track: 'camera', bytes: 0 });
+        guests.push({ key: `p:${p.peerId}`, who: named(p.name, 'Guest'), peerId: p.peerId, track: 'camera', bytes: 0 });
       }
     }
   }

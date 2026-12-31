@@ -963,12 +963,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the recorder: `CallStage` asks `readOwnShare` of `useRoom` at once and then every second. It answers `saved`, `later` or null: null when no screen
   recorder runs, when the host's file falls more than 16 MiB behind the recorder, and on a guest's page when the host left the take, the share's channel
   is not open or its sender gave up. The red dot beside the sentence (`ownNoteLive`)
-  shows only while the share is being saved on the host's computer. `CallStage` renders `<Stage>` and
+  shows only while the share is being saved on the host's computer. When the recorder says that the running take does not have the share, there is no sentence:
+  the alert says it. `CallStage` renders `<Stage>` and
   keeps optimistic mic/cam local state; tiles show `localName (you)` / `peerName`
   (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
   microphone is off has the muted mark (`micOff`), except on your own tile, where the **Mic** key says it.
   At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
-  `laneChip`, which takes that place. In a tile under 320 px wide (one of many on a phone, the
+  `laneChip`, which takes that place: on the host's page, while a take runs, the size of a recorded person's camera file, or what is wrong with their files. In a tile under 320 px wide (one of many on a phone, the
   column beside a presentation) a container query leaves out the words of the marks; their accessible
   names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (only yours until then); with two or more, every person listed has a tile, an
@@ -1849,8 +1850,11 @@ minute (`readingMinutes`).
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
   before a reload does not count. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
   counts only while `phase` is `recording`: the verdict of `useOverloadWatch`, and "No data" on this person's own
-  camera or WAV in `RecordingHealth`. The own screen does not count, because the recorder that writes its file feeds
-  its backup too. No other notice counts. The backup of the part before a resume is
+  camera or WAV in `useTrackHealth` (`hooks/use-track-health.ts`). The own screen does not count, because the recorder that writes its file feeds
+  its backup too. No other notice counts.
+  That hook, called once in `CallStage`, reads the take's files once a second and holds what it read outside React's state:
+  only the status bar's line with the list behind it (`RecordingHealth`) and the size on each recorded person's tile (`LaneChip`, on the
+  host's page) are drawn again for a sample. It is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
@@ -3264,8 +3268,8 @@ minute (`readingMinutes`).
   was finished, and it travels a second time if the host saves it.
 - **While a take sent later ends, the guest's notice reads "Sending your last few seconds
   to the host."** Nothing is sent then: the recorders and the backups stop, and the line
-  about the backup follows. For as long as such a take records, the track panel's button
-  reads "Check tracks", on the guest's page and on the host's.
+  about the backup follows. For as long as such a take records, the status bar's
+  line on the host's page reads "Check <guest>’s track"; the guest's own reads "Your recording is offered to <host> after the take".
 - **A deck is pictures or one PDF.** The Share menu's **Present slides (PDF or pictures)** picker
   offers images and PDFs. A PDF picked with anything else, or several PDFs, presents
   nothing and the menu closes; a slides file such as a .pptx picked anyway is left out of a

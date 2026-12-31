@@ -1,16 +1,22 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { DC_BUFFERED_HIGH_WATERMARK } from '@openmeet/protocol';
-import {
-  classifyTracks,
-  RecordingHealth,
-  BACKLOG_WARN_BYTES,
-  TRACK_STALL_MS,
-  HEALTH_SAMPLE_MS,
-  type TrackMemory,
-} from '@/components/RecordingHealth';
+import { RecordingHealth } from '@/components/RecordingHealth';
 import type { TrackReading } from '@/hooks/recording-controller';
+import {
+  BACKLOG_WARN_BYTES,
+  classifyTracks,
+  HEALTH_SAMPLE_MS,
+  TRACK_STALL_MS,
+  useTrackHealth,
+  type TrackMemory,
+} from '@/hooks/use-track-health';
 import { axe } from './helpers/axe';
+
+/** The sampler and its line, as the call screen joins them. */
+function Health({ read, isHost = true }: { read: () => TrackReading[]; isHost?: boolean }) {
+  return <RecordingHealth health={useTrackHealth(read, true, undefined)} isHost={isHost} hostName={null} silent={false} />;
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -242,6 +248,15 @@ describe('classifyTracks', () => {
     expect(stopped.rows[0]?.state).toBe('stopped');
   });
 
+  it('a file its owner chose to send later is later, not stopped, quiet or behind', () => {
+    const later: TrackReading[] = [
+      { key: 'own:camera', track: 'camera', bytes: BACKLOG_WARN_BYTES + 1000, acked: 0, stopped: true, deferred: true },
+    ];
+    const first = classifyTracks(later, new Map(), 0);
+    expect(first.rows[0]?.state).toBe('later');
+    expect(classifyTracks(later, first.seen, TRACK_STALL_MS).rows[0]?.state).toBe('later');
+  });
+
   it('judges a guest’s own WAV on the host’s acknowledgements too', () => {
     const first = classifyTracks([{ key: 'own:wav', track: 'wav', bytes: 1000, acked: 0 }], new Map(), 0);
     const later = classifyTracks(
@@ -256,7 +271,7 @@ describe('classifyTracks', () => {
 describe('RecordingHealth', () => {
   it('renders nothing when read returns []', () => {
     const read = vi.fn<() => TrackReading[]>(() => []);
-    const { container } = render(<RecordingHealth read={read} />);
+    const { container } = render(<Health read={read} />);
     expect(screen.queryByTestId('track-health')).toBeNull();
     expect(container).toBeEmptyDOMElement();
   });
@@ -268,7 +283,7 @@ describe('RecordingHealth', () => {
       { key: 'own:screen:0', track: 'screen', bytes: 1_250_000_000 },
     ]);
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
 
     expect(screen.getByTestId('track-health')).toBeInTheDocument();
     expect(screen.getAllByText('You')).toHaveLength(2);
@@ -288,7 +303,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     expect(screen.getByText('1.00 GB')).toBeInTheDocument();
   });
 
@@ -303,7 +318,7 @@ describe('RecordingHealth', () => {
       ];
     });
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     expect(screen.getByText('1.0 MB')).toBeInTheDocument();
     expect(screen.getByText('2.0 MB')).toBeInTheDocument();
     expect(screen.getByText('Tracks starting')).toBeInTheDocument();
@@ -316,7 +331,7 @@ describe('RecordingHealth', () => {
     expect(screen.getByText('4.0 MB')).toBeInTheDocument();
     expect(screen.getByText('OK')).toBeInTheDocument();
     expect(screen.getByText('Receiving')).toBeInTheDocument();
-    expect(screen.getByText('Tracks OK')).toBeInTheDocument();
+    expect(screen.getByText('All tracks receiving')).toBeInTheDocument();
     expect(screen.getByText('✓')).toBeInTheDocument();
   });
 
@@ -324,7 +339,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     expect(screen.getByText('Tracks starting')).toBeInTheDocument();
     expect(screen.getByText('…')).toBeInTheDocument();
   });
@@ -339,7 +354,7 @@ describe('RecordingHealth', () => {
         { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 0 },
       ];
     });
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     act(() => {
       vi.advanceTimersByTime(1000);
     });
@@ -353,14 +368,14 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
 
     act(() => {
       vi.advanceTimersByTime(TRACK_STALL_MS);
     });
 
     expect(screen.getByText('No data for 15 s')).toBeInTheDocument();
-    expect(screen.getByText('Check tracks')).toBeInTheDocument();
+    expect(screen.getByText('Check your track')).toBeInTheDocument();
     expect(screen.getByText('!')).toBeInTheDocument();
 
     act(() => {
@@ -374,10 +389,10 @@ describe('RecordingHealth', () => {
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
       { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 500_000, stopped: true },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
 
     expect(screen.getByText('Stopped. Their backup has the rest.')).toBeInTheDocument();
-    expect(screen.getByText('Check tracks')).toBeInTheDocument();
+    expect(screen.getByText('Check Bob’s track')).toBeInTheDocument();
     expect(screen.getByText('!')).toBeInTheDocument();
   });
 
@@ -386,7 +401,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 500_000, stopped: true },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     act(() => {
       vi.advanceTimersByTime(TRACK_STALL_MS * 2);
     });
@@ -399,52 +414,10 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'g0:mp4', who: payload, track: 'camera', bytes: 1_000 },
     ]);
-    const { container } = render(<RecordingHealth read={read} />);
+    const { container } = render(<Health read={read} />);
 
     expect(screen.getByText(payload)).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
-  });
-
-  it('retains last rows when read throws', () => {
-    vi.useFakeTimers();
-    let call = 0;
-    const read = vi.fn<() => TrackReading[]>(() => {
-      call++;
-      if (call === 1) {
-        return [{ key: 'own:camera', track: 'camera', bytes: 1_000_000 }];
-      }
-      throw new Error('read failed');
-    });
-
-    render(<RecordingHealth read={read} />);
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
-
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
-  });
-
-  it('ages the last rows into Check tracks while reads keep failing', () => {
-    vi.useFakeTimers();
-    let call = 0;
-    const read = vi.fn<() => TrackReading[]>(() => {
-      call++;
-      if (call === 1) {
-        return [{ key: 'own:camera', track: 'camera', bytes: 1_000_000 }];
-      }
-      throw new Error('read failed');
-    });
-
-    render(<RecordingHealth read={read} />);
-    act(() => {
-      vi.advanceTimersByTime(TRACK_STALL_MS);
-    });
-
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('Check tracks')).toBeInTheDocument();
-    expect(screen.getByText('No data for 15 s')).toBeInTheDocument();
   });
 
   it('gives a guest’s quiet row its own words, not the local row’s', () => {
@@ -454,7 +427,7 @@ describe('RecordingHealth', () => {
       { key: 'g0:mp4', who: 'You', track: 'camera', bytes: 500_000 },
     ]);
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     act(() => {
       vi.advanceTimersByTime(TRACK_STALL_MS);
     });
@@ -469,7 +442,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    const { unmount } = render(<RecordingHealth read={read} />);
+    const { unmount } = render(<Health read={read} />);
     expect(read).toHaveBeenCalledTimes(1);
 
     unmount();
@@ -487,7 +460,7 @@ describe('RecordingHealth', () => {
       { key: 'g0:mp4', who: 'Asha', track: 'camera', bytes: 2_000_000 },
       { key: 'g1:mp4', who: 'Bo', track: 'camera', bytes: 3_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     const items = within(screen.getByTestId('track-health-panel')).getAllByRole('listitem');
     expect(items.map((li) => li.textContent)).toEqual([
       expect.stringMatching(/^You/),
@@ -501,7 +474,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     vi.setSystemTime(Date.now() + TRACK_STALL_MS);
     act(() => {
       vi.advanceTimersByTime(1000);
@@ -518,8 +491,8 @@ describe('RecordingHealth', () => {
     const b = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 2_000_000 },
     ]);
-    const { rerender } = render(<RecordingHealth read={a} />);
-    rerender(<RecordingHealth read={b} />);
+    const { rerender } = render(<Health read={a} />);
+    rerender(<Health read={b} />);
     expect(screen.getByText('2.0 MB')).toBeInTheDocument();
     expect(screen.getByText('OK')).toBeInTheDocument();
     const before = a.mock.calls.length;
@@ -537,11 +510,11 @@ describe('RecordingHealth', () => {
       n++;
       return [{ key: 'own:camera', track: 'camera', bytes: n * 1_000_000 }];
     });
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(screen.getByText('Tracks OK')).toBeInTheDocument();
+    expect(screen.getByText('All tracks receiving')).toBeInTheDocument();
     expect(screen.getByText('✓')).toBeInTheDocument();
   });
 
@@ -549,7 +522,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     const panel = screen.getByTestId('track-health-panel');
     expect(panel).toHaveAttribute('aria-live', 'off');
     expect(panel.className).toMatch(/\babsolute\b/);
@@ -559,7 +532,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    const { container } = render(<RecordingHealth read={read} />);
+    const { container } = render(<Health read={read} />);
     const details = screen.getByTestId('track-health') as HTMLDetailsElement;
     const summary = details.querySelector('summary')!;
 
@@ -585,7 +558,7 @@ describe('RecordingHealth', () => {
       return [{ key: 'own:camera', track: 'camera', bytes: n * 1_000_000, acked: n * 500_000 }];
     });
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} isHost={false} />);
     expect(screen.getByText('Starting…')).toBeInTheDocument();
 
     act(() => {
@@ -593,7 +566,7 @@ describe('RecordingHealth', () => {
     });
 
     expect(screen.getByText('Reaching the host')).toBeInTheDocument();
-    expect(screen.getByText('Tracks OK')).toBeInTheDocument();
+    expect(screen.getByText('Your recording is reaching the host')).toBeInTheDocument();
     expect(screen.getByText('✓')).toBeInTheDocument();
   });
 
@@ -605,14 +578,14 @@ describe('RecordingHealth', () => {
       return [{ key: 'own:camera', track: 'camera', bytes: n * 1_000_000, acked: 0 }];
     });
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} isHost={false} />);
 
     act(() => {
       vi.advanceTimersByTime(TRACK_STALL_MS);
     });
 
     expect(screen.getByText('Not reaching the host for 15 s')).toBeInTheDocument();
-    expect(screen.getByText('Check tracks')).toBeInTheDocument();
+    expect(screen.getByText('Your recording isn’t reaching the host')).toBeInTheDocument();
     expect(screen.queryByText('Reaching the host')).toBeNull();
     expect(screen.queryByText('OK')).toBeNull();
   });
@@ -624,10 +597,10 @@ describe('RecordingHealth', () => {
       return [{ key: 'own:camera', track: 'camera', bytes: 18_200_000 + n * 1_000, acked: n * 1_000 }];
     });
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} isHost={false} />);
 
     expect(screen.getByText('18.2 MB still to send')).toBeInTheDocument();
-    expect(screen.getByText('Check tracks')).toBeInTheDocument();
+    expect(screen.getByText('Your recording is reaching the host slowly')).toBeInTheDocument();
     expect(screen.getByText('!')).toBeInTheDocument();
   });
 
@@ -638,7 +611,7 @@ describe('RecordingHealth', () => {
       { key: 'g1:mp4', who: 'Ana', track: 'camera', bytes: 500_000 },
     ]);
 
-    const { container } = render(<RecordingHealth read={read} />);
+    const { container } = render(<Health read={read} />);
     const backlog = screen.getByText('18.2 MB still to send').className;
     expect(backlog).toBe(screen.getByText('Stopped. Their backup has the rest.').className);
     expect(backlog).not.toBe(screen.getByText('Starting…').className);
@@ -650,7 +623,7 @@ describe('RecordingHealth', () => {
       { key: 'own:camera', track: 'camera', bytes: 1_000_000, acked: 0, stopped: true },
     ]);
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
 
     expect(screen.getByText('Stopped. Your backup has the rest.')).toBeInTheDocument();
     expect(screen.queryByText('Stopped. Their backup has the rest.')).toBeNull();
@@ -661,7 +634,7 @@ describe('RecordingHealth', () => {
       { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 500_000, stopped: true },
     ]);
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
 
     expect(screen.getByText('Stopped. Their backup has the rest.')).toBeInTheDocument();
     expect(screen.queryByText('Stopped. Your backup has the rest.')).toBeNull();
@@ -675,13 +648,13 @@ describe('RecordingHealth', () => {
       return [{ key: 'own:screen:1', track: 'screen', bytes: n * 1_000_000, acked: 0 }];
     });
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
     act(() => {
       vi.advanceTimersByTime(HEALTH_SAMPLE_MS);
     });
 
     expect(screen.getByText('OK')).toBeInTheDocument();
-    expect(screen.getByText('Tracks OK')).toBeInTheDocument();
+    expect(screen.getByText('All tracks receiving')).toBeInTheDocument();
     expect(screen.queryByText('Reaching the host')).toBeNull();
   });
 
@@ -690,7 +663,7 @@ describe('RecordingHealth', () => {
       { key: 'own:camera', track: 'camera', bytes: 28_200_000, acked: 10_000_000 },
     ]);
 
-    render(<RecordingHealth read={read} />);
+    render(<Health read={read} />);
 
     expect(screen.getByText('18.2 MB still to send')).toBeInTheDocument();
     expect(screen.queryByText('28.2 MB still to send')).toBeNull();

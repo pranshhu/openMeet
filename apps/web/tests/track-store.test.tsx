@@ -1,0 +1,340 @@
+import { Profiler, type ComponentProps } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { CallStage } from '@/components/CallStage';
+import { LaneChip, RecordingHealth } from '@/components/RecordingHealth';
+import type { TrackReading } from '@/hooks/recording-controller';
+import {
+  BACKLOG_WARN_BYTES,
+  HEALTH_SAMPLE_MS,
+  TRACK_STALL_MS,
+  useTrackHealth,
+  type TrackHealth,
+  type TrackRow,
+} from '@/hooks/use-track-health';
+import { axe } from './helpers/axe';
+import { baseProps } from './helpers/call-stage';
+
+// The real stage, and how often the call screen above it was drawn.
+const drawn = vi.hoisted(() => ({ stage: 0 }));
+vi.mock('@/components/Stage', async (original) => {
+  const real = await original<typeof import('@/components/Stage')>();
+  return {
+    ...real,
+    Stage: (props: ComponentProps<typeof real.Stage>) => {
+      drawn.stage += 1;
+      return <real.Stage {...props} />;
+    },
+  };
+});
+
+const tick = (ms = HEALTH_SAMPLE_MS) => act(() => void vi.advanceTimersByTime(ms));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('useTrackHealth', () => {
+  const camera = (bytes: number): TrackReading => ({ key: 'own:camera', track: 'camera', bytes });
+
+  it('samples at once and then every second while a take runs, and says so to who listens', () => {
+    let bytes = 0;
+    const read = vi.fn(() => [camera((bytes += 100))]);
+    const { result, rerender } = renderHook(({ on }) => useTrackHealth(read, on, undefined), {
+      initialProps: { on: false },
+    });
+    const health = result.current;
+    const changed = vi.fn();
+    const stop = health.subscribe(changed);
+    tick(5000);
+    expect(read).not.toHaveBeenCalled();
+    expect(health.rows()).toEqual([]);
+
+    rerender({ on: true });
+    expect(result.current).toBe(health);
+    expect(health.rows()).toMatchObject([{ bytes: 100, state: 'starting' }]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    const first = health.rows();
+    tick(HEALTH_SAMPLE_MS - 1);
+    expect(health.rows()).toBe(first);
+    tick(1);
+    expect(health.rows()).toMatchObject([{ bytes: 200, state: 'ok' }]);
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    stop();
+    tick();
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('judges the second take of a call by itself, not by the first', () => {
+    // The camera of take 2 stands where the one of take 1 stopped, long ago.
+    let read = () => [camera(1000)];
+    const onStall = vi.fn();
+    const { result, rerender } = renderHook(({ on }) => useTrackHealth(() => read(), on, onStall), {
+      initialProps: { on: true },
+    });
+    tick(TRACK_STALL_MS);
+    expect(result.current.rows()[0]?.state).toBe('quiet');
+    expect(onStall).toHaveBeenCalled();
+
+    rerender({ on: false });
+    expect(result.current.rows()).toEqual([]);
+    onStall.mockClear();
+    rerender({ on: true });
+    expect(result.current.rows()).toMatchObject([{ state: 'starting', idleMs: 0 }]);
+    expect(onStall).not.toHaveBeenCalled();
+
+    // Nor does a first reading that fails bring the files of take 1 back.
+    rerender({ on: false });
+    read = () => {
+      throw new Error('read failed');
+    };
+    rerender({ on: true });
+    expect(result.current.rows()).toEqual([]);
+  });
+
+  it('retains last rows when read throws', () => {
+    let calls = 0;
+    const read = () => {
+      if (calls++) throw new Error('read failed');
+      return [camera(1_000_000)];
+    };
+    const { result } = renderHook(() => useTrackHealth(read, true, undefined));
+    tick();
+    expect(calls).toBe(2);
+    expect(result.current.rows()).toMatchObject([{ bytes: 1_000_000, state: 'starting', idleMs: 1000 }]);
+  });
+
+  it('ages the last rows into Check your track while reads keep failing', () => {
+    let calls = 0;
+    const read = () => {
+      if (calls++) throw new Error('read failed');
+      return [camera(1_000_000)];
+    };
+    render(<CallStage {...baseProps} phase="recording" readTrackHealth={read} />);
+    tick(TRACK_STALL_MS);
+    const line = within(screen.getByTestId('track-health'));
+    expect(line.getByText('1.0 MB')).toBeInTheDocument();
+    expect(line.getByText('Check your track')).toBeInTheDocument();
+    expect(line.getByText('No data for 15 s')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a guest’s camera', { key: 'g0:mp4', who: 'Sam', peerId: 'p-sam', track: 'camera' as const, bytes: 1 }],
+    ['your own screen', { key: 'own:screen:0', track: 'screen' as const, bytes: 0 }],
+    ['a file sent later', { key: 'own:camera', track: 'camera' as const, bytes: 1, acked: 0, stopped: true, deferred: true }],
+    ['a file that stopped', { key: 'own:camera', track: 'camera' as const, bytes: 1, acked: 0, stopped: true }],
+  ])('is not told of a stall by %s', (_, reading) => {
+    const onStall = vi.fn();
+    renderHook(() => useTrackHealth(() => [reading], true, onStall));
+    tick(TRACK_STALL_MS * 2);
+    expect(onStall).not.toHaveBeenCalled();
+  });
+});
+
+const row = (r: Partial<TrackRow>): TrackRow => ({
+  key: 'own:camera',
+  track: 'camera',
+  bytes: 1_100_000_000,
+  state: 'ok',
+  idleMs: 0,
+  ...r,
+});
+const sams = (r: Partial<TrackRow>) => row({ key: 'g0:mp4', who: 'Sam', peerId: 'p-sam', ...r });
+const jos = (r: Partial<TrackRow>) => row({ key: 'g1:mp4', who: 'Jo', peerId: 'p-jo', ...r });
+const holding = (rows: TrackRow[]): TrackHealth => ({ subscribe: () => () => {}, rows: () => rows });
+const quiet = { state: 'quiet', idleMs: 15_000 } as const;
+
+describe('the words of the line', () => {
+  const lineOf = (rows: TrackRow[], props: Partial<ComponentProps<typeof RecordingHealth>> = {}) => {
+    render(<RecordingHealth health={holding(rows)} isHost hostName={null} silent={false} {...props} />);
+    const [dot, words] = screen.getByTestId('track-health').querySelectorAll('summary > span');
+    return `${dot!.textContent} ${words!.textContent}`;
+  };
+
+  it.each<[string, TrackRow[], string]>([
+    ['every file grows', [row({}), sams({})], '✓ All tracks receiving'],
+    ['one is starting', [row({}), sams({ state: 'starting' })], '… Tracks starting'],
+    ['a guest went quiet', [row({}), sams(quiet)], '! Check Sam’s track'],
+    ['a guest stopped while another starts', [sams({ state: 'stopped' }), jos({ state: 'starting' })], '! Check Sam’s track'],
+    ['two files of one guest', [sams(quiet), sams({ key: 'g0:wav', track: 'wav', ...quiet })], '! Check Sam’s track'],
+    ['your own file', [row(quiet), sams({})], '! Check your track'],
+    ['you and a guest', [row(quiet), sams(quiet)], '! Check tracks'],
+    ['two guests of one name', [sams(quiet), jos({ who: 'Sam', ...quiet })], '! Check tracks'],
+  ])('host: %s', (_, rows, words) => {
+    expect(lineOf(rows)).toBe(words);
+  });
+
+  const behind = { state: 'behind', acked: 0 } as const;
+  const later = { state: 'later', acked: 0, stopped: true, deferred: true } as const;
+  it.each<[string, TrackRow[], boolean, string]>([
+    ['every file arrives', [row({})], false, '✓ Your recording is reaching Maya'],
+    ['quiet', [row({}), row({ key: 'own:wav', track: 'wav', ...quiet })], false, '! Your recording isn’t reaching Maya'],
+    ['stopped', [row({ state: 'stopped' })], false, '! Your recording isn’t reaching Maya'],
+    ['the host switched the microphone off', [row({})], true, '! Your recording is silent'],
+    ['quiet and silent', [row(quiet)], true, '! Your recording isn’t reaching Maya'],
+    ['stopped and silent', [row({ state: 'stopped' })], true, '! Your recording isn’t reaching Maya'],
+    ['behind', [row(behind)], false, '! Your recording is reaching Maya slowly'],
+    ['starting', [row({ state: 'starting' })], false, '… Your recording is starting'],
+    ['sent later', [row(later)], false, '… Your recording is offered to Maya after the take'],
+    ['sent later, with a WAV that is still streamed', [row(later), row({ key: 'own:wav', track: 'wav' })], false, '… Your recording is offered to Maya after the take'],
+  ])('guest: %s', (_, rows, silent, words) => {
+    expect(lineOf(rows, { isHost: false, hostName: 'Maya', silent })).toBe(words);
+  });
+
+  it('says “the host” for a host without a name', () => {
+    expect(lineOf([row({})], { isHost: false })).toBe('✓ Your recording is reaching the host');
+  });
+
+  it('says in the list that a file is offered after the take', () => {
+    lineOf([row(later)], { isHost: false });
+    expect(within(screen.getByTestId('track-health-panel')).getByText('Offered after the take')).toBeInTheDocument();
+    expect(screen.queryByText(/Stopped/)).toBeNull();
+  });
+});
+
+describe('the words of a chip', () => {
+  const wav = { key: 'g0:wav', track: 'wav' as const, bytes: 5 };
+  it.each<[string, TrackRow[], string]>([
+    ['every file grows: the size of the camera', [sams({}), sams({ ...wav, bytes: 9_000_000 })], '✓1.1 GB'],
+    ['starting', [sams({ state: 'starting' })], '…Starting…'],
+    ['went quiet', [sams(quiet)], '!Behind 15 s'],
+    ['went quiet some time ago', [sams({ ...quiet, idleMs: 80_000 })], '!Behind 1 min 20 s'],
+    ['nothing ever came', [sams({ ...quiet, bytes: 0 })], '!Not arriving'],
+    ['stopped', [sams({ state: 'stopped' })], '!Stopped'],
+    ['the worst of the files', [sams({}), sams({ ...wav, state: 'stopped' }), sams({ key: 's1', track: 'screen', ...quiet })], '!Stopped'],
+    ['another guest’s trouble', [jos({ state: 'stopped' }), row(quiet), sams({})], '✓1.1 GB'],
+  ])('a guest: %s', (_, rows, words) => {
+    const { container } = render(<LaneChip health={holding(rows)} peerId="p-sam" />);
+    expect(container).toHaveTextContent(words);
+    expect(container.textContent).toBe(words);
+  });
+
+  it.each<[string, TrackRow[], string]>([
+    ['grows', [row({ bytes: 12_400_000 }), sams(quiet)], '✓12 MB'],
+    ['is quiet', [row(quiet)], '!No data 15 s'],
+    ['is quiet from the start', [row({ ...quiet, bytes: 0 })], '!No data 15 s'],
+  ])('your own file %s', (_, rows, words) => {
+    const { container } = render(<LaneChip health={holding(rows)} />);
+    expect(container.textContent).toBe(words);
+  });
+
+  it('draws nothing for a person with no file', () => {
+    const { container } = render(<LaneChip health={holding([row({})])} peerId="p-sam" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('CallStage: the border and the sizes', () => {
+  const stream = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const sam = { peerId: 'p-sam', name: 'Sam', stream: null, role: 'guest' as const };
+  const jo = { ...sam, peerId: 'p-jo', name: 'Jo', notRecorded: true };
+  const call = { ...baseProps, remoteStream: stream('sam'), remotePeers: [sam, jo] };
+  const tile = (name: string) => within(within(screen.getByTestId('stage-main')).getByText(name).parentElement!);
+  let n = 0;
+  const read = (): TrackReading[] => {
+    n += 1;
+    return [
+      { key: 'own:camera', track: 'camera', bytes: n * 3_000_000 },
+      { key: 'g0:mp4', who: 'Sam', peerId: 'p-sam', track: 'camera', bytes: n * 5_000_000 },
+    ];
+  };
+  beforeEach(() => {
+    n = 0;
+  });
+
+  it('puts a size that grows on the tile of everyone who is recorded, on the host’s page', () => {
+    render(<CallStage {...call} phase="recording" roomRecording readTrackHealth={read} />);
+    expect(tile('Sam').getByText('Starting…')).toBeInTheDocument();
+    tick();
+    expect(tile('Alice (you)').getByText('6 MB')).toBeInTheDocument();
+    expect(tile('Sam').getByText('10 MB')).toBeInTheDocument();
+    tick();
+    expect(tile('Alice (you)').getByText('9 MB')).toBeInTheDocument();
+    expect(tile('Sam').getByText('15 MB')).toBeInTheDocument();
+    expect(tile('Jo').getByRole('img', { name: 'Not recorded' })).toBeInTheDocument();
+    expect(tile('Jo').queryByText(/MB|…|Not arriving/)).toBeNull();
+  });
+
+  it('puts none on a guest’s tiles, nor on the host’s once the take has ended', () => {
+    const { rerender } = render(<CallStage {...call} role="guest" phase="recording" roomRecording readTrackHealth={read} />);
+    tick();
+    const stage = within(screen.getByTestId('stage-main'));
+    expect(stage.queryByText(/\d MB|Starting…/)).toBeNull();
+    rerender(<CallStage {...call} phase="finalizing" readTrackHealth={read} />);
+    tick();
+    expect(stage.queryByText(/\d MB|Starting…/)).toBeNull();
+  });
+
+  it('reads on one timer and draws the call screen not once more for a sample', () => {
+    const commits = vi.fn();
+    const spy = vi.spyOn(globalThis, 'setInterval');
+    const sampled = vi.fn(read);
+    try {
+      render(
+        <Profiler id="call" onRender={commits}>
+          <CallStage {...call} phase="recording" roomRecording readTrackHealth={sampled} />
+        </Profiler>
+      );
+      // The clock of the take and the sampler.
+      expect(spy).toHaveBeenCalledTimes(2);
+      const before = drawn.stage;
+      commits.mockClear();
+      tick(3000);
+      expect(sampled).toHaveBeenCalledTimes(4);
+      expect(tile('Sam').getByText('20 MB')).toBeInTheDocument();
+      expect(commits).toHaveBeenCalled();
+      expect(drawn.stage).toBe(before);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps the size of a file out of what the bar says by itself', () => {
+    render(<CallStage {...call} phase="recording" roomRecording readTrackHealth={read} />);
+    tick();
+    const bar = screen.getByTestId('status-bar').cloneNode(true) as HTMLElement;
+    for (const silent of bar.querySelectorAll('[aria-live="off"]')) silent.remove();
+    expect(bar).toHaveTextContent('All tracks receiving');
+    expect(bar.textContent).not.toMatch(/MB|GB/);
+  });
+
+  it.each([
+    ['a take here', { phase: 'recording' as const }, true],
+    ['a take that this page is not in', { phase: 'in-call' as const, roomRecording: true }, true],
+    ['no take', { phase: 'in-call' as const }, false],
+    ['a take that is being saved', { phase: 'finalizing' as const }, false],
+  ])('has a border of one width, red as long as the badge says REC: %s', (_, props, red) => {
+    render(<CallStage {...call} {...props} />);
+    const main = screen.getByTestId('stage-main');
+    expect(main).toHaveClass('border-2', red ? 'border-rec' : 'border-transparent');
+    expect(main).not.toHaveClass(red ? 'border-transparent' : 'border-rec');
+    expect(screen.queryByText('REC') !== null).toBe(red);
+  });
+
+  it('has no accessibility problem with the list open and a chip on the tiles', async () => {
+    vi.useRealTimers();
+    const { container } = render(
+      <CallStage {...call} phase="recording" roomRecording readTrackHealth={() => [...read(), { key: 'p:p-jo', who: 'Jo', peerId: 'p-jo', track: 'camera', bytes: 0, stopped: true }]} />
+    );
+    act(() => void ((screen.getByTestId('track-health') as HTMLDetailsElement).open = true));
+    expect(tile('Sam').getByText('Starting…')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+it('warns a guest about a backlog in the words of the list and of the line at once', () => {
+  let n = 0;
+  const read = (): TrackReading[] => [
+    { key: 'own:camera', track: 'camera', bytes: BACKLOG_WARN_BYTES + (n += 1_000_000), acked: n },
+  ];
+  const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
+  render(<CallStage {...baseProps} role="guest" remotePeers={[maya]} phase="recording" readTrackHealth={read} />);
+  tick();
+  const line = within(screen.getByTestId('track-health'));
+  expect(line.getByText('Your recording is reaching Maya slowly')).toBeInTheDocument();
+  expect(line.getByText(/still to send$/)).toBeInTheDocument();
+});

@@ -161,7 +161,7 @@ export function VideoTile({
         </div>
       )}
       {(laneChip || notRecorded) && (
-        <div className="absolute right-1 top-1 @[320px]:right-3 @[320px]:top-3">
+        <div className="absolute right-1 top-1 max-w-[calc(100%-0.5rem)] @[320px]:right-3 @[320px]:top-3 @[320px]:max-w-[calc(100%-1.5rem)]">
           {laneChip || (
             <span
               role="img"

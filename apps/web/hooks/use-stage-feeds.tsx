@@ -5,7 +5,9 @@ import type { BrowserNote, Listening, Role } from '@openmeet/protocol';
 import type { StageFeed } from '@/components/Stage';
 import { PresenceBadge } from '@/components/PresenceBadge';
 import { ReactionBadge } from '@/components/ReactionBadge';
+import { LaneChip } from '@/components/RecordingHealth';
 import type { RemotePeer } from '@/hooks/useRoom';
+import type { TrackHealth } from '@/hooks/use-track-health';
 import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
 import { LISTENING_TAG } from '@/lib/listening';
 import { joinedTitle } from '@/lib/name-tag';
@@ -64,6 +66,8 @@ export interface StageFeedsInput {
   remoteScreenStream: MediaStream | null;
   localScreenStream: MediaStream | null;
   presentingRearCamera: boolean;
+  /** Given to the host while a take runs: every recorded person's tile then says how their recording does. */
+  health?: TrackHealth | undefined;
 }
 
 export interface StageFeeds {
@@ -104,6 +108,7 @@ export function useStageFeeds({
   remoteScreenStream,
   localScreenStream,
   presentingRearCamera,
+  health,
 }: StageFeedsInput): StageFeeds {
   const marks = (
     p: { camOn: boolean; screenSharing: boolean; handRaised?: boolean | undefined } | null | undefined,
@@ -119,6 +124,9 @@ export function useStageFeeds({
     );
   };
 
+  // Who is not recorded has no chip: that place on their tile says so.
+  const chip = (p: RemotePeer) => health && !p.notRecorded && <LaneChip health={health} peerId={p.peerId} />;
+
   const local: StageFeed = {
     id: 'local',
     stream: localStream,
@@ -132,6 +140,7 @@ export function useStageFeeds({
     // The mark the others see on this tile, so a raised hand is not forgotten,
     // and this person's own reaction, so they see that it went out.
     presence: marks({ camOn: true, screenSharing: false, handRaised }, OWN_REACTION),
+    laneChip: health && <LaneChip health={health} />,
   };
   const stagePeers = remotePeers.filter(isStagePeer);
   // Who has a hand raised, in tile order. Only people with a tile: a mark
@@ -162,6 +171,7 @@ export function useStageFeeds({
         isHost: firstRemote.role === 'host',
         micOff: firstRemotePresence?.micOn === false,
         notRecorded: firstRemote.notRecorded,
+        laneChip: chip(firstRemote),
         presence: marks(firstRemotePresence, firstRemote.peerId),
       }
     : null;
@@ -179,6 +189,7 @@ export function useStageFeeds({
       isHost: r.role === 'host',
       micOff: presence?.micOn === false,
       notRecorded: r.notRecorded,
+      laneChip: chip(r),
       presence: marks(presence, r.peerId),
     };
   });

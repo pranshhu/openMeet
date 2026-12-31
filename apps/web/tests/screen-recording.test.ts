@@ -980,8 +980,8 @@ describe('screen recording', () => {
     ];
     await vi.waitFor(() =>
       expect(collectTrackHealth(h, peers)).toEqual([
-        { key: 's1', who: 'Bo', track: 'screen', bytes: 0 },
-        { key: 's2', who: 'Cy', track: 'screen', bytes: 4 },
+        { key: 's1', who: 'Bo', peerId: 'peer-b', track: 'screen', bytes: 0 },
+        { key: 's2', who: 'Cy', peerId: 'peer-c', track: 'screen', bytes: 4 },
       ])
     );
   });

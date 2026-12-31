@@ -680,7 +680,8 @@ describe('recording', () => {
     });
     hook.readOwnShare = () => null;
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText('If Maya is recording, your screen is saved on Maya’s computer too.')).toBeInTheDocument();
+    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    expect(screen.queryByText(/is saved on/)).toBeNull();
     vi.unstubAllGlobals();
   });
 

@@ -3,10 +3,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { CallPhase } from '@/hooks/useRoom';
-import type { TrackReading } from '@/hooks/recording-controller';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
-import { RecordingHealth } from './RecordingHealth';
 import { CountdownLeft } from './RecordingNotice';
 import { RecBadge, type RecBadgeState } from './ui/RecBadge';
 
@@ -46,8 +44,7 @@ export function StatusBar({
   peopleCount,
   markerCount,
   unprotectedRecording,
-  readTrackHealth,
-  onTakeTrouble,
+  line,
   spoken,
   invite,
   verdict,
@@ -66,8 +63,8 @@ export function StatusBar({
   peopleCount: number;
   markerCount: number;
   unprotectedRecording?: boolean | undefined;
-  readTrackHealth?: (() => TrackReading[]) | undefined;
-  onTakeTrouble?: (() => void) | undefined;
+  /** How the take is going, in a few words. */
+  line?: ReactNode;
   spoken: readonly string[];
   invite?: ReactNode;
   verdict?: ReactNode;
@@ -137,7 +134,7 @@ export function StatusBar({
             This take isn’t protected if the browser crashes.
           </span>
         )}
-        {phase === 'recording' && readTrackHealth && <RecordingHealth read={readTrackHealth} onStall={onTakeTrouble} />}
+        {line}
         <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-fg-2">
           <Icon name="people" size={20} />
           {peopleCount}

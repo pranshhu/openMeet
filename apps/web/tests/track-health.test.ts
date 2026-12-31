@@ -6,6 +6,7 @@ import {
   bindHostScreenChannel,
   bindGuestChannel,
   collectTrackHealth,
+  deferGuestStreams,
   type RecordingHandles,
   type HealthPeer,
 } from '@/hooks/recording-controller';
@@ -205,9 +206,9 @@ describe('collectTrackHealth', () => {
     const peers = [peer('peer-a', 'Asha'), peer('peer-b', 'Boris')];
     await vi.waitFor(() => {
       expect(collectTrackHealth(h, peers)).toEqual([
-        { key: 'g0:mp4', who: 'Asha', track: 'camera', bytes: 100 },
-        { key: 'g0:wav', who: 'Asha', track: 'wav', bytes: 200 },
-        { key: 'g1:mp4', who: 'Boris', track: 'camera', bytes: 300 },
+        { key: 'g0:mp4', who: 'Asha', peerId: 'peer-a', track: 'camera', bytes: 100 },
+        { key: 'g0:wav', who: 'Asha', peerId: 'peer-a', track: 'wav', bytes: 200 },
+        { key: 'g1:mp4', who: 'Boris', peerId: 'peer-b', track: 'camera', bytes: 300 },
       ]);
     });
   });
@@ -295,7 +296,7 @@ describe('collectTrackHealth', () => {
 
     expect(h.slotPeerIds?.get(0)).toBe('peer-b');
     const rows = collectTrackHealth(h, [peer('peer-a', 'Asha', false), peer('peer-b', 'Mallory', false)]);
-    expect(rows.every((r) => r.who === 'Mallory')).toBe(true);
+    expect(rows.every((r) => r.who === 'Mallory' && r.peerId === 'peer-b')).toBe(true);
   });
 
   it('never leaks the guest-chosen label key into a row', async () => {
@@ -346,7 +347,7 @@ describe('collectTrackHealth', () => {
     });
 
     expect(collectTrackHealth(h, [peer('peer-a2', 'Asha')])).toEqual([
-      { key: 'p:peer-a2', who: 'Asha', track: 'camera', bytes: 0 },
+      { key: 'p:peer-a2', who: 'Asha', peerId: 'peer-a2', track: 'camera', bytes: 0 },
     ]);
 
     const ch2 = fakeChannel('recording#k1');
@@ -355,7 +356,7 @@ describe('collectTrackHealth', () => {
 
     await vi.waitFor(() => {
       expect(collectTrackHealth(h, [peer('peer-a2', 'Asha')])).toEqual([
-        { key: 'g0:mp4', who: 'Asha', track: 'camera', bytes: 150 },
+        { key: 'g0:mp4', who: 'Asha', peerId: 'peer-a2', track: 'camera', bytes: 150 },
       ]);
     });
   });
@@ -364,7 +365,7 @@ describe('collectTrackHealth', () => {
     const h = await hostHandles();
 
     expect(collectTrackHealth(h, [peer('peer-a', 'Asha')])).toEqual([
-      { key: 'p:peer-a', who: 'Asha', track: 'camera', bytes: 0 },
+      { key: 'p:peer-a', who: 'Asha', peerId: 'peer-a', track: 'camera', bytes: 0 },
     ]);
 
     const ch = fakeChannel();
@@ -390,7 +391,7 @@ describe('collectTrackHealth', () => {
     await bindHostScreenChannel(channel, h, undefined, 'peer-a');
 
     expect(collectTrackHealth(h, [peer('peer-a', 'Asha', false)])).toEqual([
-      { key: 's1', who: 'Asha', track: 'screen', bytes: 0 },
+      { key: 's1', who: 'Asha', peerId: 'peer-a', track: 'screen', bytes: 0 },
     ]);
 
     expect(collectTrackHealth(h, [])).toEqual([]);
@@ -501,8 +502,8 @@ describe('collectTrackHealth', () => {
 
       expect(flooderRows.length).toBeLessThanOrEqual(4);
       expect(honestRows).toEqual([
-        { key: 'g0:mp4', who: 'Honest', track: 'camera', bytes: 1000 },
-        { key: 'g0:wav', who: 'Honest', track: 'wav', bytes: 2000 },
+        { key: 'g0:mp4', who: 'Honest', peerId: 'peer-honest', track: 'camera', bytes: 1000 },
+        { key: 'g0:wav', who: 'Honest', peerId: 'peer-honest', track: 'wav', bytes: 2000 },
       ]);
     });
   });
@@ -516,8 +517,8 @@ describe('collectTrackHealth', () => {
     await vi.waitFor(() => {
       const rows = collectTrackHealth(h, [peer('peer-a', 'Asha')]);
       expect(rows).toEqual([
-        { key: 'g0:wav', who: 'Asha', track: 'wav', bytes: 200 },
-        { key: 'p:peer-a', who: 'Asha', track: 'camera', bytes: 0 },
+        { key: 'g0:wav', who: 'Asha', peerId: 'peer-a', track: 'wav', bytes: 200 },
+        { key: 'p:peer-a', who: 'Asha', peerId: 'peer-a', track: 'camera', bytes: 0 },
       ]);
     });
   });
@@ -538,8 +539,8 @@ describe('collectTrackHealth', () => {
 
     const rows = collectTrackHealth(h, [peer('peer-a', 'Asha'), peer('peer-b', 'Boris')]);
     expect(rows).toEqual([
-      { key: 'g0:mp4', who: 'Asha', track: 'camera', bytes: 0 },
-      { key: 'p:peer-b', who: 'Boris', track: 'camera', bytes: 0 },
+      { key: 'g0:mp4', who: 'Asha', peerId: 'peer-a', track: 'camera', bytes: 0 },
+      { key: 'p:peer-b', who: 'Boris', peerId: 'peer-b', track: 'camera', bytes: 0 },
     ]);
   });
 
@@ -578,8 +579,8 @@ describe('collectTrackHealth', () => {
     const h = await hostHandles();
     await bindHostScreenChannel(new EventTarget() as unknown as RTCDataChannel, h, undefined, 'peer-a');
     expect(collectTrackHealth(h, [peer('peer-a', null, false), peer('peer-b', null)])).toEqual([
-      { key: 'p:peer-b', who: 'Guest', track: 'camera', bytes: 0 },
-      { key: 's1', who: 'Guest', track: 'screen', bytes: 0 },
+      { key: 'p:peer-b', who: 'Guest', peerId: 'peer-b', track: 'camera', bytes: 0 },
+      { key: 's1', who: 'Guest', peerId: 'peer-a', track: 'screen', bytes: 0 },
     ]);
   });
 
@@ -670,6 +671,31 @@ describe('collectTrackHealth', () => {
     };
     expect(collectTrackHealth(h, [])).toEqual([
       { key: 'own:camera', track: 'camera', bytes: 16, acked: 0, stopped: true },
+    ]);
+  });
+
+  it('says which own files are sent later: never one that is still streamed', () => {
+    const { sender: camera } = makeSender([16]);
+    const { sender: wav } = makeSender([8]);
+    const { sender: screen } = makeSender([8]);
+    const h: RecordingHandles = {
+      recordingId: 'rec',
+      guestRecorder: { totalBytes: 16 } as unknown as ChunkRecorder,
+      guestPcm: { totalBytes: 8 } as unknown as PcmRecorder,
+      screenRecorder: { totalBytes: 8 } as unknown as ChunkRecorder,
+      sender: camera,
+      wavSender: wav,
+      screenSender: screen,
+      // The browser refused the disk to the WAV's Backup, so the WAV has only its stream.
+      backup: { dirName: 'openmeet-backup-1' } as unknown as NonNullable<RecordingHandles['backup']>,
+      wavBackup: { dirName: null } as unknown as NonNullable<RecordingHandles['wavBackup']>,
+      screenBackup: { dirName: 'openmeet-backup-screen-1' } as unknown as NonNullable<RecordingHandles['screenBackup']>,
+    };
+    expect(deferGuestStreams(h)).toBe(true);
+    expect(collectTrackHealth(h, [])).toEqual([
+      { key: 'own:camera', track: 'camera', bytes: 16, acked: 0, stopped: true, deferred: true },
+      { key: 'own:wav', track: 'wav', bytes: 8, acked: 0 },
+      { key: 'own:screen:0', track: 'screen', bytes: 8, acked: 0, stopped: true, deferred: true },
     ]);
   });
 
