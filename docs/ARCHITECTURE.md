@@ -734,7 +734,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   strip is high enough for the longest of these lines, so a change of the line moves nothing on the
   page. While waiting for permission below a `16rem` container width (for example a narrow phone at doubled
   browser font size), the waiting message and this strip stack in two grid rows with `VideoTile` spanning both
-  so every line can be read by scrolling; at normal font sizes every phone stays at least `18rem` wide, so
+  so every line can be read by scrolling; at the normal font size a phone from 320 px wide on keeps at least `18rem`, so
   nothing jumps when the camera opens. With large text over a working preview it grows over the buttons on the picture:
   it lies above them (`z-1`), so its words stay readable, and lets a press through to them. It is not drawn under a preview error.
   The lobby's readiness panel (`PreflightPanel`) shows a `Callout` for each check that warns or
