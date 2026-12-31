@@ -48,7 +48,8 @@ export function Sheet({
       }`}
     >
       {!above && <div aria-hidden="true" className="mx-auto mt-2 mb-3 h-1 w-9 shrink-0 rounded-full bg-edge" />}
-      <div className="flex shrink-0 items-center justify-between pl-4">
+      {/* On the bar the key keeps its 48 px with large text too: a low window needs the room for a row. */}
+      <div className={`flex shrink-0 items-center justify-between pl-4 ${above ? '[&>button]:min-h-[48px]' : ''}`}>
         <h2 className="min-w-0 text-base/6 font-semibold wrap-anywhere">{title}</h2>
         <Button kind="ghost" size="lg" icon="close" onClick={onClose}>
           <span className="sr-only">Close</span>
