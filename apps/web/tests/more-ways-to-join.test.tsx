@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
 import { axe } from './helpers/axe';
 
@@ -39,6 +39,27 @@ describe('MoreWaysToJoin', () => {
     expect(screen.queryByRole('button', { name: 'Present only' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy check link' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('brings into view what a copy did, each time', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { mediaDevices: {}, clipboard: { writeText } });
+    const seen = vi.fn();
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
+      seen(this, how);
+    };
+    try {
+      render(<MoreWaysToJoin links />);
+      const line = screen.getByRole('status');
+      expect(seen).not.toHaveBeenCalled();
+      for (const times of [1, 2]) {
+        await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Invite someone to watch/ })));
+        expect(line).toHaveTextContent('Producer link copied.');
+        expect(seen.mock.calls).toEqual(Array(times).fill([line, { block: 'nearest' }]));
+      }
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
   });
 
   it('renders Present only disabled then enabled, ahead of CheckLinkCopy, and passes axe', async () => {

@@ -432,12 +432,15 @@ export function PrompterSheet({
   prompter,
   incoming,
   onIncomingDone,
+  onOfferBelow,
   hostName,
   onTop,
 }: {
   prompter: Prompter;
   incoming: string | null;
   onIncomingDone: (() => void) | undefined;
+  /** Whether an offer waits under the keys of the text, where a low screen does not show it. */
+  onOfferBelow: (below: boolean) => void;
   hostName: string | null;
   onTop: () => void;
 }): ReactNode {
@@ -450,6 +453,11 @@ export function PrompterSheet({
   if (offerFirst && incoming === null) setOfferFirst(false);
   // While somebody writes, the editor shows the offer itself.
   const view = editing ? 'edit' : incoming !== null && (offerFirst || empty) ? 'offer' : 'read';
+  const offerBelow = view === 'read' && incoming !== null;
+  useEffect(() => {
+    onOfferBelow(offerBelow);
+    return () => onOfferBelow(false);
+  }, [offerBelow]);
   const box = useRef<HTMLDivElement>(null);
   const drawn = useRef(view);
   useEffect(() => {

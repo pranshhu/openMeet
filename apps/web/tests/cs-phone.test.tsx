@@ -1,9 +1,11 @@
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
-import { baseProps, doneProps, guestFile, moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { baseProps, doneProps, guestFile, moreKey, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
+import { liveRegion, onScreen, spoken } from './helpers/announce';
 import { notices } from './helpers/notices';
 
 const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
@@ -547,6 +549,110 @@ describe('the line above the pictures on a phone', () => {
       expect(line()).toHaveFocus();
     }
   });
+
+  // On the page itself one letter switches the microphone.
+  it('keeps the focus that is in the open list of files: on the line across 640 px', () => {
+    const turn = windowThatIs(false);
+    render(<CallStage {...guest} {...take} />);
+    const line = () => screen.getByTestId('track-health').querySelector('summary')!;
+    for (const narrow of [true, false]) {
+      fireEvent.click(line());
+      act(() => screen.getByTestId('track-health-panel').focus());
+      turn(narrow);
+      expect(line()).toHaveFocus();
+    }
+  });
+
+  it.each([true, false])('gives the focus that is in the open list of files to Chat when the take ends (narrow: %s)', (narrow) => {
+    windowThatIs(narrow);
+    const { rerender } = render(<CallStage {...guest} {...take} />);
+    act(() => screen.getByTestId('track-health-panel').focus());
+    rerender(<CallStage {...guest} {...take} phase="finalizing" />);
+    expect(screen.getByRole('button', { name: 'Chat' })).toHaveFocus();
+  });
+});
+
+describe('the preview of a chat message on a phone', () => {
+  const WORDS = 'please unmute';
+  const previews = () => screen.queryAllByText(WORDS, onScreen).flatMap((el) => el.closest('button') ?? []);
+  const tray = () => screen.getByTestId('notice-tray');
+  const seen = vi.fn();
+  beforeEach(() => {
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
+      seen(this, how);
+    };
+  });
+  afterEach(() => void Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'));
+
+  const inTake = { ...guest, hostName: 'Maya', phase: 'recording' as const, roomRecording: true };
+  const twoWarnings = { ...inTake, hostMuted: true, unprotectedRecording: true };
+  const knock = {
+    ...baseProps,
+    remotePeers: [cara],
+    phase: 'recording' as const,
+    unprotectedRecording: true,
+    onAdmit: vi.fn(),
+    roomAccess: { locked: false, waitingRoom: true, passcode: false, waiting: [{ peerId: 'w-1', displayName: 'Wanda', role: 'guest' as const }] },
+  };
+  it.each<[string, ComponentProps<typeof CallStage>, boolean]>([
+    ['nothing else', guest, false],
+    ['two warnings', twoWarnings, false],
+    ['a red notice', { ...twoWarnings, recordingError: 'The host is gone.', recordingReason: 'host-gone' }, false],
+    ['a knock', knock, false],
+    ['the note field', twoWarnings, true],
+  ])('stands in the column of the notices, right over the warnings: %s', (_, props, note) => {
+    windowThatIs(true);
+    const { rerender } = render(<CallStage {...props} />);
+    if (note) fireEvent.keyDown(window, { key: 'n' });
+    expect(document.querySelector('[data-note]') !== null).toBe(note);
+    rerender(<CallStage {...props} messages={[remoteMsg(WORDS, 'Maya')]} />);
+    expect(previews()).toHaveLength(1);
+    const box = previews()[0]!.parentElement!;
+    expect(box.parentElement).toBe(tray());
+    // After the free space, which has the same order. The warnings have the next one.
+    expect(box).toHaveClass('order-4', 'pointer-events-auto');
+    expect(box).not.toHaveClass('absolute');
+    expect(tray().querySelector(':scope > .flex-1')!.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // For a column that is too low for all of them, and scrolls.
+    expect(seen).toHaveBeenLastCalledWith(box, { block: 'nearest' });
+    fireEvent.click(previews()[0]!);
+    expect(screen.getByRole('dialog', { name: 'Chat' })).toBeInTheDocument();
+    expect(previews()).toEqual([]);
+  });
+
+  it('stays where it was in a wide window and over an open sheet', () => {
+    const turn = windowThatIs(false);
+    const { rerender } = render(<CallStage {...twoWarnings} />);
+    const place = () => {
+      expect(previews()).toHaveLength(1);
+      expect(tray()).not.toContainElement(previews()[0]!);
+      expect(previews()[0]!.parentElement).toHaveClass('absolute', 'left-4', 'z-30');
+    };
+    rerender(<CallStage {...twoWarnings} messages={[remoteMsg(WORDS, 'Maya')]} />);
+    place();
+    expect(seen).not.toHaveBeenCalled();
+    turn(true);
+    expect(previews()).toHaveLength(1);
+    expect(tray()).toContainElement(previews()[0]!);
+    fireEvent.click(moreKey());
+    place();
+  });
+
+  it('is said once, as in a wide window', () => {
+    windowThatIs(true);
+    const page = (messages: ReturnType<typeof remoteMsg>[]) => (
+      <>
+        <CallStage {...guest} messages={messages} />
+        <Announcer />
+      </>
+    );
+    const { rerender } = render(page([]));
+    const said = spoken();
+    rerender(page([remoteMsg(WORDS, 'Maya')]));
+    expect(said()).toEqual([`To everyone: Maya: ${WORDS}`]);
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    expect(previews()[0]!.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+  });
 });
 
 describe('a panel that opens by itself after a take on a phone', () => {
@@ -569,22 +675,28 @@ describe('the note about the background on a phone', () => {
     Reflect.deleteProperty(document, 'hidden');
   });
 
-  // The words go by the device, the place by the width.
-  it.each([true, false])('says to keep the tab in front, without seconds, and can be sent away (narrow: %s)', async (narrow) => {
-    windowThatIs(narrow);
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE);
-    let hidden = false;
+  let hidden = false;
+  function onDevice(agent: string) {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent);
     Object.defineProperty(document, 'hidden', { get: () => hidden, configurable: true });
     vi.useFakeTimers();
-    const { container } = render(<CallStage {...guest} phase="recording" />);
-    const goAway = (away: boolean) =>
+  }
+  function awayFor10s() {
+    for (const away of [true, false]) {
       act(() => {
         hidden = away;
         document.dispatchEvent(new Event('visibilitychange'));
       });
-    goAway(true);
-    act(() => void vi.advanceTimersByTime(10_000));
-    goAway(false);
+      if (away) act(() => void vi.advanceTimersByTime(10_000));
+    }
+  }
+
+  // The words go by the device, the place by the width.
+  it.each([true, false])('says to keep the tab in front, without seconds, and can be sent away (narrow: %s)', async (narrow) => {
+    windowThatIs(narrow);
+    onDevice(PHONE);
+    const { container } = render(<CallStage {...guest} phase="recording" />);
+    awayFor10s();
     const note = notices('warn')[0]!;
     expect(within(note).getByText('Keep this tab in front')).toBeInTheDocument();
     expect(within(note).getByText('Your phone may stop recording while openMeet is in the background.')).toBeInTheDocument();
@@ -593,5 +705,53 @@ describe('the note about the background on a phone', () => {
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(within(note).getByRole('button', { name: 'Dismiss' }));
     expect(notices('warn')).toEqual([]);
+  });
+
+  const TITLE = 'Keep this tab in front';
+  it('goes with the take, and the next take neither shows nor says it', () => {
+    windowThatIs(true);
+    onDevice(PHONE);
+    const page = (phase: 'recording' | 'finalizing' | 'done') => (
+      <>
+        <CallStage {...guest} phase={phase} />
+        <Announcer />
+      </>
+    );
+    const { rerender } = render(page('recording'));
+    awayFor10s();
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+    rerender(page('finalizing'));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    rerender(page('done'));
+    act(() => void vi.advanceTimersByTime(10_000));
+    const said = spoken();
+    rerender(page('recording'));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(said().join()).not.toContain(TITLE);
+  });
+
+  it('is not for a Present-only phone that shares nothing', () => {
+    windowThatIs(true);
+    onDevice(PHONE);
+    render(<CallStage {...guest} companion phase="recording" roomRecording readTrackHealth={() => []} />);
+    awayFor10s();
+    expect(notices('warn')).toEqual([]);
+  });
+
+  it('is there for a host whose phone records', () => {
+    windowThatIs(true);
+    onDevice(PHONE);
+    render(<CallStage {...baseProps} phase="recording" />);
+    awayFor10s();
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+  });
+
+  it('is about the past on a computer, and stays after the take', () => {
+    windowThatIs(false);
+    onDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0');
+    const { rerender } = render(<CallStage {...guest} phase="recording" />);
+    awayFor10s();
+    rerender(<CallStage {...guest} phase="done" />);
+    expect(screen.getByText('This tab was in the background for 10 s')).toBeInTheDocument();
   });
 });

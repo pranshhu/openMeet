@@ -99,6 +99,8 @@ export const called = (names: readonly string[], short = names.length > 1): stri
 const NAMELESS = 'A guest';
 
 export interface CallNoticesProps {
+  /** The preview of a chat message, on a phone. */
+  preview?: ReactNode;
   /** On a phone an open panel hides the bar. */
   covered: boolean;
   chatSheet?: boolean | undefined;
@@ -345,6 +347,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         />
       }
     >
+      {props.preview}
       {props.unrecordable.length > 0 && (
         <Notice
           kind="alert"
