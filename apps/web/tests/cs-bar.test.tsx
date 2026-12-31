@@ -2074,6 +2074,93 @@ describe('CallStage: the menus of a guest on a phone', () => {
       rerender(<CallStage {...guest} incomingScript="Theirs" />);
       expect(field()).toHaveFocus();
       expect(screen.getByRole('group', { name: 'Script from Maya' })).toBeInTheDocument();
+      press('Done');
+      expect(words()).toHaveTextContent('My own');
+      expect(screen.getByRole('group', { name: 'Script from Maya' })).toBeInTheDocument();
+    });
+
+    it('stays where it is, scrolling or stopped, when an offer comes while it is read, and after Ignore', async () => {
+      localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
+      const { container, rerender } = await draw();
+      vi.useFakeTimers();
+      try {
+        pressMore('Teleprompter');
+        const text = words();
+        Object.defineProperty(text, 'scrollHeight', { value: 5000 });
+        text.scrollTop = 900;
+        const key = button('Stop scrolling');
+        key.focus();
+        rerender(<CallStage {...guest} incomingScript="Theirs" />);
+        expect(words()).toBe(text);
+        expect(text.scrollTop).toBe(900);
+        expect(key).toHaveFocus();
+        const offer = screen.getByRole('group', { name: 'Script from Maya' });
+        expect(offer).toHaveTextContent('Maya sent a script, about 1 min to read. Using it replaces yours.');
+        expect(button('Edit').compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        act(() => void vi.advanceTimersByTime(1000));
+        const at = text.scrollTop;
+        expect(at).toBeGreaterThan(900);
+        press('Ignore');
+        expect(guest.onDismissScript).toHaveBeenCalledTimes(1);
+        rerender(<CallStage {...guest} />);
+        expect(offer).not.toBeInTheDocument();
+        expect(words()).toBe(text);
+        expect(text.scrollTop).toBe(at);
+        expect(button('Stop scrolling')).toHaveFocus();
+
+        press('Stop scrolling');
+        rerender(<CallStage {...guest} incomingScript="Theirs again" />);
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(words()).toBe(text);
+        expect(text.scrollTop).toBe(at);
+        expect(button('Start scrolling')).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('starts at the first line of the host’s script after Use it on an offer that came while reading', async () => {
+      localStorage.setItem(SCRIPT, 'Mine');
+      const { rerender } = await draw({ incomingScript: 'The first' });
+      pressMore('Teleprompter');
+      expect(region('Script from Maya')).toHaveTextContent('The first');
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      press('Stop scrolling');
+      words().scrollTop = 900;
+      rerender(<CallStage {...guest} incomingScript="The second" />);
+      expect(words()).toHaveTextContent('Mine');
+      press('Use it');
+      expect(guest.onDismissScript).toHaveBeenCalledTimes(2);
+      rerender(<CallStage {...guest} />);
+      expect(words()).toHaveTextContent('The second');
+      expect(words().scrollTop).toBe(0);
+      expect(button('Stop scrolling')).toHaveFocus();
+    });
+
+    it('scrolls from the first line again when Start scrolling is pressed at the end', async () => {
+      localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
+      await draw();
+      vi.useFakeTimers();
+      try {
+        pressMore('Teleprompter');
+        Object.defineProperty(words(), 'scrollHeight', { value: 5000 });
+        words().scrollTop = 4999;
+        act(() => void vi.advanceTimersByTime(100));
+        press('Start scrolling');
+        expect(words().scrollTop).toBe(0);
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(words().scrollTop).toBeGreaterThan(0);
+        expect(button('Stop scrolling')).toBeInTheDocument();
+        // Anywhere else it goes on from its line.
+        press('Stop scrolling');
+        const at = words().scrollTop;
+        press('Start scrolling');
+        expect(words().scrollTop).toBe(at);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('scrolls with the size and the speed of the editor', async () => {

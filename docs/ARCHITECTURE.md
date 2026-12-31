@@ -1785,7 +1785,7 @@ its first line when **Read on stage** is pressed, by a timer that writes `scroll
 by its classes alone, so it keeps its line. With three or more people's tiles it starts at the bottom. The record-alone page's
 `Teleprompter` is made of the same three.
 On a guest's phone the tool is `PrompterSheet`: the host's offer with its text, then the script, which scrolls in the sheet by the same
-timer (`useScroll`), or `PrompterEditor` behind **Edit** and while there is no script. **Top** is **Read on stage** at the top.
+timer (`useScroll`), or `PrompterEditor` behind **Edit** and while there is no script. An offer that comes while the script is read stands under its keys, which stay where they are. **Top** is **Read on stage** at the top.
 A host's editor has **Send to guests**, with a line saying who gets a copy and whether it went out. Everyone
 else is offered what arrives: a **1** on the More key and a line under its Teleprompter row while
 the editor is not on screen, and **Use it** / **Ignore** first in it; their own text changes only on **Use
