@@ -3628,7 +3628,7 @@ describe('Lobby: the host’s page', () => {
       await ready();
       expect(screen.queryByText(TITLE)).toBeNull();
       expect(screen.getByText('Microphone only')).toBeInTheDocument();
-      expect(button('Use camera')).toHaveFocus();
+      await waitFor(() => expect(button('Use camera')).toHaveFocus());
       expect(screen.queryByRole('button', { name: /turn (on|off) camera/i })).toBeNull();
       expect(
         screen.getByText(
@@ -4625,7 +4625,8 @@ describe('Guest lobby', () => {
       if (badge) {
         const hiddenWrap = screen.getByText('00:12:31').closest('[aria-hidden="true"]');
         expect(hiddenWrap).not.toBeNull();
-        expect(hiddenWrap).toHaveClass('hidden');
+        expect(hiddenWrap).toHaveClass('hidden', '@min-[10rem]:inline-flex');
+        expect(hiddenWrap?.parentElement).toHaveClass('@container');
         expect(hiddenWrap).toHaveTextContent('REC');
         expect(hiddenWrap?.textContent).not.toContain('Take');
       } else {
@@ -4645,11 +4646,7 @@ describe('Guest lobby', () => {
   });
 
   it('styles InviteLinks with theme tokens', async () => {
-    const { container } = render(
-      <div className="theme-dark">
-        <InviteLinks slug="xyz-abcd-pqr" isHost={false} />
-      </div>
-    );
+    const { container } = render(<InviteLinks slug="xyz-abcd-pqr" isHost={false} />);
     const button = screen.getByRole('button', { name: 'Copy invite link' });
     const slugLine = screen.getByText('Room: xyz-abcd-pqr');
     expect(button).toHaveClass('text-link');
