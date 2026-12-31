@@ -19,6 +19,7 @@ import { firstName, problemWords } from '@/lib/problem';
 import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
+import { LeftScreen } from './LeftScreen';
 import type { IconName } from './Icon';
 import { WaitingRoom } from './WaitingRoom';
 import { guestBackupLinks } from './guest-backup-links';
@@ -117,7 +118,7 @@ function isSoloLink(): boolean {
 const ENDED_PHASES: readonly string[] = ['not-found', 'full', 'replaced', 'removed', 'refused', 'error', 'left'];
 
 /** Download links for files this tab holds only as links in memory. */
-function FileLinks({
+export function FileLinks({
   files,
   onDownload,
 }: {
@@ -142,7 +143,7 @@ function FileLinks({
 }
 
 /** The files this tab can still give after the call, and whether one of a guest's is nowhere else. */
-function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
+export function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
   const { role, localName } = state;
   const take = state.takes[state.takes.length - 1]?.take;
   const names = downloadNamesFor({ room: slug, take, localName, role });
@@ -709,7 +710,7 @@ export function RoomView({ slug }: { slug: string }) {
     // Leaving mid-take (or from the summary) finalizes the take, but these
     // links live only in this tab's memory. Offer them before Rejoin, whose
     // reload would lose them.
-    const { files, anyTabOnly } = tabFiles(slug, state, 'left');
+    const { files } = tabFiles(slug, state, 'left');
     // Join again reloads, which would drop a file, so a tab that holds one keeps the words of the call.
     if (!wasInCall && waitingRole !== 'host' && files.length === 0) {
       return (
@@ -733,20 +734,7 @@ export function RoomView({ slug }: { slug: string }) {
         </StatusScreen>
       );
     }
-    return (
-      <StatusScreen title="You left the call" action="Rejoin" secondary={{ label: 'Back to home', href: '/' }}>
-        {files.length > 0 ? (
-          <>
-            {keptWords(state, anyTabOnly, ONLY_IN_THIS_TAB)}
-            <FileLinks files={files} onDownload={markBackupDownloaded} />
-          </>
-        ) : state.role === 'producer' || state.companion ? (
-          'You can close this tab.'
-        ) : (
-          'Your camera and microphone are off. You can close this tab.'
-        )}
-      </StatusScreen>
-    );
+    return <LeftScreen slug={slug} state={state} hostName={hostName} onDownload={markBackupDownloaded} />;
   }
 
   // Only a host who went on alone gets here without a call. The call screen

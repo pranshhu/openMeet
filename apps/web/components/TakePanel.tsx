@@ -28,7 +28,7 @@ const COPY_FAILED = 'Couldn’t copy. Select the command and copy it yourself.';
 const ONE_FRAME_MS = 33;
 
 /** `takeWords`' text with the name in it kept apart, as a name can hold text that runs the other way. */
-function Named({ text, who }: { text: string; who: string | null | undefined }): ReactNode {
+export function Named({ text, who }: { text: string; who: string | null | undefined }): ReactNode {
   const at = who ? text.indexOf(`${who}’s`) : -1;
   if (!who || at < 0) return text;
   return (
@@ -40,7 +40,7 @@ function Named({ text, who }: { text: string; who: string | null | undefined }):
   );
 }
 
-function TakeIcon({ bad, size }: { bad: boolean; size: 20 | 24 }): ReactNode {
+export function TakeIcon({ bad, size }: { bad: boolean; size: 20 | 24 }): ReactNode {
   return <Icon name={bad ? 'error' : 'check_circle'} size={size} className={`shrink-0 ${bad ? 'text-rec' : 'text-ok'}`} />;
 }
 

@@ -314,6 +314,9 @@ export interface RoomState {
   messages: ChatMessage[];
   backupBlobUrl: string | null;
   wavBackupBlobUrl: string | null;
+  /** The size of the file each of the two links gives; null without one. */
+  backupBytes: number | null;
+  wavBackupBytes: number | null;
   drained: boolean;
   /** Guest: the last take did not all reach the host, and this page offered its backups to the host. */
   backupQueued: boolean;
@@ -959,6 +962,8 @@ export function useRoom(slug: string) {
     messages: [],
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
+    backupBytes: null,
+    wavBackupBytes: null,
     drained: true,
     backupQueued: false,
     heldInTab: false,
@@ -3230,6 +3235,8 @@ export function useRoom(slug: string) {
       summary: null,
       backupBlobUrl: null,
       wavBackupBlobUrl: null,
+      backupBytes: null,
+      wavBackupBytes: null,
       // The Backups go with the take; sync.json and the chapters stay in this tab until a take saves them.
       heldInTab: guestFileHeld || (!s.sidecarFiles && Boolean(s.syncReportUrl || s.chaptersUrl)),
       unprotectedRecording: false,
@@ -4193,6 +4200,8 @@ export function useRoom(slug: string) {
             backupQueued,
             backupBlobUrl,
             wavBackupBlobUrl,
+            backupBytes: backup?.size ?? null,
+            wavBackupBytes: wavBackup?.size ?? null,
             ...kept,
             recordedHere: s.recordedHere || kept.lastTakeRecorded,
             // The next take can run by now, without this guest.
@@ -4431,6 +4440,8 @@ export function useRoom(slug: string) {
             ...(asksToKeepTake(s.recordingReason) ? NO_PROBLEM : {}),
             backupBlobUrl,
             wavBackupBlobUrl,
+            backupBytes: backup?.size ?? null,
+            wavBackupBytes: wavBackup?.size ?? null,
             ...offered,
             syncReportUrl,
             chaptersUrl,
@@ -4526,6 +4537,8 @@ export function useRoom(slug: string) {
           ...(removed ? NOT_PRESENTING : {}),
           backupBlobUrl,
           wavBackupBlobUrl,
+          backupBytes: backup?.size ?? null,
+          wavBackupBytes: wavBackup?.size ?? null,
           // A host keeps what an earlier take left only in this tab: its sync.json is still there.
           ...(kept
             ? {

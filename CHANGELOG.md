@@ -376,6 +376,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   cannot be reached. A guest no longer reads what the browser said about an error: **Copy a message for** the host copies
   it, and the host opens it with **Show details**. A save of an interrupted take is green when every file is in the folder,
   and one red notice that names the missing files, and keeps **Save what was recorded**, when not.
+- The page after **Leave call** says what became of the recording. A host reads that it is saved, in
+  which folder, how many files, and what came of each take, or which take needs attention, what is
+  wrong with it and what to do. A guest reads "Your recording reached <host>", or that part of it may
+  not have, and how to send it. **Download recording** and **Download studio audio** carry the size of
+  the file and are large buttons when the file is needed; they were called "Backup video" and "Backup
+  audio (WAV)". A producer reads "Your camera and voice weren’t recorded."
 - A guest on a phone has one row of five large keys, each with its word: **Mic**, **Camera**,
   **Chat**, **More** and **Leave**. Sharing and **Stop sharing** are in **More**, and so is
   **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
@@ -656,6 +662,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A host who left after a good save is no longer told that saved files exist only in that tab. The
+  page says so only of a file that is not known to be in the folder.
 - A take that did not all reach the host and left no safety copy counts as missing for the rest of the
   guest's visit. Before, a good take after it made the guest's page say that everything was sent.
 - After **Resume recording** the clock of the take counts from the take's start again. Before, it

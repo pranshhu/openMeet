@@ -72,7 +72,7 @@ export function copyAdded(t: TakeEntry, transfers: readonly BackupTransfer[], ta
   return [...new Set(t.trouble.flatMap((f) => f.who ?? []))];
 }
 
-const KIND: Record<SummaryFile['kind'], string> = {
+export const KIND: Record<SummaryFile['kind'], string> = {
   video: 'video',
   'audio-only': 'audio',
   audio: 'studio audio',

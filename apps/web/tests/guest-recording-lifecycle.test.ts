@@ -490,6 +490,8 @@ describe('guest recording lifecycle in useRoom', () => {
     expect(result.current.state.phase).toBe('done');
     expect(result.current.state.backupBlobUrl).toBe('blob:mock-url');
     expect(result.current.state.wavBackupBlobUrl).toBe('blob:mock-url');
+    expect(result.current.state.backupBytes).toBe('backup-bytes'.length);
+    expect(result.current.state.wavBackupBytes).toBeGreaterThan(0);
 
     // Host leaves after the take
     act(() => {
@@ -1842,14 +1844,26 @@ describe('host backup after a take in useRoom', () => {
     expect(screenBackup.markFinalized).toHaveBeenCalled();
   });
 
-  it('sets backupBlobUrl and wavBackupBlobUrl in state when host take finishes', async () => {
+  it('sets the links to the host’s Backups with their sizes when a take finishes, until the next take', async () => {
     vi.mocked(endHostRecording).mockResolvedValueOnce({
-      backup: new Blob(['b']),
-      wavBackup: new Blob(['w']),
+      backup: new Blob(['bbb']),
+      wavBackup: new Blob(['ww']),
     });
     const { result } = await hostTake();
-    expect(result.current.state.backupBlobUrl).toBe('blob:mock-url');
-    expect(result.current.state.wavBackupBlobUrl).toBe('blob:mock-url');
+    const links = { backupBlobUrl: 'blob:mock-url', wavBackupBlobUrl: 'blob:mock-url' };
+    expect(result.current.state).toMatchObject({ ...links, backupBytes: 3, wavBackupBytes: 2 });
+    act(() => result.current.newTake());
+    const none = { backupBlobUrl: null, wavBackupBlobUrl: null, backupBytes: null, wavBackupBytes: null };
+    expect(result.current.state).toMatchObject(none);
+  });
+
+  it('gives the size of the one Backup that is left after a save that failed', async () => {
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    const { result } = await hostTake(undefined, {
+      backup: { markFinalized: vi.fn(), stop: vi.fn().mockResolvedValue(new Blob(['bbbb'])) },
+      wavBackup: { markFinalized: vi.fn(), stop: vi.fn().mockResolvedValue(null) },
+    });
+    expect(result.current.state).toMatchObject({ backupBlobUrl: 'blob:mock-url', backupBytes: 4, wavBackupBlobUrl: null, wavBackupBytes: null });
   });
 
   it.each([
