@@ -239,6 +239,13 @@ describe('the lines', () => {
     expect(message()).toEqual({ title: 'Waiting for the host to join', line: THEIRS });
   });
 
+  it('scroll in a window too small for them, with no scrollbar in the stream', async () => {
+    state.remotePeers = [];
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(container.firstElementChild).toHaveClass('overflow-y-auto', '[scrollbar-width:none]');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('says it is waiting to be let in while the door is waiting, and not the picture', async () => {
     state.door = 'waiting';
     const { container } = render(<RoomView slug="abc-defg-hij" />);

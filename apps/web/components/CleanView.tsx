@@ -217,5 +217,5 @@ export function CleanView({
     );
   }
   // Auto margins, not items-center: a page taller than its window scrolls and loses nothing at the top.
-  return <div className="theme-dark fixed inset-0 flex overflow-y-auto bg-black p-4 *:m-auto">{body}</div>;
+  return <div className="theme-dark fixed inset-0 flex overflow-y-auto [scrollbar-width:none] bg-black p-4 *:m-auto">{body}</div>;
 }

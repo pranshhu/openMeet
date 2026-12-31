@@ -38,29 +38,7 @@
   --shadow-elev: var(--elev);
 }
 
-:root {
-  --font-sans: var(--font-roboto), "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
-
-  /* Google Meet palette */
-  --blue: #0b57d0;
-  --blue-hover: #0842a0;
-  --red: #ea4335;
-  --red-hover: #d33426;
-  --call-bg: #202124;
-  --tile: #3c4043;
-  --tile-hover: #4a4d51;
-  --ink: #202124;
-  --ink-2: #5f6368;
-  --surface-2: #f1f3f4;
-  --blue-soft: #d3e3fd;
-  --panel: #f8fafd;
-  --line: #e1e5ea;
-  --cell: #e3e9f2;
-  --cell-hover: #c9daf8;
-}
-
-/* The design system's palette, raw: a screen reads the roles a scope sets below, not these. The legacy palette
-   above owns --ink, --ink-2 and --line, so the design system's are --desk-ink, --desk-ink-2 and --desk-line. */
+/* The design system's palette, raw: a screen reads the roles a scope sets below, not these. */
 :root {
   --stage-0: #0F1012; --stage-1: #17181B; --stage-2: #212327; --stage-3: #2C2F34;
   --stage-line: #2F3237;
@@ -124,14 +102,14 @@
     color-scheme: light;
   }
 
-  /* Geist replaces Roboto only inside a scope: :root keeps Roboto for the screens that have not moved, and
-     Tailwind's --font-mono. */
   .theme-dark,
   .theme-light {
     --font-sans: var(--font-geist), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-family: var(--font-sans);
     color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   :where(.theme-dark, .theme-light) :focus-visible {
@@ -359,29 +337,6 @@
       background: Highlight;
       color: HighlightText;
     }
-  }
-}
-
-html,
-body {
-  height: 100%;
-}
-
-body {
-  font-family: var(--font-sans);
-  background: #ffffff;
-  color: var(--ink);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-@keyframes om-rec-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
   }
 }
 
