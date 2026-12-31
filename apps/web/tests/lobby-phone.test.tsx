@@ -347,7 +347,7 @@ describe('GuestLobby on a phone', () => {
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
       const unsaved = await screen.findByText('Your last recording wasn’t saved');
-      const backups = await screen.findByText('Backups on this device');
+      const backups = await screen.findByText('Part of your last recording may not have reached the host');
       const form = document.getElementById('join')!;
       const joinButton = screen.getByRole('button', { name: 'Join now' });
       const earlyLine = screen.getByText(EARLY_LINE);
