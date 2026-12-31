@@ -8,8 +8,49 @@ export function isScreenShareSupported(): boolean {
   );
 }
 
+type UAData = {
+  platform?: string;
+  getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }>;
+};
+
+// getSupportedConstraints().restrictOwnAudio is true on every Chromium 141+ OS, but only Windows 11
+// (platformVersion >= 13) and macOS 14.2+ implement it (issuetracker.google.com/issues/499572767).
+async function canRestrictOwnAudio(uaData: UAData | undefined): Promise<boolean> {
+  if (!uaData) return false;
+  if (uaData.platform === 'macOS') return true;
+  if (uaData.platform !== 'Windows' || typeof uaData.getHighEntropyValues !== 'function') {
+    return false;
+  }
+  try {
+    const info = await uaData.getHighEntropyValues(['platformVersion']);
+    const major =
+      typeof info?.platformVersion === 'string' ? (info.platformVersion.split('.')[0] ?? '') : '';
+    return /^\d+$/.test(major) && Number(major) >= 13;
+  } catch {
+    return false;
+  }
+}
+
 export function getScreenStream(): Promise<MediaStream> {
-  return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  const supported = navigator.mediaDevices.getSupportedConstraints?.() as
+    | (MediaTrackSupportedConstraints & { restrictOwnAudio?: boolean })
+    | undefined;
+  if (!supported?.restrictOwnAudio) {
+    return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  }
+  const uaData = (navigator as Navigator & { userAgentData?: UAData }).userAgentData;
+  return canRestrictOwnAudio(uaData).then((raw) => {
+    const audio: true | (MediaTrackConstraints & { restrictOwnAudio: true }) = raw
+      ? {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: { ideal: 2 },
+          restrictOwnAudio: true,
+        }
+      : true;
+    return navigator.mediaDevices.getDisplayMedia({ video: true, audio });
+  });
 }
 
 export async function presentRearCamera(): Promise<MediaStream> {

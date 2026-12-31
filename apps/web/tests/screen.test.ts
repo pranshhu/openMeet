@@ -15,9 +15,118 @@ describe('screen', () => {
     expect(isScreenShareSupported()).toBe(true);
   });
 
+  const RAW_AUDIO = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: { ideal: 2 },
+    restrictOwnAudio: true,
+  };
+
+  function stubScreenNavigator(options: {
+    supported?: Record<string, boolean>;
+    userAgentData?: {
+      platform?: string;
+      getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }>;
+    };
+  }) {
+    const getDisplayMedia = vi.fn().mockResolvedValue({ id: 'screen' });
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getDisplayMedia,
+        ...(options.supported !== undefined
+          ? { getSupportedConstraints: vi.fn().mockReturnValue(options.supported) }
+          : {}),
+      },
+      ...(options.userAgentData !== undefined ? { userAgentData: options.userAgentData } : {}),
+    });
+    return getDisplayMedia;
+  }
+
   it('getScreenStream requests video and audio', async () => {
     await getScreenStream();
     expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true });
+  });
+
+  it('getScreenStream calls getDisplayMedia synchronously when restrictOwnAudio is not listed', async () => {
+    const getDisplayMedia = stubScreenNavigator({});
+    const promise = getScreenStream();
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true });
+    await promise;
+  });
+
+  it('getScreenStream asks for raw audio with restrictOwnAudio when supported on Windows 11', async () => {
+    const getHighEntropyValues = vi.fn().mockResolvedValue({ platformVersion: '15.0.0' });
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: true },
+      userAgentData: { platform: 'Windows', getHighEntropyValues },
+    });
+    await getScreenStream();
+    expect(getHighEntropyValues).toHaveBeenCalledWith(['platformVersion']);
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: RAW_AUDIO });
+  });
+
+  it.each([
+    ['10.0.0', true],
+    ['13.0.0', RAW_AUDIO],
+    ['not-a-number', true],
+  ])('getScreenStream on Windows platformVersion %s uses expected audio constraints', async (platformVersion, expected) => {
+    const getHighEntropyValues = vi.fn().mockResolvedValue({ platformVersion });
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: true },
+      userAgentData: { platform: 'Windows', getHighEntropyValues },
+    });
+    await getScreenStream();
+    expect(getHighEntropyValues).toHaveBeenCalledWith(['platformVersion']);
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: expected });
+  });
+
+  it('getScreenStream asks for raw audio on macOS without asking getHighEntropyValues', async () => {
+    const getHighEntropyValues = vi.fn().mockResolvedValue({ platformVersion: '14.2.0' });
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: true },
+      userAgentData: { platform: 'macOS', getHighEntropyValues },
+    });
+    await getScreenStream();
+    expect(getHighEntropyValues).not.toHaveBeenCalled();
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: RAW_AUDIO });
+  });
+
+  it('getScreenStream falls back to audio: true when getHighEntropyValues rejects on Windows', async () => {
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: true },
+      userAgentData: {
+        platform: 'Windows',
+        getHighEntropyValues: vi.fn().mockRejectedValue(new Error('denied')),
+      },
+    });
+    await getScreenStream();
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true });
+  });
+
+  it('getScreenStream falls back to audio: true when userAgentData is absent', async () => {
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: true },
+    });
+    await getScreenStream();
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true });
+  });
+
+  it('getScreenStream falls back to audio: true on another platform', async () => {
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: true },
+      userAgentData: { platform: 'Chrome OS' },
+    });
+    await getScreenStream();
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true });
+  });
+
+  it('getScreenStream falls back to audio: true when restrictOwnAudio is false', async () => {
+    const getDisplayMedia = stubScreenNavigator({
+      supported: { restrictOwnAudio: false },
+    });
+    await getScreenStream();
+    expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true });
   });
 
   it('presentRearCamera requests rear camera with facingMode environment and video only', async () => {

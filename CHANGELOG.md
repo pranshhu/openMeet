@@ -459,6 +459,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - A host camera recording from before a reload that was not saved, or whose file holds a header
   only, no longer reads "Complete" in the summary or sync file; End & save also waits up to 10 s
   for that pre-reload copy to finish landing in the folder.
+- A shared tab or screen is now recorded untouched and in stereo in Chrome, Edge or another
+  Chromium browser, version 141 or newer, on Windows 11 or a Mac, where the call's own sound
+  is left out of an entire-screen share with system audio. Everywhere else, shared sound is
+  recorded as before: one channel, with echo and noise removal and automatic volume.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
