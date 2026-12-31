@@ -1033,7 +1033,7 @@ export function CallStage({
   const copyLinks = copies.map(({ url, name, label }) => (
     <li key={url}>
       <Button kind="link" href={url} download={name} onClick={() => onBackupDownloaded?.(url)}>
-        <span className="whitespace-normal">{label}</span>
+        <span className="text-left whitespace-normal">{label}</span>
       </Button>
     </li>
   ));
@@ -1385,7 +1385,7 @@ export function CallStage({
         line={
           phase === 'finalizing' ? (
             // Not live: `spoken` says the whole sentence.
-            <span aria-live="off" className="inline-flex min-w-0">
+            <span aria-live="off" className="inline-flex min-w-0 wrap-anywhere">
               <StatusLine dot={null} text="Keep this tab open" />
             </span>
           ) : phase === 'recording' ? (
@@ -1410,7 +1410,7 @@ export function CallStage({
             />
           ) : reached !== null ? (
             // Not live: the notice says it.
-            <span aria-live="off" className="inline-flex min-w-0">
+            <span aria-live="off" className="inline-flex min-w-0 wrap-anywhere">
               <StatusLine
                 dot={reached ? 'ok' : 'warn'}
                 text={`Your recording ${reached ? 'reached' : 'may not have reached'} ${hostName ?? 'the host'}`}
