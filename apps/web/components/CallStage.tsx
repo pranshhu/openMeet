@@ -893,9 +893,8 @@ export function CallStage({
   const lostAt = hostLink?.lostAt ?? null;
   const longLost = useLongerThan(lostAt, LOST_MS);
   const [dismissedLoss, setDismissedLoss] = useState<number | null>(null);
-  const blocked = hostLink?.blocked ?? remotePeers.map((p) => links[p.peerId]?.blocked).find(Boolean);
-  const connection = blocked
-    ? { title: CANNOT_CONNECT[blocked], red: true }
+  const connection = hostLink?.blocked
+    ? { title: CANNOT_CONNECT[hostLink.blocked], red: true }
     : lostAt === null
       ? null
       : longLost
@@ -903,6 +902,12 @@ export function CallStage({
         : dismissedLoss === lostAt
           ? null
           : { title: 'Connection unstable. Reconnecting…', red: false, onDismiss: () => setDismissedLoss(lostAt) };
+  // The sentence names nobody, so the same one is not drawn twice.
+  const otherCause = remotePeers
+    .filter((p) => p.role !== 'host')
+    .map((p) => links[p.peerId]?.blocked)
+    .find((cause) => cause && cause !== hostLink?.blocked);
+  const otherBlocked = otherCause ? CANNOT_CONNECT[otherCause] : null;
 
   // The row stays the same object until the next sample, so nothing is drawn each second while everything arrives.
   const quietRow = useSyncExternalStore(
@@ -910,9 +915,9 @@ export function CallStage({
     () => (role === 'host' ? longestQuiet(health.rows()) : null),
     () => null
   );
-  // The sample is up to a second older than the list of who is here.
+  // The sample is up to a second older than the list of who is here. Once the room closed this tab, no ask can go out.
   const behind =
-    quietRow?.peerId && quietRow.who && remotePeers.some((p) => p.peerId === quietRow.peerId)
+    !asksToKeepTake(recordingReason) && quietRow?.peerId && quietRow.who && remotePeers.some((p) => p.peerId === quietRow.peerId)
       ? { peerId: quietRow.peerId, name: quietRow.who, seconds: Math.floor(quietRow.idleMs / 1000) }
       : null;
 
@@ -944,6 +949,7 @@ export function CallStage({
         [problemNow.title, recordingReason === 'host-gone' ? undefined : problemNow.text].filter(Boolean).join(' '),
       unrecordedScreenLine(unrecordedScreens ?? []),
       connection?.red ? connection.title : null,
+      otherBlocked,
       dropped.length > 0 ? `${LIST.format(called(droppedNames))} lost connection` : null,
       behind && `${behind.name}’s recording isn’t reaching you`,
       everyoneLeft && !aloneOk ? EVERYONE_LEFT : null,
@@ -1073,16 +1079,21 @@ export function CallStage({
   const shareMissed = ownShare !== undefined && share.recorded && !share.recording && !share.later;
   // A Present-only device records nothing but its share, and has no file until the channel of that share is open.
   const presentsFile = useSyncExternalStore(health.subscribe, () => !!companion && health.rows().length > 0, () => false);
+  const sendingOver = useSyncExternalStore(
+    health.subscribe,
+    () => health.rows().some((r) => r.who === undefined && (r.state === 'stopped' || r.state === 'later')),
+    () => false
+  );
   // Only a page that records now says anything of the recording.
   const ownRecording =
     role !== 'guest' || phase !== 'recording' || (companion && !presentsFile)
       ? undefined
       : !safeCopy
         ? 'Keep this tab open. This browser isn’t keeping a copy that survives a crash.'
-        : sendLater && sendLaterOffered
+        : sendingOver || (sendLater && sendLaterOffered)
           ? 'Your recording is safe in this browser. Keep this tab open.'
           : 'Your recording is safe in this browser. Keep this tab open: sending goes on when you’re back.';
-  const connectionText = connection?.red && hostLink && (hostLink.blocked || !blocked) ? ownRecording : undefined;
+  const connectionText = connection?.red ? ownRecording : undefined;
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
   const [popped, setPopped] = usePopOut(
@@ -1127,7 +1138,9 @@ export function CallStage({
   // host is here. What the last take left (`reached`) goes before it.
   const presents = !!companion && role === 'guest';
   const lineOffered = !presents || (screenSharing && !!hostPeer);
-  const hostUp = !!hostPeer && !!links[hostPeer.peerId]?.up;
+  // Without an entry the room has closed this tab, and nothing connects any more.
+  const lineLink = hostPeer && links[hostPeer.peerId];
+  const hostUp = !!lineLink?.up;
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
@@ -1537,10 +1550,12 @@ export function CallStage({
             // A screen is judged on what this browser recorded, so its own row cannot say this.
             <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
           ) : presents && !(hostUp && phase === 'recording' && presentsFile) ? (
-            <StatusLine
-              dot={hostUp ? 'ok' : 'wait'}
-              text={hostUp ? `Your screen is reaching ${hostName ?? 'the host'}` : `Connecting to ${hostName ?? 'the host'}…`}
-            />
+            lineLink && (
+              <StatusLine
+                dot={hostUp ? 'ok' : 'wait'}
+                text={hostUp ? `Your screen is reaching ${hostName ?? 'the host'}` : `Connecting to ${hostName ?? 'the host'}…`}
+              />
+            )
           ) : phase === 'recording' ? (
             <RecordingHealth
               health={health}
@@ -1670,6 +1685,7 @@ export function CallStage({
               heardKnocks={heardKnocks}
               knocksListed={shown === 'people'}
               connection={connection && { ...connection, ...(connectionText && { text: connectionText }) }}
+              otherBlocked={otherBlocked}
               dropped={
                 dropped.length > 0
                   ? {

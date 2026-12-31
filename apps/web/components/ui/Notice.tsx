@@ -78,9 +78,10 @@ export function Notice({
   useEffect(() => {
     if (speak === false || hidden || !words.current) return;
     const now = Array.from(heard(words.current).children, (el) => el.textContent).join(' ').replace(/\s+/g, ' ').trim();
-    if (now === said.current) return;
+    // Words that only went from the end leave nothing new to hear.
+    const heardAlready = `${said.current} `.startsWith(`${now} `);
     said.current = now;
-    announce(now, speak);
+    if (!heardAlready) announce(now, speak);
   });
 
   const [hovered, setHovered] = useState(false);

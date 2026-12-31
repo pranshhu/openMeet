@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
 import { useProblemAlert, requestProblemNotifications, useChime, useLongerThan } from '@/hooks/use-problem-alert';
 import { CallStage } from '@/components/CallStage';
-import { HOST_GONE_STILL_RECORDING } from '@/lib/problem';
+import { CANNOT_CONNECT, HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 
 class FakeGainNode {
   gain = {
@@ -536,6 +536,16 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         rerender(<CallStage {...props} links={{ 'p-maya': { up: false, lostAt: 1_000_000 } }} />);
         act(() => void vi.advanceTimersByTime(60_000));
         expect(bodies()).toEqual(['Connection lost']);
+      });
+
+      it('sounds for the host’s connection too when another guest’s cannot be made', () => {
+        const props = { ...baseCallStageProps, role: 'guest' as const, phase: 'recording' as const, remotePeers: [maya, sam] };
+        const links = { 'p-maya': { up: false, lostAt: 1_000_000 }, 'p-sam': { up: false, lostAt: null, blocked: 'relay' as const } };
+        render(<CallStage {...props} links={links} />);
+        act(() => void vi.advanceTimersByTime(59_000));
+        expect(bodies()).toEqual([CANNOT_CONNECT.relay]);
+        act(() => void vi.advanceTimersByTime(1_000));
+        expect(bodies()).toEqual([CANNOT_CONNECT.relay, `Connection lost ${CANNOT_CONNECT.relay}`]);
       });
 
       it('sounds once with the title alone for a guest whose host left', () => {

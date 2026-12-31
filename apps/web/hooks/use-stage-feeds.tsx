@@ -137,7 +137,7 @@ export function useStageFeeds({
   // Only for who is known to share it: a guess at the name is no ground to say that it is recorded.
   // A file's row stays `ok` when its bytes stop, so the connection is asked too.
   const screenChipOf = (shared: RemoteScreen | undefined) =>
-    health && shared && links[shared.peerId]?.up !== false && <LaneChip screen health={health} peerId={shared.peerId} />;
+    health && shared && links[shared.peerId]?.up && <LaneChip screen health={health} peerId={shared.peerId} />;
 
   const local: StageFeed = {
     id: 'local',
