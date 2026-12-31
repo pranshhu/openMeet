@@ -312,8 +312,33 @@ describe('host backup recording', () => {
       const { handles } = await takeWithScreen(async () => {
         throw new Error('disk full');
       });
+      // The caller closes every file on a failure, so the camera's last piece has to be there first.
+      const camera = FakeMediaRecorder.instances[0]!;
+      let lastPiece = false;
+      camera.stop = () => {
+        camera.state = 'inactive';
+        setTimeout(() => {
+          camera.emit(64);
+          lastPiece = true;
+          camera.onstop?.();
+        }, 20);
+      };
       await expect(endHostRecording(handles)).rejects.toThrow('disk full');
+      expect(lastPiece).toBe(true);
       expect(recorders()).toEqual(['inactive', 'inactive', 'inactive']);
+    });
+
+    it('waits for the screen’s last piece before it says that the host is recorded', async () => {
+      const { handles } = await takeWithScreen();
+      const screenRecorder = FakeMediaRecorder.instances[2]!;
+      screenRecorder.stop = () => void (screenRecorder.state = 'inactive');
+      const onCaptured = vi.fn();
+      void endHostRecording(handles, { onCaptured });
+      await settle();
+      expect(onCaptured).not.toHaveBeenCalled();
+      screenRecorder.onstop?.();
+      await settle();
+      expect(onCaptured).toHaveBeenCalledTimes(1);
     });
   });
 
