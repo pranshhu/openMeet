@@ -37,13 +37,12 @@ import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
-import { RoleLinks } from './RoleLinks';
+import { InvitePopover } from './Invite';
 import { isPhone } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
 import { mirrorOn, onMirrorChange, setMirror } from '@/lib/mirror';
 import { useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
 import { useTakeGuard } from '@/hooks/use-take-guard';
-import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
@@ -437,7 +436,6 @@ export function CallStage({
     if (phase === 'recording') setMicDismissed((d) => (d.length ? [] : d));
   }, [phase]);
   const micNote = micWarning && !micDismissed.includes(micWarning) ? micWarning : null;
-  const inviteCopy = useCopy({ say: false });
   const isTakeActive = phase === 'recording' || phase === 'finalizing';
   // The test plays out of the speakers, where anybody recorded in this room would record it again.
   const micTestBlocked = isTakeActive || roomRecording || countdownEndsAt !== null;
@@ -455,13 +453,6 @@ export function CallStage({
     if (overloaded) onTakeTrouble?.();
   }, [overloaded, onTakeTrouble]);
   const health = useTrackHealth(readTrackHealth, phase === 'recording', onTakeTrouble);
-
-  // The invite link is only in the waiting room otherwise, and the host leaves
-  // that as soon as the first guest arrives. origin+pathname drops ?producer=1
-  // and ?present=1, so this always invites a recorded guest.
-  function copyInvite() {
-    void inviteCopy.copy(`${location.origin}${location.pathname}`);
-  }
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
@@ -1085,7 +1076,9 @@ export function CallStage({
       (record ?? document.querySelector<HTMLElement>('button[aria-label^="Chat"]'))?.focus();
       if (document.activeElement === document.body) stageRef.current?.focus();
     }
-  }, [phase]);
+    // A count takes Invite and its popover away.
+    else if (countdownEndsAt !== null) stageRef.current?.focus();
+  }, [phase, countdownEndsAt]);
   const chatPanel = (
     <ChatPanel
       variant={narrow ? 'sheet' : 'panel'}
@@ -1295,26 +1288,7 @@ export function CallStage({
           ...(raisedNames.length > 0 ? [`Hand raised: ${raisedNames.join(', ')}`] : []),
         ]}
         invite={
-          isHost &&
-          phase === 'in-call' &&
-          countdownEndsAt === null && (
-            <>
-              {/* 44px tall for touch; the negative margin keeps the bar from growing when a take starts. */}
-              <button
-                type="button"
-                onClick={copyInvite}
-                className="-my-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-fg-2 transition-colors hover:bg-hover hover:text-fg"
-              >
-                <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={16} />
-                {inviteCopy.state === 'copied'
-                  ? 'Link copied'
-                  : inviteCopy.state === 'failed'
-                    ? 'Couldn’t copy — use the address bar'
-                    : 'Copy invite link'}
-              </button>
-              <RoleLinks className="-my-2 -ml-2" menuClassName="left-4 top-full min-[861px]:left-14" />
-            </>
-          )
+          isHost && countdownEndsAt === null && <InvitePopover access={roomAccess ?? null} onAccess={onRoomAccess} />
         }
         // The host's downloads live in the summary; here is only the verdict. A guest, or a host whose save failed, has no summary, so the backups stay here.
         verdict={

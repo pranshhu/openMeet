@@ -5,9 +5,8 @@
   "components/LevelsPanel.tsx": [3, 0],
   "components/Logo.tsx": [3, 0],
   "components/MediaBoardPanel.tsx": [9, 3],
-  "components/RoleLinks.tsx": [5, 2],
   "components/SendFile.tsx": [3, 0],
   "components/SessionSummary.tsx": [17, 6],
   "components/Shortcuts.tsx": [1, 1],
-  "components/WaitingRoom.tsx": [7, 1]
+  "components/WaitingRoom.tsx": [5, 1]
 }

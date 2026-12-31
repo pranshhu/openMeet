@@ -381,7 +381,7 @@ describe('a host tab taking over an empty room', () => {
     if (!before) emit('peer-left', replaced);
 
     expect(screen.queryByText('Everyone else left')).not.toBeInTheDocument();
-    expect(screen.getByText('Waiting for others to join')).toBeInTheDocument();
+    expect(screen.getByText('Invite your guests')).toBeInTheDocument();
     for (const t of tracks) expect(t.stop).not.toHaveBeenCalled();
   });
 });

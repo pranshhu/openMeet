@@ -480,16 +480,16 @@ describe('CallStage status bar: the recording badge', () => {
     expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3·Take 2/);
   });
 
-  it('hides Copy invite link while counting down and brings it back when the count ends', async () => {
+  it('hides Invite while counting down and brings it back when the count ends', async () => {
     const { container, rerender } = render(<CallStage {...baseProps} />);
-    expect(bar().getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(bar().getByRole('button', { name: 'Invite' })).toBeInTheDocument();
 
     rerender(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
-    expect(bar().queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    expect(bar().queryByRole('button', { name: 'Invite' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(<CallStage {...baseProps} countdownEndsAt={null} />);
-    expect(bar().getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(bar().getByRole('button', { name: 'Invite' })).toBeInTheDocument();
   });
 
   it('counts down with no Take number for a guest, and keeps REC once a take runs', async () => {

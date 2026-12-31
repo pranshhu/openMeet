@@ -394,6 +394,8 @@ export interface RoomState {
   countdownEndsAt: number | null;
   /** Host: the name of the folder the takes are saved in; null while none is chosen. */
   folderName: string | null;
+  /** The last folder picked was refused or could not be used, until a good pick or the next join. */
+  folderRefused: boolean;
 }
 
 /** A backup of a take that ended, held by this tab as a link: a guest's, or a host's shared screen. */
@@ -928,6 +930,7 @@ export function useRoom(slug: string) {
     look: {},
     countdownEndsAt: null,
     folderName: null,
+    folderRefused: false,
   });
   // Peer ids whose camera recording channel has arrived for the take in
   // progress, or whose channels the resume that continued it bound.
@@ -1092,7 +1095,10 @@ export function useRoom(slug: string) {
   const setFolder = useCallback((dir: FsDirectoryHandle | null) => {
     dirRef.current = dir;
     const folderName = dir && (dir.name || 'your folder');
-    setState((s) => (s.folderName === folderName ? s : { ...s, folderName }));
+    setState((s) => {
+      const folderRefused = !dir && s.folderRefused;
+      return s.folderName === folderName && s.folderRefused === folderRefused ? s : { ...s, folderName, folderRefused };
+    });
   }, []);
 
   const sayFolder = useCallback((msg: string) => {
@@ -1189,6 +1195,7 @@ export function useRoom(slug: string) {
       // Dismissing the folder prompt is a normal outcome, not a failure.
       if ((e as { name?: string })?.name === 'AbortError') return;
       const old = dirRef.current;
+      setState((s) => ({ ...s, folderRefused: true }));
       sayFolder(folderErrorMessage(e, old ? `Still using ${old.name || 'your folder'}.` : undefined));
     } finally {
       choosingRef.current = false;
@@ -1691,6 +1698,7 @@ export function useRoom(slug: string) {
         ...s,
         phase: 'connecting',
         ...NO_PROBLEM,
+        folderRefused: false,
         localStream,
         localName: displayName,
         companion: asCompanion,

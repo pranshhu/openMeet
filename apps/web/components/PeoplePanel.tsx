@@ -78,15 +78,17 @@ export function PeoplePanel({
     return () => clearTimeout(t);
   }, [askedLine]);
 
-  // A producer is in no file, and neither is a guest set as not recorded or whose browser makes no MP4.
+  // A producer is in no file, and neither is a guest set as not recorded or whose browser makes no MP4. A host who
+  // cannot record saves no one's.
   const isRecorded = (p: RemotePeer) =>
-    p.role !== 'producer' && !p.notRecorded && (!!p.companion || capabilities?.[p.peerId]?.mp4 !== false);
+    self?.recorded !== false && p.role !== 'producer' && !p.notRecorded && (!!p.companion || capabilities?.[p.peerId]?.mp4 !== false);
   const recordingRuns = (p: RemotePeer) =>
     recording && isRecorded(p) && (!p.companion || !!p.presence?.screenSharing);
 
-  // The person can leave, and the take can end behind the question about it. What comes back must not bring it back.
+  // The person can leave or turn their microphone off, and the take can end behind the question about it. What comes
+  // back must not bring it back.
   const asked = open && people.find((p) => p.peerId === open.peerId);
-  if (open && !(asked && (open.what !== 'mute' || recordingRuns(asked)))) setOpen(null);
+  if (open && !(asked && (open.what !== 'mute' || (recordingRuns(asked) && asked.presence?.micOn !== false)))) setOpen(null);
 
   // `Menu` leaves a press on the bar and on another row alone.
   useEffect(() => {
@@ -313,7 +315,9 @@ export function PeoplePanel({
           <ul aria-labelledby={`${id}-waiting`} className={`mt-2 flex flex-col gap-2 ${LIST}`}>
             {waiting.map((p) => {
               const label = knockLabel(p);
-              const admit = (letIn: boolean) => () => {
+              const admit = (letIn: boolean) => (e: { detail: number }) => {
+                // The second press of a double-click lands on the next person, who has moved up.
+                if (e.detail > 1) return;
                 focusPanel();
                 onAdmit?.(p.peerId, letIn);
               };
