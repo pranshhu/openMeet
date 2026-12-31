@@ -1873,8 +1873,10 @@ minute (`readingMinutes`).
   (`freeNumber`), past every part in the notes and every one in the folder: the host can pick another folder,
   and the copies of the earlier parts go into that one. The name is the one in the file names of the notes, or
   the page's when they have none. Each part's backup is noted with its start (`offsetMs`), so a later resume,
-  or a save from the lobby, lists every part where it belongs; the first part is copied in from the take's backup in the background and
-  enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
+  or a save from the lobby, lists every part where it belongs. Only a camera that does not start costs the
+  host's part of the resume. A WAV or a backup that does not start is dropped (no empty file, no row) and
+  named in one warning, and the backup of a WAV that did not start stays for the lobby after End & save.
+  The first part is copied in from the take's backup in the background and enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
   header only) once that copy is in the folder. `TakeNotes['backups']` records `audioOnly: true` for
   a mic-only host camera so a resume or save knows no picture was expected; on End & save after a
   resume, `useRoom` waits up to 10 s for `hostCopies` and sets `missingHostCamera` when one of the

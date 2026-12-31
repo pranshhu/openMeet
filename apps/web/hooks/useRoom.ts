@@ -3856,7 +3856,8 @@ export function useRoom(slug: string) {
           const hostFileEmpty = [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0);
           if (!takeTroubleRef.current && !hostFileEmpty) {
             void h.backup?.markFinalized();
-            void h.wavBackup?.markFinalized();
+            // Without a WAV file its backup is the only copy; it stays for the lobby too.
+            if (h.hostWavWriter) void h.wavBackup?.markFinalized();
             for (const sb of h.screenBackups ?? []) {
               void sb.markFinalized();
             }

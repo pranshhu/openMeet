@@ -936,6 +936,7 @@ describe('host backup after a take in useRoom', () => {
     const wavBackup = { stop: vi.fn().mockResolvedValue(null), markFinalized: vi.fn().mockResolvedValue(undefined) };
     const screenBackup = { markFinalized: vi.fn().mockResolvedValue(undefined) };
     const hostWriter = { close: vi.fn().mockResolvedValue(undefined) };
+    const hostWavWriter = { close: vi.fn().mockResolvedValue(undefined) };
     let onError: (e: unknown) => void = () => {};
     let recordingId = '';
     vi.mocked(startHostRecording).mockImplementationOnce(async (args) => {
@@ -947,6 +948,7 @@ describe('host backup after a take in useRoom', () => {
         wavBackup,
         screenBackups: [screenBackup],
         hostWriter,
+        hostWavWriter,
         hostStartMs: Date.now(),
         ...extra,
       } as never;
@@ -1611,6 +1613,12 @@ describe('host backup after a take in useRoom', () => {
     expect(backup.markFinalized).toHaveBeenCalled();
     expect(wavBackup.markFinalized).toHaveBeenCalled();
     expect(screenBackup.markFinalized).toHaveBeenCalled();
+  });
+
+  it('keeps the WAV backup of a take that has no WAV file', async () => {
+    const { backup, wavBackup } = await hostTake(undefined, { hostWavWriter: undefined });
+    expect(backup.markFinalized).toHaveBeenCalled();
+    expect(wavBackup.markFinalized).not.toHaveBeenCalled();
   });
 
   it('an empty WAV master keeps backups even when camera file has bytes', async () => {

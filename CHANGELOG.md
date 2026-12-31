@@ -948,6 +948,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   lobby.
 - The host's files recorded after a reload carry the host's name, as the files before it do:
   `host-<name>_<id>_resumed.mp4`. Files that are there already keep their names.
+- After **Resume recording**, an uncompressed audio file or a backup copy that could not start made
+  the page say that the host's camera and microphone were not recorded, though they were; an audio
+  file that could not be opened even stopped the camera from being recorded. The camera is now
+  recorded in both cases, and one message says what is missing: "Your recording continues after the
+  resume, but the uncompressed audio file could not be started."
 - A guest on a slow connection who pressed **Leave call** during a recording could cut off its last
   moment, or the message that it is complete. Their page now lets what it has sent arrive first,
   for 3 seconds at most. The camera and the microphone are off before that.

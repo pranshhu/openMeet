@@ -1014,8 +1014,10 @@ export interface ResumeHostArgs {
  *
  * Mirrors `startHostRecording`'s host half, with one difference: the files are
  * named `_resumed` and numbered, because `openIn` replaces a name it opens and the crashed
- * tab's file must survive beside it. Each opened file is appended to
- * `hostParts` with its offset from the take's start.
+ * tab's file must survive beside it. Each file that is being recorded is
+ * appended to `hostParts` with its offset from the take's start. Only a camera
+ * that does not start is an error: without the WAV or a backup the recording
+ * goes on, and one warning names what is missing.
  */
 async function startResumedHostTracks(
   h: RecordingHandles,
@@ -1045,31 +1047,20 @@ async function startResumedHostTracks(
 
   const hostWriter = new FileWriter();
   await hostWriter.openIn(dir, nameOf('mp4', part));
-  h.hostWriter = hostWriter;
-  parts.push({ name: hostWriter.fileName, offsetMs, kind: 'camera' });
-  const hw = hostWriter;
-  h.hostRecorder = new ChunkRecorder({
+  const hostRecorder = new ChunkRecorder({
     mimeType,
     stream: args.localStream,
     videoBitsPerSecond: cameraVideoBps(args.localStream.getVideoTracks()[0]),
-    onChunk: (c) => { hw.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
+    onChunk: (c) => { hostWriter.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
     ...(args.onError ? { onError: args.onError } : {}),
   });
   h.videoFps = args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate;
   if (args.localStream.getVideoTracks().length === 0) h.audioOnly = true;
 
-  if (isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0) {
-    const hostWavWriter = new FileWriter();
-    await hostWavWriter.openIn(dir, nameOf('wav', part));
-    h.hostWavWriter = hostWavWriter;
-    parts.push({ name: hostWavWriter.fileName, offsetMs, kind: 'wav' });
-    const w = hostWavWriter;
-    h.hostPcm = new PcmRecorder({
-      stream: args.micStream ?? args.localStream,
-      onChunk: (c) => { w.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
-      ...(args.onError ? { onError: args.onError } : {}),
-    });
-  }
+  const recordsPcm = isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0;
+  const hostWavWriter = new FileWriter();
+  // Before the camera starts, so that both files begin at the same moment.
+  const wavOpen = recordsPcm && (await hostWavWriter.openIn(dir, nameOf('wav', part)).then(() => true, () => false));
 
   h.backup = new BackupRecorder({
     mimeType,
@@ -1079,7 +1070,7 @@ async function startResumedHostTracks(
     ...(warn ? { onWarn: warn } : {}),
   });
 
-  if (isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0) {
+  if (recordsPcm) {
     h.wavBackup = new BackupRecorder({
       mimeType: 'audio/wav',
       stream: args.micStream ?? args.localStream,
@@ -1089,12 +1080,55 @@ async function startResumedHostTracks(
     });
   }
 
-  h.hostRecorder.start();
-  h.hostPcm?.start();
-  h.backup.start();
-  h.wavBackup?.start();
-  recordBackup(h, h.backup, 'camera', h.hostWriter.fileName, offsetMs);
-  recordBackup(h, h.wavBackup, 'wav', h.hostWavWriter?.fileName, offsetMs);
+  try {
+    hostRecorder.start();
+  } catch (e) {
+    delete h.backup;
+    delete h.wavBackup;
+    await Promise.allSettled([hostWriter.discard(dir), hostWavWriter.discard(dir)]);
+    throw e;
+  }
+  h.hostWriter = hostWriter;
+  h.hostRecorder = hostRecorder;
+  parts.push({ name: hostWriter.fileName, offsetMs, kind: 'camera' });
+
+  const lost: string[] = [];
+  if (recordsPcm) {
+    try {
+      if (!wavOpen) throw new Error('the WAV file did not open');
+      const hostPcm = new PcmRecorder({
+        stream: args.micStream ?? args.localStream,
+        onChunk: (c) => { hostWavWriter.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
+        ...(args.onError ? { onError: args.onError } : {}),
+      });
+      hostPcm.start();
+      h.hostPcm = hostPcm;
+      h.hostWavWriter = hostWavWriter;
+      parts.push({ name: hostWavWriter.fileName, offsetMs, kind: 'wav' });
+    } catch {
+      void hostWavWriter.discard(dir).catch(() => {});
+      lost.push('the uncompressed audio file');
+    }
+  }
+  let backupLost = false;
+  for (const key of ['backup', 'wavBackup'] as const) {
+    const b = h[key];
+    try {
+      b?.start();
+    } catch {
+      delete h[key];
+      backupLost = true;
+      // Its storage may have opened all the same: the lobby must not offer an empty copy.
+      void b?.whenOpen().then(() => b.markFinalized());
+    }
+  }
+  if (backupLost) lost.push('the backup copy');
+  if (lost.length > 0) {
+    warn?.(`Your recording continues after the resume, but ${lost.join(' and ')} could not be started.`);
+  }
+  recordBackup(h, h.backup, 'camera', hostWriter.fileName, offsetMs);
+  // Also for a WAV that did not start: its backup is then the only one there is.
+  recordBackup(h, h.wavBackup, 'wav', nameOf('wav', part), offsetMs);
 }
 
 /**

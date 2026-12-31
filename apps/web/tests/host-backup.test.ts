@@ -1025,6 +1025,148 @@ describe('host backup recording', () => {
     }
   });
 
+  describe('a resume in which one of the host recorders does not start', () => {
+    const CAMERA_FAILED =
+      'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.';
+    const lost = (what: string) => `Your recording continues after the resume, but ${what} could not be started.`;
+    let tracks = 0;
+    /** The page's nth capture of the uncompressed audio throws; the WAV file asks first, its backup second. */
+    let failsAt: number[] = [];
+    let finalized: { mockRestore(): void; mock: { calls: unknown[] } };
+
+    beforeEach(() => {
+      tracks = 0;
+      failsAt = [];
+      (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor = class {
+        readable = new ReadableStream({ start: (c) => c.close() });
+        constructor() {
+          tracks += 1;
+          if (failsAt.includes(tracks)) throw new Error('no capture');
+        }
+      };
+      finalized = vi.spyOn(BackupRecorder.prototype, 'markFinalized');
+    });
+    afterEach(() => {
+      delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
+      FakeMediaRecorder.prototype.start = start;
+      finalized.mockRestore();
+    });
+    const start = FakeMediaRecorder.prototype.start;
+
+    /** A folder with real bytes; `locked` is a name whose file cannot be opened for writing. */
+    function folder(locked?: string) {
+      const files = new Map<string, number>();
+      const dir = {
+        getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+          if (!files.has(name)) {
+            if (!opts?.create) throw Object.assign(new Error('not found'), { name: 'NotFoundError' });
+            files.set(name, 0);
+          }
+          return {
+            name,
+            getFile: async () => ({ size: files.get(name)! }),
+            createWritable: async () => {
+              if (name === locked) throw new Error('locked');
+              return {
+                write: async (w: { position: number; data: Blob | ArrayBuffer }) => {
+                  const bytes = w.data instanceof Blob ? w.data.size : w.data.byteLength;
+                  files.set(name, w.position + bytes);
+                },
+                close: async () => {},
+                abort: async () => {},
+              };
+            },
+          };
+        },
+        removeEntry: async (name: string) => void files.delete(name),
+      };
+      return { files, dir };
+    }
+
+    async function resume(dir: unknown) {
+      const warn = vi.fn();
+      const video = { getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
+      const audio = {};
+      const h = await resumeHostRecording({
+        journal: resumeJournal().journal,
+        dir: dir as never,
+        localStream: {
+          getTracks: () => [video, audio],
+          getVideoTracks: () => [video],
+          getAudioTracks: () => [audio],
+        } as unknown as MediaStream,
+        channels: [],
+        onWarn: warn,
+      });
+      // There is no browser storage here, which the backups that do start say on their own.
+      const warnings = warn.mock.calls.map(([msg]) => msg as string).filter((msg) => !msg.startsWith('Local storage'));
+      return { h, warnings };
+    }
+
+    /** The camera's chunks reach the folder, and nothing is there or listed for the WAV. */
+    async function cameraOnly(h: RecordingHandles, files: Map<string, number>) {
+      FakeMediaRecorder.instances[0]!.emit(64);
+      await vi.waitFor(() => expect([...files]).toEqual([['host_rec_resumed.mp4', 64]]));
+      expect(h.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4']);
+      expect(h.hostWavWriter).toBeUndefined();
+      expect(h.hostPcm).toBeUndefined();
+    }
+
+    it('records the camera and names both the audio file and the backup copy when neither starts', async () => {
+      failsAt = [1, 2];
+      const { files, dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the uncompressed audio file and the backup copy')]);
+      await cameraOnly(h, files);
+      expect(h.backup).toBeDefined();
+      expect(h.wavBackup).toBeUndefined();
+      // Its storage was opened for nothing, so the lobby must not offer it.
+      await vi.waitFor(() => expect(finalized.mock.calls).toHaveLength(1));
+      await endHostRecording(h);
+    });
+
+    it('names only the audio file when its backup copy starts', async () => {
+      failsAt = [1];
+      const { files, dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the uncompressed audio file')]);
+      await cameraOnly(h, files);
+      expect(h.wavBackup).toBeDefined();
+      await endHostRecording(h);
+    });
+
+    it('still records the camera when the audio file cannot be opened', async () => {
+      const { files, dir } = folder('host_rec_resumed.wav');
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the uncompressed audio file')]);
+      await cameraOnly(h, files);
+      await endHostRecording(h);
+    });
+
+    it('names only the backup copy when both files are being recorded', async () => {
+      failsAt = [2];
+      const { dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the backup copy')]);
+      expect(h.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4', 'host_rec_resumed.wav']);
+      await endHostRecording(h);
+    });
+
+    it('says that the camera failed, and leaves no empty file, when its recorder does not start', async () => {
+      FakeMediaRecorder.prototype.start = () => {
+        throw new Error('no encoder');
+      };
+      const { files, dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([CAMERA_FAILED]);
+      expect(files.size).toBe(0);
+      expect(h.hostParts).toEqual([]);
+      expect(h.hostWriter).toBeUndefined();
+      expect(h.hostRecorder).toBeUndefined();
+      await endHostRecording(h);
+    });
+  });
+
   it("a host setup that fails costs only the host's part of the resume", async () => {
     const warn = vi.fn();
     const { journal } = resumeJournal();
