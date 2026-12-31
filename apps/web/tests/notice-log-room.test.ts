@@ -590,6 +590,50 @@ describe('whom the summary names because no recording of them arrived', () => {
     expect(text).toBe(notArrived('Sam'));
   });
 
+  it('names one of two guests with the same name also when that one left before End & save', async () => {
+    const text = await take([guest('p-1', 'Sam'), guest('p-2', 'Sam')], async () => {
+      await sendsAll('p-1', 'K1');
+      await leaves('p-2');
+    });
+    expect(text).toBe(notArrived('Sam'));
+  });
+
+  it('still names that one when the recorded one came back later and went on with the same file', async () => {
+    const text = await take([guest('p-1', 'Sam'), guest('p-2', 'Sam')], async () => {
+      channelFrom('p-1', 'recording#K1');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await leaves('p-2');
+      await leaves('p-1');
+      await joins('p-3', 'Sam');
+      await sendsAll('p-3', 'K1');
+    });
+    expect(text).toBe(notArrived('Sam'));
+  });
+
+  it('does not name a guest whose old connection is still listed for a moment after the new one came', async () => {
+    const text = await take([guest('p-old', 'Bob')], async () => {
+      await sendsAll('p-old', 'K1');
+      await joins('p-new', 'Bob');
+      await leaves('p-old');
+    });
+    expect(text).toBe(COMPLETE);
+  });
+
+  it.each([
+    ['only the new connection', ['p-new']],
+    ['the old connection as well, for a moment', ['p-old', 'p-new']],
+  ])('does not name a guest who came back while the host was away, when the list then has %s', async (_what, ids) => {
+    const text = await take([guest('p-old', 'Bob')], async () => {
+      await sendsAll('p-old', 'K1');
+      await act(async () => {
+        const peers = ids.map((id) => guest(id, 'Bob'));
+        emit('role-assigned', { role: 'host', peerId: 'p-host-2', ordinal: 1, peers, recording: false });
+      });
+      await leaves('p-old');
+    });
+    expect(text).toBe(COMPLETE);
+  });
+
   it('says that every file is complete after a normal take of two', async () => {
     expect(await take([guest('p-bob', 'Bob')], () => sendsAll('p-bob', 'K1'))).toBe(COMPLETE);
   });

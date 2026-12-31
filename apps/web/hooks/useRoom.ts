@@ -1172,9 +1172,10 @@ export function useRoom(slug: string) {
   // over people it already has changes nothing. What their browsers can record
   // is known only while they are here; phase, for those who said it before the take.
   useEffect(() => {
-    for (const p of state.remotePeers) {
-      noticeLogRef.current?.listed({ ...p, cannotRecord: state.capabilities[p.peerId]?.mp4 === false }, Date.now());
-    }
+    noticeLogRef.current?.room(
+      state.remotePeers.map((p) => ({ ...p, cannotRecord: state.capabilities[p.peerId]?.mp4 === false })),
+      Date.now()
+    );
   }, [state.remotePeers, state.capabilities, state.phase]);
 
   useEffect(() => {
@@ -3821,7 +3822,6 @@ export function useRoom(slug: string) {
             const name = typeof p.name === 'string' ? sanitizeText(p.name).trim() : '';
             if (name) peerNameMap.set(p.peerId, name);
           }
-          const here = new Set(remotePeersRef.current.map((p) => p.peerId));
           // Read before Leave stops the microphone. Anything but false or nothing is on, as in the lobby.
           const hostEcho = Boolean(switchableMediaRef.current?.currentMicTrack?.getSettings?.().echoCancellation);
           const { backup, wavBackup } = await endHostRecording(h, {
@@ -3885,7 +3885,7 @@ export function useRoom(slug: string) {
             ...(h.hostWriter?.fileName ? { hostFile: h.hostWriter.fileName } : {}),
             guests: guestReports,
             missingFor: guestsMissingFiles(h, (peerId) => peerNameMap.get(peerId)),
-            withoutFile: guestsWithoutFile(h, noticeLog?.toBeRecorded() ?? [], here),
+            withoutFile: guestsWithoutFile(h, noticeLog?.toBeRecorded() ?? [], noticeLog?.persons()),
             shareLost: [...(h.shareLost ?? [])],
             checks,
             hostStartMs: h.hostStartMs ?? Date.now(),

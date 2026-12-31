@@ -113,6 +113,45 @@ describe('NoticeLog', () => {
   });
 });
 
+describe('NoticeLog: which connections are one person', () => {
+  const sam = (peerId: string, more: object = {}) => ({ peerId, name: 'Sam', role: 'guest', ...more });
+  /** The room's list at each moment, in seconds after the start, and who is who at the end. */
+  const personsAfter = (...lists: [number, ReturnType<typeof sam>[]][]) => {
+    const log = new NoticeLog(lists[0]![1], START);
+    for (const [at, peers] of lists.slice(1)) log.room(peers, START + at * 1000);
+    return Object.fromEntries(log.persons());
+  };
+
+  it('keeps two of one name apart who were in the room together, also after both left', () => {
+    expect(personsAfter([0, [sam('a'), sam('b')]], [60, [sam('a')]], [90, []])).toEqual({ a: 'a', b: 'b' });
+    // The second one came later, and the first one stayed on.
+    expect(personsAfter([0, [sam('a')]], [30, [sam('a'), sam('b')]], [90, [sam('b')]])).toEqual({ a: 'a', b: 'b' });
+  });
+
+  it('takes a connection that comes after another one, or as it goes, for the same person', () => {
+    expect(personsAfter([0, [sam('a')]], [30, []], [90, [sam('b')]])).toEqual({ a: 'a', b: 'a' });
+    expect(personsAfter([0, [sam('a')]], [30, [sam('b')]])).toEqual({ a: 'a', b: 'a' });
+    expect(personsAfter([0, [sam('a')]], [30, [sam('a'), sam('b')]], [32, [sam('b')]], [60, []], [70, [sam('c')]])).toEqual({
+      a: 'a',
+      b: 'a',
+      c: 'a',
+    });
+  });
+
+  it('lets one connection go on for one person only, the one that left last', () => {
+    expect(personsAfter([0, [sam('a'), sam('b')]], [30, [sam('a')]], [60, []], [61, [sam('c')]])).toEqual({
+      a: 'a',
+      b: 'b',
+      c: 'a',
+    });
+  });
+
+  it('does not take a guest’s own Present-only device for the guest', () => {
+    const screen = sam('screen', { companion: true });
+    expect(personsAfter([0, [sam('a'), screen]], [30, []], [31, [sam('b')]])).toEqual({ a: 'a', screen: 'screen', b: 'a' });
+  });
+});
+
 describe('the sync file and the record of who was told', () => {
   const base = { recordingId: 'rec', hostFile: 'host_rec.mp4', hostStartMs: START, guests: [] };
 

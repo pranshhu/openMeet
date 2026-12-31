@@ -9,6 +9,12 @@ import type { JournalFileNote } from './take-journal';
 export const MAX_NOTICE_PEOPLE = 64;
 
 /**
+ * How long a guest's old connection may stay listed after their new one came.
+ * The Room closes the old one first, but tells of it only after a database write.
+ */
+const HANDOVER_MS = 5_000;
+
+/**
  * One connection, as the page holds it. Every field is read as untrusted: the
  * name is a participant's own text and the rest arrived in Room messages.
  */
@@ -67,6 +73,8 @@ interface Line {
   notRecorded: boolean;
   cannotRecord: boolean;
   listedAt: number;
+  /** Null while the room lists this connection. */
+  leftAt: number | null;
   confirmedAt: number | null;
 }
 
@@ -100,6 +108,13 @@ export class NoticeLog {
     this.line(peer, now);
   }
 
+  /** Everyone the room lists now. A connection that is not among them has left. */
+  room(peers: readonly NoticePeer[], now: number): void {
+    for (const peer of peers) this.listed(peer, now);
+    const here = new Set(peers.map((peer) => peer.peerId));
+    for (const [id, line] of this.lines) line.leftAt = here.has(id) ? null : (line.leftAt ?? now);
+  }
+
   /** A recording channel of this take arrived from this connection. The first arrival stands. */
   confirmed(peer: NoticePeer, now: number): void {
     const line = this.line(peer, now);
@@ -111,6 +126,33 @@ export class NoticeLog {
     return [...this.lines]
       .filter(([, line]) => line.role === 'guest' && !line.presentOnly && !line.notRecorded)
       .map(([peerId, { name, cannotRecord }]) => ({ peerId, name, cannotRecord }));
+  }
+
+  /**
+   * Every connection with the first connection of the same person. One that
+   * comes when another of its name has left, or is just leaving, is that person
+   * again; two that were in the room together are two people.
+   */
+  persons(): Map<string, string> {
+    const persons = new Map<string, string>();
+    const continued = new Set<string>();
+    for (const [id, line] of this.lines) {
+      let before: string | undefined;
+      let lastLeft = -Infinity;
+      for (const [other, l] of this.lines) {
+        if (other === id) break;
+        const alike = l.name === line.name && l.role === line.role && l.presentOnly === line.presentOnly;
+        if (!alike || continued.has(other) || l.leftAt === null || l.leftAt <= lastLeft) continue;
+        // Two that were first listed together are never one changing over to the other.
+        const handover = l.listedAt < line.listedAt && l.leftAt - line.listedAt <= HANDOVER_MS;
+        if (l.leftAt > line.listedAt && !handover) continue;
+        before = other;
+        lastLeft = l.leftAt;
+      }
+      if (before !== undefined) continued.add(before);
+      persons.set(id, before === undefined ? id : (persons.get(before) ?? before));
+    }
+    return persons;
   }
 
   /** The section for the sync file, every time as an offset from `hostStartMs` like the rest of that file. */
@@ -143,7 +185,7 @@ export class NoticeLog {
         this.capped = true;
         return undefined;
       }
-      line = { name: null, role: null, presentOnly: false, notRecorded: false, cannotRecord: false, listedAt: now, confirmedAt: null };
+      line = { name: null, role: null, presentOnly: false, notRecorded: false, cannotRecord: false, listedAt: now, leftAt: null, confirmedAt: null };
       this.lines.set(id, line);
     }
     // The page can list a connection before the room has said everything

@@ -2198,9 +2198,10 @@ minute (`readingMinutes`).
    sentence the host's page said about one, and the report repeats them in front of the names. A guest whose
    recording channel never came is in none of these lists. `guestsWithoutFile` compares the guests that
    `NoticeLog.toBeRecorded` has for the take with the take's slots, and `buildSyncReport` gets the ones without a
-   slot as `withoutFile`: one sentence for each, another one when their page said that it cannot record MP4. A
-   connection that was replaced counts by its name, so two guests of one name are told apart only while both are
-   in the room. A screen
+   slot as `withoutFile`: one sentence for each, another one when their page said that it cannot record MP4.
+   `NoticeLog.persons` says which connections are one person: a connection that comes when another of its name has
+   left goes on for that one, also when the old one is still listed for up to 5 s after it (`HANDOVER_MS`). Two of
+   one name who were in the room together for longer are two people. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:

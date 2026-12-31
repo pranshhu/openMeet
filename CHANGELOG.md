@@ -940,7 +940,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - They also no longer say it when a guest who was to be recorded has no file at all. A guest whose
   connection to the host never worked is named, with the advice to have them open the room link
   again, because their browser may still have a safety copy. So is a guest whose browser can’t
-  record MP4. Both are named also when they left during the take.
+  record MP4. Both are named also when they left during the take, and when another guest who was in
+  the room at the same time has the same name and was recorded.
 - A host whose page reloaded twice in one take, and who pressed **Resume recording** both times,
   lost their own part between the two reloads: the next part was written over it. Each part now
   has a file of its own (`_resumed`, `_resumed_2` and so on), also in another folder, and the

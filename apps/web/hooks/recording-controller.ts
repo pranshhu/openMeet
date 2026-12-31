@@ -3053,26 +3053,23 @@ export function guestsMissingFiles(
 
 /**
  * Those of `people` who have no file in this take. A new connection has a new
- * id, so one with the name of a file's guest is that guest, unless both are in
- * the room (`here`) at once.
+ * id, so `persons` says which connections are one person; a file whose
+ * connection is not in it, as one from before a resume, goes by its guest's name.
  */
 export function guestsWithoutFile<P extends { peerId: string; name: string | null }>(
   h: RecordingHandles,
   people: readonly P[],
-  here: ReadonlySet<string>
+  persons: ReadonlyMap<string, string> = new Map()
 ): P[] {
   const slots = new Set([...(h.guestSlots?.values() ?? []), ...(h.slotPeerIds?.keys() ?? [])]);
   // A resume reopened its file and nothing came: the file is not kept.
   if (h.receiver && guestSlot0Unused(h)) slots.delete(0);
   const held = [...slots].map((slot) => ({
-    peerId: h.slotPeerIds?.get(slot) ?? '',
+    person: persons.get(h.slotPeerIds?.get(slot) ?? ''),
     name: h.slotNames?.get(slot) ?? null,
   }));
   return people.filter(
-    (p) =>
-      !held.some(
-        (s) => s.peerId === p.peerId || (s.name === p.name && !(here.has(s.peerId) && here.has(p.peerId)))
-      )
+    (p) => !held.some((s) => (s.person === undefined ? s.name === p.name : s.person === persons.get(p.peerId)))
   );
 }
 
