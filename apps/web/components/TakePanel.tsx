@@ -163,6 +163,7 @@ export function TakePanel({
   // The copy of the live call was made on this computer: its guest has no more of it.
   const sent = troubled.filter((f) => f.kind !== 'call');
   const guests = [...new Set(sent.map((f) => ownerOf(summary, f)).filter((o) => !o.own).map((o) => o.who))];
+  const added = last ? copyAdded(last, transfers, takes) : [];
   const sending = (who: string | null) =>
     transfers.some(
       (t) => t.kind !== 'file' && (t.status === 'offered' || t.status === 'active') && t.from === (who ?? 'Guest')
@@ -195,7 +196,7 @@ export function TakePanel({
         <div className="flex items-start gap-3">
           <TakeIcon bad={attention} size={24} />
           <h2 className="min-w-0 text-base/6 font-semibold wrap-anywhere">
-            <Named text={takeWords(entry, last ? copyAdded(last, transfers, takes) : []).title} who={entry.trouble[0]?.who} />
+            <Named text={takeWords(entry, added).title} who={entry.trouble[0]?.who} />
           </h2>
         </div>
         <p className="rounded-lg border border-hairline bg-control px-3 py-2 font-mono text-xs/5 wrap-anywhere">{folder}</p>
@@ -208,7 +209,7 @@ export function TakePanel({
         </p>
       ))}
       {guests
-        .filter((who) => !sending(who))
+        .filter((who) => !sending(who) && !(who && added.includes(who)))
         .map((who) => (
           <RestBox key={who ?? ''} who={who} folder={folder} roomLink={roomLink} />
         ))}

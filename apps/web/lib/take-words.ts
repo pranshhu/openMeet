@@ -57,17 +57,19 @@ const COPY_KIND: Partial<Record<SummaryFile['kind'], BackupTransfer['kind']>> = 
 };
 
 /**
- * Whose saved copies stand in for every file that is wrong with this take; none when one of them has no copy.
- * shortcut: files are matched by owner and kind, so of two screens of one person a copy of the whole one can count for the
- * other, compare their start times when `trouble` holds them.
+ * Whose saved copies stand in for every file that is wrong with this take; none when one of them has no copy. Of two
+ * screens of one person nothing says which copy is the cut one's, so all copies of that kind have to be saved.
+ * shortcut: two people with the same full name count as one, match by person when `trouble` and the copies hold an id.
  */
 export function copyAdded(t: TakeEntry, transfers: readonly BackupTransfer[], takes: readonly TakeEntry[]): string[] {
-  const copies = transfers.filter((c) => c.status === 'saved' && takeOf(c.id, takes)?.take === t.take);
+  // The later of two sends of one copy counts.
+  const latest = [...new Map(transfers.map((c) => [c.id, c])).values()];
+  const copies = latest.filter((c) => takeOf(c.id, takes)?.take === t.take);
   for (const f of t.trouble) {
-    const at = copies.findIndex((c) => f.who !== null && f.kind !== null && c.from === f.who && c.kind === COPY_KIND[f.kind]);
-    if (at < 0) return [];
+    const theirs = copies.filter((c) => f.who !== null && f.kind !== null && c.from === f.who && c.kind === COPY_KIND[f.kind]);
+    if (!theirs[0] || theirs.some((c) => c.status !== 'saved')) return [];
     // A copy stands in for one file.
-    copies.splice(at, 1);
+    copies.splice(copies.indexOf(theirs[0]), 1);
   }
   return [...new Set(t.trouble.flatMap((f) => f.who ?? []))];
 }

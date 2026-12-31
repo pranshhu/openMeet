@@ -99,6 +99,8 @@ export function BackupNotice(props: {
   onBackupDownloaded?: ((url: string) => void) | undefined;
   onAccept?: (() => void) | undefined;
   onDecline?: (() => void) | undefined;
+  /** Guest: a line that said a copy is not with the host was sent away. */
+  onAnswerDismissed?: (() => void) | undefined;
   /** The host gave up on a dead transfer: drop it so its name can come back. */
   onDismiss?: ((id: string) => void) | undefined;
   /** The host ends a running transfer, keeping the part that arrived. */
@@ -141,6 +143,11 @@ export function BackupNotice(props: {
     setDismissed((d) => [...d, ...row]);
   };
 
+  const dismissAnswer = (row: BackupTransfer[]) => {
+    dismiss(row, false);
+    props.onAnswerDismissed?.();
+  };
+
   // A rejoin reloads the page, and the lobby then lists no whole copy of such a file.
   const onlyInTab = (row: BackupTransfer[]) => row.some((t) => props.tabOnlyIds?.includes(t.id));
 
@@ -167,7 +174,7 @@ export function BackupNotice(props: {
     const inTab = failed.find((t) => props.tabOnlyIds?.includes(t.id));
     const shown = inTab ?? failed.find((t) => props.copyOf(t.id));
     const copy = shown && !props.downloadsHidden ? props.copyOf(shown.id) : null;
-    const dismissIt = { label: 'Dismiss', onClick: () => dismiss(failed, false) };
+    const dismissIt = { label: 'Dismiss', onClick: () => dismissAnswer(failed) };
     rows.push(
       <Notice
         key="failed"
@@ -285,7 +292,7 @@ export function BackupNotice(props: {
               ? [{ label: 'Download my copy', onClick: props.onDownload }]
               : undefined
           }
-          onDismiss={() => dismiss(declined, false)}
+          onDismiss={() => dismissAnswer(declined)}
         />
       );
     }

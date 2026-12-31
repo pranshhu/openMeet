@@ -275,6 +275,14 @@ describe('TakePanel: a guest whose browser may have the rest', () => {
     expect(screen.queryAllByRole('button', { name: /^Copy a message for/ })).toHaveLength(boxes);
   });
 
+  it('is left out once their copy is saved', () => {
+    const copy = offer({ id: 'openmeet-backup-audio-1700000000200-abc-defg-hij.wav', status: 'saved' });
+    render(panel(cut, { transfers: [copy] }, { startedAt: 1_700_000_000_000 }));
+    expect(title()).toHaveTextContent('Sam’s copy added');
+    expect(screen.queryByText(/browser may have the rest/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Copy a message for/ })).toBeNull();
+  });
+
   it('shows a name as plain text on its own, and lets a long one wrap in the button', async () => {
     const name = `<b>${'x'.repeat(59)}</b>`;
     const { container } = render(

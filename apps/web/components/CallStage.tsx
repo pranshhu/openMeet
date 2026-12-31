@@ -18,7 +18,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import { reachedHost, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
+import { isBackupSaved, reachedHost, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import { formatTimecode, type ChapterMarker, type SyncReportData } from '@/lib/sync-report';
@@ -40,7 +40,7 @@ import { Sheet } from './ui/Sheet';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
-import type { BackupTransfer } from '@/hooks/backup-return';
+import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
 import { InvitePopover } from './Invite';import { isPhone, SWITCH_AFTER_TAKE } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
 import { mirrorOn, onMirrorChange, setMirror } from '@/lib/mirror';
@@ -1125,7 +1125,8 @@ export function CallStage({
       ? null
       : reachedHost({ backupUnsent, backupTransfers: backupTransfers ?? [] });
   const reached = allThere && !lastTakeRecorded ? null : allThere;
-  const tabOnly = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].filter((f) => f.tabOnly);
+  const held = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])];
+  const tabOnly = held.filter((f) => f.tabOnly);
   const tabOnlyIds = tabOnly.flatMap((f) => (f.transferId !== null ? [f.transferId] : []));
 
   const lastTake = takes.at(-1);
@@ -1136,8 +1137,12 @@ export function CallStage({
     ...(wavBackupUrl ? [{ url: wavBackupUrl, name: downloadNames.wav, label: 'Download your WAV backup' }] : []),
     ...guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers }),
   ];
+  // Beside "may not have reached" a copy of what did arrive is the wrong one to point to.
+  const latestSends = latestBackupStatuses(backupTransfers ?? []);
+  const withHost = held.filter((f) => !f.notArrived || isBackupSaved(f, latestSends));
+  const told = reached === false ? copies.filter((c) => !withHost.some((f) => f.url === c.url)) : copies;
   const copyOf = (id: string) => {
-    const file = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].find((f) => f.transferId === id);
+    const file = held.find((f) => f.transferId === id);
     return copies.find((c) => c.url === file?.url) ?? null;
   };
   const copyLinks = copies.map(({ url, name, label }) => (
@@ -1755,7 +1760,7 @@ export function CallStage({
               onStopBackup={onStopBackup}
               takes={takes}
               reached={reached}
-              copy={copies.length === 0 ? null : tabOnly.some((f) => copies.some((c) => c.url === f.url)) ? 'tab' : 'browser'}
+              copy={told.length === 0 ? null : tabOnly.some((f) => told.some((c) => c.url === f.url)) ? 'tab' : 'browser'}
               onOpenCopies={openCopies}
               waiting={roomAccess?.waiting ?? []}
               onAdmit={onAdmit}

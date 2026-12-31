@@ -184,7 +184,7 @@ export interface CallNoticesProps {
   takes: readonly TakeEntry[];
   /** Guest, after a take: whether all of this visit's recording is with the host. Null: nothing to say about it. */
   reached: boolean | null;
-  /** Guest: where the copies on offer are, 'tab' when one of them is only here; null without one. */
+  /** Guest: where the copies are, 'tab' when one is only here; null without one. While `reached` is false only those of what is missing count. */
   copy: 'browser' | 'tab' | null;
   onOpenCopies?: (() => void) | undefined;
   waiting: WaitingPerson[];
@@ -674,6 +674,8 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         folderName={props.folderName ?? null}
         takes={props.takes}
         onDownload={props.onOpenCopies}
+        // The status bar goes on saying it, so the warning about the same copy does not follow.
+        onAnswerDismissed={() => setEnded((e) => ({ ...e, warned: true }))}
       >
         {/* The red notice of a sending that stopped has the same title. */}
         {props.reached === false && !ended.warned && !(problemNow && recordingReason === 'send-failed') && (
@@ -685,7 +687,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
                 ? 'Your safety copy is only in this tab. Download it before you close it.'
                 : props.copy && 'Your safety copy is in this browser.'
             }
-            actions={props.onOpenCopies && [{ label: 'Download my copy', onClick: props.onOpenCopies }]}
+            actions={props.copy && props.onOpenCopies ? [{ label: 'Download my copy', onClick: props.onOpenCopies }] : undefined}
             onDismiss={() => setEnded((e) => ({ ...e, warned: true }))}
           />
         )}

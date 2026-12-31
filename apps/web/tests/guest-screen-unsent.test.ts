@@ -613,6 +613,44 @@ describe('a shared screen whose only whole copy is in this tab', () => {
   });
 });
 
+describe('a shared screen whose copy is whole in this browser', () => {
+  const screens = (room: Room) => room.current.state.lastTakeBackups.filter((f) => f.kind === 'screen');
+  /** The guest stops presenting, and the host's word on it comes before the take ends. */
+  async function screenArrives(room: Room) {
+    await stopPresenting(room);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 250))));
+    await endTake(room);
+  }
+
+  it.each(KINDS)('is on offer for a guest %s when it did not arrive, also after a good take, and holds no tab', async (kind) => {
+    const room = await presentingGuest(kind);
+    await settled();
+    channels.screen.readyState = 'closed';
+    await endTake(room);
+    expect(screens(room)).toMatchObject([
+      { tabOnly: false, notArrived: true, transferId: expect.stringContaining('-screen-') },
+    ]);
+    expect(vi.mocked(URL.createObjectURL).mock.calls.map(([blob]) => (blob as Blob).size).at(-1)).toBe(16);
+    expect(room.current.state.heldInTab).toBe(false);
+
+    const { url } = screens(room)[0]!;
+    await startTake(room, 'take-2');
+    await settled();
+    await screenArrives(room);
+    expect(screens(room)).toEqual([]);
+    expect(room.current.state.earlierTakeBackups.map((f) => f.url)).toEqual([url]);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
+    expect(room.current.state).toMatchObject({ backupUnsent: true, heldInTab: false });
+  }, 60_000);
+
+  it.each(KINDS)('is not on offer for a guest %s when it arrived', async (kind) => {
+    const room = await presentingGuest(kind);
+    await settled();
+    await screenArrives(room);
+    expect(screens(room)).toEqual([]);
+  });
+});
+
 describe('a guest the host removes just after they stopped presenting', () => {
   it('has the camera and the microphone off as soon as both are recorded, and keeps the camera and the screen', async () => {
     Reflect.deleteProperty(navigator, 'storage');

@@ -1561,8 +1561,8 @@ the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecor
 chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
 pressed. A Backup that only has its first chunks in OPFS, because storage filled part way, counts: its
 complete copy is the one in the tab. When a take ends, `keepBackups` lists its camera, its WAV and each
-shared screen that is not whole in OPFS and either did not arrive or is offered to the host; moves what
-is still at risk of the takes before into `earlierTakeBackups`, a downloaded file too, since a press does
+shared screen that did not arrive, or that is not whole in OPFS and is offered to the host; moves what
+did not arrive of the takes before, and the host has not saved, into `earlierTakeBackups`, a downloaded file too, since a press does
 not say that it was saved, and also a file that is only in the tab and that the host was offered and has
 not saved, since the notice about it says to download it here; and revokes every other link. A shared
 screen's finished Backup comes from `screenStops`, so a stretch that stopped just before the take is
@@ -1674,7 +1674,9 @@ unless the guest has left, was removed or is set as not recorded by then, or the
 by the host's stop. `drained` speaks of the camera and
 the WAV master only, and of what left this device, so `reachedHost` decides for the guest's line, the toast and the notice after a take: `backupUnsent` is false
 and the latest send of every backup is saved (`latestBackupStatuses`). Then a guest reads "Your recording reached
-<host>", else "Your recording may not have reached <host>"; the line opens a dialog with the downloads. The name is the last
+<host>", else "Your recording may not have reached <host>"; the line opens a dialog with the downloads. The amber
+notice names a copy and has **Download my copy** only when the tab holds one of a file that did not arrive. It does
+not follow a line about a copy that the host put off or that failed, once that line is dismissed. The name is the last
 host's that `RoomView` saw, so it stays when the host leaves. With nothing unconfirmed, a
 Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line, and no more does a
 guest after a take it was left out of, also once it is ticked again: `lastTakeRecorded` turns false as such a
@@ -2779,9 +2781,10 @@ minute (`readingMinutes`).
 - **A guest whose tab the room closed during a take waits after Stop and save.** When a
   copy of the tab took its place (4006), or the room refused it after a reconnect (4001),
   the other people have closed their side of each connection. The save waits up to 30 s
-  for a drain that cannot finish, then reads "Some of your recording may not have reached
-  the host" with the backup links, and a connection warning can show below it. The backup
-  holds all of it.
+  for a drain that cannot finish. The status bar then reads "Your recording may not have reached
+  <host>", and an amber notice "Part of your recording may not have reached <host>" says where the safety
+  copy is; both open the download links. Nothing offers it to the host from that tab. The copy holds
+  all of it.
 - **A screen share that is running when the host reloads is not recorded again until it is
   restarted.** Its channel arrived while no take was running and nothing binds it; the host is
   told whose share it is after the resume. That person's own page is not told, and goes on saying that the
@@ -3396,7 +3399,7 @@ minute (`readingMinutes`).
   not in the lobby: the done line sends the guest to the download link and does not say to
   rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
   that fell behind while those two arrived is not offered, and neither is a present-only
-  device's; one that is not whole in browser storage has a download link in the tab. A guest the host set as not recorded offers nothing.
+  device's; it has a download link in the tab. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.
