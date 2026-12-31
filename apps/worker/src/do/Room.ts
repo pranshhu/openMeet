@@ -698,7 +698,8 @@ export class Room implements DurableObject {
           );
           // Past four seats only when nobody in the room has a camera.
           const audioOnlyRoom = p.audioOnly === true && others.every(({ p: pp }) => pp.audioOnly === true);
-          if (others.length >= (audioOnlyRoom ? MAX_AUDIO_ONLY_PEERS : MAX_RECORDED_PEERS)) {
+          // A returning host is never shut out: it may be one person too many until somebody leaves.
+          if (p.role !== 'host' && others.length >= (audioOnlyRoom ? MAX_AUDIO_ONLY_PEERS : MAX_RECORDED_PEERS)) {
             await this.refuse(ws, p, WS_CLOSE_CAPACITY_FULL, 'room_full');
             return;
           }

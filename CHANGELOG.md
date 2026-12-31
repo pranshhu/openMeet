@@ -490,6 +490,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A host whose connection dropped gets back into their own room when somebody else took the free
+  place in the meantime. Before, the host read "This room is full" and was shut out until
+  somebody left. Until then the room holds one person more than usual.
 - A host who presses **Leave call** during a take has their camera, microphone and shared screen
   turned off as soon as the last piece of their own recording is there. Before, the others still
   saw and heard the host until every guest's file had arrived, which could take two minutes. The

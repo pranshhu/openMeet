@@ -2137,7 +2137,7 @@ minute (`readingMinutes`).
 
 1. **Room create/join/auth** — New Room → `POST /api/rooms` (token+cookie) → nav `/r/slug/` →
    `getRoom` → lobby → join → WS → DO assigns host (cookie match or token in join) / guest (invite link, no token)
-   → `role-assigned` + `peer-joined`. Peer past capacity → close 4001 (a recorded seat with a camera past the fourth, or any recorded seat past the eighth).
+   → `role-assigned` + `peer-joined`. Peer past capacity → close 4001 (a recorded seat with a camera past the fourth, or any recorded seat past the eighth). A host is never past capacity: it is seated as one person too many.
 2. **WebRTC signaling** — perfect negotiation over WS relay; guest creates DataChannel, host
    `ondatachannel`; ICE trickled in parallel; DO never inspects SDP.
 3. **Recording happy path** — **host-driven**: only the host has a Record button (it owns the disk).
@@ -2340,7 +2340,7 @@ minute (`readingMinutes`).
   `present=1` does not take the seat from a host. A tab id, which a copied tab shares, never closes a
   host's socket. A take running in the
   replaced tab is not torn down (`phaseOnFatalClose` holds the phase and asks for End & save), but
-  its files end there — see Known gaps. The Room itself refuses a host only when every recorded seat is taken. A second tab
+  its files end there — see Known gaps. The Room itself never refuses a host because it is full: one whose seat was taken while it was away is seated as one person too many. A second tab
   is asked earlier, in its own lobby: while a host's take is live its tab holds a Web Lock
   (`lib/take-lock.ts`), and `Lobby` asks before it hands the stream to `join` while another tab
   holds it. It asks the same lock again before it saves or deletes an unsaved recording, because
