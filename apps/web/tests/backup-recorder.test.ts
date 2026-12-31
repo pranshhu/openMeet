@@ -2236,7 +2236,7 @@ describe('take journal — small closed parts in browser storage', () => {
   });
 
   it('markEnded still writes ended when a note arrives during its take.json write', async () => {
-    // Removal that must fail this test: deciding by notesDirty in markEnded instead of the write result.
+    // Change that must fail this test: deciding by notesDirty in markEnded instead of the write result.
     const root = new FakeDirectoryHandle('root');
     const first = (await open(root))!;
     const dir = takeDirOf(root);
@@ -2285,7 +2285,7 @@ describe('take journal — small closed parts in browser storage', () => {
   });
 
   it('markEnded writes take.json itself while a commit write is held, and skips ended if its write fails', async () => {
-    // Removal that must fail this test: (a) keeping the notesFlush queue; (b) dropping this.notesDirty = true in markEnded or ignoring flushNotes().
+    // Change that must fail this test: (a) making the writes of take.json wait for one another; (b) dropping this.notesDirty = true in markEnded or ignoring flushNotes().
     const root = new FakeDirectoryHandle('root');
     const first = (await open(root))!;
     const dir = takeDirOf(root);
@@ -2389,7 +2389,7 @@ describe('take journal — small closed parts in browser storage', () => {
   });
 
   it('a take.json write that never settles does not hold up another file commit', async () => {
-    // Removal that must fail this test: restoring the notesFlush queue.
+    // Change that must fail this test: making the writes of take.json wait for one another.
     const root = new FakeDirectoryHandle('root');
     const journal = (await open(root))!;
     const dir = takeDirOf(root);
@@ -2666,6 +2666,53 @@ describe('take journal — small closed parts in browser storage', () => {
     found[0]!.file('guest_r.mp4').append(4, ab(4));
     await found[0]!.file('guest_r.mp4').commit(2);
     expect(new TextDecoder().decode(broken.content)).toBe('{}');
+  });
+
+  it('keeps and lists a take directory holding only a take.json whose getFile() refuses', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const onlyNotesDir = 'openmeet-take-1759824000002-abc-defg-hij';
+    const onlyNotes = await root.getDirectoryHandle(onlyNotesDir, { create: true });
+    const refusedNotes = await putText(onlyNotes, 'take.json', '{}');
+    refusedNotes.getFile = async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+
+    const found = await listed(root);
+
+    expect(root.entries.has(onlyNotesDir)).toBe(true);
+    expect(found.map((j) => j.dirName)).toEqual([onlyNotesDir]);
+    expect(found[0]!.unread).toBe(true);
+  });
+
+  it('tracks unread separately from bad JSON, zero-byte parts, and missing take.json', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const badJson = await root.getDirectoryHandle(TAKE_DIR, { create: true });
+    await putText(badJson, 'take.json', '{');
+    await putPart(await badJson.getDirectoryHandle('guest_r.mp4', { create: true }), '000000-0-1.part', new Uint8Array(4));
+
+    const cleanDir = 'openmeet-take-1759824000001-abc-defg-hij';
+    const clean = await root.getDirectoryHandle(cleanDir, { create: true });
+    await putPart(await clean.getDirectoryHandle('guest_r.mp4', { create: true }), '000000-0-1.part', new Uint8Array(0));
+
+    const refusedMarkDir = 'openmeet-take-1759824000003-abc-defg-hij';
+    const refusedMark = await root.getDirectoryHandle(refusedMarkDir, { create: true });
+    await putPart(await refusedMark.getDirectoryHandle('guest_r.mp4', { create: true }), '000000-0-1.part', new Uint8Array(4));
+    const realGetHandle = refusedMark.getFileHandle.bind(refusedMark);
+    refusedMark.getFileHandle = async (name, opts) => {
+      if (name === 'ended') throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+      return realGetHandle(name, opts);
+    };
+
+    const found = await listed(root);
+    const byDir = new Map(found.map((j) => [j.dirName, j]));
+
+    expect(byDir.get(TAKE_DIR)!.notesOk).toBe(false);
+    expect(byDir.get(TAKE_DIR)!.unread).toBe(false);
+
+    expect(byDir.get(cleanDir)!.notesOk).toBe(true);
+    expect(byDir.get(cleanDir)!.unread).toBe(false);
+
+    expect(byDir.get(refusedMarkDir)!.unread).toBe(true);
   });
 
   it('one bad entry does not cost the record its other files', async () => {
@@ -3089,7 +3136,9 @@ describe('take journal — small closed parts in browser storage', () => {
       await expect(deleteTakeJournal(TAKE_DIR, async () => root as never)).rejects.toMatchObject({
         name: 'NoModificationAllowedError',
       });
-      expect(dir.entries.has(mark)).toBe(true);
+      for (const other of ['finished', 'ended', 'dead']) {
+        expect(dir.entries.has(other)).toBe(other === mark);
+      }
     }
   );
 });

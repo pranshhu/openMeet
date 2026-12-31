@@ -1042,7 +1042,6 @@ describe('saving a take from its crash copy', () => {
     expect(new TextDecoder().decode(folder.files.get('sync_rec1.json')!)).toBe('{"kept":"resumed"}');
     expect(new TextDecoder().decode(folder.files.get('chapters_rec1.txt')!)).toBe('00:00 Intro');
 
-    // Second press succeeds with a marker -> fills hole, keeps sidecars untouched, reports chapters true, finishes journal.
     const j2 = await take.listed();
     j2.notes.markers.push({ atMs: 1000, label: 'New', from: 'host' });
     const r2 = await saveRecoveredTake(j2, asFolder(folder));
@@ -1192,14 +1191,14 @@ describe('saving a take from its crash copy', () => {
     expect(t3.root.entries.has(TAKE_DIR)).toBe(true);
   });
 
-  it('keeps an ended take host file when its backup is gone, but still fails when missing, not ended, or locked', async () => {
-    // Removal that must fail this test: the journal.ended backup fallback and distinguishing file in copyBackupInto's catch.
-    const hostEntry = {
-      dir: 'openmeet-backup-host-camera-1760000000000-xyz-abcd-pqr',
-      file: 'host_rec1.mp4',
-      kind: 'camera' as const,
-    };
-    // Ended, backup gone, file present in folder -> kept.
+  const hostEntry = {
+    dir: 'openmeet-backup-host-camera-1760000000000-xyz-abcd-pqr',
+    file: 'host_rec1.mp4',
+    kind: 'camera' as const,
+  };
+
+  it('keeps an ended take host file when its backup is gone and the file is in the folder', async () => {
+    // Removal that must fail this test: the journal.ended backup fallback.
     const tKept = await endedShortTake();
     const jKept = await tKept.listed();
     jKept.notes.backups.push(hostEntry);
@@ -1208,8 +1207,9 @@ describe('saving a take from its crash copy', () => {
     const rKept = await saveRecoveredTake(jKept, asFolder(fKept));
     expect(rKept.files).toContainEqual({ name: 'host_rec1.mp4', bytes: 400, source: 'kept' });
     expect(rKept.unsaved).toBeUndefined();
+  });
 
-    // Ended, backup gone, file absent from folder -> failed.
+  it('fails an ended take host file when its backup is gone and the file is absent from the folder', async () => {
     const tAbsent = await endedShortTake();
     const jAbsent = await tAbsent.listed();
     jAbsent.notes.backups.push(hostEntry);
@@ -1221,8 +1221,9 @@ describe('saving a take from its crash copy', () => {
       reason: 'backup unavailable',
     });
     expect(rAbsent.unsaved).toEqual(['host_rec1.mp4']);
+  });
 
-    // Not ended, backup gone, file present -> failed.
+  it('fails a non-ended take host file when its backup is gone even if the file is in the folder', async () => {
     const tOpen = await crashedTake({ 'guest_rec1.mp4': 1 });
     const jOpen = await tOpen.listed();
     jOpen.notes.backups.push(hostEntry);
@@ -1236,8 +1237,10 @@ describe('saving a take from its crash copy', () => {
       reason: 'backup unavailable',
     });
     expect(rOpen.unsaved).toEqual(['host_rec1.mp4']);
+  });
 
-    // Ended, longer backup present in storage, folder file locked -> failed ('backup could not be written').
+  it('fails an ended take host file when a longer backup is in storage and the folder file is locked', async () => {
+    // Removal that must fail this test: distinguishing file in copyBackupInto's catch.
     const tLocked = await endedShortTake();
     const backup = await tLocked.root.getDirectoryHandle(hostEntry.dir, { create: true });
     const chunk = await backup.getFileHandle('000000.part', { create: true });
@@ -1259,8 +1262,9 @@ describe('saving a take from its crash copy', () => {
     });
     expect(rLocked.unsaved).toEqual(['host_rec1.mp4']);
     expect([...fLocked.files.get('host_rec1.mp4')!]).toEqual([...prevHost]);
+  });
 
-    // Ended, host WAV backup gone, folder WAV has placeholder header -> kept and repaired.
+  it('keeps and repairs an ended take host WAV when its backup is gone and the folder WAV has a placeholder header', async () => {
     const tWav = await endedShortTake();
     const jWav = await tWav.listed();
     jWav.notes.backups.push({
@@ -1321,6 +1325,157 @@ describe('saving a take from its crash copy', () => {
     expect(folder.files.get('guest_rec1.mp4')!.length).toBe(1000);
     expect(result.kept).toBe(true);
     expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+  });
+
+  it('keeps the crash copy when the last part of the second guest file refuses getFile()', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 2, 'guest2_rec1.mp4': 2 });
+    const fileDir = take.takeDir.entries.get('guest2_rec1.mp4') as FakeDirectoryHandle;
+    const last = fileDir.entries.get([...fileDir.entries.keys()].sort()[1]!) as FakeFileHandle;
+    const realGetFile = last.getFile.bind(last);
+    last.getFile = async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+    const folder = new DiskFolder();
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+
+    last.getFile = realGetFile;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    const everyByte = [...Array(1000).fill(1), ...Array(1000).fill(2)];
+    expect([...folder.files.get('guest_rec1.mp4')!]).toEqual(everyByte);
+    expect([...folder.files.get('guest2_rec1.mp4')!]).toEqual(everyByte);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('keeps the crash copy when a guest file directory refuses to be listed', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 2, 'guest2_rec1.mp4': 2 });
+    const fileDir = take.takeDir.entries.get('guest2_rec1.mp4') as FakeDirectoryHandle;
+    const realValues = fileDir.values.bind(fileDir);
+    fileDir.values = () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+    const folder = new DiskFolder();
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+
+    fileDir.values = realValues;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    const everyByte = [...Array(1000).fill(1), ...Array(1000).fill(2)];
+    expect([...folder.files.get('guest_rec1.mp4')!]).toEqual(everyByte);
+    expect([...folder.files.get('guest2_rec1.mp4')!]).toEqual(everyByte);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+  });
+
+  it('keeps the crash copy when take.json of an ended short take refuses getFile(), and fills the gap on retry', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500);
+    existing.fill(1, 0, 100);
+    existing.fill(0, 100, 200);
+    existing.fill(9, 200, 500);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing);
+    const notes = take.takeDir.entries.get('take.json') as FakeFileHandle;
+    const realGetFile = notes.getFile.bind(notes);
+    notes.getFile = async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+    };
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+    expect([...folder.files.get(take.fileName)!.slice(100, 200)]).toEqual(Array(100).fill(0));
+
+    notes.getFile = realGetFile;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+    const after = folder.files.get(take.fileName)!;
+    expect([...after.slice(0, 100)]).toEqual(Array(100).fill(1));
+    expect([...after.slice(100, 200)]).toEqual(Array(100).fill(2));
+    expect([...after.slice(200, 500)]).toEqual(Array(300).fill(9));
+  });
+
+  it('keeps the crash copy when getFileHandle("take.json") refuses with NotReadableError, and fills the gap on retry', async () => {
+    const take = await endedShortTake();
+    const existing = new Uint8Array(500);
+    existing.fill(1, 0, 100);
+    existing.fill(0, 100, 200);
+    existing.fill(9, 200, 500);
+    const folder = new DiskFolder();
+    folder.files.set(take.fileName, existing);
+    const realGetHandle = take.takeDir.getFileHandle.bind(take.takeDir);
+    take.takeDir.getFileHandle = async (name, opts) => {
+      if (name === 'take.json') throw Object.assign(new Error('refused'), { name: 'NotReadableError' });
+      return realGetHandle(name, opts);
+    };
+
+    const first = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(first.kept).toBe(true);
+    expect(take.root.entries.has(TAKE_DIR)).toBe(true);
+    expect([...folder.files.get(take.fileName)!.slice(100, 200)]).toEqual(Array(100).fill(0));
+
+    take.takeDir.getFileHandle = realGetHandle;
+    const second = await saveRecoveredTake(await take.listed(), asFolder(folder));
+
+    expect(second.kept).toBeUndefined();
+    expect(take.root.entries.has(TAKE_DIR)).toBe(false);
+    const after = folder.files.get(take.fileName)!;
+    expect([...after.slice(0, 100)]).toEqual(Array(100).fill(1));
+    expect([...after.slice(100, 200)]).toEqual(Array(100).fill(2));
+    expect([...after.slice(200, 500)]).toEqual(Array(300).fill(9));
+  });
+
+  it('keeps the existing folder file when the second getFile() throws after replay stops early', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 3 });
+    const existing = new Uint8Array(2500).fill(7);
+    const folder = new DiskFolder();
+    folder.files.set('guest_rec1.mp4', existing.slice());
+    const realGetHandle = folder.getFileHandle.bind(folder);
+    const calls = new Map<string, number>();
+    folder.getFileHandle = async (name, opts) => {
+      const handle = await realGetHandle(name, opts);
+      const realGetFile = handle.getFile;
+      handle.getFile = async () => {
+        const nth = (calls.get(name) ?? 0) + 1;
+        calls.set(name, nth);
+        if (name === 'guest_rec1.mp4' && nth === 2) throw new Error('unreadable');
+        return realGetFile();
+      };
+      return handle;
+    };
+    const journal = await take.listed();
+    const realReplay = journal.replay.bind(journal);
+    journal.replay = async (name, into) => {
+      let n = 0;
+      return realReplay(name, {
+        write: async (pos, data) => {
+          if (++n === 2) throw new Error('stopped');
+          await into.write(pos, data);
+        },
+      });
+    };
+
+    const result = await saveRecoveredTake(journal, asFolder(folder));
+
+    expect(result.kept).toBe(true);
+    expect(result.unsaved).toEqual(['guest_rec1.mp4']);
+    expect(result.files).toEqual([{ name: 'guest_rec1.mp4', bytes: 2500, source: 'failed', reason: 'rebuilt only in part' }]);
+    expect(folder.aborted).toContain('guest_rec1.mp4');
+    expect(folder.closed.filter((n) => n === 'guest_rec1.mp4')).toEqual([]);
+    expect([...folder.files.get('guest_rec1.mp4')!]).toEqual([...existing]);
   });
 
   it('rebuilds a file whose note never reached storage', async () => {

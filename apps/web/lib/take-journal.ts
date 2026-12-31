@@ -79,11 +79,13 @@ export interface TakeJournal {
   readonly notesOk: boolean;
   /** Bytes in every part of this journal, including parts written by an earlier session. */
   readonly bytes: number;
+  /** The browser refused to read a part, a directory or take.json when this journal was opened: `bytes` or `notes` can miss something, so the copy must not be removed as saved. */
+  readonly unread: boolean;
   /** A commit failed twice: no file of this journal takes another byte. The failure may have happened in this session or in the one that wrote the journal. */
   readonly dead: boolean;
   /** The take ended with a short guest file; kept only for Save to folder, never offered for Resume. */
   readonly ended: boolean;
-  /** Change the notes; the next commit of any file writes them to take.json. */
+  /** Change the notes; the next commit of any file or `markEnded` writes them to take.json. */
   note(change: (n: TakeNotes) => void): void;
   /** The journal file for a folder file name. A name that is not a plain file name gets a dead no-op: `dead` true, `position()` null, `parts()` empty, `commit()` resolves without writing. */
   file(name: string): JournalFile;
@@ -157,6 +159,8 @@ interface JournalState {
   /** The take ended cleanly and no more parts go in; the directory can still be there while the browser refuses to delete it. A write that fails is not storage refusing a live take. */
   finished: boolean;
   bytes: number;
+  /** The browser refused to read something in here when it was opened, so `bytes` or the notes can be short of what is there. */
+  unread: boolean;
 }
 
 function partName(seq: number, offset: number, nextIdx: number): string {
@@ -389,7 +393,7 @@ const DEAD_FILE: JournalFile = {
 class TakeJournalImpl implements TakeJournal {
   readonly state: JournalState;
   private readonly files = new Map<string, JournalFileImpl>();
-  /** A note change that is not on disk yet; the next commit writes it. */
+  /** A note change that is not on disk yet; the next commit or `markEnded` writes it. */
   private notesDirty = false;
 
   constructor(
@@ -408,6 +412,10 @@ class TakeJournalImpl implements TakeJournal {
     return this.state.bytes;
   }
 
+  get unread(): boolean {
+    return this.state.unread;
+  }
+
   get dead(): boolean {
     return this.state.dead;
   }
@@ -424,8 +432,9 @@ class TakeJournalImpl implements TakeJournal {
   /**
    * Write the notes when a commit or `markEnded` calls it. A failed write
    * leaves them dirty for the next call: the parts are the take and the notes
-   * are only its label, so a bad label must not kill the journal. Returns true
-   * when the notes are on disk (or nothing needed writing).
+   * are only its label, so a bad label must not kill the journal. False means
+   * this call's own write failed; true does not prove the notes are on disk,
+   * because an earlier write can still be running.
    */
   async flushNotes(): Promise<boolean> {
     if (this.state.finished || !this.notesDirty) return true;
@@ -614,16 +623,33 @@ function notesFrom(value: unknown): TakeNotes | null {
   return { room, recordingId, take: value.take, hostStartMs: value.hostStartMs, files, backups, markers };
 }
 
-/** The notes a take directory already holds, or the fallback with `ok` false. Never rejects. */
-async function adoptNotes(dir: TakeDir, fallback: TakeNotes): Promise<{ notes: TakeNotes; ok: boolean }> {
-  let handle: OpfsFileHandle;
+/** A file handle if present, null if missing, or false if refused (marking `state.unread`). */
+async function readHandle(dir: TakeDir, name: string, state: JournalState): Promise<OpfsFileHandle | null | false> {
   try {
-    handle = await dir.getFileHandle(NOTES_FILE);
+    return await dir.getFileHandle(name);
+  } catch (err) {
+    if ((err as { name?: string } | null | undefined)?.name === 'NotFoundError') return null;
+    state.unread = true;
+    return false;
+  }
+}
+
+/** The notes a take directory already holds, or the fallback with `ok` false. Never rejects. */
+async function adoptNotes(
+  dir: TakeDir,
+  fallback: TakeNotes,
+  state: JournalState,
+): Promise<{ notes: TakeNotes; ok: boolean }> {
+  const handle = await readHandle(dir, NOTES_FILE, state);
+  if (!handle) return { notes: fallback, ok: handle === null };
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await (await handle.getFile()).arrayBuffer();
   } catch {
-    return { notes: fallback, ok: true }; // never written: the init-built notes stand
+    state.unread = true;
+    return { notes: fallback, ok: false };
   }
   try {
-    const bytes = await (await handle.getFile()).arrayBuffer();
     const record = notesFrom(JSON.parse(new TextDecoder().decode(bytes)));
     return record ? { notes: record, ok: true } : { notes: fallback, ok: false };
   } catch {
@@ -670,9 +696,9 @@ export async function openTakeJournal(
 
     // A continued journal starts where the last session stopped: its bytes and
     // the next seq of every file directory are read back once, here.
-    const dead = await dir.getFileHandle(DEAD_MARK).then(() => true, () => false);
-    const ended = await dir.getFileHandle(ENDED_MARK).then(() => true, () => false);
-    const state: JournalState = { dead, ended, finished: false, bytes: 0 };
+    const state: JournalState = { dead: false, ended: false, finished: false, bytes: 0, unread: false };
+    state.dead = Boolean(await readHandle(dir, DEAD_MARK, state));
+    state.ended = Boolean(await readHandle(dir, ENDED_MARK, state));
     const seqByName = new Map<string, number>();
     try {
       for (const entry of await getDirEntries(dir)) {
@@ -687,13 +713,15 @@ export async function openTakeJournal(
           try {
             state.bytes += (await part.getFile()).size;
           } catch {
-            // A part whose size cannot be read contributes nothing.
+            // A part whose size cannot be read contributes nothing and marks the journal unread.
+            state.unread = true;
           }
         }
         seqByName.set(entry.name, nextSeq);
       }
     } catch {
       // An unreadable listing leaves an empty journal rather than no journal.
+      state.unread = true;
     }
 
     const fallback: TakeNotes = {
@@ -705,7 +733,7 @@ export async function openTakeJournal(
       backups: [],
       markers: [],
     };
-    const adopted = await adoptNotes(dir, fallback);
+    const adopted = await adoptNotes(dir, fallback, state);
 
     return new TakeJournalImpl(dirName, rootDir, dir, state, seqByName, adopted.notes, adopted.ok);
   } catch {
@@ -841,7 +869,7 @@ export async function findTakeJournals(root?: OpfsRootGetter): Promise<TakeJourn
       if (!journal) continue;
 
       const recordOnDisk = await entry.getFileHandle(NOTES_FILE).then(() => true, () => false);
-      if (!(await hasPart(entry)) && (!recordOnDisk || !journal.notesOk)) {
+      if (!journal.unread && !(await hasPart(entry)) && (!recordOnDisk || !journal.notesOk)) {
         // A take's directory holds nothing until its first commit, so while a
         // tab records this room an empty one may be that take's, not a leftover.
         if (!(await isTakeLockHeld(match[2]!))) {
@@ -870,30 +898,17 @@ export async function deleteTakeJournal(dirName: string, root?: OpfsRootGetter):
     throw new Error('Browser storage is unavailable');
   }
 
-  let sub: OpfsDir | null = null;
+  const sub = await dir.getDirectoryHandle?.(dirName).catch(() => null);
   const marks: string[] = [];
-  if (typeof (dir as Partial<TakeDir>).getDirectoryHandle === 'function') {
-    try {
-      sub = await (dir as TakeDir).getDirectoryHandle(dirName);
-      for (const mark of [FINISHED_MARK, ENDED_MARK, DEAD_MARK]) {
-        if (await sub.getFileHandle(mark).then(() => true, () => false)) marks.push(mark);
-      }
-    } catch {
-      sub = null;
-    }
+  for (const mark of [FINISHED_MARK, ENDED_MARK, DEAD_MARK]) {
+    if (await sub?.getFileHandle(mark).then(() => true, () => false)) marks.push(mark);
   }
 
   try {
     await dir.removeEntry(dirName, { recursive: true });
   } catch (err) {
     if ((err as { name?: string } | null | undefined)?.name === 'NotFoundError') return;
-    if (sub) {
-      for (const mark of marks) {
-        try {
-          await sub.getFileHandle(mark, { create: true });
-        } catch {}
-      }
-    }
+    for (const mark of marks) await sub?.getFileHandle(mark, { create: true }).catch(() => {});
     throw err;
   }
 }

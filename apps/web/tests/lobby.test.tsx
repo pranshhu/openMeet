@@ -1082,19 +1082,18 @@ describe('Lobby', () => {
     }
   });
 
-  /** A lobby holding one finished copy of this room that could not be deleted. */
-  async function renderFinished() {
+  async function mockFinishedCopy() {
     const hostStartMs = 1759824000000;
     const when = new Date(hostStartMs).toLocaleString();
     const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
     const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
     const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
     const renderLobby = () => render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    return { copy, when, findJournalsSpy, findFinishedSpy, renderLobby };
+    return { when, findJournalsSpy, findFinishedSpy, renderLobby };
   }
 
   it('lists a finished copy that could not be deleted with Delete only, even with no unsaved recordings', async () => {
-    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await mockFinishedCopy();
     try {
       const { container } = renderLobby();
       const title = await screen.findByText('openMeet no longer needs this copy, but the browser could not delete it.');
@@ -1112,7 +1111,7 @@ describe('Lobby', () => {
   });
 
   it('announces the undeletable copy title once and not again when Delete is pressed', async () => {
-    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await mockFinishedCopy();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
@@ -1134,7 +1133,7 @@ describe('Lobby', () => {
   });
 
   it('keeps an undeletable copy and shows an alert when Delete rejects', async () => {
-    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await mockFinishedCopy();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
@@ -1152,7 +1151,7 @@ describe('Lobby', () => {
   });
 
   it('deletes an undeletable copy without a confirmation dialog when Delete succeeds', async () => {
-    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await mockFinishedCopy();
     const deleteSpy = vi.spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal').mockResolvedValue(undefined);
     try {
       renderLobby();
@@ -1217,7 +1216,7 @@ describe('Lobby', () => {
 
   it('re-mounts the alert when Delete on a finished row is refused twice', async () => {
     // Removal that must fail this test: clearing saveNote before the await in deleteCopy.
-    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await mockFinishedCopy();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
@@ -1245,7 +1244,7 @@ describe('Lobby', () => {
     request.mockImplementation(async (name: string, _opts: unknown, cb: (lock: unknown) => unknown) =>
       cb(recording && name === 'openmeet-take:xyz-abcd-pqr' ? null : {})
     );
-    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await mockFinishedCopy();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockResolvedValue(undefined);
@@ -1272,6 +1271,7 @@ describe('Lobby', () => {
     // Removal that must fail this test: the findTakeJournals re-read and !now guard in saveUnsaved.
     const { when, findJournalsSpy } = await renderUnsaved();
     const fresh = fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000, true, true);
+    const other = fakeJournal('openmeet-take-1759800000000-xyz-abcd-pqr', { room: 'xyz-abcd-pqr', hostStartMs: 1759800000000 }, 1_000_000, true, false);
     const folder = { getFileHandle: vi.fn() } as unknown as FsDirectoryHandle;
     const pickSpy = vi
       .spyOn(await import('@/lib/fs-writer'), 'pickRecordingDirectory')
@@ -1282,7 +1282,7 @@ describe('Lobby', () => {
       chapters: false,
     });
     try {
-      findJournalsSpy.mockResolvedValueOnce([fresh]);
+      findJournalsSpy.mockResolvedValueOnce([other, fresh]);
       fireEvent.click(saveButton(when));
       await waitFor(() => expect(saveSpy).toHaveBeenCalledWith(fresh, folder));
 
@@ -1307,7 +1307,7 @@ describe('Lobby', () => {
   });
 
   it('orders the unsaved title before the missing-part title when both exist', async () => {
-    // Removal that must fail this test: rendering the unsaved callout after the short callout.
+    // Change that must fail this test: rendering the unsaved callout after the short callout.
     const shortTitle = "This take was saved, but part of a guest's recording is missing in your folder.";
     const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([
       fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000, true, true),

@@ -11,7 +11,7 @@ export interface RecoveredFile {
   name: string;
   /** Bytes in that file now, or 0 when nothing usable was written. */
   bytes: number;
-  /** journal: rebuilt from parts. backup: copied from this browser's own backup. kept: the folder already had one at least as long. failed: nothing usable. */
+  /** journal: rebuilt from parts. backup: copied from this browser's own backup. kept: the folder already had one at least as long, or an ended take's host file whose backup is gone. failed: nothing usable. */
   source: 'journal' | 'backup' | 'kept' | 'failed';
   reason?: string;
 }
@@ -248,7 +248,7 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
         },
       });
       // Asked again: another tab may have saved this file in the meantime.
-      const there = (await existingFile(folder, note.file))?.size ?? 0;
+      const there = (await existingFile(folder, note.file))?.size ?? existing?.size ?? 0;
       if (written < parts.length || there > writer.size) {
         const keep = carried || there > writer.size;
         if (keep) await writer.abort();
@@ -361,11 +361,11 @@ export interface SaveResult {
   files: RecoveredFile[];
   /** The folder's sync sidecar name, or null when it could not be written. */
   json: string | null;
-  /** True when the chapters sidecar was written. */
+  /** True when the chapters sidecar was written, or an ended take's was already there. */
   chapters: boolean;
-  /** Set when the crash copy was left in browser storage: part of it is not in the folder, or the sync file was not written. */
+  /** Set when the crash copy was left in browser storage: part of it is not in the folder, it could not be read in full, or the sync file was not written. */
   kept?: true;
-  /** Set when a file is not in the folder in full: the names of those files. A guest file the crash copy holds no parts for is not one. */
+  /** Set when a file is not in the folder in full: the names of those files. A guest file the crash copy holds no parts for, or whose parts could not be read, is not one. */
   unsaved?: string[];
 }
 
@@ -460,9 +460,9 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     const jsonOk = hasSync || (await writeTakeSidecars(folder, [{ name: syncName, content: report.json }]));
     const chaptersOk =
       hasChapters || (await writeTakeSidecars(folder, [{ name: chaptersName, content: report.chapters }]));
-    // journal.bytes counts every part on disk, so a part that could not be
-    // read, or a directory this walk never opened, keeps the journal too.
-    const whole = jsonOk && held >= journal.bytes;
+    // journal.bytes counts only what could be read when it was opened, so a
+    // refusal (`unread`) or a part/directory this walk never opened keeps the journal too.
+    const whole = jsonOk && !journal.unread && held >= journal.bytes;
     if (whole) {
       try {
         await journal.finish();

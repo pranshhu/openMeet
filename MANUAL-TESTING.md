@@ -649,9 +649,9 @@ Also not covered automatically. Needs 3 browser profiles.
   go past where the copy stopped. A finished copy the browser refuses to delete stays
   listed in that room's lobby under **openMeet no longer needs this copy, but the browser
   could not delete it.** with **Delete** only. A saved take whose folder did not take back
-  all of a guest's recording at the resume keeps its copy marked `ended` (skipped by Resume) and lists it under **This take
-  was saved, but part of a guest's recording is missing in your folder.** with **Save to
-  folder** and **Delete**.
+  all of a guest's recording at the resume keeps its copy marked `ended` (skipped by
+  Resume) and lists it under **This take was saved, but part of a guest's recording is
+  missing in your folder.** with **Save to folder** and **Delete**.
 - **A take saved from the lobby after a crash** holds what a guest sent before they
   were set as not recorded, has no `nameTags` and no echo-cancellation mark, and lists a
   file recorded with no camera as a camera file, whose pairing command `ffmpeg` refuses.

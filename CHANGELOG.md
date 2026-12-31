@@ -455,7 +455,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
 - When the folder did not take back all of a guest's recording at a resume, **End & save** no
   longer deletes the crash copy. The room's lobby lists it, and **Save to folder** with the same
-  folder fills the gap and leaves the take's other files as they are.
+  folder fills the gap and leaves the take's other files as they are. **Save to folder** also
+  keeps the crash copy when the browser could not read all of it.
 - A guest no longer reads "Sent to the host." while the host has not confirmed a shared screen
   or the backup of an earlier take of the visit. For the camera and the microphone the line
   still means that everything left this device, not that the host wrote it. A device that

@@ -2720,7 +2720,11 @@ export function useRoom(slug: string) {
     setState((s) => ({ ...s, recoveryBusy: true }));
     try {
       const folder = await pickRecordingDirectory();
-      const result = await saveRecoveredTake(journal, folder);
+      // `unread` never clears by itself: a copy that was not read in full at the join is read again.
+      const now = journal.unread
+        ? ((await findTakeJournals()).find((j) => j.dirName === journal.dirName) ?? journal)
+        : journal;
+      const result = await saveRecoveredTake(now, folder);
       const failed = result.unsaved ?? [];
       const saved = result.files.filter((f) => f.source !== 'failed').length;
       const line =

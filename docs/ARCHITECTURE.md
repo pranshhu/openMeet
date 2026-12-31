@@ -1713,12 +1713,14 @@ minute (`readingMinutes`).
   small closed parts. A journal whose part failed twice leaves a `dead` mark that the next open
   reads back, so a take whose crash copy stopped part-way is not offered for a resume.
   `findTakeJournals` lists what a crash left; a directory with no part and no usable record is
-  removed, but not while a tab holds that room's take lock, because a live take's directory is
-  empty until its first commit. The lobby's Save to folder is `saveRecoveredTake`
-  (`lib/take-recovery.ts`): it rebuilds every file directory the journal holds, named in
-  `take.json` or not (`fileNames`), copies in the host's own backups, writes the sync file, and
-  removes the journal only when every part reached the folder and the sync file was written;
-  otherwise the result says `kept` and names the files that fell short in `unsaved`. A folder
+  removed, but not when the browser refused to read something in it, nor while a tab holds that
+  room's take lock, because a live take's directory is empty until its first commit. The lobby's
+  Save to folder is `saveRecoveredTake` (`lib/take-recovery.ts`): it rebuilds every file
+  directory the journal holds, named in `take.json` or not (`fileNames`), copies in the host's
+  own backups, writes the sync file, and removes the journal only when every part reached the
+  folder, the sync file was written and nothing in the copy was refused when it was opened
+  (`unread`); otherwise the result says `kept`, and `unsaved` names the files the folder did not
+  take in full (a file whose parts could not be read is not named). A folder
   file at least as long as its crash copy is kept as it is, except that a kept `.wav` whose
   header does not match its length gets its two size fields set from the length
   (`repairWavHeader`: the file's own handle opened with `keepExistingData`, the header from
@@ -1751,7 +1753,7 @@ minute (`readingMinutes`).
   fails. When a resumed take ends with a short guest file (`h.shortFiles`, a short resumed
   screen, or `note.short === true` persisted across a second crash), `endTake` calls
   `markEnded()` instead of `finish()`: `markEnded()` writes `take.json` itself and sets the
-  `ended` mark only when that write worked, with no serial write queue. `offerResume` skips
+  `ended` mark only when that write worked. `offerResume` skips
   `ended` journals, the lobby lists them under the missing-part callout and reads the copy
   again before saving, and `saveRecoveredTake` carries the longer folder file before replaying
   a `short` file over it (aborting the writable instead of closing if replay stops short or

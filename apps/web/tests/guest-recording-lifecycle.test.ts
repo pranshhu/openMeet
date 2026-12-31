@@ -4110,6 +4110,7 @@ describe('resuming a crashed take from inside the call', () => {
   function takeJournal(
     over: {
       notesOk?: boolean;
+      unread?: boolean;
       dead?: boolean;
       ended?: boolean;
       room?: string;
@@ -4130,6 +4131,7 @@ describe('resuming a crashed take from inside the call', () => {
         markers: [],
       },
       notesOk: over.notesOk ?? true,
+      unread: over.unread ?? false,
       dead: over.dead ?? false,
       ended: over.ended ?? false,
       markEnded: vi.fn().mockResolvedValue(undefined),
@@ -4349,6 +4351,30 @@ describe('resuming a crashed take from inside the call', () => {
     expect(vi.mocked(saveRecoveredTake).mock.calls[0]![1]).toBe(folder);
     expect(result.current.state.resumeOffer).toBeNull();
     expect(result.current.state.takeNotice).toBe('Saved 1 file to your folder. Not saved: guest_rec.mp4.');
+  });
+
+  it('re-reads an unread crash copy before saving from the call', async () => {
+    const { result } = await hostAfterReload();
+    const first = takeJournal({ unread: true });
+    const second = takeJournal({ unread: false });
+    vi.mocked(findTakeJournals).mockResolvedValueOnce([first]);
+    await assignHost();
+    const folder = fakeDirectory().dir;
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(folder as never);
+    vi.mocked(findTakeJournals).mockResolvedValueOnce([second]);
+    vi.mocked(saveRecoveredTake).mockResolvedValue({
+      files: [saved('journal')],
+      json: 'sync_rec-1.json',
+      chapters: false,
+    });
+
+    await act(async () => {
+      await result.current.saveRecordingFromCall();
+    });
+
+    expect(vi.mocked(saveRecoveredTake).mock.calls[0]![0]).toBe(second);
+    expect(vi.mocked(saveRecoveredTake).mock.calls[0]![1]).toBe(folder);
+    expect(result.current.state.resumeOffer).toBeNull();
   });
 
   it('starts no second save while the folder prompt is open', async () => {
