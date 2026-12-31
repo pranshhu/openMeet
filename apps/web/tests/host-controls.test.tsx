@@ -258,11 +258,18 @@ describe('PeoplePanel: who is in the call', () => {
     expect(rows()[0]).toMatch(/^Ana Lee/);
   });
 
-  it('draws the same list with no buttons when it is given no actions', () => {
-    const { update } = draw();
-    const before = rows();
-    update({ actions: undefined });
-    expect(rows()).toEqual(before);
+  it('is a list to read when it is given no actions: no buttons, and nobody is said to be recorded', () => {
+    draw({ actions: undefined, people: [...everyone, { ...ana, peerId: 'p-off', name: 'Not', notRecorded: true }] });
+    expect(rows()).toEqual([
+      'Maya Chen (you), Host: microphone on, camera on',
+      'Ana Lee, Guest 1: microphone on, camera on',
+      'Bo, Guest 2: microphone off, camera on',
+      'Cy, Producer 3: no microphone, no camera, not recorded',
+      'Di, Present only: no microphone, no camera',
+      'Guest, Guest 4: microphone on, camera on',
+      'Not, Guest 5: microphone on, camera on, not recorded',
+    ]);
+    expect(screen.queryByText(/recorded in takes/i)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -761,7 +768,7 @@ describe('the People panel in the call: the focus and the actions', () => {
     choose('Bob', 'Message privately');
     expect(screen.getByRole('tabpanel', { name: 'Chat' })).toBeInTheDocument();
     expect(screen.getByLabelText('To')).toHaveValue('p-bob');
-    expect(screen.getByLabelText('Message')).toHaveFocus();
+    expect(screen.getByLabelText('Message Bob privately')).toHaveFocus();
   });
 
   it('gives the sheet of Chat the focus on a phone', () => {

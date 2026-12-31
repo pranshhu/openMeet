@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { BrowserNote, Listening, Role } from '@openmeet/protocol';
 import type { StageFeed } from '@/components/Stage';
 import { PresenceBadge } from '@/components/PresenceBadge';
@@ -68,13 +68,17 @@ export interface StageFeedsInput {
   presentingRearCamera: boolean;
   /** Given to the host while a take runs: every recorded person's tile then says how their recording does. */
   health?: TrackHealth | undefined;
+  /** By peer id: whether the connection to them is up. A file's row stays `ok` when its bytes stop. */
+  links?: Readonly<Record<string, { up: boolean }>> | undefined;
 }
 
 export interface StageFeeds {
   local: StageFeed;
   remote: StageFeed | null;
   others: StageFeed[];
-  otherScreens: { stream: MediaStream; label: string; muted: boolean; own: boolean }[];
+  /** On the first shared screen of somebody else: that it is recorded. */
+  screenChip: ReactNode;
+  otherScreens: { stream: MediaStream; label: string; muted: boolean; own: boolean; chip?: ReactNode }[];
   screenLabel: string;
   /** Whose the first shared screen is, as a sentence; undefined while nobody else shares. */
   sharingNote: string | undefined;
@@ -109,6 +113,7 @@ export function useStageFeeds({
   localScreenStream,
   presentingRearCamera,
   health,
+  links,
 }: StageFeedsInput): StageFeeds {
   const marks = (
     p: { camOn: boolean; screenSharing: boolean; handRaised?: boolean | undefined } | null | undefined,
@@ -126,6 +131,9 @@ export function useStageFeeds({
 
   // Who is not recorded has no chip: that place on their tile says so.
   const chip = (p: RemotePeer) => health && !p.notRecorded && <LaneChip health={health} peerId={p.peerId} />;
+  // Only for who is known to share it: a guess at the name is no ground to say that it is recorded.
+  const screenChipOf = (shared: RemoteScreen | undefined) =>
+    health && shared && links?.[shared.peerId]?.up !== false && <LaneChip screen health={health} peerId={shared.peerId} />;
 
   const local: StageFeed = {
     id: 'local',
@@ -196,7 +204,7 @@ export function useStageFeeds({
   const otherScreens = [
     ...(remoteScreens ?? []).slice(1).map((r) => {
       const peer = remotePeers.find((p) => p.peerId === r.peerId);
-      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion, own: false };
+      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion, own: false, chip: screenChipOf(r) };
     }),
     ...(remoteScreenStream && localScreenStream
       ? [
@@ -234,6 +242,7 @@ export function useStageFeeds({
     local,
     remote,
     others,
+    screenChip: screenChipOf(remoteScreens?.[0]),
     otherScreens,
     screenLabel,
     sharingNote,

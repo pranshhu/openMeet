@@ -48,13 +48,8 @@ export function recordCapability(
   producer = false,
   notRecorded = false
 ): { canRecord: boolean; reason: string | null; blocked: boolean } {
-  if (role === 'producer' || producer) {
-    return {
-      canRecord: false,
-      blocked: false,
-      reason: 'You’re a producer — you are watching and are not recorded.',
-    };
-  }
+  // The badge in the status bar says that a producer is watching and not recorded.
+  if (role === 'producer' || producer) return { canRecord: false, blocked: false, reason: null };
   // A notice over the stage says it; "you’ll be captured automatically" would be false.
   if (notRecorded && role !== 'host') return { canRecord: false, blocked: false, reason: null };
   if (!isRecordingSupported()) {

@@ -51,8 +51,10 @@ interface StageProps {
   /** Additional remotes beyond the first. Non-empty means a mesh call. */
   others?: StageFeed[];
   remoteScreen: MediaStream | null; // peer's shared screen (viewer side)
-  /** Screens beyond the first one, drawn beside it. `own`: it is what this viewer shares. */
-  otherScreens?: { stream: MediaStream; label: string; muted?: boolean; own?: boolean }[];
+  /** Drawn at the top right of `remoteScreen`. */
+  screenChip?: ReactNode;
+  /** Screens beyond the first one, drawn beside it. `own`: it is what this viewer shares. `chip` as `screenChip`. */
+  otherScreens?: { stream: MediaStream; label: string; muted?: boolean; own?: boolean; chip?: ReactNode }[];
   localScreen?: MediaStream | null; // our own shared screen (self-preview)
   localPresenting: boolean;
   /** A producer, a Present-only device and somebody whose video has not arrived have no tile here, and all can see the screen. */
@@ -87,7 +89,9 @@ export function tileWidth(count: number): string {
 }
 
 /** A sentence at the top left of a shared picture. It wraps: it may be a promise about privacy, which is never cut off. */
-const PILL = 'mr-1 rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-anywhere @[320px]:mr-3 @[320px]:px-3 @[320px]:text-sm/5';
+const PILL = 'rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-anywhere @[320px]:px-3 @[320px]:text-sm/5';
+/** What stays free at its right; beside a chip that is the chip's icon, and from 24rem on its words. */
+const BESIDE = { nothing: 'mr-1 @[320px]:mr-3', chip: 'mr-9 @[320px]:mr-16 @[24rem]:mr-48' };
 
 /**
  * One tree for every layout: the shared screens, if there are any, and then one
@@ -106,6 +110,7 @@ export function Stage({
   remote,
   others = [],
   remoteScreen,
+  screenChip,
   otherScreens = [],
   localScreen,
   localPresenting,
@@ -137,6 +142,7 @@ export function Stage({
       label: screenLabel,
       muted: companion ? true : !remoteScreen,
       own: !remoteScreen,
+      chip: remoteScreen && screenChip,
     },
     ...otherScreens,
   ];
@@ -154,7 +160,7 @@ export function Stage({
     <div className={`absolute inset-0 flex gap-[12px] p-4 ${presenting ? 'flex-col md:flex-row sm:landscape:flex-row' : ''} ${card ? 'overflow-y-auto' : ''}`}>
       {presenting && (
         <div key="screens" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] md:flex-row sm:landscape:flex-row">
-          {screens.map(({ stream, label, muted, own }, i) => {
+          {screens.map(({ stream, label, muted, own, chip }, i) => {
             const says = own ? note : i === 0 && sharingNote;
             return (
               // Keyed by its stream, so a screen plays on when another share starts or stops.
@@ -169,13 +175,18 @@ export function Stage({
                     label={label}
                     fit="contain"
                     className={`min-h-0 w-full flex-1 ${own && slideStrip ? 'rounded-b-none' : ''}`}
-                    presence={says && <span className={PILL}>{says}</span>}
+                    presence={says && <span className={`${PILL} ${chip ? BESIDE.chip : BESIDE.nothing}`}>{says}</span>}
+                    laneChip={chip}
                   />
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-2 overflow-y-auto p-4 text-center">
                     <Icon name="present" size={64} className="mb-2 shrink-0 text-fg-2" />
-                    <span className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-fg">You’re sharing your screen</span>
-                    {viewers && <span className="text-base/6 text-fg-2">Everyone in the call can see your screen.</span>}
+                    <span className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-fg">You’re sharing your screen{companion && ' from this device'}</span>
+                    {companion ? (
+                      <span className="text-base/6 text-fg-2">{viewers && 'Everyone in the call can see it. '}This device has no camera or microphone.</span>
+                    ) : (
+                      viewers && <span className="text-base/6 text-fg-2">Everyone in the call can see your screen.</span>
+                    )}
                     {note && <span className="text-base/6 text-fg">{note}</span>}
                     {onStopPresenting && (
                       <div className="mt-4 shrink-0">

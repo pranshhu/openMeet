@@ -13,7 +13,7 @@ import {
   type TrackRow,
 } from '@/hooks/use-track-health';
 import { axe } from './helpers/axe';
-import { baseProps } from './helpers/call-stage';
+import { baseProps, guestFile } from './helpers/call-stage';
 
 // The real stage, and how often the call screen above it was drawn.
 const drawn = vi.hoisted(() => ({ stage: 0 }));
@@ -190,6 +190,17 @@ describe('the words of the line', () => {
     expect(lineOf(rows, { isHost: false, hostName: 'Maya', silent })).toBe(words);
   });
 
+  const shared = (r: Partial<TrackRow> = {}) => row({ key: 'own:screen:1', track: 'screen', ...r });
+  it.each<[string, TrackRow[], string]>([
+    ['arrives', [shared({})], '✓ Your screen is reaching Maya'],
+    ['arrives, the second one too', [shared({}), shared({ key: 'own:screen:2' })], '✓ Your screen is reaching Maya'],
+    ['arrives beside a camera', [row({}), shared({})], '✓ Your recording is reaching Maya'],
+    ['is quiet', [shared(quiet)], '! Your recording isn’t reaching Maya'],
+    ['is behind', [shared(behind)], '! Your recording is reaching Maya slowly'],
+  ])('a screen that %s', (_, rows, words) => {
+    expect(lineOf(rows, { isHost: false, hostName: 'Maya' })).toBe(words);
+  });
+
   it('says “the host” for a host without a name', () => {
     expect(lineOf([row({})], { isHost: false })).toBe('✓ Your recording is reaching the host');
   });
@@ -230,6 +241,29 @@ describe('the words of a chip', () => {
     render(<LaneChip health={holding([sams(quiet)])} peerId="p-sam" />);
     expect(screen.getByText('Behind 15 s')).toHaveClass('sr-only', '@[9rem]:not-sr-only', '@[9rem]:truncate');
     expect(screen.getByText('Recording:')).toHaveClass('sr-only');
+  });
+
+  const sams1 = (r: Partial<TrackRow> = {}) => sams({ key: 's1', track: 'screen', ...r });
+  it.each<[string, TrackRow[], boolean]>([
+    ['is written', [sams({}), sams1()], true],
+    ['is written, while their camera has trouble', [sams({ state: 'stopped' }), sams1()], true],
+    ['is only starting', [sams1({ state: 'starting' })], false],
+    ['went quiet', [sams1(quiet)], false],
+    ['is behind', [sams1({ state: 'behind' })], false],
+    ['stopped', [sams1({ state: 'stopped' })], false],
+    ['stopped beside another that is written', [sams1({ state: 'stopped' }), sams1({ key: 's2' })], false],
+    ['is another person’s', [sams({}), jos({ key: 's1', track: 'screen' })], false],
+    ['has no file', [sams({})], false],
+  ])('says that a shared screen is recorded only while its file is written: it %s', (_, rows, says) => {
+    const { container } = render(<LaneChip screen health={holding(rows)} peerId="p-sam" />);
+    if (says) expect(container.textContent).toBe('Screen recorded');
+    else expect(container).toBeEmptyDOMElement();
+  });
+
+  it('leaves the icon of that chip on a narrow picture, and its words to hear', () => {
+    const { container } = render(<LaneChip screen health={holding([sams1()])} peerId="p-sam" />);
+    expect(screen.getByText('Screen recorded')).toHaveClass('sr-only', '@[24rem]:not-sr-only');
+    expect(container.querySelector('svg, [aria-hidden]')).not.toBeNull();
   });
 
   it('draws nothing for a person with no file', () => {
@@ -363,8 +397,101 @@ it('warns a guest about a backlog in the words of the list and of the line at on
   expect(line.getByText(/still to send$/)).toBeInTheDocument();
 });
 
+describe('CallStage: the chip on somebody else’s shared screen', () => {
+  const stream = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+  const pad = { peerId: 'p-pad', name: 'Maya’s laptop', stream: null, role: 'guest' as const, companion: true };
+  const theirs = stream('theirs');
+  const pads = stream('pads');
+  const call = {
+    ...baseProps,
+    phase: 'recording' as const,
+    roomRecording: true,
+    remoteStream: stream('sam'),
+    remotePeers: [sam, pad],
+    remoteScreenStream: theirs,
+    remoteScreens: [{ peerId: 'p-sam', stream: theirs }, { peerId: 'p-pad', stream: pads }],
+  };
+  const CHIP = 'Screen recorded';
+  const picture = (label: string) => within(within(screen.getByTestId('stage-main')).getByText(label).parentElement!);
+  const SAMS = 'Sam Rivera’s screen';
+  const PADS = 'Maya’s laptop · Present only';
+  let n = 0;
+  const camera = (): TrackReading => ({ key: 'own:camera', track: 'camera', bytes: (n += 1000) });
+  const file = (peerId: string, r: Partial<TrackReading> = {}): TrackReading => ({ key: `s:${peerId}`, who: 'Sam', peerId, track: 'screen', bytes: (n += 1000), ...r });
+
+  it('is on the picture of the person whose screen is written, the second picture too', () => {
+    let who = 'p-sam';
+    render(<CallStage {...call} readTrackHealth={() => [camera(), file(who)]} />);
+    // Only starting: nothing is in the file yet.
+    expect(screen.queryByText(CHIP)).toBeNull();
+    tick();
+    expect(picture(SAMS).getByText(CHIP)).toBeInTheDocument();
+    expect(picture(PADS).queryByText(CHIP)).toBeNull();
+    who = 'p-pad';
+    tick(2000);
+    expect(picture(SAMS).queryByText(CHIP)).toBeNull();
+    expect(picture(PADS).getByText(CHIP)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its file stopped', { stopped: true }, {}],
+    ['that person’s connection is down', {}, { links: { 'p-sam': { up: false } } }],
+    ['the take has ended', {}, { phase: 'finalizing' as const, roomRecording: false }],
+    ['nobody is known to share it', {}, { remoteScreens: [] }],
+  ])('goes when %s', (_, reading, props) => {
+    let now: Partial<TrackReading> = {};
+    const read = () => [camera(), file('p-sam', now)];
+    const { rerender } = render(<CallStage {...call} readTrackHealth={read} links={{ 'p-sam': { up: true } }} />);
+    tick();
+    expect(screen.getByText(CHIP)).toBeInTheDocument();
+    now = reading;
+    rerender(<CallStage {...call} readTrackHealth={read} links={{ 'p-sam': { up: true } }} {...props} />);
+    tick();
+    expect(screen.queryByText(CHIP)).toBeNull();
+  });
+
+  it('is never on your own shared picture, nor on a guest’s page', () => {
+    const mine = { key: 'own:screen:1', track: 'screen' as const };
+    const read = () => [camera(), { ...mine, bytes: (n += 1000) }];
+    const own = { screenSharing: true, localScreenStream: stream('mine') };
+    const { unmount } = render(<CallStage {...call} {...own} readTrackHealth={read} />);
+    tick();
+    expect(screen.queryByText(CHIP)).toBeNull();
+    unmount();
+    render(<CallStage {...call} role="guest" canRecord={false} readTrackHealth={() => [camera(), file('p-sam')]} />);
+    tick();
+    expect(screen.queryByText(CHIP)).toBeNull();
+  });
+
+  it('leaves the sentence of who shares its own room, and passes the accessibility check', async () => {
+    vi.useRealTimers();
+    const health = [camera(), file('p-sam')];
+    const { container } = render(<CallStage {...call} readTrackHealth={() => health.map((r) => ({ ...r, bytes: (n += 1000) }))} />);
+    expect(await screen.findByText(CHIP, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(picture(SAMS).getByText('Sam is sharing their screen')).toHaveClass('mr-9', '@[320px]:mr-16', '@[24rem]:mr-48');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('draws only itself for a sample, and mounts no picture again as it comes and goes', () => {
+    let stopped = false;
+    render(<CallStage {...call} readTrackHealth={() => [camera(), file('p-sam', { stopped })]} />);
+    const videos = [...document.querySelectorAll('video')];
+    expect(videos.length).toBeGreaterThanOrEqual(4);
+    const before = drawn.stage;
+    tick();
+    expect(screen.getByText(CHIP)).toBeInTheDocument();
+    stopped = true;
+    tick();
+    expect(screen.queryByText(CHIP)).toBeNull();
+    expect(drawn.stage).toBe(before);
+    expect([...document.querySelectorAll('video')].every((v, i) => v === videos[i])).toBe(true);
+  });
+});
+
 describe('the line of a device that only presents', () => {
   const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
+  const sam = { peerId: 'p-sam', name: 'Sam', stream: null, role: 'guest' as const };
   const props = {
     ...baseProps,
     role: 'guest' as const,
@@ -374,22 +501,27 @@ describe('the line of a device that only presents', () => {
     roomRecording: true,
     screenSharing: true,
   };
-  const REACHING = 'Your recording is reaching Maya';
+  const REACHING = 'Your screen is reaching Maya';
   const NOT_REACHING = 'Your recording isn’t reaching Maya';
+  const CONNECTING = 'Connecting to Maya…';
+  const up = { 'p-maya': { up: true } };
+  const down = { 'p-maya': { up: false } };
+  const bar = () => within(screen.getByTestId('status-bar'));
   let n = 0;
   const growing = (): TrackReading[] => [{ key: 'own:screen:1', track: 'screen', bytes: (n += 1000), acked: 0 }];
 
   it.each([
     ['its share reaches nobody', true, null, NOT_REACHING],
     ['its share is saved', true, 'saved' as const, REACHING],
-    ['a guest’s share is not saved, but their camera arrives', false, null, REACHING],
+    ['a guest’s share is not saved, but their camera arrives', false, null, 'Your recording is reaching Maya'],
   ])('%s', (_, companion, saves, words) => {
     const read = () => (companion ? growing() : [...growing(), { key: 'own:camera', track: 'camera' as const, bytes: n, acked: n }]);
     render(<CallStage {...props} companion={companion} readTrackHealth={read} readOwnShare={() => saves} />);
     tick(2000);
-    const bar = within(screen.getByTestId('status-bar'));
-    expect(bar.getByText(words)).toBeInTheDocument();
-    expect(bar.queryByText(words === REACHING ? NOT_REACHING : REACHING)).toBeNull();
+    expect(bar().getByText(words)).toBeInTheDocument();
+    for (const other of [REACHING, NOT_REACHING, 'Your recording is reaching Maya']) {
+      if (other !== words) expect(bar().queryByText(other)).toBeNull();
+    }
   });
 
   it('does not warn while the channel of a new share is still opening, nor in the seconds after it', () => {
@@ -417,5 +549,58 @@ describe('the line of a device that only presents', () => {
     recorder = true;
     tick();
     expect(screen.getByText(NOT_REACHING)).toBeInTheDocument();
+  });
+
+  const notSaved = (): null => null;
+  const idle = { phase: 'in-call' as const, roomRecording: false };
+  const over = { phase: 'done' as const, roomRecording: false, lastTakeRecorded: false };
+  it.each([
+    ['before a take', { ...idle, links: up }, '✓', REACHING],
+    ['before a take, with a host who has no name', { ...idle, remotePeers: [{ ...maya, name: null }] }, '✓', 'Your screen is reaching the host'],
+    ['before a take, while it connects to the host', { ...idle, links: down }, '…', CONNECTING],
+    ['before a take, before its first connection to the host', { ...idle, links: { 'p-sam': { up: true } } }, '…', CONNECTING],
+    ['in a take, while it connects to the host', { links: down, readTrackHealth: growing, readOwnShare: () => 'saved' as const }, '…', CONNECTING],
+    ['in a take that lost both the share and the connection', { links: down, readTrackHealth: growing, readOwnShare: notSaved }, '!', NOT_REACHING],
+    ['in a take whose file has not begun', { links: up, readTrackHealth: () => [], readOwnShare: () => null }, '✓', REACHING],
+    ['in a take that leaves it out', { ...idle, roomRecording: true, notRecorded: true, links: up }, '✓', REACHING],
+    ['after a take that recorded nothing here', { ...over, links: up }, '✓', REACHING],
+  ])('%s', (_, over, dot, words) => {
+    render(<CallStage {...props} companion {...over} />);
+    tick(2000);
+    expect(bar().getByText(words).previousElementSibling).toHaveTextContent(dot);
+  });
+
+  const ANY = /reaching|Connecting to/;
+  it.each([
+    ['shares nothing', { ...idle, screenSharing: false }],
+    ['shares nothing in a take', { screenSharing: false, readTrackHealth: growing, readOwnShare: notSaved }],
+    ['has no host', { ...idle, remotePeers: [sam] }],
+    ['has no host in a take', { remotePeers: [sam], readTrackHealth: growing, readOwnShare: notSaved }],
+    ['is the host’s own', { ...idle, role: 'host' as const, remotePeers: [sam] }],
+    ['is no Present-only device', { ...idle, companion: false }],
+  ])('draws none on a device that %s', (_, over) => {
+    render(<CallStage {...props} companion {...over} />);
+    tick(2000);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(ANY);
+  });
+
+  it('leaves the line of a take that is being saved', () => {
+    render(<CallStage {...props} companion phase="finalizing" roomRecording={false} />);
+    expect(bar().getByText('Keep this tab open')).toBeInTheDocument();
+    expect(bar().queryByText(REACHING)).toBeNull();
+  });
+
+  it.each([
+    ['its own words', { lastTakeRecorded: true }, 'Sent to the host.', 0],
+    ['what is unconfirmed', { backupUnsent: true }, /^The host has not confirmed/, 0],
+    ['the backup', { backupUrl: 'blob:b' }, 'Download your backup', 1],
+    ['the WAV backup', { wavBackupUrl: 'blob:w' }, 'Download your WAV backup', 1],
+    ['a screen of the last take', { lastTakeBackups: [guestFile()] }, 'Download your screen backup', 1],
+    ['a file of an earlier take', { earlierTakeBackups: [guestFile()] }, 'Download your screen backup of the earlier take', 1],
+  ])('never takes the place of what the last take left: %s', (_, left, words, downloads) => {
+    render(<CallStage {...props} companion {...over} {...left} />);
+    expect(bar().getByText(words)).toBeInTheDocument();
+    expect(bar().queryAllByRole('link')).toHaveLength(downloads);
+    expect(bar().queryByText(REACHING)).toBeNull();
   });
 });

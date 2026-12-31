@@ -75,6 +75,7 @@ export function CallStage({
   remotePeers,
   leftInTake = [],
   remoteScreens,
+  links,
   remoteScreenStream,
   localScreenStream,
   localName,
@@ -203,6 +204,8 @@ export function CallStage({
   leftInTake?: RoomState['leftInTake'];
   /** One screen per presenter, oldest first. The first one is named after its presenter. */
   remoteScreens?: RemoteScreen[];
+  /** By peer id: whether the connection to them is up. Left out, the call screen goes by who is here. */
+  links?: Readonly<Record<string, { up: boolean }>> | undefined;
   remoteScreenStream: MediaStream | null;
   localScreenStream: MediaStream | null;
   localName: string;
@@ -518,7 +521,8 @@ export function CallStage({
   }
 
   const summaryOffered = phase === 'done' && !!summary;
-  const peopleOffered = role === 'host' && !!onMutePeer && (remotePeers.length > 0 || !!roomAccess);
+  const peopleOffered =
+    role === 'producer' ? remotePeers.length > 0 : role === 'host' && !!onMutePeer && (remotePeers.length > 0 || !!roomAccess);
   // A rundown is stepped through during a take, so it is offered only where
   // one can be started: to a host who can record.
   const hasRundown = role === 'host' && canRecord;
@@ -848,7 +852,8 @@ export function CallStage({
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
-  const hostName = (remotePeers.find((p) => p.role === 'host')?.name ?? '').trim().split(/\s+/)[0] || null;
+  const hostPeer = remotePeers.find((p) => p.role === 'host');
+  const hostName = (hostPeer?.name ?? '').trim().split(/\s+/)[0] || null;
   // Name tags truncate, so the one warning a host must not miss gets a notice of its own.
   const unrecordable = isHost
     ? remotePeers
@@ -874,7 +879,7 @@ export function CallStage({
   const rearCameraEndsFace = !!presentingRearCamera && (phone || !!isFallbackMedia || faceTrackEnded);
 
   const mirror = useSyncExternalStore(onMirrorChange, mirrorOn, () => true);
-  const { local, remote, others, otherScreens, screenLabel, sharingNote, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
+  const { local, remote, others, screenChip, otherScreens, screenLabel, sharingNote, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
     useStageFeeds({
       role,
       companion,
@@ -899,6 +904,7 @@ export function CallStage({
       localScreenStream,
       presentingRearCamera,
       health: isHost && phase === 'recording' ? health : undefined,
+      links,
     });
   // Until somebody chooses: at the top, near the camera, or with rows of tiles at the bottom, off the faces of the first.
   const textAtBottom = prompter.dock ? prompter.dock === 'bottom' : 1 + (remote ? 1 : 0) + others.length >= 3;
@@ -965,6 +971,13 @@ export function CallStage({
   const ownFiles = { room: slug, take: takes[takes.length - 1]?.take, localName, role };
   const downloadNames = downloadNamesFor(ownFiles);
   const backupLinks = guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers });
+
+  // A guest's device that only presents has a line about its live picture, outside a take too, while it shares and the
+  // host is here. After a take it never takes the place of the words and the downloads that the take left.
+  const presents = !!companion && role === 'guest';
+  const takeLeftNothing = !lastTakeRecorded && !unconfirmed && !hasBackupDownload && backupLinks.length === 0;
+  const lineOffered = !presents || (screenSharing && !!hostPeer && (phase !== 'done' || takeLeftNothing));
+  const hostUp = !!hostPeer && (!links || !!links[hostPeer.peerId]?.up);
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
@@ -1101,7 +1114,9 @@ export function CallStage({
     />
   );
 
-  const peoplePanel = onMutePeer && (
+  const peoplePanel = role === 'producer' ? (
+    <PeoplePanel self={null} people={remotePeers} numbers={chatNumbers} recording={takeActive} />
+  ) : onMutePeer && (
     <PeoplePanel
       self={{ name: localName, micOn, camOn: camOn && !noCamera, recorded: canRecord }}
       people={remotePeers}
@@ -1256,7 +1271,7 @@ export function CallStage({
         canRecord={canRecord}
         companion={companion}
         // Why there is no Record button, when that is just how the room works (a guest or producer).
-        hint={!canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
+        hint={!companion && !canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
         take={take}
         takeStartedAt={takeStartedAt}
         afterTake={afterTake}
@@ -1269,11 +1284,15 @@ export function CallStage({
             <span aria-live="off" className="inline-flex min-w-0">
               <StatusLine dot={null} text="Keep this tab open" />
             </span>
-          ) : phase === 'recording' &&
-          (presentsFile && ownShare === null ? (
+          ) : !lineOffered ? null : phase === 'recording' && presentsFile && ownShare === null ? (
             // A screen is judged on what this browser recorded, so its own row cannot say this.
             <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
-          ) : (
+          ) : presents && !(hostUp && phase === 'recording' && presentsFile) ? (
+            <StatusLine
+              dot={hostUp ? 'ok' : 'wait'}
+              text={hostUp ? `Your screen is reaching ${hostName ?? 'the host'}` : `Connecting to ${hostName ?? 'the host'}…`}
+            />
+          ) : phase === 'recording' && (
             <RecordingHealth
               health={health}
               isHost={isHost}
@@ -1282,7 +1301,7 @@ export function CallStage({
               alone={everyoneLeft}
               tab={isHost ? { open: shown === 'take', onToggle: togglePanel('take') } : undefined}
             />
-          ))
+          )
         }
         shortcuts={companion && shortcuts}
         spoken={[
@@ -1470,6 +1489,7 @@ export function CallStage({
               remote={remote}
               others={others}
               remoteScreen={remoteScreenStream}
+              screenChip={screenChip}
               otherScreens={otherScreens}
               localScreen={localScreenStream}
               localPresenting={screenSharing}
@@ -1478,7 +1498,7 @@ export function CallStage({
               sharingNote={sharingNote}
               ownNote={
                 screenSharing && !shareMissed
-                  ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, ...share })
+                  ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, presentOnly: companion, ...share })
                   : undefined
               }
               ownNoteLive={share.recorded && share.recording && !share.later}

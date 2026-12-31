@@ -27,6 +27,18 @@ describe('shareNote', () => {
     [{ ...guest, hostName: null, recording: true }, 'The host is recording. Your screen is saved on the host’s computer.'],
     [{ ...guest, hostName: null, later: true }, 'If the host is recording, your screen is offered to the host after the take.'],
     [{ ...guest, hostName: null, recording: true, later: true }, 'Your screen is offered to the host after the take.'],
+    // A device that only presents.
+    [{ ...guest, presentOnly: true }, 'If Maya is recording, your screen is saved on Maya’s computer too.'],
+    [{ ...guest, presentOnly: true, what: 'slides' }, 'If Maya is recording, your slides are saved on Maya’s computer too.'],
+    [{ ...guest, presentOnly: true, what: 'other' }, 'If Maya is recording, what you’re presenting is saved on Maya’s computer too.'],
+    [{ ...guest, presentOnly: true, recording: true }, 'Your screen is recorded and saved on the host’s computer, not on a server.'],
+    [{ ...guest, presentOnly: true, what: 'slides', recording: true }, 'Your slides are recorded and saved on the host’s computer, not on a server.'],
+    [{ ...guest, presentOnly: true, what: 'other', recording: true }, 'What you’re presenting is recorded and saved on the host’s computer, not on a server.'],
+    [{ ...guest, presentOnly: true, recording: true, later: true }, 'Your screen is offered to Maya after the take.'],
+    [{ ...guest, presentOnly: true, what: 'slides', recording: true, later: true }, 'Your slides are offered to Maya after the take.'],
+    [{ ...guest, presentOnly: true, what: 'other', recording: true, later: true }, 'What you’re presenting is offered to Maya after the take.'],
+    [{ ...host, presentOnly: true }, 'If you’re recording, your screen is saved on this computer too.'],
+    [{ ...host, presentOnly: true, recording: true }, 'You’re recording. Your screen is saved on this computer.'],
     // The host.
     [{ ...host }, 'If you’re recording, your screen is saved on this computer too.'],
     [{ ...host, what: 'slides' }, 'If you’re recording, your slides are saved on this computer too.'],
@@ -49,7 +61,8 @@ describe('shareNote', () => {
       for (const role of ['host', 'guest', 'producer', null] as const)
         for (const recording of [false, true])
           for (const later of [undefined, false, true])
-            expect(shareNote({ what, role, hostName: 'Maya', recorded: false, recording, later })).toBe(NOT_RECORDED[what]);
+            for (const presentOnly of [false, true])
+              expect(shareNote({ what, role, hostName: 'Maya', recorded: false, recording, later, presentOnly })).toBe(NOT_RECORDED[what]);
   });
 
   it('never claims that a producer is recorded', () => {

@@ -867,6 +867,41 @@ describe('CallStage: whether what you share is recorded', () => {
     expect(dotOf(note) !== null).toBe(live);
   });
 
+  const SAVED = 'Your screen is recorded and saved on the host’s computer, not on a server.';
+  const device = { ...guest, companion: true };
+  it.each([
+    ['before a take', { ...device }, IDLE, false],
+    ['in a take that has it', { ...device, ...recording, readOwnShare: () => 'saved' as const }, SAVED, true],
+    ['in a take that does not have it', { ...device, ...recording, readOwnShare: () => null }, null, false],
+    ['left out by the host', { ...device, notRecorded: true, roomRecording: true }, 'Your screen isn’t recorded.', false],
+    ['the host’s own, before a take', { ...host, companion: true }, 'If you’re recording, your screen is saved on this computer too.', false],
+  ])('a Present-only device, %s', async (_, props, note, live) => {
+    const { container } = render(<CallStage {...props} />);
+    const card = screen.getByText('You’re sharing your screen from this device').parentElement!;
+    expect(within(card).getByText('Everyone in the call can see it. This device has no camera or microphone.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Stop sharing' })).toBeInTheDocument();
+    if (note) expect(dotOf(note) !== null).toBe(live);
+    else expect(card).not.toHaveTextContent(/saved|recorded/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('tells a Present-only device with nobody else in the call only what it has not', () => {
+    render(<CallStage {...device} remotePeers={[]} />);
+    expect(screen.getByText('This device has no camera or microphone.')).toBeInTheDocument();
+    expect(screen.queryByText(/can see/)).toBeNull();
+  });
+
+  it('mounts no picture again when a take puts another sentence and a line on a Present-only device', () => {
+    const { rerender } = render(<CallStage {...device} />);
+    const videos = [...document.querySelectorAll('video')];
+    expect(videos.length).toBeGreaterThan(0);
+    rerender(<CallStage {...device} {...recording} readOwnShare={() => 'saved'} />);
+    expect(screen.getByText(SAVED)).toBeInTheDocument();
+    rerender(<CallStage {...device} screenSharing={false} />);
+    rerender(<CallStage {...device} links={{ 'p-maya': { up: false } }} />);
+    expect([...document.querySelectorAll('video')].every((v, i) => v === videos[i])).toBe(true);
+  });
+
   const LIVE = 'Maya is recording. Your screen is saved on Maya’s computer.';
   it.each([
     ['no save, and no alert says so', { ...guest, ...recording }, null, null, false],
