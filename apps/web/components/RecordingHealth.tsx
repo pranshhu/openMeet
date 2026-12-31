@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { TrackReading } from '@/hooks/recording-controller';
 import { formatHiddenDuration } from '@/hooks/use-take-guard';
 import { allStopped, byAcks, type TrackHealth, type TrackRow, type TrackState } from '@/hooks/use-track-health';
@@ -122,6 +122,11 @@ function TrackRows({ rows, you, host }: { rows: readonly TrackRow[]; you: string
   );
 }
 
+/** SlideControls listens on the window: in a list these two scroll, and do not turn the slides that everyone sees. */
+const keepPageKeys = (e: KeyboardEvent) => {
+  if (e.key === 'PageUp' || e.key === 'PageDown') e.stopPropagation();
+};
+
 /** The host's tab while a take runs: every file, and the folder they go to. */
 export function TracksTab({
   health,
@@ -142,7 +147,7 @@ export function TracksTab({
   const rows = useSyncExternalStore(health.subscribe, health.rows, health.rows);
   return (
     // tabIndex: nothing in it takes the focus, and a keyboard could not scroll it.
-    <div tabIndex={0} className="flex min-h-full flex-col text-sm focus-visible:-outline-offset-2">
+    <div tabIndex={0} onKeyDown={keepPageKeys} className="flex min-h-full flex-col text-sm focus-visible:-outline-offset-2">
       <div className="flex-1 p-4">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <span className="font-semibold">{take ? `Take ${take}` : 'This take'}</span>
@@ -162,7 +167,7 @@ export function TracksTab({
   );
 }
 
-/** The status bar's line while a take runs. Behind it are the files: the host's in a tab, a guest's in a list of its own. */
+/** The line while a take runs. Behind it are the files: the host's in a tab, a guest's in a list of its own. */
 export function RecordingHealth({
   health,
   isHost,
@@ -195,6 +200,9 @@ export function RecordingHealth({
       details={
         <div
           data-testid="track-health-panel"
+          // As in TracksTab.
+          tabIndex={0}
+          onKeyDown={keepPageKeys}
           aria-live="off"
           className={LINE_PANEL}
         >

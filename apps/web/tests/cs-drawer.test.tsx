@@ -164,14 +164,35 @@ describe('CallStage: the panel at the right', () => {
     expect(row()).toHaveClass('min-h-[max(15rem,35rem_-_560px)]');
   });
 
-  it('does not turn the slides that this page shows with an arrow on a tab', () => {
-    const slides = {
+  const deck = () =>
+    ({
       count: 3,
       index: 0,
       show: vi.fn().mockResolvedValue(undefined),
       stop: vi.fn(),
       stream: Object.assign(new EventTarget(), { id: 'deck' }) as unknown as MediaStream,
-    } satisfies PresentedSlides;
+    }) satisfies PresentedSlides;
+
+  it.each([
+    ['the host’s tab', {}, () => screen.getByRole('tabpanel', { name: 'Tracks' }).querySelector('[tabindex="0"]')!],
+    ['a guest’s list', { role: 'guest' as const }, () => screen.getByTestId('track-health-panel')],
+  ])('scrolls the files with Page Up and Page Down, and turns no slides: %s', (_, who, list) => {
+    const slides = deck();
+    const readTrackHealth = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 1 }];
+    render(<CallStage {...host} {...who} phase="recording" readTrackHealth={readTrackHealth} screenSharing slides={slides} />);
+    const line = screen.getByTestId('track-health');
+    fireEvent.click(line.querySelector('summary') ?? line);
+    for (const key of ['PageDown', 'PageUp']) {
+      // True: the browser still scrolls.
+      expect(fireEvent.keyDown(list(), { key })).toBe(true);
+    }
+    expect(slides.show).not.toHaveBeenCalled();
+    fireEvent.keyDown(list(), { key: 'ArrowRight' });
+    expect(slides.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not turn the slides that this page shows with an arrow on a tab', () => {
+    const slides = deck();
     render(<CallStage {...host} screenSharing slides={slides} />);
     press('People');
     fireEvent.keyDown(tab('People'), { key: 'ArrowRight' });

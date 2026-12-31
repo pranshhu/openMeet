@@ -10,6 +10,7 @@ import { announce } from '@/lib/announce';
 import { hostMessage } from '@/lib/host-message';
 import { asksToKeepTake, firstName, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
+import { isPhone } from '@/lib/switchable-media';
 import type { TakeEntry } from '@/lib/take-words';
 import { BackupNotice, downloadCopy } from './BackupNotice';
 import { FileNotice } from './FileNotice';
@@ -73,6 +74,11 @@ export function offerWords(offer: NonNullable<RoomState['resumeOffer']>): { titl
 }
 
 const ASKED_MS = 8000;
+/** "May": phones and their browsers differ. */
+const PHONE_AWAY = {
+  title: 'Keep this tab in front',
+  text: 'Your phone may stop recording while openMeet is in the background.',
+};
 
 const TRY_ANOTHER_NETWORK = 'This often happens on work or school Wi-Fi. Try a phone hotspot or another network.';
 /** For the host, who can have one set up. */
@@ -371,7 +377,11 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           )
         ))}
       {props.backgroundNote && (
-        <Notice kind="warn" title={props.backgroundNote} onDismiss={props.onDismissBackgroundNote} />
+        <Notice
+          kind="warn"
+          {...(isPhone() ? PHONE_AWAY : { title: props.backgroundNote })}
+          onDismiss={props.onDismissBackgroundNote}
+        />
       )}
       {props.batteryNote && <Notice kind="warn" title={props.batteryNote} />}
       {resumeOffer && (

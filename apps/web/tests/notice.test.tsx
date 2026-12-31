@@ -424,6 +424,26 @@ describe('NoticeTray', () => {
     expect(outer()).not.toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
   });
 
+  // jsdom lays nothing out, so the order is read from the classes. By px: what a phone's sheet goes by is in px too.
+  it('puts a warning above the bar on a phone, with the toasts, and leaves it at the top over a sheet', () => {
+    const tray = (covered: boolean, chatSheet: boolean) => (
+      <NoticeTray covered={covered} chatSheet={chatSheet}>
+        <Notice kind="warn" title="Muted" />
+      </NoticeTray>
+    );
+    const { rerender } = render(tray(false, false));
+    const box = screen.getByTestId('notice-tray');
+    const DOCKED = 'max-[640px]:*:data-[kind=warn]:order-5';
+    const always = ['alert]:order-1', 'knock]:order-2', 'offer]:order-2', 'warn]:order-3', 'toast]:order-5'].map((c) => `*:data-[kind=${c}`);
+    expect(box).toHaveClass(DOCKED, ...always);
+    expect(box.querySelector(':scope > :not([data-kind])')).toHaveClass('order-4');
+    for (const [covered, sheet] of [[true, true], [false, true], [true, false]] as const) {
+      rerender(tray(covered, sheet));
+      expect(box).not.toHaveClass(DOCKED);
+      expect(box).toHaveClass(...always);
+    }
+  });
+
   // jsdom lays nothing out: the room between the warnings and the toasts is what puts the toasts above the bar.
   it('puts the toasts at the top on a phone while the bar is covered', () => {
     const { rerender } = render(

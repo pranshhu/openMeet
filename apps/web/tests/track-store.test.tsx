@@ -396,12 +396,12 @@ describe('CallStage: the border and the sizes', () => {
           <CallStage {...call} phase="recording" roomRecording readTrackHealth={sampled} />
         </Profiler>
       );
-      // The clock of the take and the sampler.
-      expect(spy).toHaveBeenCalledTimes(2);
+      // The sampler. The clocks set a timeout from second to second.
+      expect(spy).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByTestId('track-health'));
       const tab = within(screen.getByRole('tabpanel', { name: 'Tracks' }));
-      // The clock of the tab. It reads nothing itself.
-      expect(spy).toHaveBeenCalledTimes(3);
+      // The tab reads nothing itself.
+      expect(spy).toHaveBeenCalledTimes(1);
       const before = drawn.stage;
       commits.mockClear();
       tick(3000);
@@ -412,6 +412,22 @@ describe('CallStage: the border and the sizes', () => {
       expect(drawn.stage).toBe(before);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('draws the call screen not once more for a sample on a phone either, where the line stands on the stage', () => {
+    vi.stubGlobal('matchMedia', (q: string) => Object.assign(new EventTarget(), { matches: q === '(max-width: 639px)' }));
+    try {
+      const own = () => read().slice(0, 1).map((r) => ({ ...r, acked: r.bytes }));
+      render(<CallStage {...call} role="guest" phase="recording" roomRecording readTrackHealth={own} />);
+      const line = within(screen.getByTestId('stage-line'));
+      expect(line.getByText('Your recording is starting')).toBeInTheDocument();
+      const before = drawn.stage;
+      tick();
+      expect(line.getByText('Your recording is reaching the host')).toBeInTheDocument();
+      expect(drawn.stage).toBe(before);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

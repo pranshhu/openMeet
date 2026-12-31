@@ -1063,7 +1063,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
-  wake lock and surfaces calm notices if the tab was backgrounded or the battery drops to 10%;
+  wake lock and surfaces calm notices if the tab was backgrounded (on a phone, by `isPhone()`, `CallNotices` says
+  that in words of its own) or the battery drops to 10%;
   the tab title's `● REC ` while hidden is `RoomView`'s, which composes the whole title (above).
   `useOverloadWatch` polls `useRoom().readLoad`
   every 5 s while a take records (audio the WAV recorder had to pad, and whether the browser
@@ -1095,7 +1096,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
-  control bar, or at the top on a phone while a panel hides that bar.
+  control bar, or at the top on a phone while a panel hides that bar. In a window under 640 px without
+  a sheet the warnings stand above the bar too, over the person's own tile and not over the other one.
   When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
   scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
@@ -1986,8 +1988,11 @@ minute (`readingMinutes`).
   camera or WAV in `useTrackHealth` (`hooks/use-track-health.ts`). The own screen does not count, because the recorder that writes its file feeds
   its backup too. No other notice counts.
   That hook, called once in `CallStage`, reads the take's files once a second and holds what it read outside React's state:
-  only the status bar's line (`RecordingHealth`), the files behind it (the host's in `TracksTab`, a guest's own in a `<details>` under the
-  line) and the size on each recorded person's tile (`LaneChip`, on the host's page) are drawn again for a sample. A row and a tile take
+  only the line about the recording (`RecordingHealth`), the files behind it (the host's in `TracksTab`, a guest's own in a `<details>` under the
+  line) and the size on each recorded person's tile (`LaneChip`, on the host's page) are drawn again for a sample. `CallStage` chooses the
+  node of that line once, also after a take, and gives it to one of two places: `StatusBar`, or in a window under 640 px (`useNarrow`) the row `stage-line`, a live
+  region before `stage-main` in the stage column. The row is always there while the window is narrow, so that its first words are heard and no `<video>` moves when they
+  come, and it is outside `stage-main`, so no notice lies over it. Under the line it says "Keep this tab open and in front." while this browser records for a guest. A row and a tile take
   their words from one function, `word`. When every file is a screen of this browser the good line reads "Your screen is reaching Maya".
   A guest's Present-only device has a line whenever it shares and the host is there, outside a take too; `CallStage` draws it: a warning in a take while
   `readOwnShare` answers null and there is a file, because a screen is judged on what this browser recorded; "Connecting to Maya…" while `links`

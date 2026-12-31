@@ -8,7 +8,8 @@ import { Button } from './ui/Button';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { reachedHost, type RoomState } from '@/hooks/useRoom';
 import { formatBytes, formatTimecode } from '@/lib/sync-report';
-import { copyAdded, firstName, KIND, takeWords, type TakeEntry } from '@/lib/take-words';
+import { firstName } from '@/lib/problem';
+import { copyAdded, KIND, takeWords, type TakeEntry } from '@/lib/take-words';
 
 export type LeftView = 'host-saved' | 'host-risk' | 'host-tab-only' | 'guest-reached' | 'guest-unsent' | 'plain';
 
