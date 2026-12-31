@@ -303,7 +303,7 @@ export interface RecordingHandles {
   screenLive?: Map<number, string>;
   /** Guest screen channels whose file is still opening. One that was given up is not in here any more. */
   screenOpenings?: Set<ScreenOpening>;
-  /** What the host was told about guests' shares that were not saved. */
+  /** What the host was told about guests' shares that were not saved, and what of the host was not recorded after a resume. */
   shareLost?: Set<string>;
   /** Shares that are sent again from the start because the host could not keep them, each with whom to tell. */
   screenReplays?: Map<ChunkReceiver, ((err: unknown) => void) | undefined>;
@@ -1108,6 +1108,7 @@ async function startResumedHostTracks(
     } catch {
       void hostWavWriter.discard(dir).catch(() => {});
       lost.push('the uncompressed audio file');
+      (h.shareLost ??= new Set()).add('The host’s uncompressed audio could not be recorded after the resume.');
     }
   }
   let backupLost = false;
@@ -1311,6 +1312,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     warn?.(
       'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.'
     );
+    (h.shareLost ??= new Set()).add('The host’s own camera and microphone could not be recorded after the resume.');
   }
 
   // The pre-crash host part lives only in its backup, and assembling one can be

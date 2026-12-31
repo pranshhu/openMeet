@@ -1876,6 +1876,8 @@ minute (`readingMinutes`).
   or a save from the lobby, lists every part where it belongs. Only a camera that does not start costs the
   host's part of the resume. A WAV or a backup that does not start is dropped (no empty file, no row) and
   named in one warning, and the backup of a WAV that did not start stays for the lobby after End & save.
+  A camera or a WAV that did not start is also a sentence in `shareLost`, so the summary repeats it; a backup
+  is not, because no file in the folder is missing.
   The first part is copied in from the take's backup in the background and enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
   header only) once that copy is in the folder. `TakeNotes['backups']` records `audioOnly: true` for
   a mic-only host camera so a resume or save knows no picture was expected; on End & save after a

@@ -16,6 +16,7 @@ import {
 } from '@/hooks/recording-controller';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { presetById, DEFAULT_BITRATE_ID, chooseBitrate } from '@/lib/quality';
+import { buildSyncReport } from '@/lib/sync-report';
 import type { RecoveredFile } from '@/lib/take-recovery';
 import { findTakeJournals, openTakeJournal, type TakeJournal, type TakeNotes } from '@/lib/take-journal';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
@@ -1083,12 +1084,12 @@ describe('host backup recording', () => {
       return { files, dir };
     }
 
-    async function resume(dir: unknown) {
+    async function resume(dir: unknown, backups: TakeNotes['backups'] = []) {
       const warn = vi.fn();
       const video = { getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
       const audio = {};
       const h = await resumeHostRecording({
-        journal: resumeJournal().journal,
+        journal: resumeJournal(backups).journal,
         dir: dir as never,
         localStream: {
           getTracks: () => [video, audio],
@@ -1148,6 +1149,8 @@ describe('host backup recording', () => {
       const { dir } = folder();
       const { h, warnings } = await resume(dir);
       expect(warnings).toEqual([lost('the backup copy')]);
+      // No file in the folder is missing, so the summary has nothing to say.
+      expect(h.shareLost).toBeUndefined();
       expect(h.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4', 'host_rec_resumed.wav']);
       await endHostRecording(h);
     });
@@ -1164,6 +1167,48 @@ describe('host backup recording', () => {
       expect(h.hostWriter).toBeUndefined();
       expect(h.hostRecorder).toBeUndefined();
       await endHostRecording(h);
+    });
+
+    describe('what the summary says then', () => {
+      const NO_CAMERA = 'The host’s own camera and microphone could not be recorded after the resume.';
+      const NO_WAV = 'The host’s uncompressed audio could not be recorded after the resume.';
+
+      /** The verdict over a resumed take whose earlier part is copied whole, built as End & save builds it. */
+      async function verdict(dir: unknown) {
+        recovery.copy = async () => ({ name: 'host_rec.mp4', bytes: 500, source: 'backup' });
+        const { h } = await resume(dir, [
+          { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' },
+        ]);
+        await h.hostCopies;
+        FakeMediaRecorder.instances[0]?.emit(64);
+        await endHostRecording(h);
+        return buildSyncReport({
+          recordingId: 'rec',
+          ...(h.hostWriter ? { hostFile: h.hostWriter.fileName } : {}),
+          guests: [],
+          shareLost: [...(h.shareLost ?? [])],
+          checks: await collectFileChecks(h),
+          hostStartMs: h.hostStartMs!,
+          resumed: true,
+          hostParts: h.hostParts,
+        }).data.integrity;
+      }
+
+      it('names a camera whose recorder did not start', async () => {
+        FakeMediaRecorder.prototype.start = () => {
+          throw new Error('no encoder');
+        };
+        expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_CAMERA });
+      });
+
+      it('names a camera whose file the folder refused', async () => {
+        expect(await verdict(folder('host_rec_resumed.mp4').dir)).toEqual({ ok: false, text: NO_CAMERA });
+      });
+
+      it('names the uncompressed audio when only that did not start', async () => {
+        failsAt = [1];
+        expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_WAV });
+      });
     });
   });
 

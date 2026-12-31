@@ -154,7 +154,7 @@ export interface SyncReportInput {
   missingFor?: readonly string[] | undefined;
   /** Guests who were to be recorded and have no file: whether their browser could record at all. */
   withoutFile?: readonly { name: string | null; cannotRecord: boolean }[] | undefined;
-  /** What the host was told about shared screens that are not in the folder, each sentence once. */
+  /** What was lost and has no file in the folder: shared screens, and the host's own tracks after a resume. Each sentence once. */
   shareLost?: readonly string[] | undefined;
 }
 
