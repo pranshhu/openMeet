@@ -1540,6 +1540,100 @@ describe('chat', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('');
   });
 
+  it('holds a half-typed message when the only other person leaves before someone else joins', () => {
+    const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' };
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' };
+    Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana] });
+    hook.sendChat = vi.fn();
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Ana' } });
+
+    Object.assign(state, { phase: 'peer-left', remotePeers: [] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { phase: 'in-call', remotePeers: [bob] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+
+    const to = screen.getByLabelText('To') as HTMLSelectElement;
+    expect(screen.getByLabelText('Message')).toHaveValue('for Ana');
+    expect(to.selectedOptions[0]?.textContent).toBe('Not available');
+    expect(Array.from(to.options).map((o) => o.textContent)).toEqual(['Everyone', 'Not available', 'Guest 2: Bob']);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That person left the call or reconnected. Choose who to send to.'
+    );
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(hook.sendChat).not.toHaveBeenCalled();
+
+    fireEvent.change(to, { target: { value: 'p-bob' } });
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(hook.sendChat).toHaveBeenCalledTimes(1);
+    expect(hook.sendChat).toHaveBeenCalledWith('for Ana', 'p-bob');
+  });
+
+  it('holds a message typed for the only other person when another joins and the first then leaves', () => {
+    const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' };
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' };
+    Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana] });
+    hook.sendChat = vi.fn();
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Ana' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+
+    Object.assign(state, { remotePeers: [ana, bob] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    expect((screen.getByLabelText('To') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Everyone');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+
+    Object.assign(state, { remotePeers: [bob] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    expect((screen.getByLabelText('To') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Not available');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(hook.sendChat).not.toHaveBeenCalled();
+  });
+
+  it('does not count a present-only device as a second person when holding a half-typed message', () => {
+    const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' };
+    const screenPeer = { peerId: 'p-screen', name: 'Slides', stream: null, role: 'guest', companion: true };
+    Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana, screenPeer] });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Ana' } });
+
+    // Straight from two to the device alone: a render with only Ana would remember her without the filter.
+    Object.assign(state, { remotePeers: [screenPeer] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect((screen.getByLabelText('To') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Not available');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  });
+
+  it.each(['', '   ', 'sent'])('does not hold when the draft is %j before the only other person leaves', (kind) => {
+    const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' };
+    const bob = { peerId: 'p-bob', name: 'Bob', stream: null, role: 'guest' };
+    Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana] });
+    hook.sendChat = vi.fn();
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: kind } });
+    if (kind === 'sent') fireEvent.submit(screen.getByTestId('chat-form'));
+
+    Object.assign(state, { phase: 'peer-left', remotePeers: [] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { phase: 'in-call', remotePeers: [bob] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByLabelText(/^Chat/));
+
+    expect(screen.queryByLabelText('To')).toBeNull();
+    expect(screen.getByLabelText('Message')).toHaveValue(kind === 'sent' ? '' : kind);
+  });
+
   it('keeps the media board it made after everyone else left, so showing it in the next take is not making it', () => {
     const board = fakeBoard();
     hook.openMediaBoard = vi.fn(() => board);

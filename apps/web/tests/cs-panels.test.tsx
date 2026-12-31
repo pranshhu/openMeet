@@ -195,6 +195,34 @@ describe('CallStage: chat on a phone', () => {
     expect(screen.getByLabelText('To')).toHaveFocus();
   });
 
+  it('moves focus to the sheet when To disappears on a phone', () => {
+    windowThatIs(true);
+    const { rerender } = render(<CallStage {...baseProps} remotePeers={[bobPeer, patPeer]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('To').focus());
+    rerender(<CallStage {...baseProps} remotePeers={[bobPeer]} />);
+    expect(screen.queryByLabelText('To')).toBeNull();
+    expect(sheet()).toHaveFocus();
+    expect(screen.getByLabelText('Message')).not.toHaveFocus();
+  });
+
+  it('keeps a and v from toggling mic or camera when To disappears in a wide window', () => {
+    windowThatIs(false);
+    const onToggleMic = vi.fn();
+    const onToggleCam = vi.fn();
+    const props = { ...baseProps, onToggleMic, onToggleCam };
+    const { rerender } = render(<CallStage {...props} remotePeers={[bobPeer, patPeer]} />);
+    fireEvent.click(screen.getByLabelText('Chat'));
+    act(() => screen.getByLabelText('To').focus());
+    rerender(<CallStage {...props} remotePeers={[bobPeer]} />);
+    expect(screen.queryByLabelText('To')).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    fireEvent.keyDown(document.activeElement!, { key: 'v' });
+    expect(onToggleMic).not.toHaveBeenCalled();
+    expect(onToggleCam).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
   it('closes People when a wide window with chat open turns narrow, keeps the teleprompter, and gives the sheet the focus', () => {
     const turn = windowThatIs(false);
     render(<CallStage {...baseProps} remotePeers={[bobPeer]} onMutePeer={vi.fn()} />, { wrapper: StrictMode });

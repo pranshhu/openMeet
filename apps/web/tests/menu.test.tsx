@@ -339,7 +339,7 @@ describe('menuKeyDown', () => {
     expect(document.activeElement).toBe(item('Default Microphone'));
   });
 
-  it('skips disabled items, by attribute or by aria-disabled', () => {
+  it('reaches an aria-disabled item and skips a disabled one', () => {
     render(
       <Picker initialOpen>
         <button type="button" role="menuitem">
@@ -361,11 +361,45 @@ describe('menuKeyDown', () => {
     );
     item('First').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('Third'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item('Fourth'));
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item('First'));
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
     expect(document.activeElement).toBe(item('Fourth'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item('Third'));
+  });
+
+  it('opens on the first enabled item when an aria-disabled item comes first, and lets ArrowUp and Home reach it', () => {
+    render(
+      <Picker>
+        <button type="button" role="menuitem" aria-disabled="true">
+          Test your mic
+        </button>
+        <button type="button" role="menuitem">
+          USB Podcast Mic
+        </button>
+      </Picker>
+    );
+    trigger().focus();
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(item('USB Podcast Mic'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item('Test your mic'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('USB Podcast Mic'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(item('Test your mic'));
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    pointerFocused(trigger());
+    fireEvent.click(trigger());
+    fireEvent.keyDown(trigger(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('USB Podcast Mic'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item('Test your mic'));
   });
 
   // A row that a narrow window hides takes no focus, so the arrows would stop at it.

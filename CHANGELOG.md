@@ -466,6 +466,17 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - With the browser's text at double size, the home page fits a small phone: the links at the top
   and the words in a button wrap instead of running off the screen. When a room cannot be made,
   the message about it scrolls into view.
+- When the **To** dropdown in chat disappears while focused (for example when a third person
+  leaves or you switch back to **Everyone**), focus now moves straight to the message box (or to
+  the chat sheet on a phone), so typing `a` or `v` no longer toggles your microphone or camera.
+- Arrow keys, Home, End, and typeahead in menus now reach unavailable (`aria-disabled`) rows so
+  screen readers hear why they are off; pressing them still does nothing. Opening a menu from the
+  keyboard focuses the first working row, or the first unavailable row when none can be used (for
+  example **No camera in this call**).
+- In a call of two, a chat message typed and not sent is now held once the other person leaves
+  (including if someone else joins first while chat is closed). It shows **Not available** and
+  waits until the sender chooses **Everyone** or the newcomer, so a later arrival never receives
+  it unseen.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
