@@ -2875,7 +2875,7 @@ describe('take journal — small closed parts in browser storage', () => {
     expect(found[0]!.notes.markers).toEqual([{ atMs: 1, label, from: 'host' }]);
   });
 
-  it('backups keep only known directory names and the first sixteen', async () => {
+  it('backups keep only known directory names and the first 256', async () => {
     const root = new FakeDirectoryHandle('root');
     const dir = await root.getDirectoryHandle(TAKE_DIR, { create: true });
     const backups = [
@@ -2884,7 +2884,7 @@ describe('take journal — small closed parts in browser storage', () => {
       { dir: 'openmeet-backup-host-audio-1759824000000-abc-defg-hij', file: 'master.wav', kind: 'wav' },
       { dir: 'openmeet-backup-1759824000000-abc-defg-hij', file: 'take.json', kind: 'camera' },
       { dir: 'openmeet-backup-1759824000000-abc-defg-hij', file: 'guest_r.mp4', kind: 'document' },
-      ...Array.from({ length: 20 }, (_, i) => ({
+      ...Array.from({ length: 260 }, (_, i) => ({
         dir: `openmeet-backup-${1759824000000 + i}-abc-defg-hij`,
         file: `guest_${i}.mp4`,
         kind: 'camera',
@@ -2895,8 +2895,8 @@ describe('take journal — small closed parts in browser storage', () => {
     const found = await listed(root);
     expect(found).toHaveLength(1);
     const kept = found[0]!.notes.backups;
-    // The first sixteen, minus the three bad names inside them
-    expect(kept).toHaveLength(13);
+    // The first 256, minus the three bad names inside them
+    expect(kept).toHaveLength(253);
     expect(kept[0]!.dir).toBe('openmeet-backup-1759824000000-abc-defg-hij');
     expect(kept[1]!.dir).toBe('openmeet-backup-host-audio-1759824000000-abc-defg-hij');
   });

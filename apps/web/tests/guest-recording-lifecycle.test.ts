@@ -1853,28 +1853,33 @@ describe('host backup after a take in useRoom', () => {
   });
 
   it.each([
-    ['saved', () => {}],
-    ['failed to save', () => vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'))],
-  ])('links the host’s own shared screens after a take that %s, until the next take', async (_how, given) => {
+    ['saved', false],
+    ['failed to save', true],
+  ])('links the host’s own shared screens after a take that %s, and lets go of what is safe with the next take', async (_how, fails) => {
     vi.mocked(URL.createObjectURL).mockImplementation((b) => `blob:${(b as Blob).size}`);
-    given();
+    if (fails) vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
     const whole = { markFinalized: vi.fn(), wholeOnDisk: true };
     const partly = { markFinalized: vi.fn(), wholeOnDisk: false };
     const { result } = await hostTake(undefined, {
+      backup: { stop: vi.fn().mockResolvedValue(new Blob(['c'.repeat(33)])), markFinalized: vi.fn(), wholeOnDisk: true },
+      wavBackup: { stop: vi.fn().mockResolvedValue(new Blob(['w'.repeat(44)])), markFinalized: vi.fn(), wholeOnDisk: false },
       screenBackups: [whole, partly],
       screenStops: new Map<unknown, unknown>([
         [whole, Promise.resolve(new Blob(['s'.repeat(11)]))],
         [partly, Promise.resolve(new Blob(['s'.repeat(22)]))],
       ]),
     });
+    // No crash copy here: after a save that failed, this tab alone holds what is not whole on the disk.
     expect(result.current.state.lastTakeBackups).toMatchObject([
-      { url: 'blob:11', kind: 'screen', tabOnly: false, notArrived: false },
-      { url: 'blob:22', kind: 'screen', tabOnly: true, notArrived: false },
+      ...(fails ? [{ url: 'blob:44', kind: 'wav', tabOnly: true }] : []),
+      { url: 'blob:11', kind: 'screen', tabOnly: false },
+      { url: 'blob:22', kind: 'screen', tabOnly: true },
     ]);
     act(() => result.current.newTake());
-    expect(result.current.state.lastTakeBackups).toEqual([]);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:11');
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:22');
+    expect(result.current.state).toMatchObject({ lastTakeBackups: [], backupBlobUrl: null, wavBackupBlobUrl: null });
+    expect(result.current.state.earlierTakeBackups.map((f) => f.url)).toEqual(fails ? ['blob:44', 'blob:22'] : []);
+    const revoked = vi.mocked(URL.revokeObjectURL).mock.calls.map(([url]) => url);
+    expect(new Set(revoked)).toEqual(new Set(fails ? ['blob:11', 'blob:33'] : ['blob:11', 'blob:22']));
   });
 
   it('the row gets the host file’s size and no digest', async () => {

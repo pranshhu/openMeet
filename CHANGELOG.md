@@ -14,7 +14,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 - When saving stops part-way at **End & save**, the host is told whether the recording is still kept
   in the browser or only in this tab, and saves it from there with **Save what was recorded**, or with **Leave it for
-  later** from the lobby another time. Before, the call said only that saving did not finish.
+  later** from the lobby another time. Before, the call said only that saving did not finish. The host's own shared
+  screens are saved with it. When the browser has no copy to save from, the files that only this tab holds stay on offer
+  as downloads after the next **Record**.
 - While a take runs, the host reads what a full disk or a lost folder means for it: some files have
   stopped, or the recording has. When every file has stopped, the status bar says "Stopped" with the
   time it stopped at, instead of "Recording" with a clock that went on.

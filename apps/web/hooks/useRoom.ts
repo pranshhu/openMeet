@@ -329,9 +329,9 @@ export interface RoomState {
    * and after a clean save unless a guest's earlier take is still only here.
    */
   heldInTab: boolean;
-  /** The last take's backups on offer in this tab. Guest: camera and WAV, and each shared screen it could lose. Host: its shared screens. */
+  /** The last take's backups on offer in this tab. Guest: camera and WAV, and each shared screen it could lose. Host: its shared screens, and after a failed save that made no offer the camera and WAV that only this tab holds whole. */
   lastTakeBackups: GuestBackupFile[];
-  /** Guest: what closing the tab would lose of the takes before the last one. */
+  /** What closing the tab would lose of the takes before the last one. */
   earlierTakeBackups: GuestBackupFile[];
   /**
    * Guest: the last take recorded something on this device. False for a Present-only device that recorded no
@@ -454,7 +454,7 @@ export interface GuestBackupFile {
   transferId: string | null;
   /** It is not whole in browser storage, so no lobby can offer all of it. */
   tabOnly: boolean;
-  /** Not all of it reached the host while the take ran. */
+  /** Not all of it reached the host while the take ran. For a host's own: no save put it into the folder, and none can. */
   notArrived: boolean;
   /** When its take started on this device. */
   startedAtMs: number;
@@ -3140,6 +3140,9 @@ export function useRoom(slug: string) {
       const now = journal.unread
         ? ((await findTakeJournals()).find((j) => j.dirName === journal.dirName) ?? journal)
         : journal;
+      // The notes of a Backup that storage refused are on this page only.
+      const lacking = journal.notes.backups.filter((b) => !now.notes.backups.some((own) => own.file === b.file));
+      if (lacking.length > 0) now.note((n) => n.backups.push(...lacking));
       const result = await saveRecoveredTake(now, folder, tabOnlyFilesRef.current);
       const missing = result.files.filter((f) => f.source === 'failed').map((f) => f.name);
       const total = result.files.length;
@@ -3211,16 +3214,13 @@ export function useRoom(slug: string) {
     // the real take-2 channel arrives.
     forgetPreTakeGuestChannels(pendingChannelsRef);
     resumeJournalRef.current = null;
-    if (backupUrlRef.current) {
-      URL.revokeObjectURL(backupUrlRef.current);
-      backupUrlRef.current = null;
-    }
-    if (wavBackupUrlRef.current) {
-      URL.revokeObjectURL(wavBackupUrlRef.current);
-      wavBackupUrlRef.current = null;
-    }
-    // A Present-only page can have become the host: a screen it recorded as a guest may be nowhere else.
+    // What a save that failed left only in this tab stays on offer. And a Present-only page can have become the
+    // host: a screen it recorded as a guest may be nowhere else.
     const offered = offerBackups([]);
+    for (const ref of [backupUrlRef, wavBackupUrlRef]) {
+      if (ref.current && !offered.earlierTakeBackups.some((f) => f.url === ref.current)) URL.revokeObjectURL(ref.current);
+      ref.current = null;
+    }
     const guestFileHeld = guestHeldInTab();
     setState((s) => ({
       ...s,
@@ -4473,6 +4473,8 @@ export function useRoom(slug: string) {
         backupUrlRef.current = backupBlobUrl;
         wavBackupUrlRef.current = wavBackupBlobUrl;
         const reason = e instanceof Error ? e.message : String(e);
+        // Not `screenBackups`: a screen whose file did not close ends the take before its Backup has stopped.
+        const stretches = guest ? [] : await Promise.all([...(h.screenStops?.keys() ?? [])].map(whenStopped));
         const offered = guest ? null : await linkOwnScreens();
         const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl || offered?.lastTakeBackups.length);
         const kept =
@@ -4500,11 +4502,20 @@ export function useRoom(slug: string) {
           // A take with no guest has no commit that writes them, and a lobby deletes a crash copy that holds nothing.
           void journal.flushNotes();
           tabOnlyFilesRef.current = new Map();
-          for (const [b, blob, kind] of [[h.backup, backup, 'camera'], [h.wavBackup, wavBackup, 'wav']] as const) {
-            if (!blob?.size || !b || b.wholeOnDisk) continue;
-            const note = journal.notes.backups.find((n) => n.dir === (b.dirName ?? '') && n.kind === kind);
-            if (note) tabOnlyFilesRef.current.set(note.file, blob);
+          for (const { sb, blob } of [{ sb: h.backup, blob: backup }, { sb: h.wavBackup, blob: wavBackup }, ...stretches]) {
+            const file = sb && h.backupFiles?.get(sb);
+            if (file && blob?.size && !sb.wholeOnDisk) tabOnlyFilesRef.current.set(file, blob);
           }
+        } else if (offered && !copyRemoved) {
+          // No offer will save them, so what only this tab holds whole must outlive the next Record.
+          const startedAtMs = h.hostStartMs ?? Date.now();
+          const own = [['camera', backupBlobUrl, h.backup], ['wav', wavBackupBlobUrl, h.wavBackup]] as const;
+          lastTakeBackupsRef.current = offered.lastTakeBackups = [
+            ...own.flatMap(([kind, url, b]) =>
+              url && !b?.wholeOnDisk ? [{ url, kind, transferId: null, tabOnly: true, notArrived: true, startedAtMs }] : []
+            ),
+            ...offered.lastTakeBackups.map((f) => ({ ...f, notArrived: f.tabOnly })),
+          ];
         }
         const tabOnly = tabOnlyFilesRef.current.size > 0 || offered?.lastTakeBackups.some((f) => f.tabOnly);
         setState((s) => ({

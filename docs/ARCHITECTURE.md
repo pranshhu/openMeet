@@ -1531,8 +1531,9 @@ The writers are `beginGuestRecording`, the three `endRecording` setStates, `newT
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarFiles`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
-`lastTakeBackups`. A Present-only page with the host's key can be a guest first and the host after it reconnects to
+last take's sidecars are unsaved, or while a save that failed without an offer (no crash copy, or one that had stopped)
+left files whole only in this tab: those move into `earlierTakeBackups` and stay on offer. A host's shared screens count
+as Backups here; their links are the host's `lastTakeBackups`. A Present-only page with the host's key can be a guest first and the host after it reconnects to
 an empty room: what is still at risk of its takes as a guest then moves into `earlierTakeBackups` too (`offerBackups`)
 and keeps `heldInTab` true. A guest's is worked out from two lists of `GuestBackupFile`,
 `lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
@@ -2902,8 +2903,8 @@ minute (`readingMinutes`).
 - **A guest can read "Your recording reached <host>" for a file that the host's folder did not keep.** The host
   confirms a piece once it is written, and a file reaches the folder only when it is closed. When that
   close fails, the host reads "Saving stopped part-way" and the guest is not told.
-- **After a save that failed, Save what was recorded brings back no screen the host shared.** The crash copy holds the
-  guests' files and the host's camera and audio. The host's own screen is only in its Backup, offered as a download.
+- **Resume recording does not put back the screen the host shared before the reload.** The host's own screen is in its
+  Backup only. Save what was recorded and the lobby's Save to folder copy it into the folder, a resume does not.
 - **A guest who presses Leave within about half a second after a take has ended can cut off the message
   that a file is complete.** The host then waits 45 s and calls that camera file incomplete, although it
   holds every byte. The backup stays with the guest.
