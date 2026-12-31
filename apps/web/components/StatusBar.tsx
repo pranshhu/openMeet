@@ -89,13 +89,14 @@ export function StatusBar({
             ? phase === 'in-call' || phase === 'done'
               ? 'guest-idle'
               : null
-            : role === 'host' && canRecord && phase === 'in-call'
+            : role === 'host' && canRecord && (phase === 'in-call' || phase === 'done')
               ? 'idle'
               : null;
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     <div
       data-testid="status-bar"
+      data-clock={phase === 'recording' ? '' : undefined}
       aria-live="polite"
       className="relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface px-4 py-2 text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14"
     >

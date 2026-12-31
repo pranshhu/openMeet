@@ -1322,7 +1322,7 @@ describe('verification and file sizes', () => {
       { bytes: 0 },
       {
         status: 'incomplete',
-        text: "Empty. Nothing was recorded. Your browser's backup, if it caught anything, is under Safety copies in the session summary; download it before you leave the call.",
+        text: "Empty. Nothing was recorded. Your browser's backup, if it caught anything, is under Safety copies in the Take panel; download it before you leave the call.",
       },
     ],
     [
@@ -1388,7 +1388,7 @@ describe('verification and file sizes', () => {
       { bytes: 0, recovered: true },
       {
         status: 'incomplete',
-        text: "Empty. Nothing was recorded. Your browser's backup, if it caught anything, is under Safety copies in the session summary; download it before you leave the call.",
+        text: "Empty. Nothing was recorded. Your browser's backup, if it caught anything, is under Safety copies in the Take panel; download it before you leave the call.",
       },
     ],
     [
@@ -1431,6 +1431,7 @@ describe('verification and file sizes', () => {
     });
     expect(clean.data.integrity).toEqual({ ok: false, text: hostMissing });
     expect(clean.data.warnings).toContain(hostMissing);
+    expect(clean.data.lost).toEqual([hostMissing]);
 
     const flagged = buildSyncReport({
       ...input,
@@ -1441,6 +1442,29 @@ describe('verification and file sizes', () => {
     expect(flagged.data.integrity).toEqual({ ok: false, text: flaggedText });
     expect(flagged.data.warnings).toContain(flaggedText);
     expect(flagged.data.warnings).toContain(hostMissing);
+    expect(flagged.data.lost).toEqual([hostMissing]);
+  });
+
+  it('lists what is missing and has no file for the page alone, without the line about the files that are there', () => {
+    const r = buildSyncReport({
+      recordingId: 'r',
+      hostFile: 'host_r.mp4',
+      hostStartMs: 10_000,
+      guests: [],
+      checks: new Map<string, FileCheck>([['host_r.mp4', { bytes: 0 }]]),
+      shareLost: ['A shared screen was not saved.'],
+      missingFor: ['Bob'],
+      withoutFile: [{ name: 'Priya', cannotRecord: true }],
+    });
+    expect(r.data.lost).toEqual([
+      'A shared screen was not saved.',
+      expect.stringContaining('The folder did not open every file for Bob in time'),
+      'Priya was not recorded: their browser can’t record MP4.',
+    ]);
+    expect(r.data.integrity.text).toBe(
+      ["Not every file is complete and verified (1 of 1). Each file's verdict says why.", ...r.data.lost].join(' ')
+    );
+    expect(JSON.parse(r.json)).not.toHaveProperty('lost');
   });
 
   it('names each file by who sent it, falling back to the guest or the sharer', () => {
@@ -1601,7 +1625,7 @@ describe('aligned copies', () => {
     rttMs: 20,
   });
   const HINT =
-    "The aligned-copy commands under Editor commands write copies that start when the host's recording starts, " +
+    "The aligned-copy commands under Commands for ffmpeg write copies that start when the host's recording starts, " +
     "so each copy lines up with the host's files at 00:00 on a timeline. Audio copies get real silence. " +
     'Video copies are not re-encoded: the delay is stored in the file, and an editor that ignores it needs ' +
     'the clip moved by the time shown with its command.';

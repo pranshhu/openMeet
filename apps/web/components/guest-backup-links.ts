@@ -8,6 +8,9 @@ import {
   screenDownloadNameFor,
 } from '@/lib/file-names';
 
+/** A file this tab holds, and the name it is saved under. */
+export interface DownloadLink { url: string; name: string; label: string }
+
 const EARLIER_LABELS = {
   call: { camera: 'Download your backup of the earlier take', wav: 'Download your WAV backup of the earlier take' },
   left: { camera: 'Backup video of the earlier take', wav: 'Backup audio (WAV) of the earlier take' },
@@ -29,7 +32,7 @@ export function guestBackupLinks(o: {
   lastTakeBackups?: readonly GuestBackupFile[] | undefined;
   earlierTakeBackups?: readonly GuestBackupFile[] | undefined;
   backupTransfers?: readonly BackupTransfer[] | undefined;
-}): { url: string; name: string; label: string; tabOnly: boolean }[] {
+}): (DownloadLink & { tabOnly: boolean })[] {
   const latest = latestBackupStatuses(o.backupTransfers ?? []);
   const allEarlier = [...(o.earlierTakeBackups ?? [])].sort((a, b) => a.startedAtMs - b.startedAtMs);
   const earlier = allEarlier.filter((f) => !isBackupSaved(f, latest));

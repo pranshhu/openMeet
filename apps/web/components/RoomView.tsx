@@ -789,7 +789,7 @@ export function RoomView({ slug }: { slug: string }) {
       recoveryBusy={state.recoveryBusy}
       countdownEndsAt={state.countdownEndsAt}
       syncReportUrl={state.syncReportUrl}
-      sidecarsSaved={state.sidecarsSaved}
+      sidecarFiles={state.sidecarFiles}
       drained={state.drained}
       backupQueued={state.backupQueued}
       lastTakeBackups={state.lastTakeBackups}

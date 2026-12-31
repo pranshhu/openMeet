@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { SessionSummary } from '@/components/SessionSummary';
+import { TakePanel } from '@/components/TakePanel';
 import { buildSyncReport, type SyncReportInput } from '@/lib/sync-report';
 
 const take: SyncReportInput = {
@@ -112,25 +112,21 @@ describe('buildSyncReport: FLAC copies of the audio masters', () => {
   });
 });
 
-describe('SessionSummary: FLAC commands from a real report', () => {
+describe('TakePanel: FLAC commands from a real report', () => {
   it('shows each command with a copy button of its own, under a label that can wrap', () => {
     const r = buildSyncReport(take);
     render(
-      <SessionSummary
-        files={r.data.fileList}
-        markers={[]}
-        warnings={[]}
-        integrity={null}
-        alignment={null}
-        commands={r.data.commands}
-        syncReportUrl={null}
-        chaptersUrl={null}
-        backupUrl={null}
-        wavBackupUrl={null}
-        downloadNames={{ sync: 'sync.json', chapters: 'chapters.txt', backup: 'backup.mp4', wav: 'backup.wav' }}
+      <TakePanel
+        summary={r.data}
         takes={[]}
+        localName="Maya"
+        roomLink="https://openmeet.example/r/my-show/"
+        transfers={[]}
+        sidecarFiles={null}
+        downloads={{ sync: null, chapters: null, copies: [] }}
         onNewTake={vi.fn()}
         onDiscardTake={vi.fn()}
+        onDone={vi.fn()}
       />
     );
     expect(screen.getByText(HOST_ENCODE)).toBeInTheDocument();

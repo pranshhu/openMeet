@@ -105,6 +105,7 @@ import {
 } from './recording-controller';
 import { findTakeJournals, type TakeJournal } from '@/lib/take-journal';
 import { isTakeLockHeld } from '@/lib/take-lock';
+import { takeCheck, type TakeCheck, type TakeEntry } from '@/lib/take-words';
 import { saveRecoveredTake } from '@/lib/take-recovery';
 import { OWN_REACTION, takeReaction, type Reaction, type ShownReactions } from '@/lib/reactions';
 import { NoticeLog, peopleFromNotes } from '@/lib/notice-log';
@@ -309,12 +310,13 @@ export interface RoomState {
   lastTakeRecorded: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
-  sidecarsSaved: boolean;
+  /** Host: the names of the sync file and the chapters as the folder took them; null when it did not. */
+  sidecarFiles: { sync: string; chapters: string | null } | null;
   markers: ChapterMarker[];
   chaptersUrl: string | null;
   summary: SyncReportData | null;
-  /** Finished takes in this session, newest last. */
-  takes: { take: number; startedAt: number; durationMs: number; discarded: boolean; folder?: string }[];
+  /** Host: the takes of this session that ended, newest last, also one whose save failed. */
+  takes: TakeEntry[];
   /**
    * The host has a recording running. Drives the "this call is being recorded"
    * notice — everyone in the room is entitled to know, whether or not their own
@@ -866,6 +868,10 @@ function lostCrashCopy(reason: ProblemReason, journal?: { dead: boolean } | null
   return reason === 'no-crash-copy' || journal?.dead === true;
 }
 
+/** Without the entry of this take: one that goes on from its crash copy after a failed save ends twice, and is one take. */
+const otherTakes = (takes: TakeEntry[], h: { take?: number | undefined; hostStartMs?: number | undefined }) =>
+  takes.filter((t) => t.take !== (h.take ?? 1) || t.startedAt !== h.hostStartMs);
+
 export function useRoom(slug: string) {
   const [state, setState] = useState<RoomState>({
     phase: 'checking',
@@ -899,7 +905,7 @@ export function useRoom(slug: string) {
     earlierTakeBackups: [],
     lastTakeRecorded: true,
     syncReportUrl: null,
-    sidecarsSaved: false,
+    sidecarFiles: null,
     markers: [],
     chaptersUrl: null,
     summary: null,
@@ -3034,7 +3040,16 @@ export function useRoom(slug: string) {
       stoppedPeersRef.current = new Set(peersRef.current.keys());
       endedTakesRef.current.add(journal.notes.recordingId);
       signalRef.current?.send({ type: 'recording-stop', recordingId: journal.notes.recordingId });
-      setState((s) => ({ ...s, resumeOffer: null, takeNotice: line }));
+      const { take, hostStartMs } = journal.notes;
+      // By its start too: an older crash copy can have the same number.
+      const whole = (t: TakeEntry) =>
+        failed.length === 0 && t.verdict === 'failed' && t.take === take && t.startedAt === hostStartMs;
+      setState((s) => ({
+        ...s,
+        resumeOffer: null,
+        takeNotice: line,
+        takes: s.takes.map((t) => (whole(t) ? { ...t, files: saved, verdict: 'saved' } : t)),
+      }));
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
       setState((s) => ({ ...s, ...problemFrom(e) }));
@@ -3079,7 +3094,7 @@ export function useRoom(slug: string) {
       backupBlobUrl: null,
       wavBackupBlobUrl: null,
       // The Backups go with the take; sync.json and the chapters stay in this tab until a take saves them.
-      heldInTab: guestFileHeld || (!s.sidecarsSaved && Boolean(s.syncReportUrl || s.chaptersUrl)),
+      heldInTab: guestFileHeld || (!s.sidecarFiles && Boolean(s.syncReportUrl || s.chaptersUrl)),
       unprotectedRecording: false,
       resumeOffer: null,
       takeNotice: null,
@@ -4186,9 +4201,17 @@ export function useRoom(slug: string) {
             });
           }
           if (hasShort && h.journal) {
-            report.data.warnings.push(
-              "Part of a guest's recording is missing in your folder. This browser still has a copy. In this room's lobby, press Save to folder and choose the same folder."
-            );
+            const short =
+              "Part of a guest's recording is missing in your folder. This browser still has a copy. In this room's lobby, press Save to folder and choose the same folder.";
+            report.data.warnings.push(short);
+            report.data.lost.push(short);
+          }
+          // A throw here must not read as a failed save: every file is closed.
+          let check: TakeCheck = { files: report.data.fileList.length, verdict: 'saved', trouble: [] };
+          try {
+            check = takeCheck(report.data, false);
+          } catch (e) {
+            console.warn('openMeet: judging the take failed', e);
           }
           if (syncReportUrlRef.current) URL.revokeObjectURL(syncReportUrlRef.current);
           const syncReportUrl = URL.createObjectURL(
@@ -4213,7 +4236,7 @@ export function useRoom(slug: string) {
             console.warn('openMeet: recording metadata save failed', e);
           });
 
-          let sidecarsSaved = false;
+          let sidecarFiles: RoomState['sidecarFiles'] = null;
           if (h.dir) {
             const take = h.take ?? 1;
             let chatLog = '';
@@ -4226,22 +4249,27 @@ export function useRoom(slug: string) {
             } catch (e) {
               console.warn('openMeet: building chat log failed', e);
             }
+            const names = {
+              sync: takeName('sync', h.recordingId, take, 'json'),
+              chapters: takeName('chapters', h.recordingId, take, 'txt'),
+            };
             // A folder that does not answer must not hold the save.
-            sidecarsSaved = await Promise.race([
+            const written = await Promise.race([
               writeTakeSidecars(h.dir, [
-                { name: takeName('sync', h.recordingId, take, 'json'), content: report.json },
-                { name: takeName('chapters', h.recordingId, take, 'txt'), content: report.chapters },
+                { name: names.sync, content: report.json },
+                { name: names.chapters, content: report.chapters },
                 { name: takeName('chat', h.recordingId, take, 'txt'), content: chatLog },
               ]),
               new Promise<false>((r) => afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, () => r(false))),
             ]);
+            if (written) sidecarFiles = { ...names, chapters: report.chapters ? names.chapters : null };
           }
 
           await patchPromise;
           recordingRef.current = null;
           // Read now: the updater runs later, and takeTroubleRef may have moved by then.
           const heldInTab =
-            !sidecarsSaved ||
+            !sidecarFiles ||
             guestHeldInTab() ||
             ((takeTroubleRef.current || hostFileEmpty) &&
               Boolean(backupBlobUrl || wavBackupBlobUrl || offered.lastTakeBackups.length));
@@ -4257,17 +4285,18 @@ export function useRoom(slug: string) {
             ...offered,
             syncReportUrl,
             chaptersUrl,
-            sidecarsSaved,
+            sidecarFiles,
             heldInTab,
             summary: report.data,
             takes: [
-              ...s.takes,
+              ...otherTakes(s.takes, h),
               {
                 take: h.take ?? 1,
                 startedAt: h.hostStartMs ?? Date.now(),
                 durationMs: stoppedAtMs - (h.hostStartMs ?? stoppedAtMs),
                 discarded: false,
                 ...(h.dir ? { folder: h.dir.name || 'your folder' } : {}),
+                ...check,
               },
             ],
           }));
@@ -4329,6 +4358,23 @@ export function useRoom(slug: string) {
               }
             : { ...offered, heldInTab: s.heldInTab || backupHeld }),
           unrecordedScreens: [],
+          ...(!guest && h.hostStartMs !== undefined
+            ? {
+                takes: [
+                  ...otherTakes(s.takes, h),
+                  {
+                    take: h.take ?? 1,
+                    startedAt: h.hostStartMs,
+                    durationMs: stoppedAtMs - h.hostStartMs,
+                    discarded: false,
+                    ...(h.dir ? { folder: h.dir.name || 'your folder' } : {}),
+                    files: 0,
+                    verdict: 'failed',
+                    trouble: [],
+                  },
+                ],
+              }
+            : {}),
           ...(guest
             ? problem('send-failed', `Sending your recording didn’t finish (${reason}).`)
             : problem(

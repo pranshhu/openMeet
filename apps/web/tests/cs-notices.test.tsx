@@ -1610,37 +1610,20 @@ describe('CallStage: what the notices are drawn over', () => {
     expect(screen.getByTestId('notice-tray').className).not.toMatch(/z-\d/);
   });
 
-  it('starts the notices lower while the summary takes most of a phone, and never beside the drawer', () => {
+  it('ends the notices above the Take sheet of a phone, as above Chat, and never beside the drawer', async () => {
+    const tray = () => screen.getByTestId('notice-tray').parentElement!;
     const { unmount } = render(<CallStage {...doneProps} />);
-    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+    expect(tray()).toHaveClass('bottom-[var(--dock,0px)]');
     unmount();
     const original = window.matchMedia;
     window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
     try {
-      render(<CallStage {...doneProps} />);
-      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-      fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-    } finally {
-      window.matchMedia = original;
-    }
-  });
-
-  it('starts the notices at the top over the chat sheet of a phone, and under the header of the summary that takes its place', async () => {
-    const original = window.matchMedia;
-    window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
-    try {
-      const { container, rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
-      fireEvent.click(screen.getByLabelText('Chat'));
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-      // The take ends with chat open: the summary waits behind its button.
-      rerender(<CallStage {...doneProps} />);
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-      fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
-      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-      fireEvent.click(screen.getByLabelText('Chat'));
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      const { container } = render(<CallStage {...doneProps} />);
+      expect(screen.getByRole('dialog', { name: 'Take' })).toBeInTheDocument();
+      expect(tray()).not.toHaveClass('bottom-[var(--dock,0px)]');
       expect(await axe(container)).toHaveNoViolations();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(tray()).toHaveClass('bottom-[var(--dock,0px)]');
     } finally {
       window.matchMedia = original;
     }

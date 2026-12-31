@@ -1270,7 +1270,7 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       expect(room.current.state.phase).toBe('finalizing');
       await wait(200);
       expect(room.current.state.phase).toBe('done');
-      expect(room.current.state.sidecarsSaved).toBe(false);
+      expect(room.current.state.sidecarFiles).toBeNull();
       expect(room.current.state.heldInTab).toBe(true);
       expect(room.current.state.syncReportUrl).toBe('blob:x');
     });

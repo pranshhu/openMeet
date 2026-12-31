@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, doneProps, takeSummary } from './helpers/call-stage';
+import { baseProps, doneProps, takeSummary, takeEntry } from './helpers/call-stage';
 import { liveRegion } from './helpers/announce';
 import { axe } from './helpers/axe';
 
@@ -50,33 +50,6 @@ describe('CallStage layout', () => {
     render(<CallStage {...baseProps} {...props} />);
     expect(screen.getByTestId('stage-main')).toHaveClass(height);
     expect(screen.getByTestId('stage-column').parentElement).toHaveClass(height);
-  });
-
-  it('does not push the summary down by that height where it stands under the stage', () => {
-    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
-    render(<CallStage {...doneProps} />);
-    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-0');
-    expect(screen.getByTestId('stage-main')).not.toHaveClass('min-h-[max(0px,35rem_-_560px)]');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
-  });
-
-  // Laid over the stage, its buttons were under the notices, which stay there while what they say is true.
-  it('stands the summary under the stage in a narrow window, so no notice lies over its buttons', () => {
-    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
-    render(<CallStage {...doneProps} lowPower incomingVideoOff />);
-    const summary = screen.getByTestId('summary-column');
-    const body = screen.getByTestId('stage-column').parentElement!;
-    expect(body).toContainElement(summary);
-    expect(body).toHaveClass('flex-col');
-    expect(summary).not.toHaveClass('absolute');
-    expect(summary).toHaveClass('min-h-0', 'shrink-0', 'basis-3/5');
-    // Or the stage would run on under the summary in a very low window.
-    expect(screen.getByTestId('stage-column')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
-    expect(screen.getByTestId('stage-main')).toContainElement(screen.getByTestId('notice-tray'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-    expect(body).not.toHaveClass('flex-col');
   });
 
   it('gives the chat sheet a whole window under the status bar when the window is that low', () => {
@@ -239,7 +212,7 @@ describe('Record before a folder is chosen', () => {
       folderName: null,
       phase: 'done',
       summary: takeSummary,
-      takes: [{ take: 1, durationMs: 60_000, discarded: false }],
+      takes: [takeEntry({ take: 1 })],
     });
     fireEvent.click(screen.getByRole('button', { name: 'Record another take' }));
     const dialog = screen.getByRole('alertdialog', { name: TITLE });

@@ -368,10 +368,10 @@ describe('NoticeTray', () => {
     }
   });
 
-  it('ends at the top edge of the chat sheet, which stands on the keyboard', () => {
+  it('ends at the top edge of a phone’s sheet, which stands on the keyboard', () => {
     vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: window.innerHeight - 300, scale: 1 }));
-    const tray = (chatSheet: boolean) => (
-      <NoticeTray covered chatSheet={chatSheet}>
+    const tray = (sheet: boolean) => (
+      <NoticeTray covered={sheet} chatSheet={sheet}>
         <Notice kind="toast" title="Saved" />
       </NoticeTray>
     );
@@ -402,19 +402,5 @@ describe('NoticeTray', () => {
       </NoticeTray>
     );
     expect(room()).toHaveClass('hidden', 'sm:block');
-  });
-
-  it('leaves the top free for the close button of what covers a phone, but not for the chat sheet', async () => {
-    const tray = (chatSheet?: boolean) => (
-      <NoticeTray covered chatSheet={chatSheet}>
-        <Notice kind="toast" title="Saved" />
-      </NoticeTray>
-    );
-    const { container, rerender } = render(tray());
-    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-    rerender(tray(true));
-    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-    expect(screen.getByTestId('notice-tray').querySelector(':scope > :not([data-kind])')).toHaveClass('hidden');
-    expect(await axe(container)).toHaveNoViolations();
   });
 });

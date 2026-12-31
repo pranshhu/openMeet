@@ -5,7 +5,7 @@ import { CallStage } from '@/components/CallStage';
 import type { RoomAccess } from '@/lib/room-access';
 import type { PresentedSlides } from '@/lib/slides';
 import { axe } from './helpers/axe';
-import { baseProps, bobPeer, doneProps, fromPat, patPeer, pressMore, remoteMsg } from './helpers/call-stage';
+import { baseProps, bobPeer, doneProps, fromPat, patPeer, pressMore, remoteMsg, takeLine } from './helpers/call-stage';
 
 type Props = ComponentProps<typeof CallStage>;
 const host = { ...baseProps, remotePeers: [bobPeer], onMutePeer: vi.fn() } satisfies Partial<Props>;
@@ -19,7 +19,6 @@ const press = (name: string | RegExp) => {
 };
 const tab = (name: string) => screen.getByRole('tab', { name });
 const panel = (name: string) => screen.queryByRole('tabpanel', { name });
-const SUMMARY = /^Summary/;
 
 /** A window that is a phone's or not, with a mouse or not; the returned function changes its width. */
 function windowThatIs(narrow: boolean, pointer = 'fine') {
@@ -71,7 +70,7 @@ describe('CallStage: the panel at the right', () => {
     const names = () => screen.getAllByRole('tab').map((t) => t.textContent);
     expect(names()).toEqual(['Chat', 'People', 'Show']);
     rerender(<CallStage {...host} phase="done" summary={doneProps.summary} />);
-    expect(names()).toEqual(['Chat', 'People', 'Show', 'Summary']);
+    expect(names()).toEqual(['Chat', 'People', 'Show', 'Take']);
     rerender(<CallStage {...host} role="guest" />);
     expect(names()).toEqual(['Chat', 'Show']);
   });
@@ -136,12 +135,12 @@ describe('CallStage: the panel at the right', () => {
     ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
   ])('closes on %s and gives the focus to the key of the panel it showed', async (_way, close) => {
     render(<CallStage {...host} phase="done" summary={doneProps.summary} />);
-    for (const [name, key] of [['Chat', 'Chat'], ['People', 'People'], ['Summary', SUMMARY]] as const) {
-      if (!panel(name)) press(key);
+    for (const [name, key] of [['Chat', () => barKey('Chat')], ['People', () => barKey('People')], ['Take', takeLine]] as const) {
+      if (!panel(name)) fireEvent.click(key());
       act(() => tab(name).focus());
       close();
       expect(screen.queryByRole('tablist')).toBeNull();
-      await waitFor(() => expect(barKey(key)).toHaveFocus());
+      await waitFor(() => expect(key()).toHaveFocus());
     }
   });
 
@@ -222,9 +221,8 @@ describe('CallStage: the summary and the panel', () => {
     const { rerender } = render(<CallStage {...recording} />);
     act(() => barKey('Leave call').focus());
     rerender(<CallStage {...done} />);
-    expect(panel('Summary')).toContainElement(screen.getByTestId('summary-column'));
+    expect(panel('Take')).toContainElement(screen.getByTestId('summary-column'));
     expect(barKey('Leave call')).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Back to the call' })).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Close/ })).toHaveLength(1);
   });
 
@@ -234,15 +232,15 @@ describe('CallStage: the summary and the panel', () => {
     expect(tab('People')).toHaveFocus();
     rerender(<CallStage {...done} />);
     expect(panel('People')).toBeInTheDocument();
-    expect(barKey('Summary, show session summary')).toBeInTheDocument();
+    expect(takeLine()).toHaveAttribute('aria-expanded', 'false');
 
     rerender(<CallStage {...recording} />);
     act(() => barKey('Leave call').focus());
     rerender(<CallStage {...done} />);
-    expect(panel('Summary')).toBeInTheDocument();
+    expect(panel('Take')).toBeInTheDocument();
   });
 
-  it('waits behind its key while the focus is in the People sheet of a phone', () => {
+  it('waits behind its line while the focus is in the People sheet of a phone', () => {
     windowThatIs(true, 'coarse');
     const { rerender } = render(<CallStage {...recording} />);
     press('People');
@@ -255,7 +253,7 @@ describe('CallStage: the summary and the panel', () => {
   it('is there from the start when the call screen comes back to one, and takes no focus', async () => {
     windowThatIs(false);
     const { container } = render(<CallStage {...done} />, { wrapper: StrictMode });
-    expect(panel('Summary')).toBeInTheDocument();
+    expect(panel('Take')).toBeInTheDocument();
     expect(document.body).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -310,7 +308,7 @@ describe('CallStage: the tab of the files while a take runs', () => {
     rerender(<CallStage {...recording} phase="finalizing" />);
     expect(names()).toEqual(['Chat', 'People', 'Show']);
     rerender(<CallStage {...done} />);
-    expect(names()).toEqual(['Chat', 'People', 'Show', 'Summary']);
+    expect(names()).toEqual(['Chat', 'People', 'Show', 'Take']);
     for (const other of [{ role: 'guest' as const }, { role: 'producer' as const }, { role: 'guest' as const, companion: true }]) {
       rerender(<CallStage {...recording} {...other} />);
       expect(names()).not.toContain('Tracks');
@@ -336,7 +334,7 @@ describe('CallStage: the tab of the files while a take runs', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(barKey('Saving…')).toHaveFocus();
     rerender(<CallStage {...done} />);
-    expect(panel('Summary')).toBeInTheDocument();
+    expect(panel('Take')).toBeInTheDocument();
     expect(barKey('Start recording')).toHaveFocus();
   });
 
@@ -355,7 +353,7 @@ describe('CallStage: the tab of the files while a take runs', () => {
     rerender(<CallStage {...recording} />);
     expect(screen.queryByRole('tablist')).toBeNull();
     rerender(<CallStage {...done} />);
-    expect(panel('Summary')).toBeInTheDocument();
+    expect(panel('Take')).toBeInTheDocument();
     rerender(<CallStage {...recording} />);
     expect(screen.queryByRole('tablist')).toBeNull();
   });
@@ -460,14 +458,16 @@ describe('CallStage: the panels on a phone', () => {
     }
   });
 
-  it('keeps the summary under the stage with Back to the call', async () => {
+  it('puts the take in a sheet of its own, which gives the focus back to the line', async () => {
     windowThatIs(true, 'coarse');
-    render(<CallStage {...doneProps} />);
+    const { container } = render(<CallStage {...doneProps} />);
+    const sheet = screen.getByRole('dialog', { name: 'Take' });
+    expect(sheet).toHaveFocus();
+    expect(within(sheet).getByRole('heading', { name: 'Take 2 saved · every file checked' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('stage-column').parentElement).toHaveClass('flex-col');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-    expect(screen.queryByTestId('summary-column')).toBeNull();
-    await waitFor(() => expect(barKey(SUMMARY)).toHaveFocus());
+    await waitFor(() => expect(takeLine()).toHaveFocus());
   });
 });
 
@@ -499,12 +499,12 @@ describe('CallStage: a window that crosses 640 px with a panel open', () => {
     expect(stop).toHaveFocus();
   });
 
-  it('keeps the focus in the summary when it goes under the stage', () => {
+  it('keeps the focus in the take’s panel when it becomes a sheet', () => {
     const turn = windowThatIs(false);
     render(<CallStage {...doneProps} />);
-    act(() => tab('Summary').focus());
+    act(() => tab('Take').focus());
     turn(true);
-    expect(screen.getByTestId('summary-column')).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Take' })).toHaveFocus();
   });
 });
 
@@ -540,7 +540,7 @@ describe('CallStage: the pictures and the panel', () => {
     rerender(<CallStage {...recording} phase="finalizing" />);
     same();
     rerender(<CallStage {...recording} phase="done" summary={doneProps.summary} />);
-    expect(panel('Summary')).toBeInTheDocument();
+    expect(panel('Take')).toBeInTheDocument();
     same();
   });
 

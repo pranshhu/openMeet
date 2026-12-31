@@ -33,7 +33,7 @@ vi.mock('@/hooks/useRoom', () => ({
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     },
     join: vi.fn(),
     leave: vi.fn(),

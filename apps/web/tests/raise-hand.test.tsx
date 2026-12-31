@@ -245,7 +245,7 @@ describe('RoomView: raise hand', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
       handRaised: true,
     };
   });

@@ -381,6 +381,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   over the field names them, the field reads "Message Sam privately", and **Back to everyone** goes
   back without touching what is typed. In the panel at the right, chat now says too that it is saved
   with the recording while a take runs, and that private messages are not.
+- After a take the host reads one line in the status bar: "Take 2 saved", or "Take 2 needs attention"
+  when a file is not whole, something is missing or the sync file is only in this tab. A press opens
+  the **Take** tab of the panel at the right, in place of **Summary**. It names each file that was cut
+  short and whose it is, and **Copy a message for Sam** copies what to ask that person: their browser
+  may still have the rest. **Files** and **For your editor** are folded away below, and **Takes this
+  session** says how each take went. On a phone the panel is a sheet. After a save that failed, the
+  line holds the downloads, and that take is in the list too.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves
@@ -397,11 +404,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   note** to type a note on that marker, and "Marker added" for a guest. The pencil button is gone,
   and the note's button reads **Save**. A guest who is being recorded finds **Mark this moment** and
   **Mark with a note** in **More**. From 640 px up the note field is at the bottom of the stage.
-- Chat, People and the summary share one panel at the right of the call, with a tab for each. It
+- Chat, People and the last take share one panel at the right of the call, with a tab for each. It
   is always 360 px wide, so the pictures keep their height, and the control bar goes on under
   it. Left, Right, Home and End move between the tabs and Escape closes the panel. Opening People
   no longer covers a picture, and the teleprompter and the sounds stay open beside it. On a
-  phone People opens as a sheet, as chat does. A summary that opens at the end of a take no longer
+  phone People opens as a sheet, as chat does. A take's panel that opens at its end no longer
   replaces the People panel while you are using it.
 - The teleprompter and the rundown are in the panel at the right, on a new tab **Show**, and only what you read during
   the call lies on the stage. **Read on stage** puts the script over the pictures, scrolling, and **Move to bottom** and

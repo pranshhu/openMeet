@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 const DOT = {
   ok: ['bg-ok', '✓'],
   warn: ['bg-warn', '!'],
-  rec: ['bg-rec', ''],
+  rec: ['bg-rec', '!'],
   wait: ['bg-fg-3', '…'],
 } as const;
 
@@ -44,14 +44,15 @@ export function StatusLine({
     <>
       {dot && <StatusDot dot={dot} />}
       {/* The words do not fit beside the clock on a phone; they stay for screen readers. */}
-      <span className="sr-only sm:not-sr-only">{text}</span>
+      <span className="max-sm:in-data-clock:sr-only">{text}</span>
     </>
   );
   const chevron = (
     <Icon
       name="expand_more"
       size={16}
-      className="hidden shrink-0 transition-transform group-open/line:rotate-180 group-aria-expanded/line:rotate-180 motion-reduce:transition-none sm:block"
+      // On a phone the clock of a take needs the room.
+      className="shrink-0 transition-transform group-open/line:rotate-180 group-aria-expanded/line:rotate-180 motion-reduce:transition-none max-sm:in-data-clock:hidden"
     />
   );
   if (press) {
@@ -62,7 +63,7 @@ export function StatusLine({
         data-testid="track-health"
         aria-expanded={press.open}
         onClick={press.onPress}
-        className={`group/line ${KEY}`}
+        className={`group/line ${KEY} ${press.open ? 'bg-control' : ''}`}
       >
         {line}
         {chevron}

@@ -712,7 +712,7 @@ describe('CallStage and the notice', () => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
   const hostWaiting = {
     phase: 'waiting',

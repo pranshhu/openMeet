@@ -16,6 +16,7 @@ import * as screenLib from '@/lib/screen';
 import { patchRecording } from '@/lib/api';
 import type { ProblemReason } from '@/lib/problem';
 import { buildSyncReport } from '@/lib/sync-report';
+import { takeCheck } from '@/lib/take-words';
 import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
 import type { ServerMessage } from '@openmeet/protocol';
@@ -195,6 +196,11 @@ vi.mock('@/lib/sync-report', async () => {
     ...actual,
     buildSyncReport: vi.fn(actual.buildSyncReport),
   };
+});
+
+vi.mock('@/lib/take-words', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/take-words')>('@/lib/take-words');
+  return { ...actual, takeCheck: vi.fn(actual.takeCheck) };
 });
 
 function fakeDirectory() {
@@ -1371,6 +1377,72 @@ describe('host backup after a take in useRoom', () => {
     expect(result.current.state.phase).toBe('left');
   });
 
+  it('says what a take came to in its entry, and names the side files the folder took', async () => {
+    const { dir } = fakeDirectory();
+    const { result, recordingId } = await hostTake((_e, hook) => void hook.current.addMarker('intro'), { dir, take: 2 });
+    expect(result.current.state.sidecarFiles).toEqual({
+      sync: `sync_${recordingId}_take2.json`,
+      chapters: `chapters_${recordingId}_take2.txt`,
+    });
+    const { summary, takes } = result.current.state;
+    expect(takes).toEqual([
+      {
+        take: 2,
+        startedAt: expect.any(Number),
+        durationMs: expect.any(Number),
+        discarded: false,
+        folder: 'your folder',
+        ...takeCheck(summary!, false),
+      },
+    ]);
+  });
+
+  it('never reads a check of the files that throws as a failed save', async () => {
+    vi.mocked(takeCheck).mockImplementationOnce(() => {
+      throw new Error('check blew up');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { dir, writtenFiles } = fakeDirectory();
+    const { result, recordingId } = await hostTake(undefined, { dir, hostWriter: { fileName: 'host.mp4', size: 1 } });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    expect(result.current.state).toMatchObject({ phase: 'done', recordingError: null });
+    expect(result.current.state.summary?.fileList).toHaveLength(1);
+    expect(writtenFiles.has(`sync_${recordingId}.json`)).toBe(true);
+    expect(result.current.state.takes).toMatchObject([{ take: 1, files: 1, verdict: 'saved', trouble: [] }]);
+  });
+
+  it('adds an entry for a take whose save threw, beside the good one before it', async () => {
+    const { result } = await hostTake(undefined, { dir: fakeDirectory().dir });
+    act(() => result.current.newTake());
+    const second = { recordingId: 'rec-2', take: 2, hostStartMs: Date.now(), dir: { name: 'Podcast' } };
+    vi.mocked(startHostRecording).mockResolvedValueOnce(second as never);
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    await act(async () => void (await result.current.startRecording()));
+    await act(async () => void (await result.current.endRecording()));
+    expect(result.current.state.phase).toBe('done');
+    expect(result.current.state.summary).toBeNull();
+    expect(result.current.state.takes).toEqual([
+      expect.objectContaining({ take: 1 }),
+      {
+        take: 2,
+        startedAt: second.hostStartMs,
+        durationMs: expect.any(Number),
+        discarded: false,
+        folder: 'Podcast',
+        files: 0,
+        verdict: 'failed',
+        trouble: [],
+      },
+    ]);
+  });
+
+  it('adds no entry for a take that never started', async () => {
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    const { result } = await hostTake(undefined, { hostStartMs: undefined });
+    expect(result.current.state.takes).toEqual([]);
+  });
+
   // Every file is closed, so the crash copy has nothing left to prove. Its
   // removal must not hold the take in 'finalizing'.
   it('finishes the crash journal on a clean take without waiting for the removal', async () => {
@@ -1480,6 +1552,9 @@ describe('host backup after a take in useRoom', () => {
         expect(finish).not.toHaveBeenCalled();
         expect(markEnded).toHaveBeenCalledTimes(1);
         expect(result.current.state.summary?.warnings).toContain(DECISION_11);
+        // Every file that is there can be complete: only this line says that the take is not whole.
+        expect(result.current.state.summary?.lost).toContain(DECISION_11);
+        expect(result.current.state.takes[0]).toMatchObject({ verdict: 'attention' });
         const syncJson = [...written.entries()].find(([n]) => n.startsWith('sync_'))?.[1] ?? '';
         expect(syncJson).not.toContain(DECISION_11);
       } else {
@@ -1547,7 +1622,7 @@ describe('host backup after a take in useRoom', () => {
       dir: fakeDirectory().dir,
     });
     for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
-    expect(result.current.state.sidecarsSaved).toBe(true);
+    expect(result.current.state.sidecarFiles).not.toBeNull();
     expect(result.current.state.heldInTab).toBe(true);
   });
 
@@ -1948,7 +2023,7 @@ describe('host backup after a take in useRoom', () => {
     expect(result.current.state.recordingError).toBe('Local storage is unavailable — backup lives in memory only.');
   });
 
-  it('drives a host take to its end with a fake directory, writing sync and chat sidecars and setting sidecarsSaved: true', async () => {
+  it('drives a host take to its end with a fake directory, writing sync and chat sidecars and naming both in sidecarFiles', async () => {
     const { dir: fakeDir, writtenFiles } = fakeDirectory();
 
     vi.mocked(startHostRecording).mockImplementationOnce(async () => ({
@@ -2006,7 +2081,7 @@ describe('host backup after a take in useRoom', () => {
     });
 
     expect(result.current.state.phase).toBe('done');
-    expect(result.current.state.sidecarsSaved).toBe(true);
+    expect(result.current.state.sidecarFiles).toEqual({ sync: 'sync_rec-host-sidecars.json', chapters: null });
     expect(result.current.state.recordingError).toBeNull();
 
     expect(writtenFiles.has('sync_rec-host-sidecars.json')).toBe(true);
@@ -2275,7 +2350,7 @@ describe('host backup after a take in useRoom', () => {
     }
   });
 
-  it('leaves sidecarsSaved: false, phase: "done" and no recordingError when sidecar write fails', async () => {
+  it('leaves sidecarFiles: null, phase: "done" and no recordingError when sidecar write fails', async () => {
     const rejectingDir = {
       getFileHandle: vi.fn().mockResolvedValue({
         name: 'sync_rec-host-fail.json',
@@ -2332,7 +2407,7 @@ describe('host backup after a take in useRoom', () => {
     });
 
     expect(result.current.state.phase).toBe('done');
-    expect(result.current.state.sidecarsSaved).toBe(false);
+    expect(result.current.state.sidecarFiles).toBeNull();
     expect(result.current.state.recordingError).toBeNull();
     warnSpy.mockRestore();
   });
@@ -2380,21 +2455,21 @@ describe('host backup after a take in useRoom', () => {
 
     it('is held when the sidecars could not be written to the folder', async () => {
       const { result } = await hostTake(undefined, { dir: refusingFolder() });
-      expect(result.current.state.sidecarsSaved).toBe(false);
+      expect(result.current.state.sidecarFiles).toBeNull();
       expect(result.current.state.heldInTab).toBe(true);
     });
 
     it('is held when the take had trouble and a Backup is the only complete copy', async () => {
       withBackup();
       const { result } = await hostTake(diskWentAway, { dir: folder() });
-      expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.sidecarFiles).not.toBeNull();
       expect(result.current.state.heldInTab).toBe(true);
     });
 
     it('is held when a host file is empty and a Backup is the only complete copy', async () => {
       withBackup();
       const { result } = await hostTake(undefined, { dir: folder(), hostWriter: { size: 0 } });
-      expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.sidecarFiles).not.toBeNull();
       expect(result.current.state.heldInTab).toBe(true);
     });
 
@@ -2462,7 +2537,7 @@ describe('host backup after a take in useRoom', () => {
       expect(result.current.state.heldInTab).toBe(true);
 
       await secondTake(result, { dir: folder() });
-      expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.sidecarFiles).not.toBeNull();
       expect(result.current.state.heldInTab).toBe(false);
     });
 
@@ -5403,6 +5478,48 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.endRecording();
     });
+  });
+
+  it('calls a take saved once its crash copy is in a folder in full, by its number and its start', async () => {
+    const { result } = await hostAfterReload();
+    const offer = async (hostStartMs = 1_000_000) => {
+      const journal = takeJournal();
+      vi.mocked(findTakeJournals).mockResolvedValue([{ ...journal, notes: { ...journal.notes, hostStartMs } } as never]);
+      await assignHost();
+    };
+    const save = async (result_: Awaited<ReturnType<typeof saveRecoveredTake>>) => {
+      vi.mocked(saveRecoveredTake).mockResolvedValue(result_);
+      await act(async () => void (await result.current.saveRecordingFromCall()));
+    };
+    const verdicts = () => result.current.state.takes.map((t) => [t.take, t.verdict, t.files]);
+    const whole = { files: [saved('journal'), saved('journal')], json: 'sync_rec-1.json', chapters: false };
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+
+    // The second time the same take goes on once more, and it is still one take.
+    for (let time = 0; time < 2; time++) {
+      await offer();
+      guestChannel('recording#R1');
+      vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, take: 1, hostStartMs: 1_000_000 });
+      await act(async () => void (await result.current.resumeRecording()));
+      vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+      await act(async () => void (await result.current.endRecording()));
+      expect(verdicts()).toEqual([[1, 'failed', 0]]);
+    }
+
+    // An older crash copy can have the same number.
+    await offer(500_000);
+    await save(whole);
+    expect(verdicts()).toEqual([[1, 'failed', 0]]);
+
+    await offer();
+    await save({ ...whole, kept: true });
+    expect(verdicts()).toEqual([[1, 'failed', 0]]);
+    await save({ ...whole, files: [saved('journal'), saved('failed')], unsaved: ['host.mp4'] });
+    expect(verdicts()).toEqual([[1, 'failed', 0]]);
+
+    await offer();
+    await save(whole);
+    expect(verdicts()).toEqual([[1, 'saved', 2]]);
   });
 
   it('names the files that were not saved', async () => {

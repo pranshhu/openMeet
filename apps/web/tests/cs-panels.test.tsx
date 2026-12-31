@@ -3,7 +3,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
-import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
+import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore, takeLine } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
 
 describe('CallStage layout', () => {
@@ -269,7 +269,7 @@ describe('CallStage: chat on a phone', () => {
     }
   });
 
-  it('closes the media board when the summary takes most of the stage, and not in a wide window', () => {
+  it('closes the media board under the Take sheet, and not in a wide window', () => {
     const close = 'Close media board';
     for (const narrow of [true, false]) {
       windowThatIs(narrow);
@@ -354,9 +354,9 @@ describe('CallStage after a take', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
     expect(screen.queryByTestId('summary-column')).toBeNull();
     expect(screen.getByTestId('stage-main')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Summary, show session summary' })).toHaveFocus());
+    await waitFor(() => expect(takeLine()).toHaveFocus());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+    fireEvent.click(takeLine());
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
   });
 
@@ -388,7 +388,7 @@ describe('CallStage after a take', () => {
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-column')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+    fireEvent.click(takeLine());
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
@@ -401,7 +401,7 @@ describe('CallStage after a take', () => {
     rerender(<CallStage {...doneProps} />);
     expect(screen.getByLabelText('Message')).toHaveValue('one more thing');
     expect(screen.queryByTestId('summary-column')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+    fireEvent.click(takeLine());
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });

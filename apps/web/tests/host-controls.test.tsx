@@ -57,7 +57,7 @@ beforeEach(() => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
 });
 
@@ -761,7 +761,8 @@ describe('the People panel in the call: the focus and the actions', () => {
     choose('Bob', 'Message privately');
     expect(screen.getByRole('tabpanel', { name: 'Chat' })).toBeInTheDocument();
     expect(screen.getByLabelText('To')).toHaveValue('p-bob');
-    expect(screen.getByLabelText('Message')).toHaveFocus();
+    expect(screen.getByText(/^Private to Guest/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Message Bob privately')).toHaveFocus();
   });
 
   it('gives the sheet of Chat the focus on a phone', () => {

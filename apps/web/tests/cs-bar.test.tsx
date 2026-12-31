@@ -385,13 +385,12 @@ describe('CallStage control bar from the keyboard', () => {
     const unnamed = () => words().filter(([word, name]) => !word || !name!.startsWith(word));
     const props = { ...doneProps, onMutePeer: vi.fn(), onSetHandRaised: vi.fn() };
     const { container, rerender } = render(<CallStage {...props} />);
-    expect(words().map(([word]) => word)).toEqual(['Mic', 'Camera', 'Share', 'Chat', 'People', 'Summary', 'Record', 'More', 'Leave']);
+    expect(words().map(([word]) => word)).toEqual(['Mic', 'Camera', 'Share', 'Chat', 'People', 'Record', 'More', 'Leave']);
     expect(unnamed()).toEqual([['Record', 'Start recording']]);
-    expect(button('Summary, hide session summary')).toBeInTheDocument();
 
     fireEvent.click(button('Mic, turn off microphone'));
     fireEvent.click(button('Camera, turn off camera'));
-    // One panel at a time: People takes the place of the summary.
+    // One panel at a time: People takes the place of the take's.
     fireEvent.click(button('People'));
     expect(button('People')).toHaveAttribute('aria-expanded', 'true');
     rerender(<CallStage {...props} screenSharing messages={[{ from: 'guest', text: 'hi', ts: 1 }]} />);
@@ -401,7 +400,6 @@ describe('CallStage control bar from the keyboard', () => {
       ['Stop', 'Stop, stop sharing'],
       ['Chat', 'Chat, 1 unread'],
       ['People', 'People'],
-      ['Summary', 'Summary, show session summary'],
       ['Record', 'Start recording'],
       ['More', 'More'],
       ['Leave', 'Leave call'],

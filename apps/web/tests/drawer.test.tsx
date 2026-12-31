@@ -8,7 +8,7 @@ import { axe } from './helpers/axe';
 const TABS = [
   { id: 'chat', label: 'Chat' },
   { id: 'people', label: 'People' },
-  { id: 'take', label: 'Summary' },
+  { id: 'take', label: 'Take' },
 ] as const;
 
 const tab = (name: string) => screen.getByRole('tab', { name });
@@ -65,11 +65,11 @@ describe('Drawer: the tabs', () => {
     tab('Chat').focus();
     for (const [press, lands] of [
       ['ArrowRight', 'People'],
-      ['ArrowRight', 'Summary'],
+      ['ArrowRight', 'Take'],
       ['ArrowRight', 'Chat'],
-      ['ArrowLeft', 'Summary'],
+      ['ArrowLeft', 'Take'],
       ['Home', 'Chat'],
-      ['End', 'Summary'],
+      ['End', 'Take'],
     ] as const) {
       key(press);
       expect(tab(lands)).toHaveFocus();

@@ -109,7 +109,7 @@ describe('left', () => {
   });
 
   it('does not ask when nothing is held, the sidecars having been saved on disk', () => {
-    Object.assign(state, { syncReportUrl: 'blob:sync', sidecarsSaved: true, heldInTab: false });
+    Object.assign(state, { syncReportUrl: 'blob:sync', sidecarFiles: { sync: 'sync.json', chapters: null }, heldInTab: false });
     render(<RoomView slug="abc-defg-hij" />);
     expect(unloadAsks()).toBe(false);
   });
@@ -763,7 +763,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     let lost = 0;
     hook.readLoad = vi.fn(async () => ({ audioDroppedMs: (lost += 150), cpuLimited: false }));
@@ -814,7 +814,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
     vi.stubGlobal('showDirectoryPicker', () => {});
@@ -986,7 +986,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     hook.setLowPower = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
@@ -1013,7 +1013,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     let lost = 0;
     hook.readLoad = vi.fn(async () => ({ audioDroppedMs: (lost += 150), cpuLimited: false }));
@@ -1050,7 +1050,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     hook.setIncomingVideoOff = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
@@ -1081,7 +1081,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     };
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
     try {
@@ -1279,7 +1279,7 @@ describe('the recording badge across screens', () => {
     summary: null,
     recordingError: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
   const bar = () => within(screen.getByTestId('status-bar'));
 
