@@ -494,6 +494,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   before any file was closed.
 - **Test your mic** in a call says that everyone in the call can hear you while you test, and no
   longer ends by saying that the test never left this browser.
+- Several messages at once in a call scroll inside the picture area: on a phone they no longer
+  run into the control bar, and "Recording started." covers no other message's button.
 - A host camera recording from before a reload that was not saved, or whose file holds a header
   only, no longer reads "Complete" in the summary or sync file; End & save also waits up to 10 s
   for that pre-reload copy to finish landing in the folder.

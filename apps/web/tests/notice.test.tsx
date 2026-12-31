@@ -263,6 +263,22 @@ describe('NoticeTray', () => {
     expect(boxOf('Saved')).toHaveClass('pointer-events-auto');
   });
 
+  it('scrolls its notices, except the last one, which nothing clips', () => {
+    render(
+      <NoticeTray covered={false} last={<Notice kind="toast" title="Started" />}>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    const tray = screen.getByTestId('notice-tray');
+    const outer = tray.parentElement!;
+    expect(tray).toHaveClass('overflow-y-auto', 'overscroll-contain', 'pointer-events-none');
+    expect(tray.className).not.toMatch(/\bz-/);
+    expect(outer.className).not.toMatch(/\b(overflow|z)-/);
+    expect(tray).toContainElement(screen.getByText('Saved', onScreen));
+    expect(tray).not.toContainElement(screen.getByText('Started', onScreen));
+    expect(outer).toContainElement(screen.getByText('Started', onScreen));
+  });
+
   // jsdom lays nothing out: the room between the warnings and the toasts is what puts the toasts above the bar.
   it('puts the toasts at the top on a phone while the bar is covered', () => {
     const { rerender } = render(

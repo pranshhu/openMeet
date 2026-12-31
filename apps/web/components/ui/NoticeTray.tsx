@@ -4,21 +4,27 @@ import type { ReactNode } from 'react';
 export function NoticeTray({
   covered,
   chatSheet,
+  last,
   children,
 }: {
   /** On a phone chat or the summary hides the bar. The summary's close button is at the top, so the notices start under it. */
   covered: boolean;
   /** On a phone only chat's sheet is open: the top is free, so the notices start there. */
   chatSheet?: boolean | undefined;
+  last?: ReactNode;
   children: ReactNode;
 }): ReactNode {
   return (
-    <div
-      data-testid="notice-tray"
-      className={`pointer-events-none absolute inset-0 flex flex-col items-center px-4 pt-4 pb-2 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
-    >
-      <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
-      {children}
+    <div className="pointer-events-none absolute inset-0 flex flex-col pb-2">
+      <div
+        data-testid="notice-tray"
+        className={`pointer-events-none flex min-h-0 flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'sm:flex-1' : 'flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
+      >
+        <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
+        {children}
+      </div>
+      {/* Outside the box that scrolls, so nothing clips it and it covers no other notice's button. */}
+      {last && <div className="flex shrink-0 flex-col items-center px-4">{last}</div>}
     </div>
   );
 }
