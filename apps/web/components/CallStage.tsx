@@ -1130,7 +1130,7 @@ export function CallStage({
   const copyLinks = copies.map(({ url, name, label }) => (
     <li key={url}>
       <Button kind="link" href={url} download={name} onClick={() => onBackupDownloaded?.(url)}>
-        <span className="whitespace-normal">{label}</span>
+        <span className="text-left whitespace-normal">{label}</span>
       </Button>
     </li>
   ));
