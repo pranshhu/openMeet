@@ -1011,7 +1011,116 @@ describe('host backup recording', () => {
     ]);
     expect((await collectFileChecks(handles)).get('host_rec.wav')).toEqual({ bytes: 4400 });
     expect((await collectFileChecks(handles)).has('host_rec.mp4')).toBe(false);
+    expect(handles.hostCameraMissing).toBe(true);
     await endHostRecording(handles);
+  });
+
+  it('keeps hostCameraMissing when a pre-reload camera copy rejects', async () => {
+    const camera = { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' as const };
+    const { journal } = resumeJournal([camera]);
+    recovery.copy = () => Promise.reject(new Error('copy exploded'));
+
+    const handles = await resumeHostRecording({
+      journal,
+      dir: trackingDir([], []) as never,
+      localStream: fakeStream(),
+      channels: [],
+    });
+    await handles.hostCopies;
+
+    expect(handles.hostCameraMissing).toBe(true);
+    expect(handles.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4']);
+    expect((await collectFileChecks(handles)).has('host_rec.mp4')).toBe(false);
+    await endHostRecording(handles);
+  });
+
+  it('clears hostCameraMissing and emits noPicture when the pre-reload camera copy has no picture', async () => {
+    const camera = { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' as const };
+    const { journal } = resumeJournal([camera]);
+    recovery.copy = async () => ({ name: 'host_rec.mp4', bytes: 1249, source: 'backup', noPicture: true });
+
+    const handles = await resumeHostRecording({
+      journal,
+      dir: trackingDir([], []) as never,
+      localStream: fakeStream(),
+      channels: [],
+    });
+    await handles.hostCopies;
+
+    expect(handles.hostCameraMissing).toBe(false);
+    expect((await collectFileChecks(handles)).get('host_rec.mp4')).toEqual({ bytes: 1249, noPicture: true });
+    await endHostRecording(handles);
+  });
+
+  it('leaves hostCameraMissing unset for audioOnly backup, and keeps it for a non-audioOnly backup on a mic-only resume', async () => {
+    const micOnlyStream = {
+      getTracks: () => [{ kind: 'audio' }],
+      getVideoTracks: () => [],
+      getAudioTracks: () => [{ kind: 'audio' }],
+    } as unknown as MediaStream;
+
+    const audioEntry = {
+      dir: 'openmeet-backup-host-1-abc-defg-hij',
+      file: 'host_rec.mp4',
+      kind: 'camera' as const,
+      audioOnly: true as const,
+    };
+    recovery.copy = async () => ({ name: 'host_rec.mp4', bytes: 0, source: 'failed', reason: 'backup unavailable' });
+    const audioHandles = await resumeHostRecording({
+      journal: resumeJournal([audioEntry]).journal,
+      dir: trackingDir([], []) as never,
+      localStream: micOnlyStream,
+      channels: [],
+    });
+    await audioHandles.hostCopies;
+    expect(audioHandles.hostCameraMissing).toBeUndefined();
+    await endHostRecording(audioHandles);
+
+    const camEntry = { dir: 'openmeet-backup-host-2-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' as const };
+    const camHandles = await resumeHostRecording({
+      journal: resumeJournal([camEntry]).journal,
+      dir: trackingDir([], []) as never,
+      localStream: micOnlyStream,
+      channels: [],
+    });
+    await camHandles.hostCopies;
+    expect(camHandles.audioOnly).toBe(true);
+    expect(camHandles.hostCameraMissing).toBe(true);
+    await endHostRecording(camHandles);
+  });
+
+  it('records audioOnly: true in notes.backups when startHostTracks runs mic-only', async () => {
+    const whenOpen = vi.spyOn(BackupRecorder.prototype, 'whenOpen').mockResolvedValue(undefined);
+    const dirName = vi
+      .spyOn(BackupRecorder.prototype, 'dirName', 'get')
+      .mockReturnValue('openmeet-backup-host-1-abc-defg-hij');
+    try {
+      const micOnlyStream = {
+        getTracks: () => [{ kind: 'audio' }],
+        getVideoTracks: () => [],
+        getAudioTracks: () => [{ kind: 'audio' }],
+      } as unknown as MediaStream;
+      const handles = await startHostRecording({
+        recordingId: 'test-rec-audio-only',
+        localStream: micOnlyStream,
+        dir: fakeDir() as never,
+        room: 'abc-defg-hij',
+        journalRoot: async () => new FakeDirectoryHandle() as never,
+      });
+      await Promise.resolve();
+
+      expect(handles.audioOnly).toBe(true);
+      expect(handles.journal?.notes.backups).toContainEqual({
+        dir: 'openmeet-backup-host-1-abc-defg-hij',
+        file: handles.hostWriter?.fileName,
+        kind: 'camera',
+        audioOnly: true,
+      });
+      await endHostRecording(handles);
+    } finally {
+      whenOpen.mockRestore();
+      dirName.mockRestore();
+    }
   });
 
   it('records the raw microphone, not the mixed stream, into the audio master after a resume', async () => {

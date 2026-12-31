@@ -44,7 +44,7 @@ export interface TakeNotes {
   hostStartMs: number;
   files: JournalFileNote[];
   /** This browser's own BackupRecorder directories, one entry per file they hold. */
-  backups: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen' }[];
+  backups: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true }[];
   markers: { atMs: number; label: string; from: Role; name?: string }[];
 }
 
@@ -578,7 +578,12 @@ function backupNoteFrom(value: unknown): TakeNotes['backups'][number] | null {
   if (typeof value.dir !== 'string' || !BACKUP_DIR_RE.test(value.dir)) return null;
   if (typeof value.file !== 'string' || !isJournalFileName(value.file)) return null;
   if (value.kind !== 'camera' && value.kind !== 'wav' && value.kind !== 'screen') return null;
-  return { dir: value.dir, file: value.file, kind: value.kind };
+  return {
+    dir: value.dir,
+    file: value.file,
+    kind: value.kind,
+    ...(value.audioOnly === true ? { audioOnly: true } : {}),
+  };
 }
 
 function markerFrom(value: unknown): TakeNotes['markers'][number] | null {

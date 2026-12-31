@@ -14,6 +14,8 @@ export interface RecoveredFile {
   /** journal: rebuilt from parts. backup: copied from this browser's own backup. kept: the folder already had one at least as long, or an ended take's host file whose backup is gone. failed: nothing usable. */
   source: 'journal' | 'backup' | 'kept' | 'failed';
   reason?: string;
+  /** Set on a pre-reload host camera file (not audioOnly) whose MP4 holds a header only. */
+  noPicture?: true;
 }
 
 /**
@@ -319,7 +321,7 @@ export async function recoverTake(journal: TakeJournal, folder: FsDirectoryHandl
 export async function copyBackupInto(
   journal: TakeJournal,
   folder: FsDirectoryHandle,
-  entry: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen' }
+  entry: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true }
 ): Promise<RecoveredFile> {
   let file: File | null = null;
   try {
@@ -335,15 +337,18 @@ export async function copyBackupInto(
     file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
     if (!file) return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
 
+    const checkPicture = entry.kind === 'camera' && !entry.audioOnly;
+    let offered: number | null | undefined;
     const existing = await existingFile(folder, entry.file);
     if (existing) {
       // The backup has key frames of its own, so more bytes do not mean more picture.
       const byReach = entry.kind === 'camera' && existing instanceof Blob;
       const have = byReach ? await mp4Seconds(existing) : null;
-      const offered = byReach ? await mp4Seconds(file) : null;
-      if (have !== null && offered !== null ? have >= offered : existing.size >= file.size) {
+      if (byReach) offered = await mp4Seconds(file);
+      if (have !== null && offered != null ? have >= offered : existing.size >= file.size) {
         await repairWavHeader(folder, entry.file);
-        return { name: entry.file, bytes: existing.size, source: 'kept' };
+        const noPicture = checkPicture && have === 0;
+        return { name: entry.file, bytes: existing.size, source: 'kept', ...(noPicture ? { noPicture: true } : {}) };
       }
     }
 
@@ -351,7 +356,8 @@ export async function copyBackupInto(
     await writer.openIn(folder, entry.file);
     await writer.write(0, file);
     await writer.close();
-    return { name: entry.file, bytes: file.size, source: 'backup' };
+    const noPicture = checkPicture && (offered !== undefined ? offered : await mp4Seconds(file)) === 0;
+    return { name: entry.file, bytes: file.size, source: 'backup', ...(noPicture ? { noPicture: true } : {}) };
   } catch {
     return { name: entry.file, bytes: 0, source: 'failed', reason: file ? 'backup could not be written' : 'backup unavailable' };
   }
@@ -384,16 +390,20 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     // files are only in notes.backups. A rebuilt file has no sender digest, so
     // only the guests' checks are marked recovered.
     const guestFiles = new Set(noted.map((f) => f.file));
-    const byName = new Map(files.map((f) => [f.name, f.bytes] as const));
+    const fileByName = new Map(files.map((f) => [f.name, f] as const));
+    const hostCam = notes.backups.find((b) => b.kind === 'camera');
     const short = new Set(unsaved);
     const checks = new Map(
-      [...byName].map(([name, bytes]) => {
-        if (!guestFiles.has(name)) return [name, { bytes }] as const;
+      [...fileByName].map(([name, f]) => {
+        if (!guestFiles.has(name)) {
+          const missingHostCam = Boolean(hostCam && !hostCam.audioOnly && name === hostCam.file && f.source === 'failed');
+          return [name, { bytes: f.bytes, ...(f.noPicture || missingHostCam ? { noPicture: true } : {}) }] as const;
+        }
         // A file that stopped short is not a rebuilt one: it reads incomplete,
         // with the guest's own backup named as the place the rest is.
         return short.has(name)
-          ? ([name, { bytes, received: { finalized: false, abandoned: false, sha256Written: '' } }] as const)
-          : ([name, { bytes, recovered: true }] as const);
+          ? ([name, { bytes: f.bytes, received: { finalized: false, abandoned: false, sha256Written: '' } }] as const)
+          : ([name, { bytes: f.bytes, recovered: true }] as const);
       })
     );
 
@@ -404,7 +414,7 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
       // The live path names a WAV master only when its receiver wrote bytes; a
       // note whose file got nothing must not claim one was saved.
       const wav = noted.find(
-        (f) => f.kind === 'wav' && (f.slot ?? 0) === slot && (byName.get(f.file) ?? 0) > 0
+        (f) => f.kind === 'wav' && (f.slot ?? 0) === slot && (fileByName.get(f.file)?.bytes ?? 0) > 0
       );
       guests.push({
         slot,
@@ -421,7 +431,6 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
       });
     }
 
-    const hostCam = notes.backups.find((b) => b.kind === 'camera');
     // The notes name the host's WAV whether or not its backup could be copied;
     // a file that is not in the folder, or holds no more than a header, has no
     // row and no command.

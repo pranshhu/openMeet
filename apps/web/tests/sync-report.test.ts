@@ -1381,10 +1381,48 @@ describe('verification and file sizes', () => {
         text: 'Not verified. This file was rebuilt from the browser’s crash copy, so there was no checksum to compare.',
       },
     ],
+    [
+      'pre-reload host camera with noPicture at 1249 bytes',
+      { bytes: 1249, noPicture: true },
+      {
+        status: 'incomplete',
+        text: 'The host’s recording from before the reload was not saved, or its file has no picture.',
+      },
+    ],
+    [
+      'pre-reload host camera with noPicture at 0 bytes',
+      { bytes: 0, noPicture: true },
+      {
+        status: 'incomplete',
+        text: 'The host’s recording from before the reload was not saved, or its file has no picture.',
+      },
+    ],
   ];
 
   it.each(verdicts)('gives a file %s its verdict', (_row, check, expected, kind) => {
     expect(fileVerdict(check, 'Priya', kind)).toEqual(expected);
+  });
+
+  it('reports missingHostCamera when 0 files are flagged and alongside 1 flagged file', () => {
+    const hostMissing = 'The host’s recording from before the reload was not saved, or its file has no picture.';
+    const input = { recordingId: 'r', hostFile: 'host_r.mp4', hostStartMs: 10_000, guests: [] };
+    const clean = buildSyncReport({
+      ...input,
+      checks: new Map<string, FileCheck>([['host_r.mp4', { bytes: 10 }]]),
+      missingHostCamera: true,
+    });
+    expect(clean.data.integrity).toEqual({ ok: false, text: hostMissing });
+    expect(clean.data.warnings).toContain(hostMissing);
+
+    const flagged = buildSyncReport({
+      ...input,
+      checks: new Map<string, FileCheck>([['host_r.mp4', { bytes: 0 }]]),
+      missingHostCamera: true,
+    });
+    const flaggedText = "Not every file is complete and verified (1 of 1). Each file's verdict says why.";
+    expect(flagged.data.integrity).toEqual({ ok: false, text: flaggedText });
+    expect(flagged.data.warnings).toContain(flaggedText);
+    expect(flagged.data.warnings).toContain(hostMissing);
   });
 
   it('names each file by who sent it, falling back to the guest or the sharer', () => {
