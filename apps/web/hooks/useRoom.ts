@@ -651,6 +651,9 @@ export function recordingErrorMessage(e: unknown): string {
 /** Minimum gap between automatic reconnects triggered by a repeated ICE failure. */
 export const ICE_RECONNECT_COOLDOWN_MS = 120_000;
 
+/** How long a guest's page reads "Sending your last few seconds" for the host's word on files that have all left it. */
+const HOST_WORD_WAIT_MS = 1000;
+
 export function waitForOpen(channel: RTCDataChannel, timeoutMs = 15_000): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (channel.readyState === 'open') return resolve();
@@ -900,6 +903,8 @@ export function useRoom(slug: string) {
   // Emptied by its start, the host's stop, a Room with no take running, being left out, leaving and a terminal close.
   const nextTakeRef = useRef<object | null>(null);
   const endingRef = useRef<Promise<void>>(Promise.resolve());
+  /** Something waits for the take that ends now: a next take, a Leave. Its guest does not wait for the host's word then. */
+  const hurryRef = useRef(() => {});
   const phaseRef = useRef<RoomPhase>('checking');
   // endRecording is memoised per room, so it reads peer names through this
   // rather than a stale `state` closure.
@@ -3618,6 +3623,25 @@ export function useRoom(slug: string) {
             setState((s) => ({ ...s, peerRecording: false }));
           }
           const fromLeave = typeof opts === 'object' && opts.from === 'leave';
+          const hurried = new Promise<void>((resolve) => (hurryRef.current = resolve));
+          // The word mostly comes within a moment, and without it the page reads that something is not confirmed.
+          const hearHost = async (ended: Awaited<ReturnType<typeof endGuestRecording>>) => {
+            if (!ended.drained || h.leaving || nextTakeRef.current) return ended;
+            await Promise.race([
+              hurried,
+              new Promise((resolve) => setTimeout(resolve, HOST_WORD_WAIT_MS)),
+              Promise.all([
+                ...(ended.unconfirmed ?? []).map((w) => w.all),
+                new Promise<void>((resolve) => {
+                  h.onScreenArrived = () => {
+                    if (!screenUnsent()) resolve();
+                  };
+                  h.onScreenArrived();
+                }),
+              ]),
+            ]);
+            return ended;
+          };
           const { drained, backup, wavBackup, unconfirmed } = await endGuestRecording(
             h,
             fromLeave || removedRef.current
@@ -3632,7 +3656,9 @@ export function useRoom(slug: string) {
                   setState((s) => ({ ...s, ...NOT_PRESENTING }));
                 }
               : undefined
-          ).finally(() => (h.leaving ? closeSentChannels(h) : undefined));
+          )
+            .then(hearHost)
+            .finally(() => (h.leaving ? closeSentChannels(h) : undefined));
           // Never marked finalized: a guest can't know the host's file was
           // committed (a host tab that dies before End & save loses its copy), so
           // this backup stays until the guest deletes it.
@@ -3656,6 +3682,7 @@ export function useRoom(slug: string) {
           let backupQueued = false;
           let offeredIds = new Set<string>();
           // Files that left this device and wait for the host's word. With a file that did not leave it, both are decided below.
+          // A word that has come already is heard below before the page is drawn.
           const waiting = new Set(drained ? unconfirmed ?? [] : []);
           let isUnsent = () => (!drained && Boolean(backup || wavBackup)) || screenUnsent() || waiting.size > 0;
           if (
@@ -3990,6 +4017,7 @@ export function useRoom(slug: string) {
   const endRecording = useCallback(
     (opts?: Parameters<typeof endTake>[0]): Promise<void> => {
       if (!recordingRef.current?.ending) endingRef.current = endTake(opts);
+      else hurryRef.current();
       return endingRef.current;
     },
     [endTake]

@@ -963,8 +963,8 @@ describe('a stop that lands while a guest’s recording is still starting', () =
       async ({ stored }) => {
         backupOn(stored);
         const { room, got } = await endsBeforeIdleHost();
-        // Five seconds for the answer, three for the last clock round.
-        await tick(8500);
+        // Five seconds for the answer, three for the last clock round, one for the word on the files.
+        await tick(9500);
         expect(got.unread).toBeGreaterThan(0);
         expect(room.current.state).toMatchObject({ phase: 'done', backupUnsent: true });
 

@@ -862,6 +862,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   and the microphone files too. When the host does not confirm one, because its folder refused a
   piece, opened the file too late or its page was reloaded, the guest's backup of that file is
   offered to the host by itself, about 30 seconds after the take.
+- After a take that arrived whole, a guest's page no longer says for a moment that the host has not
+  confirmed everything. It goes straight to "Sent to the host.".
 - When a guest's file opened in the host's folder only after the guest had finished sending, the
   host waited about 45 seconds longer and called that file incomplete although all of it was
   there. The guest's page now says again that it has finished. The same goes for a take that ended

@@ -95,6 +95,9 @@ const connect = (kind: Kind) => {
 };
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
+let fatalClose: (code: number, reason: string) => void = () => {};
+/** Every state the page was drawn with. */
+let drawn: ReturnType<typeof useRoom>['state'][] = [];
 /** The channel each offered backup travels on, by its transfer id. */
 let backupChannels: Record<string, FakeChannel> = {};
 
@@ -104,14 +107,17 @@ vi.mock('@/lib/api', () => ({
 }));
 vi.mock('@/lib/host-token', () => ({ getHostToken: vi.fn().mockReturnValue(null) }));
 vi.mock('@/lib/signal', () => ({
-  SignalClient: vi.fn().mockImplementation(() => ({
-    connect: vi.fn(),
-    close: vi.fn(),
-    send: vi.fn(),
-    on: vi.fn((type: string, handler: (m: any) => void) => {
-      (signalHandlers[type] ??= []).push(handler);
-    }),
-  })),
+  SignalClient: vi.fn().mockImplementation((opts: { onFatalClose: typeof fatalClose }) => {
+    fatalClose = opts.onFatalClose;
+    return {
+      connect: vi.fn(),
+      close: vi.fn(),
+      send: vi.fn(),
+      on: vi.fn((type: string, handler: (m: any) => void) => {
+        (signalHandlers[type] ??= []).push(handler);
+      }),
+    };
+  }),
 }));
 vi.mock('@/lib/media', () => ({
   MediaManager: vi.fn().mockImplementation(() => ({
@@ -206,7 +212,11 @@ const emitSignal = async (type: string, payload: Record<string, unknown> = {}) =
 };
 
 async function joinedGuest(screen?: MediaStream) {
-  const { result } = renderHook(() => useRoom(ROOM));
+  const { result } = renderHook(() => {
+    const room = useRoom(ROOM);
+    drawn.push(room.state);
+    return room;
+  });
   await act(async () => {
     await result.current.join(stream(track('camera', 'video'), track('mic', 'audio')), 'Gita', false, false, screen);
   });
@@ -250,6 +260,7 @@ beforeEach(() => {
   receivers = {} as typeof receivers;
   delay = DELAY;
   signalHandlers = {};
+  drawn = [];
   backupChannels = {};
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
@@ -438,6 +449,78 @@ describe('a guest’s take that the host confirms', () => {
     expect(left - at).toBeGreaterThan(0);
     expect(left - at).toBeLessThan(1000);
     expect(room.current.state.phase).toBe('left');
+  });
+});
+
+describe('the second in which the host’s word may still come', () => {
+  const stop = async (room: Room) => {
+    await startTake(room);
+    await act(async () => signalHandlers['recording-stop']!.forEach((h) => h({ type: 'recording-stop', from: 'host', recordingId: 'take' })));
+  };
+  /** How long the page takes to reach the phase. */
+  const until = async (room: Room, phase: string) => {
+    let ms = 0;
+    for (; ms < 5000 && room.current.state.phase !== phase; ms += 10) await pass(10);
+    expect(room.current.state.phase).toBe(phase);
+    return ms;
+  };
+
+  it.each([
+    ['the camera and the microphone', false],
+    ['a shared screen too', true],
+  ])('is not drawn as unconfirmed when the word comes (%s)', async (_what, shares) => {
+    const room = await joinedGuest(shares ? stream(track('screen', 'video')) : undefined);
+    await take(room);
+    await pass(1000);
+    expect(saysSent(room)).toBe(true);
+    expect(drawn.some((s) => s.phase === 'done' && s.backupUnsent)).toBe(false);
+  });
+
+  it.each(['camera', 'screen'] as const)('is over after a second when the word on the %s does not come', async (kind) => {
+    host = { [kind]: { holds: true } };
+    const room = await joinedGuest(stream(track('screen', 'video')));
+    await stop(room);
+    const ms = await until(room, 'done');
+    expect(ms).toBeGreaterThanOrEqual(1000);
+    // The clock round, and what the timers of the ending add to it.
+    expect(ms).toBeLessThan(1500);
+    expect(room.current.state.backupUnsent).toBe(true);
+    expect(saysSent(room)).toBe(false);
+  });
+
+  // 0: before the files have left. 400: while only the word is missing.
+  it.each([
+    ['the next take', 0],
+    ['the next take', 400],
+    ['Leave', 0],
+    ['Leave', 400],
+    ['a removal', 400],
+  ])('is not waited for by %s, %i ms after the stop', async (what, at) => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await stop(room);
+    await pass(at);
+    expect(room.current.state.phase).toBe('finalizing');
+    await act(async () => {
+      if (what === 'Leave') void room.current.leave();
+      else if (what === 'a removal') fatalClose(4007, 'removed');
+      else signalHandlers['recording-started']!.forEach((h) => h({ type: 'recording-started', from: 'host', recordingId: 'take-2' }));
+    });
+    const phase = what === 'Leave' ? 'left' : what === 'a removal' ? 'removed' : 'recording';
+    expect(await until(room, phase)).toBeLessThan(400);
+  });
+
+  it('is not waited for by a next take that ends this one itself', async () => {
+    // No word at all, so the page does not know which take it is in and takes the new one for the next.
+    host = { camera: { holds: true }, wav: { holds: true } };
+    const room = await joinedGuest();
+    await emitSignal('recording-started');
+    host = {};
+    await act(async () => signalHandlers['recording-started']!.forEach((h) => h({ type: 'recording-started', from: 'host', recordingId: 'take-2' })));
+    expect(room.current.state.phase).toBe('finalizing');
+    expect(await until(room, 'recording')).toBeLessThan(400);
+    expect(room.current.state.drained).toBe(true);
+    expect(room.current.state.backupUnsent).toBe(true);
   });
 });
 
