@@ -253,7 +253,10 @@ describe('Notice fades', () => {
 });
 
 describe('NoticeTray', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('lets a press through to the stage, except on a notice', () => {
     render(
@@ -274,11 +277,94 @@ describe('NoticeTray', () => {
     const tray = screen.getByTestId('notice-tray');
     const outer = tray.parentElement!;
     expect(tray).toHaveClass('overflow-y-auto', 'overscroll-contain', 'pointer-events-none');
+    // Without it the hidden word in Dismiss leaves the box and makes the page scroll.
+    expect(tray).toHaveClass('relative');
     expect(tray.className).not.toMatch(/\bz-/);
     expect(outer.className).not.toMatch(/\b(overflow|z)-/);
     expect(tray).toContainElement(screen.getByText('Saved', onScreen));
     expect(tray).not.toContainElement(screen.getByText('Started', onScreen));
     expect(outer).toContainElement(screen.getByText('Started', onScreen));
+  });
+
+  // jsdom lays nothing out, so the sizes are stubbed.
+  it('stays as high as its red alerts need, over the bar but not over what covers a phone', () => {
+    let height = 86;
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private changed: () => void) {}
+        observe(el: Element) {
+          watched.set(el, this.changed);
+        }
+        disconnect() {
+          for (const [el, changed] of watched) if (changed === this.changed) watched.delete(el);
+        }
+      }
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(16);
+    // The box's own 15 px are a sideways scrollbar: jsdom's clientHeight is 0.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.kind === 'alert' ? height : 15;
+    });
+    const tray = (alert: boolean, covered = false) => (
+      <NoticeTray covered={covered}>
+        <Notice kind="toast" title="Saved" />
+        {alert && <Notice kind="alert" title="Disk full" />}
+      </NoticeTray>
+    );
+    const { rerender } = render(tray(false));
+    const box = screen.getByTestId('notice-tray');
+    const room = () => box.style.getPropertyValue('--alerts');
+    expect(room()).toBe('0px');
+    expect(box).toHaveClass('min-h-[min(var(--alerts),15rem)]');
+    rerender(tray(true));
+    expect(room()).toBe('117px');
+    height = 126;
+    watched.get(boxOf('Disk full'))!();
+    expect(room()).toBe('157px');
+    rerender(tray(false));
+    expect(room()).toBe('0px');
+    expect(watched.size).toBe(0);
+    rerender(tray(true, true));
+    expect(box).toHaveClass('min-h-0', 'sm:min-h-[min(var(--alerts),15rem)]');
+    expect(box).not.toHaveClass('min-h-[min(var(--alerts),15rem)]');
+  });
+
+  it('brings a red alert that comes into view, and moves for nothing else', () => {
+    const shown: (string | null)[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
+      expect(how).toEqual({ block: 'nearest' });
+      shown.push(this.querySelector('.font-semibold')!.textContent);
+    };
+    const tray = (alerts: string[], toast = true) => (
+      <NoticeTray covered={false}>
+        {alerts.map((title, i) => (
+          <Notice key={i} kind="alert" title={title} />
+        ))}
+        <Notice kind="warn" title="Quiet" actions={[action('Fix')]} />
+        {toast && <Notice kind="toast" title="Saved" />}
+      </NoticeTray>
+    );
+    try {
+      const { rerender } = render(tray([]));
+      act(() => screen.getByRole('button', { name: 'Fix' }).focus());
+      expect(shown).toEqual([]);
+      rerender(tray(['Disk full']));
+      rerender(tray(['Disk full']));
+      expect(shown).toEqual(['Disk full']);
+      rerender(tray(['Disk full', 'Camera lost']));
+      expect(shown).toEqual(['Disk full', 'Camera lost']);
+      // The same box with other words is another alert.
+      rerender(tray(['Disk full', 'Microphone lost']));
+      expect(shown).toEqual(['Disk full', 'Camera lost', 'Microphone lost']);
+      rerender(tray(['Disk full', 'Microphone lost'], false));
+      rerender(tray(['Disk full'], false));
+      expect(shown).toHaveLength(3);
+      expect(screen.getByRole('button', { name: 'Fix' })).toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
   });
 
   it('ends at the top edge of the chat sheet, which stands on the keyboard', () => {

@@ -993,7 +993,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
   control bar, or at the top on a phone while chat or the summary hides that bar.
   When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
-  scrolls, so it is never clipped.
+  scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
+  alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
+  over the control bar (never over the chat sheet), and an alert that is new or has new words is scrolled
+  into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
   Over the chat sheet (`chatSheet`) they start at the very top and end at its top edge, also while the
   keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
