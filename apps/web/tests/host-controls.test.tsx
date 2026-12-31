@@ -51,6 +51,7 @@ beforeEach(() => {
     summary: null,
     recordingError: null,
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,

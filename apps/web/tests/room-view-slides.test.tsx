@@ -15,6 +15,7 @@ vi.mock('@/hooks/useRoom', () => ({
       localStream: null,
       localName: 'Ana',
       connectionWarning: null,
+      links: {},
       syncReportUrl: null,
       chaptersUrl: null,
       backupBlobUrl: null,

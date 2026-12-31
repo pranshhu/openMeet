@@ -1,11 +1,13 @@
 'use client';
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
+import { formatHiddenDuration } from '@/hooks/use-take-guard';
 import type { CallPhase } from '@/hooks/useRoom';
-import { asksToKeepTake, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
+import { announce } from '@/lib/announce';
+import { asksToKeepTake, HOST_GONE, HOST_GONE_STILL_RECORDING, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { BackupNotice } from './BackupNotice';
 import { FileNotice } from './FileNotice';
@@ -14,6 +16,18 @@ import { KnockNotice } from './KnockNotice';
 import { NOTICE_MS, RecordingNotice } from './RecordingNotice';
 import { Notice, type NoticeActions } from './ui/Notice';
 import { NoticeTray } from './ui/NoticeTray';
+
+/** The sentence about a host who is gone, in its two parts. */
+export const HOST_GONE_TITLE = HOST_GONE.slice(0, -1);
+const HOST_GONE_TEXT = HOST_GONE_STILL_RECORDING.slice(HOST_GONE.length + 1);
+const ASKED_MS = 8000;
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
+/** "Sam, Ana and Leo". */
+export const LIST = new Intl.ListFormat('en-GB');
+/** What people are called in a list: several by their first names. */
+export const called = (names: readonly string[], short = names.length > 1): string[] =>
+  names.map((name, i) => (short ? firstName(name) : name.trim()) || (i > 0 ? 'a guest' : 'A guest'));
 
 export interface CallNoticesProps {
   /** On a phone an open panel hides the bar. */
@@ -75,6 +89,15 @@ export interface CallNoticesProps {
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
   heardKnocks?: Set<string> | undefined;
   /** What the last press of Marker came to. A new `seq` shows it, says it and starts its time again. */
+  /** This browser's copy of the running recording is on its disk. */
+  safeCopy: boolean;
+  /** The connection to the host, or one to anybody that cannot be made. */
+  connection: { title: string; text?: string; red: boolean; onDismiss?: () => void } | null;
+  /** Host: the names of those who dropped out of the running take. */
+  dropped: { names: readonly string[]; onDismiss: () => void } | null;
+  /** Host: whose recording has not arrived for the longest. */
+  behind: { peerId: string; name: string; seconds: number } | null;
+  onAskRestart?: ((peerId: string) => void) | undefined;
   marked: { seq: number; title: ReactNode; text?: string | undefined; actions?: NoticeActions | undefined } | null;
   onMarkedDone: () => void;
 }
@@ -82,6 +105,22 @@ export interface CallNoticesProps {
 /** Every notice of the call. The tray sorts them by kind; within a kind they keep the order they have here. */
 export function CallNotices(props: CallNoticesProps): ReactNode {
   const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, recordingError, marked } = props;
+  const { connection, dropped, behind, onAskRestart } = props;
+  const hostGone = props.recordingReason === 'host-gone';
+  const [asked, setAsked] = useState<{ peerId: string; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    const timer = setTimeout(() => setAsked(null), ASKED_MS);
+    return () => clearTimeout(timer);
+  }, [asked]);
+  const askedNow = asked?.peerId === behind?.peerId ? asked : null;
+  function askRestart(peerId: string, name: string) {
+    if (askedNow && !askedNow.failed) return;
+    // The caller's function says whether the ask went out, which its type does not promise.
+    const sent: unknown = onAskRestart?.(peerId);
+    if (sent !== false) announce(`Asked ${firstName(name)}`);
+    setAsked({ peerId, failed: sent === false });
+  }
   const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
   const saveRecording = {
@@ -237,7 +276,69 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       )}
       {/* After End & save there is nothing left to keep. */}
       {recordingError && !(phase === 'done' && asksToKeepTake(props.recordingReason)) && (
-        <Notice kind="alert" title={recordingError} />
+        <Notice
+          kind="alert"
+          title={hostGone ? HOST_GONE_TITLE : recordingError}
+          text={hostGone && recordingError === HOST_GONE_STILL_RECORDING && HOST_GONE_TEXT}
+        />
+      )}
+      {connection && (
+        <Notice
+          kind={connection.red ? 'alert' : 'warn'}
+          title={connection.title}
+          text={connection.text}
+          onDismiss={connection.onDismiss}
+        />
+      )}
+      {dropped && (
+        <Notice
+          kind="alert"
+          title={
+            <>
+              {LIST.formatToParts(called(dropped.names)).map(({ type, value }, i) =>
+                type === 'element' ? <bdi key={i}>{value}</bdi> : value
+              )}
+              {' lost connection'}
+            </>
+          }
+          text={
+            <>
+              {'Your recording keeps running. '}
+              {dropped.names.length === 1 && dropped.names[0]!.trim() ? (
+                <>
+                  <bdi>{firstName(dropped.names[0]!)}</bdi> is
+                </>
+              ) : (
+                'They are'
+              )}
+              {' picked up automatically if they come back.'}
+            </>
+          }
+          actions={[{ label: 'Dismiss', onClick: dropped.onDismiss }]}
+        />
+      )}
+      {behind && (
+        <Notice
+          kind="alert"
+          title={
+            <>
+              <bdi>{behind.name}</bdi>’s recording isn’t reaching you{' '}
+              <span aria-hidden="true">({formatHiddenDuration(behind.seconds * 1000)})</span>
+            </>
+          }
+          text={askedNow?.failed && `Could not ask ${behind.name}. Try again.`}
+          actions={
+            onAskRestart && [
+              {
+                label:
+                  askedNow && !askedNow.failed
+                    ? `Asked ${firstName(behind.name)}`
+                    : `Ask ${firstName(behind.name)} to restart`,
+                onClick: () => askRestart(behind.peerId, behind.name),
+              },
+            ]
+          }
+        />
       )}
       {screenLine && <Notice kind="alert" title={screenLine} />}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}

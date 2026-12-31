@@ -39,6 +39,7 @@ import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
 import {
   asksToKeepTake,
+  CANNOT_CONNECT,
   HOST_GONE,
   HOST_GONE_STILL_RECORDING,
   NO_PROBLEM,
@@ -175,6 +176,29 @@ export interface RemotePeer {
   audioOnly?: boolean | undefined;
 }
 
+/** The live connection to one person. */
+export interface PeerLink {
+  up: boolean;
+  /** When it was first lost, kept while it is rebuilt. Null while it is up, and until it has been up once. */
+  lostAt: number | null;
+  /** It failed twice in a row, or could not be negotiated. */
+  blocked?: 'relay' | 'no-relay' | 'negotiation' | undefined;
+}
+
+const LINK_UP: PeerLink = { up: true, lostAt: null };
+const linkDown = (was: PeerLink | undefined, blocked = was?.blocked): PeerLink => ({
+  up: false,
+  lostAt: was?.up ? Date.now() : (was?.lostAt ?? null),
+  ...(blocked ? { blocked } : {}),
+});
+
+/** The links with this person's changed. Somebody who has none is not in the room and gets none. */
+function withLink(links: RoomState['links'], peerId: string | undefined, change: (was: PeerLink) => PeerLink): RoomState['links'] {
+  const was = peerId === undefined ? undefined : links[peerId];
+  return was ? { ...links, [peerId!]: change(was) } : links;
+}
+const notNegotiated = (was: PeerLink): PeerLink => ({ ...was, blocked: 'negotiation' });
+
 export function applyRemotePeerPresence(
   remotePeers: RemotePeer[],
   m: { fromPeerId?: string; fromName?: string; micOn: boolean; camOn: boolean; screenSharing: boolean; handRaised?: boolean; title?: unknown }
@@ -242,6 +266,8 @@ export interface RoomState {
   remoteStream: MediaStream | null;
   /** Everyone else in the room. Length > 1 means a mesh call. */
   remotePeers: RemotePeer[];
+  /** The connection to each of them, by peer id. Not on `RemotePeer`: other code depends on that list keeping its identity. */
+  links: Record<string, PeerLink>;
   /** Host only: who left while this take ran and is not back, in the order they left. `lost`: their connection closed without a goodbye. */
   leftInTake: { peerId: string; name: string; recorded: boolean; lost: boolean }[];
   /** One screen per presenter, oldest first. */
@@ -873,6 +899,7 @@ export function useRoom(slug: string) {
     localStream: null,
     remoteStream: null,
     remotePeers: [],
+    links: {},
     leftInTake: [],
     remoteScreens: [],
     remoteScreenStream: null,
@@ -989,8 +1016,8 @@ export function useRoom(slug: string) {
   const everConnectedRef = useRef(false);
   /** When the wait for a first connection began; null outside `connecting` and at the door. */
   const connectSinceRef = useRef<number | null>(null);
-  /** Why two networks cannot meet, in words: a firewall, or a server with no relay. */
-  const cannotConnectRef = useRef('');
+  /** Why two networks cannot meet: a firewall, although there is a relay, or a server with no relay. */
+  const cannotConnectRef = useRef<'relay' | 'no-relay'>('no-relay');
   // endRecording is memoised per room, so it reads peer names through this
   // rather than a stale `state` closure.
   const remotePeersRef = useRef<RemotePeer[]>([]);
@@ -1719,12 +1746,7 @@ export function useRoom(slug: string) {
       // Only a turn:/turns: URL can relay; STUN alone can't get through a strict NAT.
       // The response is unvalidated JSON, and this must never break a join.
       const hasRelay = Array.isArray(cred.urls) && cred.urls.some((u) => /^turns?:/i.test(u));
-      cannotConnectRef.current = hasRelay
-        ? 'Can’t connect to the other person. A firewall on one of your networks may be ' +
-          'blocking the call — try another Wi-Fi network or a phone hotspot.'
-        : 'Can’t connect to the other person. Your networks block a direct connection and ' +
-          'this server has no relay (TURN). Try the same Wi-Fi network or a phone hotspot, ' +
-          'or ask whoever runs this openMeet to set up TURN.';
+      cannotConnectRef.current = hasRelay ? 'relay' : 'no-relay';
 
       const hostToken = getHostToken(slug);
       const signal = new SignalClient({
@@ -1796,7 +1818,7 @@ export function useRoom(slug: string) {
                       )),
                 };
                 return code === WS_CLOSE_REMOVED
-                  ? withRemoteScreens([], { ...cleared, remotePeers: [], remoteStream: null })
+                  ? withRemoteScreens([], { ...cleared, remotePeers: [], links: {}, remoteStream: null })
                   : cleared;
               }
               return {
@@ -1875,19 +1897,28 @@ export function useRoom(slug: string) {
               setState((s) => ({
                 ...s,
                 connectionWarning: null,
+                links: withLink(s.links, remotePeerId, () => LINK_UP),
                 phase: phaseOnConnectionStateChange(s.phase, 'connected'),
               }));
               return;
             }
             if (cs === 'disconnected') {
               // Often transient — say so without alarming, and let ICE recover.
-              setState((s) => ({ ...s, connectionWarning: 'Connection unstable — reconnecting…' }));
+              setState((s) => ({
+                ...s,
+                connectionWarning: 'Connection unstable — reconnecting…',
+                links: withLink(s.links, remotePeerId, linkDown),
+              }));
               return;
             }
             if (cs === 'failed') {
               if (!iceRestarted) {
                 iceRestarted = true;
-                setState((s) => ({ ...s, connectionWarning: 'Connection lost — retrying…' }));
+                setState((s) => ({
+                  ...s,
+                  connectionWarning: 'Connection lost — retrying…',
+                  links: withLink(s.links, remotePeerId, linkDown),
+                }));
                 // The peer that FAILED, not peerRef. Restarting peerRef
                 // recovered a different connection and left this one dead.
                 peer.restartIce();
@@ -1896,7 +1927,12 @@ export function useRoom(slug: string) {
               // Second failure: recover through the existing signalling reconnect
               // path, which rebuilds every connection and rebinds recording channels,
               // instead of leaving the link dead.
-              setState((s) => ({ ...s, connectionWarning: cannotConnectRef.current }));
+              const blocked = cannotConnectRef.current;
+              setState((s) => ({
+                ...s,
+                connectionWarning: CANNOT_CONNECT[blocked],
+                links: withLink(s.links, remotePeerId, (was) => linkDown(was, blocked)),
+              }));
               // One automatic rebuild per cooldown: a pair that can never connect
               // (no TURN) must not keep tearing down every healthy connection too.
               if (Date.now() - lastIceReconnectRef.current > ICE_RECONNECT_COOLDOWN_MS) {
@@ -1941,7 +1977,8 @@ export function useRoom(slug: string) {
             console.error('openMeet: negotiation failed', e);
             setState((s) => ({
               ...s,
-              connectionWarning: 'Negotiation failed while connecting. Try rejoining the room.',
+              connectionWarning: CANNOT_CONNECT.negotiation,
+              links: withLink(s.links, remotePeerId, notNegotiated),
             }));
           },
           onDataChannel: (channel) => {
@@ -2230,6 +2267,8 @@ export function useRoom(slug: string) {
             notRecorded: pp.notRecorded === true,
             audioOnly: pp.audioOnly === true,
           })),
+          // Every connection was closed for a new one, so whoever was connected is lost until the new one is up.
+          links: Object.fromEntries(peers.map((pp) => [pp.peerId, linkDown(s.links[pp.peerId])])),
           leftInTake: s.leftInTake.filter((p) => !peers.some((pp) => !pp.companion && (pp.displayName ?? '') === p.name)),
           // Every connection listed here is new and no camera has arrived on it:
           // a stream still held belongs to a connection that is closed.
@@ -2361,6 +2400,7 @@ export function useRoom(slug: string) {
                   audioOnly: m.audioOnly === true,
                 },
               ],
+          links: { ...s.links, [m.peerId]: linkDown(s.links[m.peerId]) },
           // Back, by name: a new connection has a new id. A Present-only device is not its owner.
           leftInTake: m.companion ? s.leftInTake : s.leftInTake.filter((p) => p.name !== (m.displayName ?? '')),
           // 'peer-left' is recoverable: the peer may have simply reconnected.
@@ -2384,8 +2424,8 @@ export function useRoom(slug: string) {
             console.error('openMeet: signal handling failed', m.type, e);
             setState((s) => ({
               ...s,
-              connectionWarning:
-                'Negotiation failed while connecting. Try rejoining the room.',
+              connectionWarning: CANNOT_CONNECT.negotiation,
+              links: withLink(s.links, m.fromPeerId, notNegotiated),
             }));
           });
         }
@@ -2691,6 +2731,8 @@ export function useRoom(slug: string) {
           // next role-assigned/peer-joined, same as everyone else does.
           const capabilities = { ...s.capabilities };
           if (m.peerId) delete capabilities[m.peerId];
+          const links = m.peerId ? { ...s.links } : {};
+          if (m.peerId) delete links[m.peerId];
           const name = gone?.name ?? '';
           // A new connection can be here before the old one's close is announced.
           const back = remotePeers.some((r) => !r.companion && (r.name ?? '') === name);
@@ -2712,6 +2754,7 @@ export function useRoom(slug: string) {
             return withRemoteScreens(screens, {
               ...s,
               remotePeers,
+              links,
               leftInTake,
               capabilities,
               // Everyone still here is connected, so the warning was about the one who left.
@@ -2722,6 +2765,7 @@ export function useRoom(slug: string) {
           return withRemoteScreens([], {
             ...s,
             remotePeers,
+            links,
             leftInTake,
             capabilities,
             phase: phaseOnPeerLeft(s.phase),
@@ -4419,7 +4463,7 @@ export function useRoom(slug: string) {
         ...s,
         phase: 'error',
         connectFailed: true,
-        error: cannotConnectRef.current,
+        error: CANNOT_CONNECT[cannotConnectRef.current],
         connectionWarning: null,
       }));
     };
@@ -4456,6 +4500,7 @@ export function useRoom(slug: string) {
         localStream: null,
         remoteStream: null,
         remotePeers: [],
+        links: {},
         localScreenStream: null,
         slides: null,
         screenSharing: false,

@@ -267,6 +267,7 @@ describe('the screens of a person at the door', () => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     connectionWarning: null,
+    links: {},
     takes: [],
   };
 
@@ -692,6 +693,7 @@ describe('CallStage and the notice', () => {
     summary: null,
     recordingError: null,
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
@@ -707,6 +709,7 @@ describe('CallStage and the notice', () => {
     localStream: null,
     localName: 'Ana',
     connectionWarning: null,
+    links: {},
     takes: [],
     remotePeers: [],
     remoteStream: null,

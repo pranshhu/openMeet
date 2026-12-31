@@ -45,6 +45,7 @@ beforeEach(() => {
     localStream: null,
     localName: '',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,

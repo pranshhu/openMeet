@@ -20,6 +20,8 @@ export interface StageFeed {
   notRecorded?: boolean | undefined;
   /** Takes the place of "Not recorded" on the tile. */
   laneChip?: ReactNode;
+  /** The connection to this person is lost: an overlay, the <video> stays. */
+  reconnecting?: boolean | undefined;
   presence?: ReactNode;
   /** Flip the picture, for your own camera. Display only. */
   mirror?: boolean;
@@ -38,6 +40,7 @@ function feedProps(f: StageFeed) {
     ...(f.micOff ? { micOff: true } : {}),
     ...(f.notRecorded ? { notRecorded: true } : {}),
     ...(f.laneChip !== undefined ? { laneChip: f.laneChip } : {}),
+    ...(f.reconnecting ? { reconnecting: true } : {}),
     // Avoid passing an explicit `presence: undefined` (exactOptionalPropertyTypes).
     ...(f.presence !== undefined ? { presence: f.presence } : {}),
     ...(f.mirror ? { mirror: true } : {}),

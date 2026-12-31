@@ -777,9 +777,10 @@ export function RoomView({ slug }: { slug: string }) {
       screenShareSupported={isScreenShareSupported()}
       backupUrl={state.backupBlobUrl}
       wavBackupUrl={state.wavBackupBlobUrl}
-      recordingError={state.recordingError ?? state.connectionWarning}
-      recordingReason={state.recordingError ? state.recordingReason : null}
-      recordingWho={state.recordingError ? state.recordingWho : null}
+      links={state.links}
+      recordingError={state.recordingError}
+      recordingReason={state.recordingReason}
+      recordingWho={state.recordingWho}
       unrecordedScreens={state.unrecordedScreens}
       micWarning={state.micWarning}
       resumeOffer={state.resumeOffer}

@@ -348,6 +348,34 @@ describe('CallStage track panel', () => {
     }
   });
 
+  it('says in red who dropped, unless a file of the host’s own is bad', () => {
+    vi.useFakeTimers();
+    try {
+      let bytes = 1;
+      const own = () => [
+        { key: 'own:camera', track: 'camera' as const, bytes: bytes++ },
+        { key: 'own:wav', track: 'wav' as const, bytes: 0 },
+        { key: 'g:camera', track: 'camera' as const, who: 'Ana', peerId: 'p-ana', bytes: 0 },
+      ];
+      render(
+        <CallStage
+          {...baseProps}
+          phase="recording"
+          remotePeers={[{ peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' }]}
+          leftInTake={['Sam Rivera', 'Leo Park'].map((name) => ({ peerId: name, name, recorded: true, lost: true }))}
+          readTrackHealth={own}
+        />
+      );
+      const line = screen.getByTestId('track-health').querySelector('summary')!;
+      expect(line).toHaveTextContent('Sam and Leo disconnected');
+      expect(line.querySelector('.bg-rec')).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(16_000));
+      expect(line).toHaveTextContent('Check your track');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Against the call screen the panel would be positioned against the whole
   // viewport and land off the bottom of it; the status bar is its anchor.
   it('mounts the track panel inside a status bar it is positioned against', () => {

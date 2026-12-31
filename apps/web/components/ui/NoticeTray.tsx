@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
+import { heard } from './Notice';
 
 /** No `z-index`: it would hold every Notice on one layer, and an open bar menu goes over some and under others. */
 export function NoticeTray({
@@ -32,8 +33,9 @@ export function NoticeTray({
       el.style.setProperty('--alerts', `${room}px`);
     };
     measure();
-    const came = alerts.find((a) => shown.current.get(a) !== a.textContent);
-    for (const a of alerts) shown.current.set(a, a.textContent);
+    // As it is heard: seconds that count on do not make another alert.
+    const came = alerts.find((a) => shown.current.get(a) !== heard(a).textContent);
+    for (const a of alerts) shown.current.set(a, heard(a).textContent);
     came?.scrollIntoView?.({ block: 'nearest' });
     if (typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(measure);

@@ -1551,6 +1551,18 @@ describe('host backup after a take in useRoom', () => {
     expect(result.current.state.heldInTab).toBe(true);
   });
 
+  it('keeps the host’s backups when a guest’s connection dropped and came back during the take', async () => {
+    const guest = () => vi.mocked(PeerConnection).mock.calls.at(-1)![0];
+    const { backup, wavBackup, screenBackup, result } = await hostTake(
+      () => guest().onConnectionStateChange?.('disconnected'),
+      {},
+      undefined,
+      () => guest().onConnectionStateChange?.('connected')
+    );
+    expect(result.current.state.connectionWarning).toBeNull();
+    for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
+  });
+
   const leaves = (peerId: string, reason = 'disconnect') =>
     emitSignal('peer-left', { type: 'peer-left', peerId, role: 'guest', reason });
   const joins = (peerId: string, displayName: string, extra: Record<string, unknown> = {}) =>

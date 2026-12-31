@@ -364,6 +364,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- When a connection drops, each person reads whose it is and what it means for the recording. A guest
+  first reads "Connection unstable. Reconnecting…" in amber, which can be dismissed, and after a
+  minute "Connection lost" in red. The tile of the person who cannot be reached is dimmed with
+  "Reconnecting…". The host reads "Sam Rivera lost connection" when a guest drops out of a
+  recording, also with others still in the call, and "Sam Rivera’s recording isn’t reaching you",
+  with **Ask Sam to restart**, when nothing has arrived for 15 seconds. Until now one red message
+  for everybody told nobody whose connection it was.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves

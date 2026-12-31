@@ -992,7 +992,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
   `laneChip`, which takes that place: on the host's page, while a take runs, the size of a recorded person's camera file, or what is wrong with their files. In a tile under 320 px wide (one of many on a phone, the
   column beside a presentation) a container query leaves out the words of the marks; their accessible
-  names stay. The `laneChip` keeps its words down to 9rem. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
+  names stay. The `laneChip` keeps its words down to 9rem. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. `reconnecting` lays "Reconnecting…" over that `<video>` while the link of that person is lost; somebody who dropped out of the host's take has such a tile too, with no stream and the chip "Stopped". While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (only yours until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
@@ -1067,7 +1067,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
   over the control bar (never over a sheet), and an alert that is new or has new words is scrolled
-  into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
+  into view, the page too where it scrolls; words that are `aria-hidden` do not count. Focus stays where it is, and nothing else moves the box.
+  A lost connection is drawn from `state.links` and `state.leftInTake`, by `CallStage`. Everybody but the host reads of the link to the host
+  only: a warning at once, an alert after 60 s (`useLongerThan`), and nothing while the page says that the host or the room is gone. What the alert
+  says of the recording depends on whether this browser records now, on `safeCopy` and on "send later". A `blocked` link is an alert on every page.
+  The host reads who dropped out of the take (`lost` and `recorded`), and one list feeds that alert, the line "Sam disconnected" and one tile
+  each, so **Dismiss** takes all three away. A guest's camera or WAV that is `quiet` in `useTrackHealth` gives the host an alert with
+  **Ask Sam to restart** (`askPeer`). The alarm gets the titles of the alerts, never a warning and never the seconds.
   Over the sheet of chat or People (`chatSheet`) they start at the very top and end at its top edge, also while the
   keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
@@ -1465,7 +1471,12 @@ null; `CallStage` shows it as a note that can be dismissed until the next take s
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
 `leftInTake` (host only: who left while this take ran and is not back, in order, without Present-only devices; an entry goes when
 somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends or the Room closes this tab for good; `lost` is the Room's
-reason `disconnect`, and nothing draws it yet),
+reason `disconnect`),
+`links` (one `PeerLink` for each person in `remotePeers`, by peer id: whether the live connection is `up`, when it was first
+lost (`lostAt`, kept over `disconnected`, `failed`, a restart and a rebuild, and null until it has been up once), and why it
+cannot be made (`blocked`, after a second `failed` in a row or a negotiation that failed; `CANNOT_CONNECT` in `lib/problem.ts` has
+the sentences). `connectionWarning` stays beside it: one sentence for the whole page, which any connection that connects
+clears. The connecting screen and the trouble of a take read that one, the call screen draws `links`),
 `heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
 The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
 `sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
