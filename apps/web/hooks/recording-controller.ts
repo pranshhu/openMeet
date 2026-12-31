@@ -303,7 +303,7 @@ export interface RecordingHandles {
   screenLive?: Map<number, string>;
   /** Guest screen channels whose file is still opening. One that was given up is not in here any more. */
   screenOpenings?: Set<ScreenOpening>;
-  /** What the host was told about guests' shares that were not saved. */
+  /** What the host was told about guests' shares that were not saved, and what of the host was not recorded after a resume. */
   shareLost?: Set<string>;
   /** Shares that are sent again from the start because the host could not keep them, each with whom to tell. */
   screenReplays?: Map<ChunkReceiver, ((err: unknown) => void) | undefined>;
@@ -362,12 +362,13 @@ export function takeName(
 }
 
 /**
- * `host_<id>_resumed.mp4` for the host's own track after a reload. A running
- * MediaRecorder cannot continue the file the crashed tab left, and opening its
- * name again would replace it, so the part after the crash gets its own file.
+ * `host-<name>_<id>_resumed.mp4` for the host's own track after a reload, and
+ * `_resumed_2` and so on after later ones. A running MediaRecorder cannot
+ * continue the file the crashed tab left, and opening its name again would
+ * replace it, so each part after a crash gets its own file.
  */
-export function resumedName(recordingId: string, ext: 'mp4' | 'wav'): string {
-  return `host_${recordingId}_resumed.${ext}`;
+export function resumedName(recordingId: string, ext: 'mp4' | 'wav', hostName?: string, part = 1): string {
+  return `${roleWithName('host', hostName)}_${recordingId}_resumed${part > 1 ? `_${part}` : ''}.${ext}`;
 }
 
 export async function writeTakeSidecars(
@@ -495,19 +496,19 @@ function screenFileName(
  * opening a name replaces the file behind it, so the folder itself is asked;
  * the probe is bounded so a folder that answers every name cannot spin here,
  * and a name that was not asked about is never handed out. `nameOf` gives the
- * file name a number stands for, and `next` the number to try after one that is
- * taken.
+ * file name a number stands for, or several that are all to be free, and
+ * `next` the number to try after one that is taken.
  */
 async function freeNumber(
   dir: FsDirectoryHandle,
-  nameOf: (n: number) => string,
+  nameOf: (n: number) => string | string[],
   from: number,
   next: (taken: number) => number = (taken) => taken + 1
 ): Promise<number | null> {
   let n = from;
   for (let probes = 0; probes < MAX_SCREEN_PROBES; probes += 1) {
     try {
-      await dir.getFileHandle(nameOf(n));
+      await Promise.any([nameOf(n)].flat().map((name) => dir.getFileHandle(name)));
     } catch {
       return n;
     }
@@ -703,6 +704,36 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
 }
 
 /**
+ * Name one of the host's backups in the crash notes, with the start of its part
+ * when that is not the take's. The backups' storage probe must not hold up the
+ * take's start, so the name lands there once the probe settles.
+ */
+function recordBackup(
+  h: RecordingHandles,
+  b: BackupRecorder | undefined,
+  kind: 'camera' | 'wav',
+  file: string | undefined,
+  offsetMs?: number
+): void {
+  const { journal } = h;
+  if (!journal || !b || !file) return;
+  void b.whenOpen().then(() => {
+    const dirName = b.dirName;
+    if (dirName) {
+      journal.note((n) =>
+        n.backups.push({
+          dir: dirName,
+          file,
+          kind,
+          ...(h.audioOnly && kind === 'camera' ? { audioOnly: true } : {}),
+          ...(offsetMs !== undefined ? { offsetMs } : {}),
+        })
+      );
+    }
+  });
+}
+
+/**
  * Open and start everything a new take records of the host. Each part is put
  * on the handles as it is made, so a step that fails leaves nothing that
  * `undoHostStart` cannot find.
@@ -794,26 +825,8 @@ async function startHostTracks(
   h.videoFps = args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate;
   if (h.hostRecorder && args.localStream.getVideoTracks().length === 0) h.audioOnly = true;
 
-  // The backups' storage probe must not hold up the take's start, so their
-  // directory names land in the notes once the probe settles.
-  const recordBackup = (b: BackupRecorder | undefined, kind: 'camera' | 'wav', file: string | undefined) => {
-    if (!journal || !b || !file) return;
-    void b.whenOpen().then(() => {
-      const dirName = b.dirName;
-      if (dirName) {
-        journal.note((n) =>
-          n.backups.push({
-            dir: dirName,
-            file,
-            kind,
-            ...(h.audioOnly && kind === 'camera' ? { audioOnly: true } : {}),
-          })
-        );
-      }
-    });
-  };
-  recordBackup(h.backup, 'camera', h.hostWriter?.fileName);
-  recordBackup(h.wavBackup, 'wav', h.hostWavWriter?.fileName);
+  recordBackup(h, h.backup, 'camera', h.hostWriter?.fileName);
+  recordBackup(h, h.wavBackup, 'wav', h.hostWavWriter?.fileName);
 }
 
 /**
@@ -990,6 +1003,8 @@ export interface ResumeHostArgs {
   localStream: MediaStream;
   /** The microphone alone, for the WAV master; see `startHostRecording`. */
   micStream?: MediaStream | undefined;
+  /** The host's display name on this page, for files of a take whose crash notes hold none. */
+  hostName?: string;
   onError?: (err: unknown) => void;
   onWarn?: (msg: string) => void;
 }
@@ -998,9 +1013,11 @@ export interface ResumeHostArgs {
  * Open the host's own camera and WAV for the part of the take after a resume.
  *
  * Mirrors `startHostRecording`'s host half, with one difference: the files are
- * named `_resumed`, because `openIn` replaces a name it opens and the crashed
- * tab's file must survive beside it. Each opened file is appended to
- * `hostParts` with its offset from the take's start.
+ * named `_resumed` and numbered, because `openIn` replaces a name it opens and the crashed
+ * tab's file must survive beside it. Each file that is being recorded is
+ * appended to `hostParts` with its offset from the take's start. Only a camera
+ * that does not start is an error: without the WAV or a backup the recording
+ * goes on, and one warning names what is missing.
  */
 async function startResumedHostTracks(
   h: RecordingHandles,
@@ -1014,37 +1031,36 @@ async function startResumedHostTracks(
   const mimeType = pickRecordingMime();
   if (!mimeType) throw new UnsupportedCodecError();
 
+  // One number for both files, past every part in the notes: the host can have
+  // picked another folder, and the copies of those parts go into that one.
+  const noted = notes.backups.map((b) => {
+    const resumed = /_resumed(?:_(\d+))?\./.exec(b.file);
+    return resumed ? Number(resumed[1] ?? 1) : 0;
+  });
+  const nameOf = (ext: 'mp4' | 'wav', part: number) => resumedName(notes.recordingId, ext, h.hostName, part);
+  const part = await freeNumber(dir, (n) => [nameOf('mp4', n), nameOf('wav', n)], Math.max(0, ...noted) + 1);
+  if (part === null) throw new Error('no free name in the folder for the host files');
+
   // Stamped once, before either file opens: it is the start of this run.
   const offsetMs = Math.max(0, Date.now() - notes.hostStartMs);
   const parts = (h.hostParts ??= []);
 
   const hostWriter = new FileWriter();
-  await hostWriter.openIn(dir, resumedName(notes.recordingId, 'mp4'));
-  h.hostWriter = hostWriter;
-  parts.push({ name: hostWriter.fileName, offsetMs, kind: 'camera' });
-  const hw = hostWriter;
-  h.hostRecorder = new ChunkRecorder({
+  await hostWriter.openIn(dir, nameOf('mp4', part));
+  const hostRecorder = new ChunkRecorder({
     mimeType,
     stream: args.localStream,
     videoBitsPerSecond: cameraVideoBps(args.localStream.getVideoTracks()[0]),
-    onChunk: (c) => { hw.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
+    onChunk: (c) => { hostWriter.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
     ...(args.onError ? { onError: args.onError } : {}),
   });
   h.videoFps = args.localStream.getVideoTracks()[0]?.getSettings?.().frameRate;
   if (args.localStream.getVideoTracks().length === 0) h.audioOnly = true;
 
-  if (isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0) {
-    const hostWavWriter = new FileWriter();
-    await hostWavWriter.openIn(dir, resumedName(notes.recordingId, 'wav'));
-    h.hostWavWriter = hostWavWriter;
-    parts.push({ name: hostWavWriter.fileName, offsetMs, kind: 'wav' });
-    const w = hostWavWriter;
-    h.hostPcm = new PcmRecorder({
-      stream: args.micStream ?? args.localStream,
-      onChunk: (c) => { w.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
-      ...(args.onError ? { onError: args.onError } : {}),
-    });
-  }
+  const recordsPcm = isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0;
+  const hostWavWriter = new FileWriter();
+  // Before the camera starts, so that both files begin at the same moment.
+  const wavOpen = recordsPcm && (await hostWavWriter.openIn(dir, nameOf('wav', part)).then(() => true, () => false));
 
   h.backup = new BackupRecorder({
     mimeType,
@@ -1054,7 +1070,7 @@ async function startResumedHostTracks(
     ...(warn ? { onWarn: warn } : {}),
   });
 
-  if (isPcmCaptureSupported() && args.localStream.getAudioTracks().length > 0) {
+  if (recordsPcm) {
     h.wavBackup = new BackupRecorder({
       mimeType: 'audio/wav',
       stream: args.micStream ?? args.localStream,
@@ -1064,10 +1080,56 @@ async function startResumedHostTracks(
     });
   }
 
-  h.hostRecorder.start();
-  h.hostPcm?.start();
-  h.backup.start();
-  h.wavBackup?.start();
+  try {
+    hostRecorder.start();
+  } catch (e) {
+    delete h.backup;
+    delete h.wavBackup;
+    await Promise.allSettled([hostWriter.discard(dir), hostWavWriter.discard(dir)]);
+    throw e;
+  }
+  h.hostWriter = hostWriter;
+  h.hostRecorder = hostRecorder;
+  parts.push({ name: hostWriter.fileName, offsetMs, kind: 'camera' });
+
+  const lost: string[] = [];
+  if (recordsPcm) {
+    try {
+      if (!wavOpen) throw new Error('the WAV file did not open');
+      const hostPcm = new PcmRecorder({
+        stream: args.micStream ?? args.localStream,
+        onChunk: (c) => { hostWavWriter.write(c.header.offset, c.payload).catch((e) => args.onError?.(e)); },
+        ...(args.onError ? { onError: args.onError } : {}),
+      });
+      hostPcm.start();
+      h.hostPcm = hostPcm;
+      h.hostWavWriter = hostWavWriter;
+      parts.push({ name: hostWavWriter.fileName, offsetMs, kind: 'wav' });
+    } catch {
+      void hostWavWriter.discard(dir).catch(() => {});
+      lost.push('the uncompressed audio file');
+      (h.shareLost ??= new Set()).add('The host’s uncompressed audio could not be recorded after the resume.');
+    }
+  }
+  let backupLost = false;
+  for (const key of ['backup', 'wavBackup'] as const) {
+    const b = h[key];
+    try {
+      b?.start();
+    } catch {
+      delete h[key];
+      backupLost = true;
+      // Its storage may have opened all the same: the lobby must not offer an empty copy.
+      void b?.whenOpen().then(() => b.markUndone());
+    }
+  }
+  if (backupLost) lost.push('the backup copy');
+  if (lost.length > 0) {
+    warn?.(`Your recording continues after the resume, but ${lost.join(' and ')} could not be started.`);
+  }
+  recordBackup(h, h.backup, 'camera', hostWriter.fileName, offsetMs);
+  // Also for a WAV that did not start: its backup is then the only one there is.
+  recordBackup(h, h.wavBackup, 'wav', nameOf('wav', part), offsetMs);
 }
 
 /**
@@ -1086,8 +1148,11 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
   // continue, so refuse before the host is asked for a folder.
   if (!notes.recordingId) throw new Error('This take has no recording id, so it cannot be continued.');
   const dir = args.dir ?? (await pickRecordingDirectory(args.directoryPicker));
+  // As the names of the files from before the reload have it; a cleaned name holds no underscore.
+  const hostName = notes.backups.map((b) => /^host-([^_]+)_/.exec(b.file)?.[1]).find(Boolean) ?? args.hostName;
   const h: RecordingHandles = {
     recordingId: notes.recordingId,
+    ...(hostName ? { hostName } : {}),
     take: notes.take,
     hostStartMs: notes.hostStartMs,
     dir,
@@ -1247,20 +1312,21 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     warn?.(
       'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.'
     );
+    (h.shareLost ??= new Set()).add('The host’s own camera and microphone could not be recorded after the resume.');
   }
 
   // The pre-crash host part lives only in its backup, and assembling one can be
   // slow or fail: in the background, so it never holds up the resumed take and a
   // missing copy costs only the part before the crash. A part is listed once its
   // copy is in the folder, so the report never names a file that did not arrive.
-  const camera = hostBackups.find((b) => b.kind === 'camera' && !b.audioOnly);
-  if (camera) h.hostCameraMissing = true;
+  const missing = new Set(hostBackups.filter((b) => b.kind === 'camera' && !b.audioOnly));
+  if (missing.size > 0) h.hostCameraMissing = true;
   h.hostCopies = Promise.all(
     hostBackups.map((entry) =>
       copyBackupInto(args.journal, dir, entry)
         .then((copied) => {
           if (copied.source === 'failed') return;
-          if (entry === camera) h.hostCameraMissing = false;
+          if (missing.delete(entry)) h.hostCameraMissing = missing.size > 0;
           const done = (h.hostCopied ??= new Map()).set(entry.file, {
             bytes: copied.bytes,
             ...(copied.noPicture ? { noPicture: true } : {}),
@@ -1269,7 +1335,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
           h.hostParts = [
             ...hostBackups
               .filter((b) => done.has(b.file))
-              .map((b) => ({ name: b.file, offsetMs: 0, kind: b.kind as 'camera' | 'wav' })),
+              .map((b) => ({ name: b.file, offsetMs: b.offsetMs ?? 0, kind: b.kind as 'camera' | 'wav' })),
             ...(h.hostParts ?? []).filter((p) => !done.has(p.name)),
           ];
         })
@@ -2983,6 +3049,28 @@ export function guestsMissingFiles(
   getPeerName?: (peerId: string) => string | undefined
 ): string[] {
   return [...new Set([...(h.guestFilesUnopened ?? [])].map((key) => guestNameForKey(h, key, getPeerName)))];
+}
+
+/**
+ * Those of `people` who have no file in this take. A new connection has a new
+ * id, so `persons` says which connections are one person; a file whose
+ * connection is not in it, as one from before a resume, goes by its guest's name.
+ */
+export function guestsWithoutFile<P extends { peerId: string; name: string | null }>(
+  h: RecordingHandles,
+  people: readonly P[],
+  persons: ReadonlyMap<string, string> = new Map()
+): P[] {
+  const slots = new Set([...(h.guestSlots?.values() ?? []), ...(h.slotPeerIds?.keys() ?? [])]);
+  // A resume reopened its file and nothing came: the file is not kept.
+  if (h.receiver && guestSlot0Unused(h)) slots.delete(0);
+  const held = [...slots].map((slot) => ({
+    person: persons.get(h.slotPeerIds?.get(slot) ?? ''),
+    name: h.slotNames?.get(slot) ?? null,
+  }));
+  return people.filter(
+    (p) => !held.some((s) => (s.person === undefined ? s.name === p.name : s.person === persons.get(p.peerId)))
+  );
 }
 
 /**

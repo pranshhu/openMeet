@@ -43,8 +43,8 @@ export interface TakeNotes {
   /** The host's recording start on the host clock; every offset in a report is relative to it. */
   hostStartMs: number;
   files: JournalFileNote[];
-  /** This browser's own BackupRecorder directories, one entry per file they hold. */
-  backups: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true }[];
+  /** This browser's own BackupRecorder directories, one entry per file they hold; `offsetMs` is the start of a part recorded after a resume, from `hostStartMs`. */
+  backups: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true; offsetMs?: number }[];
   markers: { atMs: number; label: string; from: Role; name?: string }[];
 }
 
@@ -583,6 +583,9 @@ function backupNoteFrom(value: unknown): TakeNotes['backups'][number] | null {
     file: value.file,
     kind: value.kind,
     ...(value.audioOnly === true ? { audioOnly: true } : {}),
+    ...(typeof value.offsetMs === 'number' && Number.isFinite(value.offsetMs) && value.offsetMs >= 0
+      ? { offsetMs: value.offsetMs }
+      : {}),
   };
 }
 
