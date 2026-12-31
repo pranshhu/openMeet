@@ -541,7 +541,7 @@ leaves. It also has 2 unrecorded slots, shared by these three:
   phone-plus-laptop setup: the phone carries your face and voice, the laptop the screen.
   The screen is recorded; it takes no recorded seat.
 - **View link.** Copy it from the arrow beside **Copy invite link** (the host's own view
-  and the stage view) or from **View link** on a guest's row in **People**; or add
+  and the stage view) or from **Copy view link** in the menu on a guest's row in **People**; or add
   `?view=host` or `?view=guest&name=<name>` to the invite link
   (`https://<your-site>/r/<room>/?view=guest&name=Ana`) yourself. Use it as an OBS browser
   source or on a second screen. The page joins by itself and shows that person's camera

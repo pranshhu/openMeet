@@ -71,6 +71,8 @@ export interface CallNoticesProps {
   waiting: WaitingPerson[];
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
   heardKnocks?: Set<string> | undefined;
+  /** The People panel is shown and lists who waits. */
+  knocksListed?: boolean | undefined;
   /** What the last press of Marker came to. A new `seq` shows it, says it and starts its time again. */
   marked: { seq: number; title: ReactNode; text?: string | undefined; actions?: NoticeActions | undefined } | null;
   onMarkedDone: () => void;
@@ -266,7 +268,13 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         onDismiss={props.onDismissBackup}
         onStop={props.onStopBackup}
       />
-      <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
+      <KnockNotice
+        role={role}
+        waiting={props.waiting}
+        onAdmit={props.onAdmit}
+        heard={props.heardKnocks}
+        listed={props.knocksListed}
+      />
       {marked && (
         <Notice
           key={marked.seq}

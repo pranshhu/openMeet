@@ -469,6 +469,21 @@ describe('KnockNotice', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('draws nothing while the people are listed elsewhere, the count included, and still says them', () => {
+    const five = Array.from({ length: 5 }, (_, i) => person({ peerId: `w-${i}`, displayName: `W${i}` }));
+    const page = (listed: boolean) => (
+      <>
+        <KnockNotice role="host" waiting={five} onAdmit={vi.fn()} listed={listed} />
+        <Announcer />
+      </>
+    );
+    const { rerender } = render(page(true));
+    expect(document.querySelector('[data-kind]')).toBeNull();
+    expect(liveRegion().textContent).toBe('W0, W1, W2, W3, W4 want to join');
+    rerender(page(false));
+    expect(screen.getByText('and 2 more waiting')).toBeInTheDocument();
+  });
+
   it('draws nothing for a guest', () => {
     const { container } = render(<KnockNotice role="guest" waiting={[person()]} onAdmit={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
@@ -826,6 +841,13 @@ describe('CallStage and the notice', () => {
 
       show(true);
       expect(document.title).toBe('In a call · openMeet');
+    });
+
+    it('chimes also while the list in People draws them', async () => {
+      hidden = true;
+      render(<KnockNotice role="host" waiting={[wanda]} onAdmit={vi.fn()} listed />);
+      await act(async () => {});
+      expect(tones).toEqual([660]);
     });
 
     it('never chimes in a visible tab, nor when that tab is hidden later', async () => {

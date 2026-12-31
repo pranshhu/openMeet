@@ -680,6 +680,27 @@ describe('MenuRow', () => {
     expect(row().querySelectorAll('svg')).toHaveLength(2);
   });
 
+  it('is red, with its icon, only where it does harm', () => {
+    render(
+      menu(
+        <>
+          <MenuRow icon="person_remove" danger onClick={vi.fn()}>
+            Remove from call
+          </MenuRow>
+          <MenuRow icon="link" onClick={vi.fn()}>
+            Copy view link
+          </MenuRow>
+        </>
+      )
+    );
+    const [danger, plain] = screen.getAllByRole('menuitem');
+    expect(danger).toHaveClass('text-rec');
+    expect(danger).not.toHaveClass('text-fg');
+    expect(danger!.querySelector('svg')).toHaveClass('text-rec');
+    expect(plain).toHaveClass('text-fg');
+    expect(plain!.querySelector('svg')).toHaveClass('text-fg-2');
+  });
+
   it('draws no heading over a section that has no rows', () => {
     const { rerender } = render(
       menu(

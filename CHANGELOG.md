@@ -364,6 +364,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **People** shows the host at one glance who waits at the door, who is in the call, whether their
+  microphone and camera are on and whether they are recorded. Everything the host does about a person
+  is in one menu on their row: message them privately, mute them, ask them to switch a device or
+  restart their connection, copy their view link, remove them. During a recording **Mute** asks
+  first, because it silences that person's recording. While **People** is open, somebody who asks
+  to join is listed there and no longer covers the pictures.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves
