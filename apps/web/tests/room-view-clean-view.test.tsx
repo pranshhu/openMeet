@@ -277,7 +277,7 @@ describe('the other screens', () => {
   });
 
   it('names view links among what the full room seats beyond its people', () => {
-    state.phase = 'full';
+    Object.assign(state, { phase: 'full', takes: [] });
     render(<RoomView slug="abc-defg-hij" />);
     expect(
       screen.getByText(/plus 2 producers, view links or present‑only screens\. Try again once someone leaves\./)
