@@ -123,19 +123,17 @@ afterEach(() => {
 });
 
 describe('terminal status screens', () => {
-  it('room full (4001): says so, offers Try again, releases camera and mic', async () => {
+  it('room full (4001): says so, offers a message for the host and Try again, releases camera and mic', async () => {
     const tracks = fakeTracks();
     await joinRoom();
     act(() => signalOpts!.onFatalClose(4001));
 
-    expect(screen.getByRole('heading', { name: 'This room is full' })).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'A room seats 4 people, or 8 when everyone joins with the microphone only, plus 2 producers, view links or present‑only screens. Try again once someone leaves.'
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The room is full right now' })).toBeInTheDocument();
+    expect(screen.getByText('Ask the host to make space, then try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy a message for the host' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     for (const t of tracks) expect(t.stop).toHaveBeenCalled();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('replaced by another tab (4006): says so, offers Use this tab instead, releases camera and mic', async () => {
@@ -145,13 +143,12 @@ describe('terminal status screens', () => {
     act(() => signalOpts!.onFatalClose(4006));
 
     expect(
-      screen.getByRole('heading', { name: 'You joined from another tab or device' })
+      screen.getByRole('heading', { name: 'This call is open in another tab or device' })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Use this tab instead' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/^The call continues in the other tab or device\. Using this tab instead disconnects that one/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^Using this tab instead disconnects the other one\./)).toBeInTheDocument();
     for (const t of tracks) expect(t.stop).toHaveBeenCalled();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('invalid or expired (4002/4003): not-found copy with a Go to openMeet link, releases camera and mic', async () => {
@@ -159,9 +156,10 @@ describe('terminal status screens', () => {
     await joinRoom();
     act(() => signalOpts!.onFatalClose(4003));
 
-    expect(screen.getByRole('heading', { name: 'Room not found or expired' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'This room link doesn’t work' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to openMeet' })).toHaveAttribute('href', '/');
     for (const t of tracks) expect(t.stop).toHaveBeenCalled();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('room not found at lookup: heading and Go to openMeet link', async () => {
@@ -169,8 +167,9 @@ describe('terminal status screens', () => {
     vi.mocked(api.getRoom).mockResolvedValue(null as never);
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(await screen.findByRole('heading', { name: 'Room not found or expired' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This room link doesn’t work' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to openMeet' })).toHaveAttribute('href', '/');
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('lookup failed: heading with a Try again action', async () => {
@@ -179,8 +178,11 @@ describe('terminal status screens', () => {
     render(<RoomView slug="abc-defg-hij" />);
 
     expect(await screen.findByRole('heading', { name: 'Can’t reach openMeet' })).toBeInTheDocument();
-    expect(screen.getByText(/couldn’t reach the openMeet server/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Check your connection. If it’s working, openMeet may be down for a moment.')
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('peer left: stays in the room with the camera on screen, offers Leave, resumes if they return', async () => {
@@ -208,11 +210,12 @@ describe('terminal status screens', () => {
       onConnectionStateChange: (cs: string) => void;
     };
     act(() => opts.onConnectionStateChange('disconnected'));
-    expect(screen.getByRole('heading', { name: 'Having trouble connecting' })).toBeInTheDocument();
+    expect(screen.getByText('Still trying. This is taking longer than usual.')).toBeInTheDocument();
 
     emit('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-bo' });
     emit('peer-joined', { type: 'peer-joined', peerId: 'p-bo2', ordinal: 3, role: 'guest', displayName: 'Bo' });
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+    expect(screen.getByText('Joining the call. This usually takes a few seconds.')).toBeInTheDocument();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('connecting to someone already there: the dark room with a heading and Leave, camera kept', async () => {
@@ -220,9 +223,10 @@ describe('terminal status screens', () => {
     await joinRoom();
     roleAssigned([{ peerId: 'p-bo', ordinal: 1, role: 'guest', displayName: 'Bo' }]);
 
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     for (const t of tracks) expect(t.stop).not.toHaveBeenCalled();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('left: offers Rejoin and a way home', async () => {
@@ -251,7 +255,7 @@ describe('terminal screens on the dark theme', () => {
     vi.mocked(api.getRoom).mockResolvedValue(null as never);
     const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    const heading = await screen.findByRole('heading', { level: 1, name: 'Room not found or expired' });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'This room link doesn’t work' });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(heading).toHaveAttribute('tabindex', '-1');
     onDarkPage(container);

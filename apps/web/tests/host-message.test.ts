@@ -16,6 +16,18 @@ describe('hostMessage', () => {
     );
   });
 
+  it('locked: asks the host to unlock the room, by name and room link', () => {
+    expect(hostMessage('locked', 'Bo', link)).toBe(
+      'Hi, I’m Bo. https://openmeet.example/r/abc-defg-hij/ is locked. Could you unlock it so I can join?'
+    );
+  });
+
+  it('full: asks the host to make space, by name and room link', () => {
+    expect(hostMessage('full', 'Bo', link)).toBe(
+      'Hi, I’m Bo. https://openmeet.example/r/abc-defg-hij/ is full. Could you make space so I can join?'
+    );
+  });
+
   it('holds the name and the link as given, nothing else', () => {
     const text = hostMessage('door', 'Ana María', 'http://localhost:3000/r/my-show/');
     expect(text).toContain('Ana María');

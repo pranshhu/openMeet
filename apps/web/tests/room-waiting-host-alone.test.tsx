@@ -124,10 +124,11 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
 });
 
 describe('a host connecting', () => {
-  it('sees the rows and the controls under the spinner’s note', () => {
+  it('sees the rows and the controls under the spinner’s note', async () => {
     state.phase = 'connecting';
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('button', { name: 'Let Wanda in' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Waiting room' })).toBeInTheDocument();
   });

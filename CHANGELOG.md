@@ -364,6 +364,24 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- Somebody who cannot get into a room reads why, with **Copy a message for the host** first:
+  it copies who they are, the room's link and what to ask for, also when the room is locked or
+  full. A person the host did not let in reads the name they asked with. View links, which run
+  in OBS, get no such button.
+- A room link that does not work says that it may have expired or be incomplete, and what to do.
+- A guest who leaves before getting into the call reads "You left the waiting room", with
+  **Join again**.
+- A guest the host removed gets **Download my copy** as the main button when the tab holds
+  their recording.
+- A tab whose call was opened somewhere else says "This call is open in another tab or device"
+  and leads with **Back to home**; **Use this tab instead** stays beside it.
+- "Can’t reach openMeet" says that openMeet itself may be down for a moment when the
+  connection works.
+- While a guest connects, the page says which room it connects to, and after about 10 seconds
+  that it is still trying. A guest who cannot reach the call is told so after 25 seconds, "We
+  couldn’t connect you to the call", with what often helps, **Try again** and the technical
+  reason under **Details**, and their camera and microphone are turned off. A guest who is being
+  recorded is never stopped by this.
 - The check-setup link (`?check=1`) is now a dark, verdict-first page that waits for the
   connection check and microphone sound before saying **You’re all set**, lets visitors open
   **Trouble with camera or mic?** straight to **Microphone** when the mic needs attention, and

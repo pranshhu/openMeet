@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRoom, type CallPhase, type RoomState } from '@/hooks/useRoom';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { roomTitle, hiddenTitle, useDocumentTitle } from '@/hooks/use-document-title';
@@ -12,12 +12,13 @@ import { getHostToken } from '@/lib/host-token';
 import { downloadNamesFor } from '@/lib/file-names';
 import { isStagePeer } from '@/lib/stage-peers';
 import { parseViewLink, viewName } from '@/lib/view-link';
-import { hostMessage } from '@/lib/host-message';
+import { hostMessage, type HostMessageKind } from '@/lib/host-message';
 import { useCopy } from '@/hooks/use-copy';
 import type { MediaBoard } from '@/lib/media-board';
 import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
+import type { IconName } from './Icon';
 import { WaitingRoom } from './WaitingRoom';
 import { guestBackupLinks } from './guest-backup-links';
 import { KnockNotice, knockLabel } from './KnockNotice';
@@ -25,6 +26,7 @@ import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
 import { Button } from './ui/Button';
+import { Disclosure } from './ui/Disclosure';
 
 // "New", because only this browser holds the host’s claim to this room; "on a computer", because no phone can write to a folder.
 const HOST_ELSEWHERE = 'To record, start a new room in Chrome, Edge or Arc on a computer.';
@@ -135,7 +137,7 @@ function FileLinks({
           href={url}
           download={name}
           onClick={() => onDownload?.(url)}
-          className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-[#0b57d0] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b57d0]"
+          className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-link underline underline-offset-2"
         >
           {label}
         </a>
@@ -167,6 +169,7 @@ function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
   return { files, anyTabOnly: [...(state.lastTakeBackups ?? []), ...links].some((f) => f.tabOnly) };
 }
 
+const MAYBE_ONLY_IN_THIS_TAB = 'Some of these files may exist only in this tab. Download them before you leave.';
 const ONLY_IN_THIS_TAB = 'Download these before you close this tab — they exist only here.';
 const IN_THIS_BROWSER =
   'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
@@ -185,26 +188,71 @@ function endScreenFiles(slug: string, state: RoomState, markBackupDownloaded: (u
   if (files.length === 0) return null;
   return (
     <>
-      <p className="mt-3">
-        {keptWords(
-          state,
-          anyTabOnly,
-          'Some of these files may exist only in this tab. Download them before you leave.'
-        )}
-      </p>
+      <p className="mt-3">{keptWords(state, anyTabOnly, MAYBE_ONLY_IN_THIS_TAB)}</p>
       <FileLinks files={files} onDownload={markBackupDownloaded} />
     </>
   );
 }
 
-/** What a refused person reads, by the reason the Room gave. */
-const REFUSALS = {
-  locked: ['This room is locked', 'The host locked it, so nobody new can join. Ask the host to unlock it, then try again.'],
-  refused: ['The host didn’t let you in', 'Ask the host, then try again.'],
-  busy: ['Too many people are waiting', 'The room’s waiting list is full. Try again in a minute.'],
-  passcode: ['Too many wrong tries', 'Ask the host to send the passcode again, then try once more.'],
-  other: ['You can’t join this room right now', 'Ask the host, then try again.'],
-} as const;
+/** What a refused person reads, by the reason the Room gave, and which message for the host goes with it. */
+const REFUSALS: Record<
+  'locked' | 'refused' | 'busy' | 'passcode' | 'other',
+  { title: string; text: ReactNode; icon: IconName; message: HostMessageKind }
+> = {
+  locked: {
+    title: 'This room is locked',
+    text: (
+      <>
+        The host isn’t letting anyone new in right now. <br />
+        Ask them to unlock it, then try again.
+      </>
+    ),
+    icon: 'lock',
+    message: 'locked',
+  },
+  // Its text is the name the person asked with.
+  refused: { title: 'The host didn’t let you in', text: null, icon: 'person_off', message: 'door' },
+  busy: {
+    title: 'Too many people are waiting',
+    text: 'The room’s waiting list is full. Try again in a minute.',
+    icon: 'hourglass_empty',
+    message: 'door',
+  },
+  passcode: {
+    title: 'Too many wrong tries',
+    text: 'Ask the host to send the passcode again, then try once more.',
+    icon: 'key',
+    message: 'locked-out',
+  },
+  other: {
+    title: 'You can’t join this room right now',
+    text: 'Ask the host, then try again.',
+    icon: 'error',
+    message: 'door',
+  },
+};
+
+/** The row under a door that stayed closed. With no message, Try again leads. */
+function DoorActions({ message }: { message: string | null }): ReactNode {
+  const { state, copy } = useCopy();
+  return (
+    <>
+      <div className="flex flex-wrap justify-center gap-2">
+        {message && (
+          <Button size="lg" icon="content_copy" onClick={() => void copy(message)}>
+            {state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy a message for the host'}
+          </Button>
+        )}
+        <Button kind={message ? 'ghost' : 'primary'} size="lg" onClick={() => window.location.reload()}>
+          Try again
+        </Button>
+      </div>
+      <Button kind="link" quiet href="/">
+        Leave
+      </Button>
+    </>
+  );
+}
 
 export function RoomView({ slug }: { slug: string }) {
   const {
@@ -240,11 +288,13 @@ export function RoomView({ slug }: { slug: string }) {
   // A take ran in this room: held here, not in the call screen, which is away while everyone else is.
   const [afterTake, setAfterTake] = useState(false);
   if (!afterTake && (state.peerRecording || state.phase === 'recording')) setAfterTake(true);
+  // Whether this page ever got past the door: who leaves before that reads other words.
+  const [wasInCall, setWasInCall] = useState(false);
+  if (!wasInCall && ['in-call', 'recording', 'finalizing', 'done'].includes(state.phase)) setWasInCall(true);
   // The media board this page made, held here for the same reason: a board
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
   const [board, setBoard] = useState<MediaBoard | null>(null);
-  const hostCopy = useCopy();
   const producer = isProducerLink();
   const present = isPresentLink();
   const check = isCheckLink();
@@ -298,6 +348,20 @@ export function RoomView({ slug }: { slug: string }) {
     })
   );
 
+  // The Room gives a role only once it seats this tab: until then the page goes by its link, and while
+  // connecting also by the host's key in this browser. A present-only page and one at the door joined as a guest.
+  // Drawing only: an old key gives no rights, which all go by `state.role`.
+  const waitingRole =
+    state.role ??
+    (producer
+      ? 'producer'
+      : !state.companion && !state.door && getHostToken(slug, { promote: false })
+        ? 'host'
+        : 'guest');
+  // Never the query, or a producer or view link is handed on. A view link runs in OBS and asks nobody.
+  const messageForHost = (kind: HostMessageKind) =>
+    view ? null : hostMessage(kind, state.localName, `${location.origin}${location.pathname}`);
+
   if (view && !ENDED_PHASES.includes(state.phase)) {
     return (
       <CleanView
@@ -314,28 +378,49 @@ export function RoomView({ slug }: { slug: string }) {
   }
   if (state.phase === 'not-found') {
     return (
-      <StatusScreen title="Room not found or expired" action="Go to openMeet" href="/">
-        Rooms expire after 30 days without a call. Ask the host for a fresh link, or start your own from
-        the home page.
+      <StatusScreen title="This room link doesn’t work" icon="link_off" action="Go to openMeet" href="/">
+        It may have expired after 30 days without use, or part of the link is missing. Check you copied the whole
+        link, or ask for a new one.
         {endScreenFiles(slug, state, markBackupDownloaded)}
       </StatusScreen>
     );
   }
   if (state.phase === 'full') {
     return (
-      <StatusScreen title="This room is full" action="Try again">
-        A room seats 4 people, or 8 when everyone joins with the microphone only, plus 2 producers, view links or
-        present‑only screens. Try again once someone leaves.
+      <StatusScreen
+        title="The room is full right now"
+        icon="people"
+        actions={<DoorActions message={messageForHost('full')} />}
+      >
+        Ask the host to make space, then try again.
         {endScreenFiles(slug, state, markBackupDownloaded)}
       </StatusScreen>
     );
   }
   if (state.phase === 'replaced') {
+    const { files, anyTabOnly } = tabFiles(slug, state, 'left');
     return (
-      <StatusScreen title="You joined from another tab or device" action="Use this tab instead">
-        The call continues in the other tab or device. Using this tab instead disconnects that one — if
-        it’s recording, press End &amp; save there first.
-        {endScreenFiles(slug, state, markBackupDownloaded)}
+      <StatusScreen
+        title="This call is open in another tab or device"
+        icon="tab"
+        actions={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button size="lg" href="/">
+              Back to home
+            </Button>
+            <Button kind="ghost" size="lg" onClick={() => window.location.reload()}>
+              Use this tab instead
+            </Button>
+          </div>
+        }
+      >
+        <div role="alert" className="flex flex-col gap-3">
+          <p>{files.length > 0 ? keptWords(state, anyTabOnly, MAYBE_ONLY_IN_THIS_TAB) : 'You can close this tab.'}</p>
+          <p>
+            Using this tab instead disconnects the other one. If it’s recording, press End &amp; save there first.
+          </p>
+        </div>
+        {files.length > 0 && <FileLinks files={files} onDownload={markBackupDownloaded} />}
       </StatusScreen>
     );
   }
@@ -343,70 +428,93 @@ export function RoomView({ slug }: { slug: string }) {
     // The backup of a recording this tab saved is a link held in memory, and
     // Back to the lobby reloads the page.
     const { files, anyTabOnly } = tabFiles(slug, state, 'removed');
+    const [first, ...others] = files;
     return (
       <StatusScreen
         title="The host removed you from this call"
+        icon="person_remove"
         action="Back to the lobby"
         secondary={{ label: 'Back to home', href: '/' }}
+        actions={
+          first && (
+            <>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  size="lg"
+                  icon="download"
+                  href={first.url}
+                  download={first.name}
+                  onClick={() => markBackupDownloaded(first.url)}
+                >
+                  Download my copy
+                </Button>
+                <Button kind="ghost" size="lg" href="/">
+                  Back to home
+                </Button>
+              </div>
+              {others.length > 0 && <FileLinks files={others} onDownload={markBackupDownloaded} />}
+              <Button kind="link" quiet onClick={() => window.location.reload()}>
+                Back to the lobby
+              </Button>
+            </>
+          )
+        }
       >
-        This tab can’t rejoin until the call has ended.{' '}
-        {files.length === 0
-          ? state.companion
-            ? 'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
-            : 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
-          : anyTabOnly
-            ? ONLY_IN_THIS_TAB
-            : IN_THIS_BROWSER}
-        {state.recordingError && <p className="mt-3 text-fg">{state.recordingError}</p>}
-        {files.length > 0 && <FileLinks files={files} onDownload={markBackupDownloaded} />}
+        <div role="alert" className="flex flex-col gap-3">
+          <p>This tab can’t rejoin until the call has ended.</p>
+          <p>
+            {first
+              ? anyTabOnly
+                ? ONLY_IN_THIS_TAB
+                : IN_THIS_BROWSER
+              : state.companion
+                ? 'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
+                : 'If you were being recorded, your safety copy stays in this browser. The lobby lists it.'}
+          </p>
+          {state.recordingError && <p className="text-fg">{state.recordingError}</p>}
+        </div>
       </StatusScreen>
     );
   }
   if (state.phase === 'refused') {
-    const [title, text] = (state.refusal && REFUSALS[state.refusal]) || REFUSALS.other;
-    if (state.refusal === 'passcode') {
-      const copyHost = () =>
-        void hostCopy.copy(hostMessage('locked-out', state.localName, `${location.origin}${location.pathname}`));
-      return (
-        <StatusScreen
-          title={title}
-          icon="key"
-          actions={
-            <>
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button size="lg" icon="content_copy" onClick={copyHost}>
-                  {hostCopy.state === 'copied'
-                    ? 'Copied'
-                    : hostCopy.state === 'failed'
-                      ? 'Couldn’t copy'
-                      : 'Copy a message for the host'}
-                </Button>
-                <Button kind="ghost" size="lg" onClick={() => window.location.reload()}>
-                  Try again
-                </Button>
-              </div>
-              <Button kind="link" quiet href="/">
-                Leave
-              </Button>
-            </>
-          }
-        >
-          {text}
-          {endScreenFiles(slug, state, markBackupDownloaded)}
-        </StatusScreen>
-      );
-    }
+    const { title, text, icon, message } = (state.refusal && REFUSALS[state.refusal]) || REFUSALS.other;
     return (
-      <StatusScreen title={title} action="Try again" secondary={{ label: 'Back to home', href: '/' }}>
+      <StatusScreen title={title} icon={icon} actions={<DoorActions message={messageForHost(message)} />}>
         {text}
+        {state.refusal === 'refused' && !view && (
+          <span className="wrap-anywhere">
+            You asked to join as <bdi>{state.localName}</bdi>.
+          </span>
+        )}
         {endScreenFiles(slug, state, markBackupDownloaded)}
+      </StatusScreen>
+    );
+  }
+  if (state.phase === 'error' && state.connectFailed) {
+    return (
+      <StatusScreen
+        title="We couldn’t connect you to the call"
+        icon="wifi_off"
+        actions={
+          <>
+            <DoorActions message={null} />
+            <Disclosure title="Details">
+              <p className="text-left text-sm/5 text-fg-2">{state.error}</p>
+            </Disclosure>
+          </>
+        }
+      >
+        This often happens on work or school Wi-Fi. <br />
+        Try a phone hotspot or another network.
       </StatusScreen>
     );
   }
   if (state.phase === 'error') {
     return (
-      <StatusScreen title="Can’t reach openMeet" action="Try again">
-        {state.error}
+      <StatusScreen title="Can’t reach openMeet" icon="cloud_off" action="Try again">
+        <div role="alert">
+          <p>Check your connection. If it’s working, openMeet may be down for a moment.</p>
+        </div>
       </StatusScreen>
     );
   }
@@ -456,16 +564,6 @@ export function RoomView({ slug }: { slug: string }) {
           ),
         }
       : {};
-  // The Room gives a role only once it seats this tab: until then the page goes by its link, and while
-  // connecting also by the host's key in this browser. A present-only page and one at the door joined as a guest.
-  // Drawing only: an old key gives no rights, which all go by `state.role`.
-  const waitingRole =
-    state.role ??
-    (producer
-      ? 'producer'
-      : !state.companion && !state.door && getHostToken(slug, { promote: false })
-        ? 'host'
-        : 'guest');
   // The room asks for a passcode before it seats anyone: one field, and no
   // spinner, as nothing is connecting yet.
   if (
@@ -546,8 +644,12 @@ export function RoomView({ slug }: { slug: string }) {
         onToggleCam={setCam}
         camAfterShare={state.camAfterShare}
         busy
-        title={state.connectionWarning ? 'Having trouble connecting' : 'Connecting…'}
-        note={state.connectionWarning ?? companionNote ?? 'Joining the call. This usually takes a few seconds.'}
+        title={`Connecting to ${slug}…`}
+        note={
+          state.connectionWarning
+            ? 'Still trying. This is taking longer than usual.'
+            : (companionNote ?? 'Joining the call. This usually takes a few seconds.')
+        }
         {...hostAccess}
       />
     );
@@ -579,6 +681,29 @@ export function RoomView({ slug }: { slug: string }) {
     // links live only in this tab's memory. Offer them before Rejoin, whose
     // reload would lose them.
     const { files, anyTabOnly } = tabFiles(slug, state, 'left');
+    // Join again reloads, which would drop a file, so a tab that holds one keeps the words of the call.
+    if (!wasInCall && waitingRole !== 'host' && files.length === 0) {
+      return (
+        <StatusScreen
+          title="You left the waiting room"
+          icon="meeting_room"
+          actions={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="lg" onClick={() => window.location.reload()}>
+                Join again
+              </Button>
+              <Button kind="ghost" size="lg" href="/">
+                Back to home
+              </Button>
+            </div>
+          }
+        >
+          {waitingRole === 'producer' || state.companion
+            ? 'You can close this tab.'
+            : 'Your camera and microphone are off.'}
+        </StatusScreen>
+      );
+    }
     return (
       <StatusScreen title="You left the call" action="Rejoin" secondary={{ label: 'Back to home', href: '/' }}>
         {files.length > 0 ? (

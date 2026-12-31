@@ -555,7 +555,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   PDF renderer's worker is a script served from the site itself, which `script-src 'self'` allows,
   and it evaluates no code, so the policy needs no `'unsafe-eval'`.
 - `RoomView` switches on `state.phase` → Lobby / WaitingRoom (also for `connecting`, with a spinner
-  and any connection warning, and for `peer-left`; while `state.door` is `'waiting'` it reads
+  named "Loading", the heading "Connecting to <room>…" and one line: "Joining the call. This usually takes a few
+  seconds." (a present-only device that shares reads what it presents), or "Still trying. This is taking longer than usual." while there is any `connectionWarning`, whose own
+  text is not drawn there; and for `peer-left`; while `state.door` is `'waiting'` it reads
   "Waiting for the host to let you in", without a spinner, in `connecting`, `waiting` and
   `peer-left`, and after 45 s adds a Callout "Still waiting?" with **Copy a message for the host**
   (`lib/host-message.ts`: a name and the room link, never a passcode); while it is `'passcode'` or
@@ -567,23 +569,32 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
-  with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
-  `replaced` (4006: another tab/device took the host seat), `refused` (4008: the room is locked,
-  "This room is locked" with Try again + Back to home; `refused` reads "The host didn’t let you
-  in", `busy` "Too many people are waiting" and `passcode` "Too many wrong tries", with a key glyph,
-  **Copy a message for the host**, Try again and Leave; a reason
-  other than these reads "You
-  can’t join this room right now"), `removed` (4007: the host removed
-  this participant; Back to the lobby + Back to home, plus **Download your backup** and
-  **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
+  with its h1 focused as it appears, an icon over it, the next step as `Button`s) `not-found` ("This room link doesn’t
+  work", with Go to openMeet), `full` (4001, "The room is full right now"),
+  `replaced` (4006: another tab/device took the host seat, "This call is open in another tab or device"; Back to
+  home + Use this tab instead), `refused` (4008; `REFUSALS` holds the words, the icon and the kind of message by
+  reason: `locked` "This room is locked", `refused` "The host didn’t let you
+  in" with the name the person asked with, `busy` "Too many people are waiting", `passcode` "Too many wrong tries";
+  a reason other than these reads "You
+  can’t join this room right now"). `full` and every refusal draw `DoorActions`: **Copy a message for the host**
+  (`hostMessage` with the room link without its query, so no producer or view link is handed on), Try again and Leave;
+  a view link, which runs in OBS, gets no message, and then Try again leads. `removed` (4007: the host removed
+  this participant; Back to the lobby + Back to home; when this tab holds files, the first one is the primary button
+  **Download my copy** and the others are links under it: the backup of a recording it saved, its WAV, and the links
   to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
   call's status bar too (for a host it makes the links to its own shared screens, also in the summary);
   `tabFiles` collects them and `FileLinks` draws them, as on the `left`
   screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
-  says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
+  says whether one of them may be only in this tab), `left` ("You left the waiting room" with Join again + Back to
+  home for somebody other than a host whose page never reached `in-call`, `recording`, `finalizing` or `done`
+  (`wasInCall`) and holds no file, which Join again, a reload, would drop; everyone else reads "You left the call"
+  with Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
-  reloads), `error`; the terminal ones
+  reloads), `error` ("Can’t reach openMeet" with Try again; with `connectFailed` it reads "We couldn’t connect you to
+  the call", with `DoorActions` without a message and a closed Disclosure "Details" that holds `state.error`, which the
+  plain one does not draw). The paragraphs of `removed`, `replaced` and the plain `error` are one `role="alert"`,
+  without the h1, which takes the focus and is read already; the terminal ones
   release the shared screen, camera and mic unless a take is live. `peer-left` (the mesh emptied, or `room-closed`) renders
   WaitingRoom ("Everyone else left"): the tab stays in the room, camera on, and resumes when someone
   joins. A host whose browser can record gets **Continue alone** in the waiting room, alone or
@@ -1390,7 +1401,15 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 State machine `RoomPhase`: `checking→lobby→waiting→connecting→in-call→recording→finalizing→done`
 (+ `not-found|peer-left|left|full|replaced|removed|refused|error`). **`waiting`** = joined but alone; → `connecting` when the peer is
 present (`role-assigned` peerCount≥2 or `peer-joined`); → `in-call` on remote media. Transitions are
-guarded on `s.phase==='waiting'` so a reconnect can't downgrade `in-call`. `RoomState` also holds
+guarded on `s.phase==='waiting'` so a reconnect can't downgrade `in-call`. **`connecting` can end in `error`**
+(`connectFailed`), and only for a guest with a host in the room (`waitsForFirstConnection`): `CONNECT_GIVE_UP_MS` (25 s)
+after that wait began the page lets go of the room, the camera, the microphone and the shared screen (`release`), and
+only then changes phase, so a take that starts in between makes no recorder. It never does so once anybody was connected
+to the page, nor while the page has a recorder: a guest who joins during a take is recorded into their own browser while
+the page still connects, and stays in `connecting` until the take ends. A take that is about to begin, a running count
+included, is asked about again every 5 s, since a count can be cancelled. The wait is kept in a ref, so a reconnect does
+not start it again. Waiting at the door does not count: a guest whom a reconnect holds there (`state.door`) is not given
+up, and the 25 s begin anew once they are let in. A host, a producer and a view link go on trying. `RoomState` also holds
 `localName`, `remotePeers` (per peer: name from `peer-joined`, stream, presence, role,
 `notRecorded`, `audioOnly`: true only when the Room's field is exactly `true`), `notRecorded`
 (this peer: the host set it as not recorded, so its capture never
@@ -2339,10 +2358,13 @@ minute (`readingMinutes`).
    detection / `iceTransportPolicy:'relay'`** — relies on native ICE fallback to the relay
    candidate; in stub mode (no relay) symmetric-NAT calls can't connect. Each connection gets one
    `restartIce()`: from the connect watchdog (`startConnectWatchdog`, ~10 s without `connected`) or
-   the first `failed` state, whichever comes first (re-armed once connected). The watchdog leaves a
+   the first `failed` state, whichever comes first (re-armed once connected). Its warning is what
+   turns the connecting screen's line into "Still trying." The watchdog leaves a
    connection closed in the meantime alone, such as one replaced while two joins overlap after a
    Room restart, so it never raises a warning over a call that has recovered. A second `failed`
-   shows a can't-connect warning, worded by whether the TURN cred carries a `turn:`/`turns:` URL.
+   sets a can't-connect warning, worded by whether the TURN cred carries a `turn:`/`turns:` URL
+   (`cannotConnectRef`); a guest whose first connection has not come up after 25 s reads the same sentence under
+   "Details" on "We couldn’t connect you to the call".
    The warning is cleared when the mesh empties, so it never greets the next person to join.
 
 ---
@@ -2531,7 +2553,7 @@ minute (`readingMinutes`).
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
   four.** A browser keeps, per room, that its person joined with the microphone only, and the
   lobby opens that way again after a reload; a browser that blocks storage starts on the camera,
-  and joining that way a room of five or more ends on "This room is full". The lobby's
+  and joining that way a room of five or more ends on "The room is full right now". The lobby's
   size figures and the take's 50 call-copy files (`CALL_COPY_MAX_FILES`) are still those of a
   four-person room.
 - **A microphone-only seat can still present a screen to everyone.** The seat is held to
@@ -2773,7 +2795,7 @@ minute (`readingMinutes`).
 - **A view link is the invite link with a flag, so it is exactly as private.** Anyone who has it
   can watch. It shows the call's live picture, not the recording, and it adds one more connection,
   by which everyone's live budget is divided. It takes one of the two unrecorded slots; refused at
-  the cap it reads "This room is full" until the source is reloaded.
+  the cap it reads "The room is full right now" until the source is reloaded.
 - **The stage view's grid is fixed and has no names.** It carries the live picture of up to eight
   cameras and the shared screens, so on a weak link it is the first to stutter.
 - **Two people of one name: the one listed first is shown by a view link.** The order is that of
@@ -2783,7 +2805,7 @@ minute (`readingMinutes`).
   view does nothing. Opened on a computer that is in the call, its sound plays the person a second
   time: mute that tab.
 - **A check link works only while its room does, and it is the invite link.** The checks
-  run against the room, so an expired room shows "Room not found or expired"; opening a
+  run against the room, so an expired room shows "This room link doesn’t work"; opening a
   check link joins nothing and so does not extend the room's 30 days. Without `?check=1`
   it is the invite link, so it is exactly as private. The page starts on the browser's
   default camera and microphone, like the lobby, and no device choice is remembered for
@@ -2889,7 +2911,7 @@ minute (`readingMinutes`).
   microphone is as their lobby left it.
   The one exception is a take that was already running when that person first opened the
   media board: what a pad plays while they are muted is not in that take's MP4 or backup.
-- **A person muted while their page still reads "Connecting…" sees the mic button there as
+- **A person muted while their page still reads "Connecting to <room>…" sees the mic button there as
   on.** The waiting view keeps its own switch. The call screen shows it off, with the note, as
   soon as it appears, and one press there turns it back on.
 - **A participant removed during a take keeps recording in their own browser.** Their page holds
@@ -2915,7 +2937,7 @@ minute (`readingMinutes`).
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
   the rows for people at the door are also on the host's waiting screen, but a host whose
-  page still reads "Connecting…" cannot mute or remove the person it is connecting to, and a
+  page still reads "Connecting to <room>…" cannot mute or remove the person it is connecting to, and a
   removal cannot be undone from the panel: the removed person opens the link in a new tab.
 - **After a host reload the rundown has lost its place.** **Resume recording** brings back the
   take's markers, not the segment that was running: the strip is hidden and, shown, reads
@@ -3275,7 +3297,10 @@ minute (`readingMinutes`).
   with test cameras only.
 - **The host is not told the answer to a help request.** "Asked <name>" reads the same whatever
   the person does; the host sees a restart as that person's tile leaving and returning.
-- **A help request reaches a page still on "Connecting…" but is drawn only on the call screen.**
+- **A page the Room never seats does not give up.** With its WebSocket blocked, it has no role and stays on
+  "Connecting to <room>…". And when the host leaves and comes back while another guest keeps the page in `connecting`,
+  the first start still counts, so the page can give up soon after the host is back; **Try again** is there.
+- **A help request reaches a page still on "Connecting to <room>…" but is drawn only on the call screen.**
   The page keeps it and shows it when its call screen appears.
 - **A restart gives that person a new id.** A screen they present starts a new file, and their
   Volume fader and the chat's **To** are forgotten, as on every reconnect.

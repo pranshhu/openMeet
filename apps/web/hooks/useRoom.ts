@@ -247,13 +247,15 @@ export interface RoomState {
   /** The deck this page presents; null when it presents none. */
   slides: PresentedSlides | null;
   error: string | null;
+  /** A guest's first connection never came up and this page gave up. True only with phase 'error'; `error` then holds the raw reason. */
+  connectFailed: boolean;
   // Recording-specific failure, surfaced as a notice INSIDE the call rather than
   // as phase:'error'. Switching phase unmounts CallStage, which takes the
   // "End & save" button with it and strands the file unclosed — so a recording
   // problem must never be allowed to end the call.
   recordingError: string | null;
   // Peer-connection health, surfaced non-fatally. Without this an ICE failure is
-  // an eternal "Connecting…" with no explanation anywhere.
+  // an eternal "Connecting to <room>…" with no explanation anywhere.
   connectionWarning: string | null;
   // This participant's own mic, judged where it enters the recording; a note in the call.
   micWarning: MicWarning | null;
@@ -525,6 +527,20 @@ export function phaseOnRoleAssigned(currentPhase: RoomPhase, anyoneHere: boolean
     return anyoneHere ? 'connecting' : 'waiting';
   }
   return currentPhase;
+}
+
+/** How long a guest's first connection may take. */
+export const CONNECT_GIVE_UP_MS = 25_000;
+/** How long after that to ask again while a take is about to begin, and how long after a count its take may still come. */
+const TAKE_BEGINS_MS = 5_000;
+
+/**
+ * Whether this page waits for a first connection that it may give up. Only a
+ * guest's: a host stays in their room, and a producer or a view link (an OBS
+ * source) goes on trying. With no host here there is no call to miss yet.
+ */
+export function waitsForFirstConnection(s: Pick<RoomState, 'phase' | 'role' | 'remotePeers'>): boolean {
+  return s.phase === 'connecting' && s.role === 'guest' && s.remotePeers.some((r) => r.role === 'host');
 }
 
 /**
@@ -812,6 +828,7 @@ export function useRoom(slug: string) {
     screenSharing: false,
     camAfterShare: null,
     error: null,
+    connectFailed: false,
     recordingError: null,
     connectionWarning: null,
     micWarning: null,
@@ -914,6 +931,12 @@ export function useRoom(slug: string) {
   /** Something waits for the take that ends now: a next take, a Leave. Its guest does not wait for the host's word then. */
   const hurryRef = useRef(() => {});
   const phaseRef = useRef<RoomPhase>('checking');
+  /** Somebody was connected to this page since it joined. */
+  const everConnectedRef = useRef(false);
+  /** When the wait for a first connection began; null outside `connecting` and at the door. */
+  const connectSinceRef = useRef<number | null>(null);
+  /** Why two networks cannot meet, in words: a firewall, or a server with no relay. */
+  const cannotConnectRef = useRef('');
   // endRecording is memoised per room, so it reads peer names through this
   // rather than a stale `state` closure.
   const remotePeersRef = useRef<RemotePeer[]>([]);
@@ -1002,6 +1025,8 @@ export function useRoom(slug: string) {
   const countdownSettleRef = useRef<((go: boolean) => void) | null>(null);
   // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
   const countdownExpiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When a guest's last count ends or ended; null once it is cancelled. Its take starts only when the host has opened the files. */
+  const countEndsAtRef = useRef<number | null>(null);
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
@@ -1152,7 +1177,8 @@ export function useRoom(slug: string) {
 
   useEffect(() => {
     phaseRef.current = state.phase;
-  }, [state.phase]);
+    if (state.phase !== 'connecting' || state.door) connectSinceRef.current = null;
+  }, [state.phase, state.door]);
 
   // phase is a dep so a warning already showing when a take starts counts too.
   useEffect(() => {
@@ -1541,6 +1567,7 @@ export function useRoom(slug: string) {
       const audioOnly = !asProducer && !asCompanion && lobbyStream.getVideoTracks().length === 0;
       companionRef.current = asCompanion;
       releasedRef.current = false;
+      everConnectedRef.current = false;
       // A present-only companion or a producer has no camera or mic: wrapping its empty
       // stream would conjure a silent audio track, which a companion would then send.
       const switchableMedia = asCompanion || asProducer
@@ -1623,6 +1650,12 @@ export function useRoom(slug: string) {
       // Only a turn:/turns: URL can relay; STUN alone can't get through a strict NAT.
       // The response is unvalidated JSON, and this must never break a join.
       const hasRelay = Array.isArray(cred.urls) && cred.urls.some((u) => /^turns?:/i.test(u));
+      cannotConnectRef.current = hasRelay
+        ? 'Can’t connect to the other person. A firewall on one of your networks may be ' +
+          'blocking the call — try another Wi-Fi network or a phone hotspot.'
+        : 'Can’t connect to the other person. Your networks block a direct connection and ' +
+          'this server has no relay (TURN). Try the same Wi-Fi network or a phone hotspot, ' +
+          'or ask whoever runs this openMeet to set up TURN.';
 
       const hostToken = getHostToken(slug);
       const signal = new SignalClient({
@@ -1760,6 +1793,7 @@ export function useRoom(slug: string) {
           sendSignal: (m) => signal.send(m),
           onConnectionStateChange: (cs) => {
             if (cs === 'connected') {
+              everConnectedRef.current = true;
               iceRestarted = false;
               if (watchdogTimer) clearTimeout(watchdogTimer);
               setState((s) => ({
@@ -1786,15 +1820,7 @@ export function useRoom(slug: string) {
               // Second failure: recover through the existing signalling reconnect
               // path, which rebuilds every connection and rebinds recording channels,
               // instead of leaving the link dead.
-              setState((s) => ({
-                ...s,
-                connectionWarning: hasRelay
-                  ? 'Can’t connect to the other person. A firewall on one of your networks may be ' +
-                    'blocking the call — try another Wi-Fi network or a phone hotspot.'
-                  : 'Can’t connect to the other person. Your networks block a direct connection and ' +
-                    'this server has no relay (TURN). Try the same Wi-Fi network or a phone hotspot, ' +
-                    'or ask whoever runs this openMeet to set up TURN.',
-              }));
+              setState((s) => ({ ...s, connectionWarning: cannotConnectRef.current }));
               // One automatic rebuild per cooldown: a pair that can never connect
               // (no TURN) must not keep tearing down every healthy connection too.
               if (Date.now() - lastIceReconnectRef.current > ICE_RECONNECT_COOLDOWN_MS) {
@@ -2347,6 +2373,7 @@ export function useRoom(slug: string) {
         if (roleRef.current === 'host') return;
         const seconds = Number.isFinite(m.seconds) ? Math.min(m.seconds, RECORD_COUNTDOWN_S) : 0;
         const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : null;
+        countEndsAtRef.current = endsAt;
         clearTimeout(countdownExpiryRef.current);
         if (endsAt !== null) {
           countdownExpiryRef.current = setTimeout(
@@ -2607,7 +2634,7 @@ export function useRoom(slug: string) {
             capabilities,
             phase: phaseOnPeerLeft(s.phase),
             // About the connection that just ended; left set, it greeted the
-            // next person to join with "Having trouble connecting".
+            // next person to join with "Still trying. This is taking longer than usual."
             connectionWarning: null,
             ...(recording
               ? {
@@ -4239,6 +4266,35 @@ export function useRoom(slug: string) {
   useEffect(() => {
     if (FINAL_PHASES.includes(state.phase) && !recordingRef.current) release();
   }, [state.phase, release]);
+
+  // A reconnect can hold a guest at the door again, with the phase and the people they had.
+  const waitsForFirst = !state.door && waitsForFirstConnection(state);
+  useEffect(() => {
+    if (!waitsForFirst) return;
+    const giveUp = () => {
+      // A guest who joins during a take is recorded into this browser while the page still connects.
+      if (everConnectedRef.current || recordingRef.current) return;
+      const countEndsAt = countEndsAtRef.current;
+      if (nextTakeRef.current || (countEndsAt !== null && Date.now() - countEndsAt < TAKE_BEGINS_MS)) {
+        // Asked again, not dropped: a count can be cancelled.
+        timer = setTimeout(giveUp, TAKE_BEGINS_MS);
+        return;
+      }
+      // Before the state: a take that starts in between must find nothing to record under an end screen.
+      release();
+      setState((s) => ({
+        ...s,
+        phase: 'error',
+        connectFailed: true,
+        error: cannotConnectRef.current,
+        connectionWarning: null,
+      }));
+    };
+    // From when the wait began: a page that reconnects can lose sight of the host for a moment.
+    connectSinceRef.current ??= Date.now();
+    let timer = setTimeout(giveUp, connectSinceRef.current + CONNECT_GIVE_UP_MS - Date.now());
+    return () => clearTimeout(timer);
+  }, [waitsForFirst, release]);
 
   const leave = useCallback(async () => {
     cancelCountdown();

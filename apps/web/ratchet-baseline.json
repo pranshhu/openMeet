@@ -10,7 +10,6 @@
   "components/PeoplePanel.tsx": [7, 2],
   "components/RoleLinks.tsx": [5, 2],
   "components/RoomAccess.tsx": [7, 3],
-  "components/RoomView.tsx": [2, 0],
   "components/Rundown.tsx": [7, 3],
   "components/SendFile.tsx": [3, 0],
   "components/SessionSummary.tsx": [17, 6],

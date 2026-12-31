@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { CallStage } from '@/components/CallStage';
+import { Icon, type IconName } from '@/components/Icon';
 import { clearHostToken, storeHostToken } from '@/lib/host-token';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
@@ -35,6 +36,21 @@ const IN_BROWSER =
   'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
 
 const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
+
+/** Every button and link of the screen in order, with its look. */
+const choices = () =>
+  [...document.querySelectorAll('main button, main a')].map((el) => {
+    const look = el.classList.contains('bg-primary') ? 'primary' : el.classList.contains('underline') ? 'link' : 'ghost';
+    return `${look}: ${el.textContent}`;
+  });
+
+/** True when the mark over the heading is this icon. */
+function showsIcon(name: IconName): boolean {
+  const { container, unmount } = render(<Icon name={name} />);
+  const drawing = container.querySelector('svg')!.innerHTML;
+  unmount();
+  return document.querySelector('main svg')?.innerHTML === drawing;
+}
 
 beforeEach(() => {
   hook = {};
@@ -157,7 +173,7 @@ describe('left', () => {
 });
 
 describe('removed', () => {
-  it('offers the backups this tab holds, named for the room and the person', () => {
+  it('offers the backups this tab holds, named for the room and the person', async () => {
     Object.assign(state, {
       phase: 'removed',
       role: 'guest',
@@ -171,26 +187,46 @@ describe('removed', () => {
     render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
-    expect(document.body.textContent).toContain(`This tab can’t rejoin until the call has ended. ${IN_BROWSER}`);
-    const mp4 = screen.getByRole('link', { name: 'Download your backup' });
+    expect(screen.getByText('This tab can’t rejoin until the call has ended.')).toBeInTheDocument();
+    expect(screen.getByText(IN_BROWSER)).toBeInTheDocument();
+    const mp4 = screen.getByRole('link', { name: 'Download my copy' });
     expect(mp4).toHaveAttribute('href', 'blob:backup');
     expect(mp4).toHaveAttribute('download', 'openmeet-abc-defg-hij-backup-sam-lee.mp4');
-    expect(mp4.className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    expect(mp4).toHaveClass('min-h-12', 'bg-primary', 'text-primary-fg');
     const wav = screen.getByRole('link', { name: 'Download your WAV backup' });
     expect(wav).toHaveAttribute('href', 'blob:wav');
     expect(wav).toHaveAttribute('download', 'openmeet-abc-defg-hij-backup-sam-lee.wav');
-    expect(screen.getByRole('button', { name: 'Back to the lobby' })).toBeInTheDocument();
+    expect(wav.className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    expect(choices()).toEqual([
+      'primary: Download my copy',
+      'ghost: Back to home',
+      'link: Download your WAV backup',
+      'link: Back to the lobby',
+    ]);
     expect(document.body.textContent).not.toMatch(/Recording|reconnecting|Can’t connect/);
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
-  it('offers only the copy there is', () => {
+  it('offers only the copy there is', async () => {
     Object.assign(state, { phase: 'removed', role: 'guest', backupBlobUrl: 'blob:backup' });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-    expect(screen.queryByText('Download your WAV backup')).toBeNull();
+    expect(choices()).toEqual(['primary: Download my copy', 'ghost: Back to home', 'link: Back to the lobby']);
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
-  it('shows why sending failed when set, along with the download links', () => {
+  // Without the word to the page, "Leave site?" goes on asking about a file that was saved.
+  it('tells the page that my copy was downloaded', async () => {
+    hook.markBackupDownloaded = vi.fn();
+    Object.assign(state, { phase: 'removed', role: 'guest', backupBlobUrl: 'blob:backup', wavBackupBlobUrl: 'blob:wav' });
+    render(<RoomView slug="abc-defg-hij" />);
+    const link = screen.getByRole('link', { name: 'Download my copy' });
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(vi.mocked(hook.markBackupDownloaded as () => void).mock.calls).toEqual([['blob:backup']]);
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it('shows why sending failed when set, along with the download links', async () => {
     Object.assign(state, {
       phase: 'removed',
       role: 'guest',
@@ -201,17 +237,19 @@ describe('removed', () => {
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
     expect(screen.getByText('Sending your recording didn’t finish (disk full).')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:backup');
+    expect(screen.getByRole('link', { name: 'Download my copy' })).toHaveAttribute('href', 'blob:backup');
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
-  it('with no backup in this tab, draws no link and says where one would be', () => {
+  it('with no backup in this tab, draws no link and says where one would be', async () => {
     Object.assign(state, { phase: 'removed', role: 'guest' });
     render(<RoomView slug="abc-defg-hij" />);
     expect(
-      screen.getByText(/If you were being recorded, your backup copy stays in this browser — the lobby lists it\./)
+      screen.getByText('If you were being recorded, your safety copy stays in this browser. The lobby lists it.')
     ).toBeInTheDocument();
     expect(screen.queryByText(/download them now/)).toBeNull();
-    expect(screen.queryByText(/^Download your/)).toBeNull();
+    expect(choices()).toEqual(['primary: Back to the lobby', 'link: Back to home']);
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('tells a present-only device that the lobby of the normal link lists a backup of its screen', () => {
@@ -281,7 +319,7 @@ describe('a guest’s other backups after the call', () => {
     [
       'removed',
       [
-        ['Download your backup', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
+        ['Download my copy', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
         ['Download your WAV backup', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
         ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-sam-lee.mp4'],
         ['Download your screen backup (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4'],
@@ -412,6 +450,174 @@ describe.each([
   });
 });
 
+describe('a closed door', () => {
+  const LINK = `${location.origin}/r/abc-defg-hij/`;
+  const cases: [string, string | null, IconName, string, string, string][] = [
+    ['refused', 'refused', 'person_off', 'The host didn’t let you in', 'You asked to join as Sam Lee.', `Hi, I’m Sam Lee at the door of ${LINK}. Could you let me in?`],
+    ['refused', 'locked', 'lock', 'This room is locked', 'The host isn’t letting anyone new in right now. Ask them to unlock it, then try again.', `Hi, I’m Sam Lee. ${LINK} is locked. Could you unlock it so I can join?`],
+    ['refused', 'busy', 'hourglass_empty', 'Too many people are waiting', 'The room’s waiting list is full. Try again in a minute.', `Hi, I’m Sam Lee at the door of ${LINK}. Could you let me in?`],
+    ['refused', null, 'error', 'You can’t join this room right now', 'Ask the host, then try again.', `Hi, I’m Sam Lee at the door of ${LINK}. Could you let me in?`],
+    ['full', null, 'people', 'The room is full right now', 'Ask the host to make space, then try again.', `Hi, I’m Sam Lee. ${LINK} is full. Could you make space so I can join?`],
+  ];
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    window.history.replaceState({}, '', '/');
+  });
+
+  it.each(cases)('%s (%s): the reason, and a message for the host that never holds the query', async (phase, refusal, icon, title, text, message) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
+    Object.assign(state, { phase, refusal, role: null, localName: 'Sam Lee' });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+
+    expect(screen.getByRole('heading', { level: 1, name: title })).toHaveFocus();
+    expect(screen.getByRole('main')).toHaveTextContent(text);
+    expect(showsIcon(icon)).toBe(true);
+    expect(choices()).toEqual(['primary: Copy a message for the host', 'ghost: Try again', 'link: Leave']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy a message for the host' }));
+    });
+    expect(writeText.mock.calls).toEqual([[message]]);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('says of a broken link what may be wrong with it, with one way on', async () => {
+    Object.assign(state, { phase: 'not-found', role: null });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'This room link doesn’t work' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'It may have expired after 30 days without use, or part of the link is missing. Check you copied the whole link, or ask for a new one.'
+      )
+    ).toBeInTheDocument();
+    expect(showsIcon('link_off')).toBe(true);
+    expect(choices()).toEqual(['primary: Go to openMeet']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('leaving at the door', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
+  afterEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('says so to a guest who never got into the call, and offers to join again', async () => {
+    Object.assign(state, { phase: 'waiting', role: null, door: 'waiting', localStream: empty });
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { phase: 'left', localStream: null });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(heading()).toBe('You left the waiting room');
+    expect(screen.getByText('Your camera and microphone are off.')).toBeInTheDocument();
+    expect(showsIcon('meeting_room')).toBe(true);
+    expect(choices()).toEqual(['primary: Join again', 'ghost: Back to home']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['a producer', { role: 'producer' }, ''],
+    ['a producer link at the door, which has no role yet', { role: null, door: 'waiting' }, '?producer=1'],
+    ['a present-only device', { role: 'guest', companion: true }, '?present=1'],
+  ])('says nothing of a camera or a microphone to %s', async (_who, over, search) => {
+    window.history.replaceState({}, '', `/r/abc-defg-hij/${search}`);
+    Object.assign(state, over);
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(heading()).toBe('You left the waiting room');
+    expect(screen.getByText('You can close this tab.')).toBeInTheDocument();
+    expect(screen.queryByText(/camera and microphone/)).toBeNull();
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it('keeps the words of the call for a host the room had not seated yet', async () => {
+    storeHostToken('abc-defg-hij', 'host-token');
+    Object.assign(state, { role: null, door: null });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(heading()).toBe('You left the call');
+    expect(choices()).toEqual(['primary: Rejoin', 'link: Back to home']);
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it.each(['in-call', 'recording', 'finalizing', 'done'])('keeps the words of the call for a guest who was at %s', async (phase) => {
+    Object.assign(state, inCall, { phase });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { phase: 'left' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(heading()).toBe('You left the call');
+    expect(screen.getByText('Your camera and microphone are off. You can close this tab.')).toBeInTheDocument();
+    expect(choices()).toEqual(['primary: Rejoin', 'link: Back to home']);
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  // Join again reloads the page, which drops a file that is only in this tab.
+  it.each([
+    ['was recorded before the call connected', ['connecting', 'finalizing', 'done']],
+    ['was never seen recording', ['connecting']],
+  ])('never offers to join again to a guest whose tab holds a file: one who %s', async (_what, phases) => {
+    Object.assign(state, inCall, { phase: 'connecting', localStream: empty, heldInTab: true });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    for (const phase of [...phases, 'left']) {
+      Object.assign(state, { phase, backupBlobUrl: phase === 'connecting' ? null : 'blob:backup' });
+      rerender(<RoomView slug="abc-defg-hij" />);
+    }
+    expect(heading()).toBe('You left the call');
+    expect(screen.getByText(ONLY_HERE)).toBeInTheDocument();
+    expect(downloads().map(([label, href]) => [label, href])).toEqual([['Backup video', 'blob:backup']]);
+    expect(screen.queryByRole('button', { name: 'Join again' })).toBeNull();
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+});
+
+describe('a call that somebody else ended', () => {
+  const said = () => [...screen.getByRole('alert').children].map((p) => p.textContent);
+  const LAST = 'Using this tab instead disconnects the other one. If it’s recording, press End & save there first.';
+
+  // The heading takes the focus and is read already: inside the alert it would be read twice.
+  it.each<[string, IconName, string, string[], string[]]>([
+    ['removed', 'person_remove', 'The host removed you from this call',
+      ['This tab can’t rejoin until the call has ended.', 'If you were being recorded, your safety copy stays in this browser. The lobby lists it.'],
+      ['primary: Back to the lobby', 'link: Back to home']],
+    ['replaced', 'tab', 'This call is open in another tab or device',
+      ['You can close this tab.', LAST],
+      ['primary: Back to home', 'ghost: Use this tab instead']],
+    ['error', 'cloud_off', 'Can’t reach openMeet',
+      ['Check your connection. If it’s working, openMeet may be down for a moment.'],
+      ['primary: Try again']],
+  ])('%s: reads its paragraphs out, and not the heading', async (phase, icon, title, words, buttons) => {
+    Object.assign(state, { phase, role: 'guest', error: 'socket closed (1006)' });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    const heading = screen.getByRole('heading', { level: 1, name: title });
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole('alert')).not.toContainElement(heading);
+    expect(said()).toEqual(words);
+    expect(showsIcon(icon)).toBe(true);
+    expect(choices()).toEqual(buttons);
+    expect(screen.queryByText(/socket closed/)).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('another tab: never says to close a tab that holds a file', async () => {
+    Object.assign(state, { phase: 'replaced', role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: true });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(said()).toEqual(['Some of these files may exist only in this tab. Download them before you leave.', LAST]);
+    expect(downloads().map(([label]) => label)).toEqual(['Backup video']);
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it('removed: keeps the line about a recording that did not finish', async () => {
+    Object.assign(state, { phase: 'removed', role: 'guest', recordingError: 'Sending your recording didn’t finish (disk full).' });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(said()).toContain('Sending your recording didn’t finish (disk full).');
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+});
+
 describe('present-only device', () => {
   it('waiting: confirms its screen is being presented', () => {
     Object.assign(state, { phase: 'waiting', role: 'guest', companion: true, screenSharing: true, localStream: empty });
@@ -425,7 +631,7 @@ describe('present-only device', () => {
     expect(screen.queryByText(/You’re presenting from this device/)).not.toBeInTheDocument();
   });
 
-  it('connecting: a connection warning takes precedence over the presenting note', () => {
+  it('connecting: a connection warning takes precedence over the presenting note', async () => {
     Object.assign(state, {
       phase: 'connecting',
       role: 'guest',
@@ -434,11 +640,53 @@ describe('present-only device', () => {
       localStream: empty,
       connectionWarning: 'Connection lost — retrying…',
     });
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Having trouble connecting' })).toBeInTheDocument();
-    expect(screen.getByText('Connection lost — retrying…')).toBeInTheDocument();
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(screen.getByText('Still trying. This is taking longer than usual.')).toBeInTheDocument();
+    expect(screen.queryByText('Connection lost — retrying…')).not.toBeInTheDocument();
     expect(screen.queryByText(/You’re presenting from this device/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('connecting: confirms its screen is being presented while nothing is wrong', async () => {
+    Object.assign(state, { phase: 'connecting', role: 'guest', companion: true, screenSharing: true, localStream: empty });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText(/You’re presenting from this device/)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('a guest who cannot be connected', () => {
+  it('reads, during a take, that the page is still trying, under the REC badge', async () => {
+    Object.assign(state, {
+      phase: 'connecting',
+      role: 'guest',
+      localStream: empty,
+      peerRecording: true,
+      connectionWarning: 'Connection lost — retrying…',
+    });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(screen.getByText('Still trying. This is taking longer than usual.')).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByText('REC')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('is told what often helps, with the reason in closed details, a way to try again and a way out', async () => {
+    const reason = 'Can’t connect to the other person. A firewall may be blocking the call.';
+    Object.assign(state, { phase: 'error', connectFailed: true, error: reason, role: 'guest', localStream: empty });
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'We couldn’t connect you to the call' })).toHaveFocus();
+    expect(screen.getByText(/This often happens on work or school Wi-Fi\./)).toHaveTextContent(
+      'This often happens on work or school Wi-Fi. Try a phone hotspot or another network.'
+    );
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    const details = screen.getByText(reason).closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details!).getByText('Details')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -1019,16 +1267,17 @@ describe('the recording badge across screens', () => {
     expect(bar().getByText('Take 3')).toBeInTheDocument();
   });
 
-  it('gives the waiting screens a role while the role is not given yet: the badge for a guest, none for a producer link', () => {
+  it('gives the waiting screens a role while the role is not given yet: the badge for a guest, none for a producer link', async () => {
     Object.assign(state, { phase: 'connecting', role: null, localStream: empty });
-    const { unmount } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
     expect(within(screen.getByRole('banner')).getByText('The host may record this call')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     unmount();
 
     window.history.replaceState({}, '', '/r/abc-defg-hij/?producer=1');
     try {
       render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
       expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     } finally {
       window.history.replaceState({}, '', '/');
@@ -1043,10 +1292,11 @@ describe('the recording badge across screens', () => {
       window.history.replaceState({}, '', '/');
     });
 
-    it('draws the host’s own connecting screen, with the invite link and no guest badge', () => {
+    it('draws the host’s own connecting screen, with the invite link and no guest badge', async () => {
       Object.assign(state, connecting);
-      render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+      const { container } = render(<RoomView slug="abc-defg-hij" />);
+      expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
       expect(screen.queryByText('The host may record this call')).toBeNull();
       expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
     });

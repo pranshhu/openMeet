@@ -355,11 +355,12 @@ describe('the record-alone link', () => {
     expect(screen.getByRole('heading', { name: 'Record on your own' })).toBeInTheDocument();
   });
 
-  it('still looks the room up first: an unknown room shows the expired page', async () => {
+  it('still looks the room up first: an unknown room says that the link does not work', async () => {
     state = { ...state, phase: 'not-found' };
     await openSolo();
-    expect(screen.getByText('Room not found or expired')).toBeInTheDocument();
+    expect(screen.getByText('This room link doesn’t work')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start recording' })).toBeNull();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('keeps Record off until the preview is up', async () => {
