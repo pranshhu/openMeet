@@ -60,7 +60,7 @@ export function PeoplePanel({
   recording: boolean;
   waiting?: WaitingPerson[] | undefined;
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
-  /** Left out, the list is one to read. */
+  /** Left out, the list is one to read, of a page that cannot know who is recorded. */
   actions?: PeopleActions | undefined;
   /** Drawn under the list. */
   children?: ReactNode;
@@ -271,7 +271,7 @@ export function PeoplePanel({
           // Until their first presence arrives a person counts as unmuted.
           micOn={isStagePeer(p) ? p.presence?.micOn !== false : null}
           camOn={isStagePeer(p) && !p.audioOnly ? p.presence?.camOn !== false : null}
-          recorded={!isRecorded(p) ? 'Not recorded' : p.companion ? 'Screen recorded in takes' : 'Recorded in takes'}
+          recorded={!isRecorded(p) ? 'Not recorded' : !actions ? undefined : p.companion ? 'Screen recorded in takes' : 'Recorded in takes'}
           open={!!what}
         >
           {actions && (
@@ -305,7 +305,9 @@ export function PeoplePanel({
     // As high as the drawer's panel, so that it is what scrolls, a menu under the last row included.
     <div
       ref={panel}
-      className="relative flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin]"
+      // Nothing in a list to read takes the focus, and a keyboard could not scroll it.
+      tabIndex={actions ? undefined : 0}
+      className="relative flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 focus-visible:-outline-offset-2 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin]"
     >
       {waiting.length > 0 && (
         <div>
@@ -355,7 +357,7 @@ export function PeoplePanel({
                 chip="Host"
                 micOn={self.micOn}
                 camOn={self.camOn}
-                recorded={self.recorded ? 'Recorded in takes' : 'Not recorded'}
+                recorded={!self.recorded ? 'Not recorded' : actions && 'Recorded in takes'}
               />
             </li>
           )}
@@ -390,7 +392,7 @@ function Person({
   chip: string;
   micOn: boolean | null;
   camOn: boolean | null;
-  recorded: 'Recorded in takes' | 'Screen recorded in takes' | 'Not recorded';
+  recorded: 'Recorded in takes' | 'Screen recorded in takes' | 'Not recorded' | undefined;
   /** Their menu or a question about them is open. */
   open?: boolean;
   children?: ReactNode;
@@ -400,7 +402,7 @@ function Person({
   return (
     <div
       role="group"
-      aria-label={`${label}, ${chip}: ${device('microphone', micOn)}, ${device('camera', camOn)}, ${recorded.toLowerCase()}`}
+      aria-label={`${label}, ${chip}: ${device('microphone', micOn)}, ${device('camera', camOn)}${recorded ? `, ${recorded.toLowerCase()}` : ''}`}
       className={`@container -mx-2 flex items-center gap-3 rounded-lg px-2 py-2 ${open ? 'bg-control' : ''}`}
     >
       {/* At large text the name needs its room. */}
@@ -416,10 +418,12 @@ function Person({
           <Chip kind="role">{chip}</Chip>
           <Icon name={micOn ? 'mic' : 'mic_off'} size={16} className="shrink-0" />
           <Icon name={camOn ? 'videocam' : 'videocam_off'} size={16} className="shrink-0" />
-          <span className="inline-flex items-center gap-1">
-            {recorded === 'Recorded in takes' && <Icon name="check" size={16} className="shrink-0" />}
-            {recorded}
-          </span>
+          {recorded && (
+            <span className="inline-flex items-center gap-1">
+              {recorded === 'Recorded in takes' && <Icon name="check" size={16} className="shrink-0" />}
+              {recorded}
+            </span>
+          )}
         </div>
       </div>
       {children}

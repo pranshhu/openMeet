@@ -115,15 +115,8 @@ describe('CallStage recording-capability labels', () => {
 
 describe('CallStage initial device state from stream', () => {
   it('producer in-call copy says watching and not recorded, with no "you will be captured" claim', () => {
-    render(
-      <CallStage
-        {...baseProps}
-        role="producer"
-        canRecord={false}
-        recordUnavailableReason="You’re a producer — you are watching and are not recorded."
-      />
-    );
-    expect(screen.getByText(/you are watching and are not recorded/i)).toBeInTheDocument();
+    render(<CallStage {...baseProps} role="producer" canRecord={false} />);
+    expect(within(screen.getByTestId('status-bar')).getByText('You’re watching · camera and voice not recorded')).toBeInTheDocument();
     expect(screen.queryByText(/you.ll be captured automatically/i)).toBeNull();
   });
 
@@ -511,6 +504,31 @@ describe('CallStage status bar: the recording badge', () => {
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Recording starts in/);
   });
 
+  it('tells a producer that they are watching whenever no take runs, and shows them the take and the countdown', async () => {
+    const WATCHING = 'You’re watching · camera and voice not recorded';
+    const producer = { ...baseProps, role: 'producer' as const, canRecord: false, afterTake: true };
+    const { container, rerender } = render(<CallStage {...producer} />);
+    for (const phase of ['in-call', 'finalizing', 'done'] as const) {
+      rerender(<CallStage {...producer} phase={phase} />);
+      expect(bar().getByText(WATCHING)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/record this call|records this call|Saving/);
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...producer} countdownEndsAt={Date.now() + 3000} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3/);
+    expect(bar().queryByText(WATCHING)).toBeNull();
+    rerender(<CallStage {...producer} roomRecording />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().queryByText(WATCHING)).toBeNull();
+  });
+
+  it('tells a Present-only device nothing of being captured', () => {
+    const { rerender } = render(<CallStage {...guest} companion />);
+    expect(screen.queryByText(/captured automatically/)).toBeNull();
+    rerender(<CallStage {...guest} />);
+    expect(screen.getByText(/captured automatically/)).toBeInTheDocument();
+  });
+
   it('gives a Present-only device the guest’s words, a host’s second device too', async () => {
     const { container } = render(<CallStage {...baseProps} companion />);
     expect(bar().getByText('The host may record this call')).toBeInTheDocument();
@@ -519,7 +537,6 @@ describe('CallStage status bar: the recording badge', () => {
   });
 
   it.each([
-    ['a producer', { role: 'producer' as const, canRecord: false, recordUnavailableReason: 'You’re a producer — you are watching and are not recorded.' }],
     ['a host who cannot record', { canRecord: false, recordBlocked: true, recordUnavailableReason: 'This browser can’t record MP4.' }],
   ])('draws no badge for %s', async (_who, props) => {
     const { container } = render(<CallStage {...baseProps} {...props} />);

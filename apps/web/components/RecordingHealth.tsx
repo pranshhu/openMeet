@@ -83,7 +83,8 @@ function verdict(
   if (state === 'behind') return { dot, text: `Your recording is reaching ${host} slowly` };
   if (state === 'later') return { dot, text: `Your recording is offered to ${host} after the take` };
   if (state === 'starting') return { dot, text: 'Your recording is starting' };
-  return { dot, text: `Your recording is reaching ${host}` };
+  const screens = rows.every((r) => r.track === 'screen' && r.who === undefined);
+  return { dot, text: `Your ${screens ? 'screen' : 'recording'} is reaching ${host}` };
 }
 
 /** One row per file. `you` is the name on this browser's own; `host` as in `word`. */
@@ -204,10 +205,32 @@ export function RecordingHealth({
   );
 }
 
+interface LaneChipProps {
+  health: TrackHealth;
+  peerId?: string | undefined;
+  /** On that person's shared screen instead: that it is recorded, and nothing while any file of it does not grow. */
+  screen?: boolean | undefined;
+}
+
+const CHIP =
+  'flex h-6 max-w-full items-center gap-1 rounded-lg bg-scrim px-1 text-xs/4 font-semibold tabular-nums @[320px]:h-7 @[320px]:gap-2 @[320px]:px-3 @[320px]:text-sm/5';
+
 /** How one person's recording does, on their tile of the host's page. Without `peerId` it is this browser's own. */
-export function LaneChip({ health, peerId }: { health: TrackHealth; peerId?: string | undefined }): ReactNode {
-  const rows = useSyncExternalStore(health.subscribe, health.rows, health.rows).filter((r) => r.peerId === peerId);
+export function LaneChip({ health, peerId, screen }: LaneChipProps): ReactNode {
+  const rows = useSyncExternalStore(health.subscribe, health.rows, health.rows).filter(
+    (r) => r.peerId === peerId && (!screen || r.track === 'screen')
+  );
   if (rows.length === 0) return null;
+  if (screen) {
+    if (rows.some((r) => r.state !== 'ok')) return null;
+    return (
+      <span className={CHIP}>
+        <Icon name="screen_share" size={16} className="shrink-0" />
+        {/* A narrow picture has no room for the words beside who shares it. */}
+        <span className="sr-only @[24rem]:not-sr-only">Screen recorded</span>
+      </span>
+    );
+  }
   return chip(verdict(rows, 'chip'));
 }
 
@@ -216,7 +239,7 @@ export const StoppedChip = (): ReactNode => chip({ dot: 'warn', text: 'Stopped' 
 
 function chip({ dot, text }: ReturnType<typeof verdict>): ReactNode {
   return (
-    <span className="flex h-6 max-w-full items-center gap-1 rounded-lg bg-scrim px-1 text-xs/4 font-semibold tabular-nums @[320px]:h-7 @[320px]:gap-2 @[320px]:px-3 @[320px]:text-sm/5">
+    <span className={CHIP}>
       <StatusDot dot={dot} />
       <span className="sr-only">Recording: </span>
       {/* A narrow tile has no room for the words beside its name and marks. */}

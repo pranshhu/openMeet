@@ -76,6 +76,18 @@ export function MoreMenu({
       </span>
     );
 
+  const shares = share && (
+    <MenuSection title="Share">
+      {share.present.screenSharing ? (
+        <MenuRow icon="stop_screen_share" onClick={() => leave(() => share.present.onToggleScreen())}>
+          Stop sharing
+        </MenuRow>
+      ) : (
+        // The menu gives the focus back to its key by itself.
+        <PresentRows {...share} onDone={menu.close} />
+      )}
+    </MenuSection>
+  );
   const teleprompter = (
     <MenuRow
       role="menuitemcheckbox"
@@ -188,7 +200,7 @@ export function MoreMenu({
             </MenuSection>
           </>
         ) : (
-          role !== 'producer' && (
+          role === 'producer' ? shares : (
             <>
               <MenuSection title="In the call">
                 {markers && (
@@ -207,18 +219,7 @@ export function MoreMenu({
                 {volume}
                 {sounds}
               </MenuSection>
-              {share && (
-                <MenuSection title="Share">
-                  {share.present.screenSharing ? (
-                    <MenuRow icon="stop_screen_share" onClick={() => leave(() => share.present.onToggleScreen())}>
-                      Stop sharing
-                    </MenuRow>
-                  ) : (
-                    // The menu gives the focus back to its key by itself.
-                    <PresentRows {...share} onDone={menu.close} />
-                  )}
-                </MenuSection>
-              )}
+              {shares}
               <MenuSection title="Connection and view">
                 {sendLater && (
                   <MenuRow

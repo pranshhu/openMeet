@@ -380,6 +380,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   over the pictures and a strip above the bar. A sound that plays says "Playing", also after another
   tool was chosen or the panel closed. Opening the tab changes nothing about a recording: the sound
   board is made only when **Sounds** is chosen.
+- A producer reads at the top of the call, whenever no recording runs, "You’re watching · camera and
+  voice not recorded", and has **People** to see who is in the call. A device that joined with **Present
+  only** says on its screen whether what it shares is recorded and saved on the host’s computer, and at
+  the top whether it reaches the host. It no longer says that it will be captured. On the host’s page
+  somebody else’s shared screen carries **Screen recorded** while its file is being written.
 - While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
   "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
   place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says

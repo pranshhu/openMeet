@@ -648,7 +648,7 @@ describe('RecordingHealth', () => {
     });
 
     expect(screen.getByText('OK')).toBeInTheDocument();
-    expect(screen.getByText('Your recording is reaching the host')).toBeInTheDocument();
+    expect(screen.getByText('Your screen is reaching the host')).toBeInTheDocument();
     expect(screen.queryByText('Reaching the host')).toBeNull();
   });
 

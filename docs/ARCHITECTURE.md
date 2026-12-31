@@ -907,7 +907,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   off and anything else, or a storage that refuses, is on. Only `useStageFeeds` reads it, so no
   recorder, capture or message ever does. Producers get no mic/cam
   controls and no media board in the call.
-  `components/PeoplePanel.tsx` is the host's list of the people in the call, opened by
+  `components/PeoplePanel.tsx` is the list of the people in the call, for the host and, to read, for a producer, opened by
   **People** in the control bar as a tab of the `Drawer` (on a phone, in a `Sheet`; below), either
   of which gives it its title and its close button. From the top: "Waiting · n" while somebody
   waits at the door, each with **Let in** and **Refuse**; "In the call · n", the number in the
@@ -915,7 +915,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   is a group whose name says all that the row draws: the name, **Host**, **Guest n**,
   **Producer n** or **Present only** (the number is `personTag`'s, the one in chat), microphone,
   camera, and whether a take records them. The host's own row (`self`) is first and has no menu.
-  Without `actions` the list has no menus at all. A person the host muted sees their own mic button off
+  Without `actions` the list has no menus at all and never says that somebody is recorded, only who is not (a producer, and who the
+  host set so): that page cannot know. A producer gets it so, with no row of their own, no one waiting and no **Room access**,
+  while somebody else is in the call. A person the host muted sees their own mic button off
   and a notice that says so, and during their own capture that their recording
   has no sound until they turn it back on. The button is there while someone else is in the
   call and also, with nobody else, once the Room has sent the host `room-access`. While someone waits at
@@ -979,15 +981,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   mounts no camera `<video>` again and each person has one. From 768 px, and from 640 px in landscape (a phone held sideways), the container is a column beside the screens, 40 %
   of the width and at most 345 px; elsewhere it is one row 96 px high under them. Every shared screen is drawn, the first in `remoteScreen` and the rest in
   `otherScreens`, each keyed by its stream, side by side where the people are a column and stacked elsewhere. Over the
-  first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text). Somebody who shares
+  first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text).
+  On the host's page, while a take runs, `screenChip` and `otherScreens[].chip` go in the `laneChip` slot of those tiles: `LaneChip` with
+  `screen`, "Screen recorded", for the `peerId` of that entry in `remoteScreens` and never by a role or a guessed name. It shows only while
+  that person has a screen file and every one of them is `ok`, and not while `links` says that the connection to them is down. The sentence leaves it room; under 24rem of width the chip is its icon.
+  Somebody who shares
   their computer's screen sees a card, "You’re sharing your screen", with **Stop sharing** and no
   picture of it ("Everyone in the call can see your screen." shows
-  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); while somebody else shares too there is no card.
+  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); while somebody else shares too there is no card. With
+  `companion` the card says "from this device" and that the device has no camera or microphone.
   Whoever presents slides, a rear camera or a photo/video gets that
   feed back as a viewfinder via `localScreenStream`, alone or, as the `own` entry of `otherScreens`, beside other people's
   screens, with `SlideControls` in a strip under slides. Both the card and that picture carry `ownNote`, the sentence
   that says whether what you share is saved. `shareNote` (`lib/share-note.ts`) is the only place that writes it, from the role, the
-  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. In a take the last two come from
+  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. With `presentOnly` (a guest's Present-only device)
+  it says in a take that the share "is recorded and saved on the host’s computer, not on a server". In a take the last two come from
   the recorder: `CallStage` asks `readOwnShare` of `useRoom` at once and then every second. It answers `saved`, `later` or null: null when no screen
   recorder runs, when the host's file falls more than 16 MiB behind the recorder, and on a guest's page when the host left the take, the share's channel
   is not open or its sender gave up. The red dot beside the sentence (`ownNoteLive`)
@@ -1164,9 +1172,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   then **Use in OBS** and **Keyboard shortcuts**. A guest has **In the call** (Raise hand, the
   reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
   incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
-  and **Mark with a note** come first; a producer has Teleprompter, Volume and Keyboard
-  shortcuts. With a guest's five-key bar the menu also has **Share** (the rows of the Share menu, `PresentRows`, or **Stop sharing** alone
-  while something is shared) and **Microphone options**, which closes the menu and opens the microphone's own. **Teleprompter**, **Rundown**, **Sounds** and **Volume** open the **Show** tab on that tool and close the panel when
+  and **Mark with a note** come first; a producer has **Share** (the rows of the
+  Share menu, `PresentRows`, or **Stop sharing** alone while something is shared), Teleprompter, Volume and Keyboard
+  shortcuts, and no Share key in the bar. With a guest's five-key bar the menu also has **Share** and **Microphone options**, which closes the menu and opens the microphone's own. **Teleprompter**, **Rundown**, **Sounds** and **Volume** open the **Show** tab on that tool and close the panel when
   the tool is on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
@@ -1961,8 +1969,11 @@ minute (`readingMinutes`).
   That hook, called once in `CallStage`, reads the take's files once a second and holds what it read outside React's state:
   only the status bar's line (`RecordingHealth`), the files behind it (the host's in `TracksTab`, a guest's own in a `<details>` under the
   line) and the size on each recorded person's tile (`LaneChip`, on the host's page) are drawn again for a sample. A row and a tile take
-  their words from one function, `word`. On a Present-only device `CallStage` itself draws the line while `readOwnShare` answers null,
-  because a screen is judged on what this browser recorded. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
+  their words from one function, `word`. When every file is a screen of this browser the good line reads "Your screen is reaching Maya".
+  A guest's Present-only device has a line whenever it shares and the host is there, outside a take too; `CallStage` draws it: a warning in a take while
+  `readOwnShare` answers null and there is a file, because a screen is judged on what this browser recorded; "Connecting to Maya…" while `links`
+  says that the connection to the host is not up; else "Your screen is reaching Maya", which speaks of the live picture and not of a file. After a take
+  it shows only when the page has no word and no download left from that take. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
@@ -2572,7 +2583,8 @@ minute (`readingMinutes`).
   Every candidate stays in the **MP4 container** on purpose — the host names the guest's `.mp4`
   before it has seen a byte of it, so a WebM fallback would put WebM bytes behind an `.mp4` name.
   Firefox can't record; Safari can't host, and a Safari guest is recorded as video only (no WAV);
-  `recordCapability` and the lobby's browser notes say so before anyone records.
+  `recordCapability` and the lobby's browser notes say so before anyone records. It gives a producer no reason: the badge in the status
+  bar (`RecBadge` `watching`) tells them in every phase without a take that they are watching and not recorded.
   WebM fallback was deliberately *not* added — WebM is a dead-end for video editors (no Final Cut
   import, flaky Premiere), and WebM→MP4 needs a lossy transcode.
 - **Guest recording RAM is one timeslice, plus everything the host has not acked** — `sha256.ts`

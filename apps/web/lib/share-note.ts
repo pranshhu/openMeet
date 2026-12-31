@@ -10,6 +10,7 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
  *  - `recorded`: this person's share goes into a take.
  *  - `recording`: a take runs and has this share.
  *  - `later`: this guest sends the recording after the take.
+ *  - `presentOnly`: this device joined only to share a screen.
  */
 export function shareNote(o: {
   what: 'screen' | 'slides' | 'other';
@@ -18,6 +19,7 @@ export function shareNote(o: {
   recorded: boolean;
   recording: boolean;
   later?: boolean | undefined;
+  presentOnly?: boolean | undefined;
 }): string {
   const share = SUBJECTS[o.what];
   // "is" and "are" both take it: isn’t, aren’t.
@@ -32,6 +34,7 @@ export function shareNote(o: {
     const offered = `${share} offered to ${host} after the take.`;
     return o.recording ? capital(offered) : `If ${host} is recording, ${offered}`;
   }
+  if (o.presentOnly && o.recording) return `${capital(share)} recorded and saved on the host’s computer, not on a server.`;
   return o.recording
     ? `${o.hostName ?? 'The host'} is recording. ${capital(share)} saved on ${host}’s computer.`
     : `If ${host} is recording, ${share} saved on ${host}’s computer too.`;

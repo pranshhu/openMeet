@@ -61,7 +61,7 @@ export interface DeviceKeysProps {
     onToggleScreen: (source?: PresentSource) => void | Promise<string | null>;
     menu: MenuState;
   };
-  /** The bar has a guest's five keys: no arrow for the microphone and no Share key. More has both. */
+  /** The bar has a guest's five keys: no arrow for the microphone and no Share key. More has both, and a producer's Share. */
   five?: boolean | undefined;
 }
 
@@ -345,7 +345,7 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
           </div>
         </>
       )}
-      {!five && (() => {
+      {!five && role !== 'producer' && (() => {
         const canPresentFile =
           typeof window !== 'undefined' &&
           typeof HTMLCanvasElement !== 'undefined' &&

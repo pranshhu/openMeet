@@ -660,7 +660,7 @@ describe('Stage: sharing joins the one tree', () => {
   it('leaves the whole place to the screen on a Present-only device that is alone', () => {
     const { container } = render(<Stage {...base} companion remote={null} others={[]} localPresenting />);
     expect(container.querySelector('video')).toBeNull();
-    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    expect(screen.getByText('You’re sharing your screen from this device')).toBeInTheDocument();
   });
 
   it('says on the first person’s screen that they share it, under the cover too, and on no other', async () => {

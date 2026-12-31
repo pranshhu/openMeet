@@ -560,6 +560,32 @@ describe('CallStage initial device state from stream', () => {
     expect(screen.getByRole('button', { name: 'Leave call' })).toBeInTheDocument();
   });
 
+  it('gives a producer the ways to share under More, and no Share key', () => {
+    const onToggleScreen = vi.fn();
+    const producer = { ...baseProps, role: 'producer' as const, canRecord: false, onToggleScreen };
+    const { rerender } = render(<CallStage {...producer} />);
+    expect(screen.queryByRole('button', { name: /^Share/ })).toBeNull();
+    fireEvent.click(moreKey());
+    fireEvent.click(within(screen.getByRole('group', { name: 'Share' })).getByRole('menuitem', { name: 'Share your screen' }));
+    // In the press itself: a browser opens its picker only then.
+    expect(onToggleScreen).toHaveBeenCalledTimes(1);
+    expect(moreKey()).toHaveFocus();
+
+    fireEvent.click(moreKey());
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]:not([multiple])')!;
+    fireEvent.click(screen.getByRole('menuitem', { name: 'A photo or video' }));
+    // The browser's own file window is over the page now: the field has to be there when it closes.
+    expect(input).toBeInTheDocument();
+    const photo = new File(['x'], 'photo.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [photo] } });
+    expect(onToggleScreen).toHaveBeenLastCalledWith(photo);
+
+    rerender(<CallStage {...producer} screenSharing />);
+    fireEvent.click(moreKey());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }));
+    expect(onToggleScreen).toHaveBeenLastCalledWith();
+  });
+
   it('companion client has no mic or camera buttons but keeps present, chat, leave', () => {
     render(
       <CallStage
@@ -1173,10 +1199,13 @@ describe('CallStage: the More menu', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('holds Teleprompter, Volume and Keyboard shortcuts for a producer, with no heading', async () => {
+  it('holds the ways to share, Teleprompter, Volume and Keyboard shortcuts for a producer', async () => {
     const { container } = render(<CallStage {...guest} role="producer" />);
     fireEvent.click(moreKey());
-    expect(parts()).toEqual([[null, ['Teleprompter'], ['Volume'], ['Keyboard shortcuts']]]);
+    expect(parts()).toEqual([
+      ['Share', ['Share your screen'], ['Present slides (PDF or pictures)'], ['A photo or video']],
+      [null, ['Teleprompter'], ['Volume'], ['Keyboard shortcuts']],
+    ]);
     expect(await axe(container)).toHaveNoViolations();
   });
 

@@ -230,7 +230,7 @@ describe('everybody else’s bar on a phone', () => {
   const host = { ...guest, role: 'host' as const, canRecord: true, remotePeers: [cara], onMutePeer: vi.fn(), onSetPeerRecorded: vi.fn() };
   it.each([
     ['a host', host, ['Mic, turn off microphone', 'Mic options', 'Camera, turn off camera', 'Camera options', 'Share, present your screen', 'Share options', 'Chat', 'People', 'Start recording', 'Choose who is recorded', 'More', 'Leave call']],
-    ['a producer', { ...guest, role: 'producer' as const }, ['Share, present your screen', 'Share options', 'Chat', 'More', 'Leave call']],
+    ['a producer', { ...guest, role: 'producer' as const }, ['Chat', 'People', 'More', 'Leave call']],
     ['a Present-only device', { ...guest, companion: true }, ['Share, present your screen', 'Share options', 'Chat', 'Leave call']],
   ])('keeps the keys of %s', (_who, props, names) => {
     windowThatIs(true);
@@ -239,7 +239,7 @@ describe('everybody else’s bar on a phone', () => {
     expect(bar()).not.toHaveAttribute('data-five');
     if (_who === 'a Present-only device') return;
     fireEvent.click(moreKey());
-    expect(screen.queryByRole('group', { name: 'Share' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Share' }) !== null).toBe(_who === 'a producer');
     expect(screen.queryByRole('menuitem', { name: 'Microphone options' })).toBeNull();
   });
 
@@ -351,7 +351,7 @@ describe('the status bar on a phone', () => {
     expect(within(status()).getByText('openMeet')).toHaveClass('sr-only');
     turn(false);
     expect(status()).toHaveTextContent(/^openMeet/);
-    expect(within(status()).queryByText('openMeet')).toBeNull();
+    expect(within(status()).getByText('openMeet')).not.toHaveClass('sr-only');
   });
 
   it('gives a guest in a wide window the room’s name and the words', () => {

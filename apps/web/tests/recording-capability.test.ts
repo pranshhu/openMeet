@@ -26,22 +26,13 @@ describe('computeRecordingCapability', () => {
 });
 
 describe('recordCapability', () => {
-  it('reports watching and not recorded for producer role without claim of being captured', () => {
+  // The badge in the status bar says that they are watching.
+  it.each([
+    ['the role', 'producer', false],
+    ['the link, before the room gave a role', null, true],
+  ])('gives a producer no reason, by %s', (_, role, producer) => {
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
-    const res = recordCapability('producer');
-    expect(res.canRecord).toBe(false);
-    expect(res.blocked).toBe(false);
-    expect(res.reason).toMatch(/watching and are not recorded/i);
-    expect(res.reason).not.toMatch(/captured/i);
-  });
-
-  it('reports watching and not recorded when producer flag is true', () => {
-    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
-    const res = recordCapability(null, true);
-    expect(res.canRecord).toBe(false);
-    expect(res.blocked).toBe(false);
-    expect(res.reason).toMatch(/watching and are not recorded/i);
-    expect(res.reason).not.toMatch(/captured/i);
+    expect(recordCapability(role, producer)).toEqual({ canRecord: false, blocked: false, reason: null });
   });
 
   // Guarded before the codec check: a guest the host left out of the recording

@@ -91,15 +91,17 @@ export function StatusBar({
       ? 'recording'
       : countdownEndsAt !== null
         ? 'countdown'
-        : phase === 'finalizing'
-          ? 'saving'
-          : companion || role === 'guest'
-            ? phase === 'in-call' || phase === 'done'
-              ? 'guest-idle'
-              : null
-            : role === 'host' && canRecord && (phase === 'in-call' || phase === 'done')
-              ? 'idle'
-              : null;
+        : role === 'producer'
+          ? 'watching'
+          : phase === 'finalizing'
+            ? 'saving'
+            : companion || role === 'guest'
+              ? phase === 'in-call' || phase === 'done'
+                ? 'guest-idle'
+                : null
+              : role === 'host' && canRecord && (phase === 'in-call' || phase === 'done')
+                ? 'idle'
+                : null;
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     <div
@@ -110,7 +112,7 @@ export function StatusBar({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {/* Not a link: going home would drop the call. */}
-        <Logo mark={narrow} tone="dark" className="shrink-0" />
+        <Logo mark={narrow} className="shrink-0" />
         {!oneRow && (
           <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-control px-3 font-mono text-sm font-medium text-fg">
             <Icon name="meeting_room" size={16} className="shrink-0 text-fg-2" />
