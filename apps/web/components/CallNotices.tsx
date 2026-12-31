@@ -59,6 +59,7 @@ export interface CallNoticesProps {
   finalizingCopy: string;
   backupTransfers: BackupTransfer[];
   backupUnsent: boolean;
+  tabOnlyIds?: readonly string[] | undefined;
   /** This tab records or saves a take; `roomRecording` alone does not count. */
   isTakeActive: boolean;
   onAcceptBackups?: (() => void) | undefined;
@@ -219,6 +220,8 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         transfers={props.backupTransfers}
         takeActive={props.isTakeActive}
         unsent={props.backupUnsent}
+        tabOnlyIds={props.tabOnlyIds}
+        downloadsHidden={props.isTakeActive || props.roomRecording}
         onAccept={props.onAcceptBackups}
         onDecline={props.onDeclineBackups}
         onDismiss={props.onDismissBackup}

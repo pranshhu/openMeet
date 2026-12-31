@@ -30,6 +30,8 @@ function show(props: {
   transfers: BackupTransfer[];
   takeActive?: boolean;
   unsent?: boolean;
+  tabOnlyIds?: string[];
+  downloadsHidden?: boolean;
   onAccept?: () => void;
   onDecline?: () => void;
   onDismiss?: (id: string) => void;
@@ -41,6 +43,8 @@ function show(props: {
       transfers={props.transfers}
       takeActive={props.takeActive ?? false}
       unsent={props.unsent ?? false}
+      tabOnlyIds={props.tabOnlyIds}
+      downloadsHidden={props.downloadsHidden ?? false}
       onAccept={props.onAccept}
       onDecline={props.onDecline}
       onDismiss={props.onDismiss}
@@ -302,6 +306,7 @@ describe('BackupNotice', () => {
         transfers={[item({ id: saved.id, status: 'saved', percent: 100 })]}
         takeActive={false}
         unsent={false}
+        downloadsHidden={false}
       />
     );
     expect(notice('toast').textContent).toContain(line);
@@ -313,7 +318,7 @@ describe('BackupNotice', () => {
     expect(notice('toast').textContent).toContain('1 backup file saved');
 
     view.rerender(
-      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} />
+      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(screen.queryByText(/backup file saved/)).toBeNull();
     expect(screen.getByText(/wants to send you 1 backup file/)).toBeTruthy();
@@ -324,8 +329,8 @@ describe('BackupNotice', () => {
     const view = show({ role: 'guest', transfers: [saved] });
     expect(notice('toast').textContent).toContain('The host saved your backup');
 
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} />);
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} />);
+    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} downloadsHidden={false} />);
+    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} downloadsHidden={false} />);
     expect(notices()).toEqual([]);
   });
 
@@ -341,6 +346,7 @@ describe('BackupNotice', () => {
         transfers={[item({ status: 'failed', percent: 10, diskFull: true })]}
         takeActive={false}
         unsent={false}
+        downloadsHidden={false}
       />
     );
     expect(notice('alert').textContent).toContain(
@@ -363,6 +369,7 @@ describe('BackupNotice', () => {
         transfers={[item({ status: 'active', percent: 60 })]}
         takeActive={false}
         unsent={false}
+        downloadsHidden={false}
       />
     );
     expect(notice('toast').textContent).toBe(
@@ -370,19 +377,19 @@ describe('BackupNotice', () => {
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} downloadsHidden={false} />
     );
     expect(screen.getByText('Sending your backup is paused while this take records.')).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(notice('warn').textContent).toContain(
       'Lost the connection to the host at 15%. Sending continues when it’s back.'
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(
       screen.getByText(
@@ -391,11 +398,37 @@ describe('BackupNotice', () => {
     ).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} />
+      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(notice('alert').textContent).toContain(
       'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
     );
+  });
+
+  describe('a guest’s backup that was not saved and is whole only in this tab', () => {
+    const failed = item({ status: 'failed', percent: 15 });
+    const VISIBLE =
+      'Your backup wasn’t saved on the host’s computer. It exists only in this tab — download it before you close the tab.';
+    const HIDDEN =
+      'Your backup wasn’t saved on the host’s computer. It exists only in this tab. Keep the tab open; you can download it after the take.';
+    const REJOIN =
+      'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.';
+
+    it.each([
+      ['is to be downloaded, never sent again after a rejoin', { tabOnlyIds: [BACKUP] }, VISIBLE],
+      ['is to be kept until the links are there', { tabOnlyIds: [BACKUP], downloadsHidden: true }, HIDDEN],
+      ['counts beside one that is whole in the browser', { tabOnlyIds: [BACKUP_2], also: true }, VISIBLE],
+      ['is not one that this tab does not hold alone', { tabOnlyIds: [BACKUP_2] }, REJOIN],
+    ])('%s', async (_what, { also, ...props }: { also?: boolean; tabOnlyIds: string[]; downloadsHidden?: boolean }, line) => {
+      const { container } = show({
+        role: 'guest',
+        transfers: also ? [failed, item({ id: BACKUP_2, status: 'failed', percent: 0 })] : [failed],
+        ...props,
+      });
+      expect(notices('alert')).toHaveLength(1);
+      expect(notice('alert').textContent).toContain(line);
+      expect(await axe(container)).toHaveNoViolations();
+    });
   });
 
   it('treats a missing role as a guest, not a host', () => {
@@ -429,6 +462,7 @@ describe('BackupNotice', () => {
         ]}
         takeActive={false}
         unsent={false}
+        downloadsHidden={false}
       />
     );
     expect(notice('toast').textContent).toBe(
@@ -486,6 +520,7 @@ describe('BackupNotice', () => {
         transfers={[nameless({ status: 'stalled', percent: 30 })]}
         takeActive={false}
         unsent={false}
+        downloadsHidden={false}
       />
     );
     expect(notice('warn').textContent).toContain(
