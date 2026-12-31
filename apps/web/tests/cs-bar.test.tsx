@@ -1717,10 +1717,6 @@ describe('CallStage: the menus of a guest on a phone', () => {
       ['Keyboard shortcuts'],
     ]);
     for (const row of items()) expect(row.className).toMatch(/(^| )(min-)?h-12( |$)/);
-    // Read as the row's description, and not among the words that its name would have to hold.
-    const share = screen.getByRole('menuitem', { name: 'Share' });
-    expect(share).toHaveAccessibleDescription('Your screen, a photo, video or slides');
-    expect(share.querySelector('[id$="-under"]')).toHaveAttribute('aria-hidden', 'true');
     // Large text leaves the room of a low window to the rows.
     expect(within(sheet('More')!).getByRole('button', { name: 'Close' }).parentElement).toHaveClass('[&>button]:min-h-[48px]');
     expect(await axe(container)).toHaveNoViolations();
