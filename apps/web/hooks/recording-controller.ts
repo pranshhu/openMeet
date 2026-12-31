@@ -2194,8 +2194,7 @@ export async function endGuestRecording(
     // out its three seconds before the host is told the file is final.
     if (drained && h.channel?.readyState === 'open') await h.clockSync?.again();
     const sha256 = (await h.sender?.digestHex()) ?? '';
-    const canFinalizeMain = h.sender ? !h.sender.isAbandoned && !h.sender.hasQueuedChunks : true;
-    if (canFinalizeMain) {
+    if (!h.sender?.isAbandoned) {
       finalizeChannel(h.channel, h.recordingId, h.sender?.lastAckedIdx ?? 0, sha256, h.videoFps, h.audioOnly, h.sender);
     }
     return drained;
@@ -2203,8 +2202,7 @@ export async function endGuestRecording(
   const finishWav = (async () => {
     await wavFlushed;
     const wavDrained = h.wavSender ? await h.wavSender.drain() : !h.wavBackup;
-    const canFinalizeWav = h.wavSender ? !h.wavSender.isAbandoned && !h.wavSender.hasQueuedChunks : true;
-    if (canFinalizeWav) {
+    if (!h.wavSender?.isAbandoned) {
       finalizeChannel(
         h.wavChannel,
         h.recordingId,
@@ -2251,7 +2249,10 @@ export function giveUpGuestChannel(recordingId: string, channel: RTCDataChannel)
   sender.defer();
 }
 
-/** Tell the host this channel's file is complete, and hand over its digest. */
+/**
+ * Tell the host this channel's file is complete, and hand over its digest. A sender that still keeps pieces
+ * back, as after a reconnect until the host answers, says it itself behind the last of them.
+ */
 function finalizeChannel(
   channel: RTCDataChannel | undefined,
   recordingId: string,
@@ -2261,7 +2262,7 @@ function finalizeChannel(
   audioOnly?: boolean,
   sender?: ChunkSender
 ): void {
-  const lastIdx = sender?.lastSentIdx;
+  const lastIdx = sender?.lastIdx;
   const json = JSON.stringify({
     type: 'recording-finalized',
     recordingId,
@@ -2272,6 +2273,10 @@ function finalizeChannel(
     ...(Number.isSafeInteger(lastIdx) && lastIdx! >= 0 ? { lastIdx } : {}),
   });
   if (sender) sender.finishMessage = json;
+  if (sender?.hasQueuedChunks) {
+    sender.finishDue = true;
+    return;
+  }
   if (channel?.readyState !== 'open') return;
   try {
     channel.send(json);

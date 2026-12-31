@@ -2129,7 +2129,9 @@ minute (`readingMinutes`).
    The camera and the WAV are confirmed the same way: `bindHostChannel` flushes the ack behind the newest message
    once the finish message is in, so a guest hears it without waiting for the other guests' files.
    `endGuestRecording` hands back a promise for each file whose last piece is not confirmed yet (`unconfirmed`)
-   and waits for none of them.
+   and waits for none of them. A sender that still keeps pieces back when the take ends, as after a reconnect until the
+   host answers, does not hold the end up: it counts as not drained, so the Backup is offered, and it sends the
+   finish message itself behind its last piece (`finishDue`), so the host's file comes whole all the same.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`

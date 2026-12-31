@@ -864,7 +864,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   offered to the host by itself, about 30 seconds after the take.
 - When a guest's file opened in the host's folder only after the guest had finished sending, the
   host waited about 45 seconds longer and called that file incomplete although all of it was
-  there. The guest's page now says again that it has finished.
+  there. The guest's page now says again that it has finished. The same goes for a take that ended
+  within five seconds of a guest's reconnect.
 - The session summary and the sync file no longer say "Every file is complete." when the page
   said that a shared screen was not saved. They repeat that sentence.
 - A guest on a slow connection who pressed **Leave call** during a recording could cut off its last

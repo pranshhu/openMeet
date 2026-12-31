@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { endsCaptureOnFatalClose, phaseOnFatalClose } from '@/hooks/useRoom';
 import { allWriters, bindGuestChannel, bindHostChannel, endHostRecording, endGuestRecording, type RecordingHandles } from '@/hooks/recording-controller';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
@@ -939,6 +939,91 @@ describe('a guest’s file that the host opens only after the guest finished', (
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a guest’s take that ends while a reconnect still holds its files', () => {
+  /** A file of three pieces, held as after a reconnect: one is on its way already, two wait. The take is ended. */
+  const heldAtTheEnd = async (kind: 'camera' | 'WAV') => {
+    const guestEnd = { readyState: 'open', bufferedAmount: 0, onmessage: null as ((ev: { data: unknown }) => void) | null, send: (data: unknown) => void setTimeout(() => hostEnd.onmessage?.({ data }), 5) };
+    const hostEnd = { readyState: 'open', bufferedAmount: 0, onmessage: null as ((ev: { data: unknown }) => void) | null, send: (data: unknown) => void setTimeout(() => guestEnd.onmessage?.({ data }), 5) };
+    const sender = new ChunkSender({ recordingId: 'g', channel: guestEnd as never });
+    bindGuestChannel(guestEnd as never, sender);
+    const piece = (i: number) =>
+      sender.sendChunk({ header: { idx: i, offset: i * 4, size: 4, ts: 1 }, payload: new Uint8Array(4).fill(i).buffer });
+    piece(0);
+    sender.hold();
+    piece(1);
+    piece(2);
+    const written: number[] = [];
+    const finishes: { lastIdx?: number; after: number }[] = [];
+    const receiver = new ChunkReceiver({
+      recordingId: 'take',
+      writer: { write: async (offset: number) => void written.push(offset) } as never,
+      sendControl: (json) => hostEnd.send(json),
+    });
+    /** The host has the file open and takes what comes, without a word of its own. */
+    const listens = () => {
+      hostEnd.onmessage = ({ data }) => {
+        if (typeof data === 'string' && data.includes('recording-finalized')) {
+          finishes.push({ lastIdx: JSON.parse(data).lastIdx, after: written.length });
+        }
+        void receiver.handleMessage(data as string | ArrayBuffer);
+      };
+    };
+    const ended = endGuestRecording(
+      (kind === 'camera' ? { recordingId: 'g', channel: guestEnd, sender } : { recordingId: 'g', wavChannel: guestEnd, wavSender: sender }) as never
+    );
+    let result: Awaited<typeof ended> | undefined;
+    void ended.then((r) => (result = r));
+    await vi.advanceTimersByTimeAsync(0);
+    return { sender, hostEnd, receiver, written, finishes, listens, result: () => result };
+  };
+  const verdict = async (receiver: ChunkReceiver) =>
+    fileVerdict(
+      { bytes: receiver.bytesWritten, received: { finalized: receiver.allArrived, abandoned: false, sha256Sent: receiver.senderSha256, sha256Written: await receiver.digestHex() } } as never,
+      'Gita'
+    );
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it.each(['camera', 'WAV'] as const)('comes whole, with its finish message, once the host has the %s file open', async (kind) => {
+    const { hostEnd, receiver, written, result } = await heldAtTheEnd(kind);
+    // At once, as before: the next take does not wait, and the backup is offered.
+    expect(result()).toMatchObject({ drained: false });
+    await vi.advanceTimersByTimeAsync(3000);
+
+    bindHostChannel(hostEnd as never, receiver);
+    let settled = false;
+    void receiver.whenFinalized(45_000, 120_000).then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(settled).toBe(true);
+    expect(receiver.isTimedOut).toBe(false);
+    expect(written).toEqual([0, 4, 8]);
+    expect(await verdict(receiver)).toEqual({ status: 'complete', text: 'Complete. Matches what Gita sent (SHA-256).' });
+  });
+
+  it('says so behind the last piece, once, when the hold ends without the host’s answer', async () => {
+    const { listens, receiver, finishes } = await heldAtTheEnd('camera');
+    listens();
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(finishes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(finishes).toEqual([{ lastIdx: 2, after: 3 }]);
+    expect(await verdict(receiver)).toMatchObject({ status: 'complete' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(finishes).toHaveLength(1);
+  });
+
+  it.each(['giveUp', 'defer'] as const)('says nothing when the stream ended with %s() meanwhile', async (how) => {
+    const { listens, sender, finishes, receiver } = await heldAtTheEnd('camera');
+    listens();
+    sender[how]();
+    sender.resume(-1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(finishes).toEqual([]);
+    expect(receiver.receivedFinalized).toBe(false);
   });
 });
 

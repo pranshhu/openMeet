@@ -57,7 +57,8 @@ export class ChunkSender {
   private announced = false;
   /** What told the host that this file is final. Sent again behind what resume() replays: said before the host listened, it was lost. */
   finishMessage: string | undefined;
-  private finishDue = false;
+  /** The finish message goes out once the queue is empty. */
+  finishDue = false;
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
   // Wire-level index. Independent of the recorder's, because one recorded chunk
   // becomes several frames on the wire.
@@ -105,6 +106,11 @@ export class ChunkSender {
 
   get lastSentIdx(): number {
     return this._lastSentIdx;
+  }
+
+  /** The last piece there is, sent or still queued. */
+  get lastIdx(): number {
+    return this.outIdx - 1;
   }
 
   get isAbandoned(): boolean {
