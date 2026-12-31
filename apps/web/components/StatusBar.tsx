@@ -112,16 +112,17 @@ export function StatusBar({
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     // Three columns from 861px at the usual text size, in rem: with larger text they would leave the line no width.
+    // The first is never narrower than the room name: a long badge wraps instead of lying over it.
     <div
       data-testid="status-bar"
       aria-live="polite"
-      className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[53.8125rem]:grid min-[53.8125rem]:min-h-14 min-[53.8125rem]:grid-cols-[1fr_auto_1fr] min-[53.8125rem]:px-14`}
+      className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[53.8125rem]:grid min-[53.8125rem]:min-h-14 min-[53.8125rem]:grid-cols-[minmax(min-content,1fr)_auto_1fr] min-[53.8125rem]:px-14`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {/* Not a link: going home would drop the call. */}
         <Logo mark={narrow} className="shrink-0" />
         {!oneRow && (
-          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-control px-3 font-mono text-sm font-medium text-fg">
+          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-control px-3 font-mono text-sm font-medium whitespace-nowrap text-fg">
             <Icon name="meeting_room" size={16} className="shrink-0 text-fg-2" />
             {slug}
           </span>
