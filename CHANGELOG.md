@@ -490,6 +490,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- Under **Copy microphone-only link** the host now reads "No camera. Sound and any shared screen
+  can be recorded. For rooms of 5 to 8." Before, it said "Sound only, recorded.", although a
+  screen that guest shares is recorded too.
 - "Connection unstable — reconnecting…" and "Can’t connect to the other person" go away when the
   person with the bad connection has left and everyone still in the call is connected, or when
   this page reconnects and nobody is left. Before, they stayed until somebody connected again.

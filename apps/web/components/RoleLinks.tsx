@@ -21,7 +21,7 @@ const LINKS = [
   {
     query: 'audio=1',
     title: 'Copy microphone-only link',
-    hint: 'Sound only, recorded. For rooms of 5 to 8.',
+    hint: 'No camera. Sound and any shared screen can be recorded. For rooms of 5 to 8.',
     copied: 'Microphone-only link copied.',
   },
   {
@@ -78,7 +78,7 @@ export function fitPanel(
  * only, and the record-alone link, which records the guest into their own
  * browser with nobody else in the room. Each says what happens to whoever
  * opens it: sent to a guest by mistake, the first two join that guest
- * unrecorded, the third records their sound alone and the record-alone link
+ * unrecorded, the third records their sound and any screen they share, and the record-alone link
  * records them without joining. The host view and stage view links open a page that only
  * shows, for a browser source in streaming software.
  *
