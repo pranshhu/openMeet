@@ -761,7 +761,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends; a green check then stands beside the line that says so. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
   microphone menu (**Test your mic**) opens the same test in a modal `Dialog` that `CallStage` mounts beside the
-  control bar. The clip plays out of the speakers, where a person being recorded would record it
+  control bar. The dialog says that everyone in the call can hear you while you test and ends with "Test deleted.";
+  the lobby keeps its own sentence. The clip plays out of the speakers, where a person being recorded would record it
   again, so it is offered only while nobody is: `blocked` is this page's own take (being saved
   too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
   "Available between takes", and an open dialog closes as it turns true, which unmounts
@@ -930,7 +931,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the grid and in the camera
   column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
-  initial until their stream arrives. Responsive: `h-[100dvh]`, control bar `flex-wrap` + safe-area,
+  initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
+  only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
+  the text, or in a very low window (400 % zoom): there the stage keeps room for its notices
+  and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
   `matchMedia` change events) puts it in the column beside the stage or, as `variant="sheet"`, in
@@ -988,8 +992,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
   control bar, or at the top on a phone while chat or the summary hides that bar.
-  Over the chat sheet (`chatSheet`) they start at the very top; over the summary they start under its
-  header, so its close button stays in reach. The tray has
+  When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
+  scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
+  alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
+  over the control bar (never over the chat sheet), and an alert that is new or has new words is scrolled
+  into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
+  Over the chat sheet (`chatSheet`) they start at the very top and end at its top edge, also while the
+  keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).
@@ -1893,7 +1902,7 @@ minute (`readingMinutes`).
   title, the report has a `nameTags` section: each recorded person's name, title and files, for an
   editor's lower thirds. The host's title is the one it joined with; a guest's is kept by peer id
   past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is a column beside the stage
-  (a sheet on phones) that shares that side with chat; "Record another take" runs `newTake` then
+  (under it on phones, where opening it closes People and the media board) that shares that side with chat; "Record another take" runs `newTake` then
   `recordWithCountdown` in one click (same folder, no second prompt). It is offered with nobody else
   in the room too: the take that follows is the host's alone, and `RoomView` keeps the call screen up
   through the count. The summary's file list leaves out a

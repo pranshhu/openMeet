@@ -1,12 +1,14 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
-import { baseProps, takeSummary } from './helpers/call-stage';
+import { baseProps, doneProps, takeSummary } from './helpers/call-stage';
 import { liveRegion } from './helpers/announce';
 import { axe } from './helpers/axe';
 
 describe('CallStage layout', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   // A bar floating over the stage covered the PiP, name tags, the bottom of a
   // shared screen and the summary's last links at one width or another. In the
   // flow, the stage simply ends where the bar begins, at every width.
@@ -27,6 +29,55 @@ describe('CallStage layout', () => {
   it('lets the stage column shrink below its content width', () => {
     render(<CallStage {...baseProps} />);
     expect(screen.getByTestId('stage-column').className).toMatch(/\bmin-w-0\b/);
+  });
+
+  // jsdom lays nothing out: at 400 % zoom the bars alone are taller than the window, and Record and More were cut off.
+  it('scrolls when the window is too low for the bars, and keeps room for the stage there', () => {
+    render(<CallStage {...baseProps} />);
+    const statusBar = screen.getByTestId('status-bar');
+    expect(statusBar.parentElement).toHaveClass('overflow-hidden', 'overflow-y-auto');
+    expect(statusBar).toHaveClass('shrink-0');
+    expect(screen.getByTestId('stage-main')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
+    expect(screen.getByTestId('stage-column').parentElement).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
+  });
+
+  // The bars grow with the text, so at 200 % they left the stage no height and hid Cancel. At normal size this is 0.
+  it('keeps the stage a height that grows with larger text', () => {
+    render(<CallStage {...baseProps} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
+  });
+
+  it('does not push the summary down by that height where it stands under the stage', () => {
+    render(<CallStage {...doneProps} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]', 'max-sm:min-h-0');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+    expect(screen.getByTestId('stage-main')).not.toHaveClass('max-sm:min-h-0');
+  });
+
+  // Laid over the stage, its buttons were under the notices, which stay there while what they say is true.
+  it('stands the summary under the stage in a narrow window, so no notice lies over its buttons', () => {
+    render(<CallStage {...doneProps} lowPower incomingVideoOff />);
+    const summary = screen.getByTestId('summary-column');
+    const body = summary.parentElement!;
+    expect(body).toHaveClass('max-sm:flex-col');
+    expect(summary).not.toHaveClass('absolute');
+    expect(summary).toHaveClass('min-h-0', 'shrink-0', 'max-sm:basis-3/5');
+    // Or the stage would run on under the summary in a very low window.
+    expect(screen.getByTestId('stage-column')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
+    expect(screen.getByTestId('stage-main')).toContainElement(screen.getByTestId('notice-tray'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+    expect(body).not.toHaveClass('max-sm:flex-col');
+  });
+
+  it('gives the chat sheet a whole window under the status bar when the window is that low', () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+    render(<CallStage {...baseProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
+    expect(screen.getByRole('dialog', { name: 'Chat' })).toBeInTheDocument();
+    const body = screen.getByTestId('stage-column').parentElement!;
+    expect(body).toHaveClass('[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]');
+    expect(body).not.toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
   });
 
   // The waiting room was the only place with the invite link, and the host

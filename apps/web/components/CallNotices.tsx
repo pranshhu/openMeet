@@ -84,7 +84,23 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   };
 
   return (
-    <NoticeTray covered={props.covered} chatSheet={props.chatSheet}>
+    <NoticeTray
+      covered={props.covered}
+      chatSheet={props.chatSheet}
+      last={
+        <RecordingNotice
+          key={props.roomRecordingSeq ?? 0}
+          recording={props.roomRecording}
+          role={role}
+          companion={props.companion}
+          notRecorded={props.notRecorded}
+          cannotRecord={role === 'guest' && props.recordBlocked}
+          sendLater={props.sendLater && props.sendLaterOffered}
+          hostName={props.hostName}
+          folderName={props.folderName}
+        />
+      }
+    >
       {props.unrecordable.length > 0 && (
         <Notice
           kind="alert"
@@ -248,17 +264,6 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         onStop={props.onStopBackup}
       />
       <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
-      <RecordingNotice
-        key={props.roomRecordingSeq ?? 0}
-        recording={props.roomRecording}
-        role={role}
-        companion={props.companion}
-        notRecorded={props.notRecorded}
-        cannotRecord={role === 'guest' && props.recordBlocked}
-        sendLater={props.sendLater && props.sendLaterOffered}
-        hostName={props.hostName}
-        folderName={props.folderName}
-      />
       {/* Drawn only: the status bar, a live region that is always there, says it. */}
       {phase === 'finalizing' && <Notice kind="toast" title={props.finalizingCopy} hidden />}
     </NoticeTray>

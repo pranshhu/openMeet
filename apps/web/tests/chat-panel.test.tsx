@@ -45,6 +45,13 @@ describe('ChatPanel', () => {
     expect(log).not.toContainElement(screen.getByLabelText('Message'));
   });
 
+  // "To everyone:" is placed absolutely: outside the list it would make the page behind the column scroll.
+  it('keeps the words only a screen reader reads inside the list that scrolls', () => {
+    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('chat-list')).toHaveClass('relative');
+    expect(screen.getByTestId('chat-list')).not.toHaveClass('min-h-12');
+  });
+
   it('labels a message from peer with their name and own message as You', () => {
     render(
       <ChatPanel

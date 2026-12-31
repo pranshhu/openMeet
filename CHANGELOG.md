@@ -492,6 +492,18 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   ever: after 30 s the save goes on with what that backup has. Before, a removed guest read that
   the recording was being saved with **Leave** switched off, and the host's **End & save** hung
   before any file was closed.
+- **Test your mic** in a call says that everyone in the call can hear you while you test, and no
+  longer ends by saying that the test never left this browser.
+- Several messages at once in a call scroll inside the picture area: on a phone they no longer
+  run into the control bar, and "Recording started." covers no other message's button.
+- On a phone with chat open, messages and people asking to join end at the top of the chat sheet,
+  also with the keyboard up: **Refuse** no longer lies over **Close**.
+- In a very low window, such as at 400 % zoom, the call page scrolls, so **Record** and **More**
+  can be reached. A window that has room for the bars does not scroll.
+- In a narrow window the take summary stands under the picture area, so messages no longer lie
+  over **Record another take** and **Download sync.json**.
+- With the browser's text at double size, the call keeps its picture area and the page scrolls,
+  so **Cancel** can be pressed during the countdown before a take.
 - A host camera recording from before a reload that was not saved, or whose file holds a header
   only, no longer reads "Complete" in the summary or sync file; End & save also waits up to 10 s
   for that pre-reload copy to finish landing in the folder.

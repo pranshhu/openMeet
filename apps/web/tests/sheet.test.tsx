@@ -30,6 +30,10 @@ describe('Sheet', () => {
     expect(sheet).toHaveClass('bottom-[var(--kb,0px)]');
   });
 
+  it('takes all the height above the keyboard in a very low window', () => {
+    expect(show().sheet).toHaveClass('[@media(max-height:20rem)]:max-h-[calc(100dvh-var(--kb,0px))]');
+  });
+
   it('closes once on its Close button', () => {
     const { onClose } = show();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));

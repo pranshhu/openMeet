@@ -26,8 +26,19 @@ describe('CallStage layout', () => {
     render(<CallStage {...baseProps} role="guest" roomRecording />);
     const toast = screen.getByText(/^Recording started\. /);
     expect(screen.getByTestId('stage-main').contains(screen.getByTestId('notice-tray'))).toBe(true);
-    expect(screen.getByTestId('notice-tray').contains(toast)).toBe(true);
+    expect(screen.getByTestId('notice-tray').parentElement!.contains(toast)).toBe(true);
     expect(screen.getByTestId('stage-main').contains(screen.getByText('Recording'))).toBe(false);
+  });
+
+  it('keeps "Recording started." out of the box that scrolls, and an ordinary toast in it', () => {
+    render(<CallStage {...baseProps} role="guest" roomRecording lowPower />);
+    const tray = screen.getByTestId('notice-tray');
+    const started = notices('toast').find((n) => n.textContent?.startsWith('Recording started.'))!;
+    expect(tray).not.toContainElement(started);
+    expect(tray.parentElement).toContainElement(started);
+    expect(started).toHaveClass('z-50');
+    expect(started.querySelector('.text-base')).not.toBeNull();
+    expect(tray).toContainElement(notices('toast').find((n) => n.textContent?.includes('Low-power mode is on'))!);
   });
 
   it('tells a guest whose turned-down backup is only in this tab where its download is', () => {
@@ -78,7 +89,9 @@ describe('CallStage layout', () => {
     expect(notices().map((n) => n.dataset.kind).sort()).toEqual(
       ['alert', 'alert', 'toast', 'toast', 'toast', 'toast', 'toast', 'warn', 'warn', 'warn']
     );
-    expect(notices().filter((n) => !tray.contains(n))).toEqual([]);
+    const outside = notices().filter((n) => !tray.contains(n));
+    expect(outside).toEqual([expect.objectContaining({ textContent: expect.stringMatching(/^Recording started\./) })]);
+    expect(tray.parentElement).toContainElement(outside[0]!);
     expect(screen.getByTestId('status-bar').nextElementSibling).toContainElement(tray);
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -1278,6 +1291,10 @@ describe('countdown before a take', () => {
     );
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     expect(cancel).not.toHaveFocus();
+    // A stage lower than the count scrolls to it: centred, it would run on under the control bar.
+    expect(cancel.closest('[role="status"]')).toHaveClass('overflow-y-auto');
+    expect(cancel.closest('[role="status"]')).not.toHaveClass('items-center');
+    expect(cancel.parentElement).toHaveClass('m-auto');
     fireEvent.click(cancel);
     expect(onCancelCountdown).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();

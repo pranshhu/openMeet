@@ -1,24 +1,62 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useEffect, useRef, type ReactNode } from 'react';
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 
 /** No `z-index`: it would hold every Notice on one layer, and an open bar menu goes over some and under others. */
 export function NoticeTray({
   covered,
   chatSheet,
+  last,
   children,
 }: {
-  /** On a phone chat or the summary hides the bar. The summary's close button is at the top, so the notices start under it. */
+  /** On a phone chat or the summary hides the bar. Chat that is no sheet has its close button at the top, so the notices start under it. */
   covered: boolean;
   /** On a phone only chat's sheet is open: the top is free, so the notices start there. */
   chatSheet?: boolean | undefined;
+  last?: ReactNode;
   children: ReactNode;
 }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  useKeyboardInset(ref);
+  const box = useRef<HTMLDivElement>(null);
+  const shown = useRef(new WeakMap<Element, string | null>());
+  // No dependency list: a child decides for itself whether it draws an alert.
+  useEffect(() => {
+    const el = box.current!;
+    const alerts = [...el.querySelectorAll<HTMLElement>('[data-kind=alert]')];
+    const measure = () => {
+      const lowest = alerts.at(-1);
+      // The difference is a sideways scrollbar, which a wide toast brings.
+      const room = lowest ? lowest.offsetTop + lowest.offsetHeight + el.offsetHeight - el.clientHeight : 0;
+      el.style.setProperty('--alerts', `${room}px`);
+    };
+    measure();
+    const came = alerts.find((a) => shown.current.get(a) !== a.textContent);
+    for (const a of alerts) shown.current.set(a, a.textContent);
+    came?.scrollIntoView?.({ block: 'nearest' });
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    for (const a of alerts) watch.observe(a);
+    return () => watch.disconnect();
+  });
   return (
     <div
-      data-testid="notice-tray"
-      className={`pointer-events-none absolute inset-0 flex flex-col items-center px-4 pt-4 pb-2 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
+      ref={ref}
+      // The top edge of Sheet: its max-height plus the keyboard.
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-0'}`}
     >
-      <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
-      {children}
+      <div
+        ref={box}
+        data-testid="notice-tray"
+        // As high as the alerts, so that a low stage does not clip them: they lie over the bar. The limit keeps many of them scrolling.
+        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
+      >
+        <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
+        {children}
+      </div>
+      {/* Outside the box that scrolls, so nothing clips it and it covers no other notice's button. */}
+      {last && <div className="flex shrink-0 flex-col items-center px-4">{last}</div>}
     </div>
   );
 }

@@ -88,7 +88,7 @@ export function StatusBar({
     <div
       data-testid="status-bar"
       aria-live="polite"
-      className="relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface px-4 py-2 text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14"
+      className="relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface px-4 py-2 text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {/* Not a link: going home would drop the call. */}
