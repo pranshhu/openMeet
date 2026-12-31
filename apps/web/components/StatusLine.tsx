@@ -21,15 +21,21 @@ export function StatusDot({ dot }: { dot: keyof typeof DOT }): ReactNode {
   );
 }
 
+/** The box of what a press on the line opens, on the bar's own edge. */
+export const LINE_PANEL =
+  'absolute top-full right-4 z-40 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14';
+
 /** The one line at the right of the status bar. With `details` a press opens them under it. */
 export function StatusLine({
   dot,
   text,
   details,
+  testId,
 }: {
   dot: keyof typeof DOT | null;
   text: ReactNode;
   details?: ReactNode;
+  testId?: string | undefined;
 }): ReactNode {
   const line = (
     <>
@@ -41,7 +47,7 @@ export function StatusLine({
   if (!details) return <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">{line}</span>;
   return (
     <details
-      data-testid="track-health"
+      data-testid={testId}
       className="group/line min-w-0"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !e.currentTarget.open) return;

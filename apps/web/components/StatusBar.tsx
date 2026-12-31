@@ -36,6 +36,7 @@ export function StatusBar({
   phase,
   roomRecording,
   countdownEndsAt = null,
+  stopped,
   canRecord,
   companion,
   hint,
@@ -56,6 +57,8 @@ export function StatusBar({
   phase: CallPhase;
   roomRecording: boolean;
   countdownEndsAt?: number | null | undefined;
+  /** Host: nothing of `take` is being saved. `atMs`: how long it had run by then, null when nobody knows. */
+  stopped?: { atMs: number | null } | undefined;
   canRecord: boolean;
   companion?: boolean | undefined;
   hint: string | null;
@@ -72,8 +75,9 @@ export function StatusBar({
   verdict?: ReactNode;
   shortcuts?: ReactNode;
 }): ReactNode {
-  const badge: RecBadgeState | null =
-    phase === 'recording' || roomRecording
+  const badge: RecBadgeState | null = stopped
+    ? 'stopped'
+    : phase === 'recording' || roomRecording
       ? 'recording'
       : countdownEndsAt !== null
         ? 'countdown'
@@ -111,7 +115,9 @@ export function StatusBar({
           <RecBadge
             state={badge}
             time={
-              phase === 'recording' ? (
+              stopped ? (
+                stopped.atMs !== null && clock(stopped.atMs)
+              ) : phase === 'recording' ? (
                 <Elapsed from={takeStartedAt} />
               ) : badge === 'countdown' && countdownEndsAt !== null ? (
                 <span aria-live="off">

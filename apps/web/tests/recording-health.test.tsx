@@ -4,6 +4,7 @@ import { DC_BUFFERED_HIGH_WATERMARK } from '@openmeet/protocol';
 import { RecordingHealth } from '@/components/RecordingHealth';
 import type { TrackReading } from '@/hooks/recording-controller';
 import {
+  allStopped,
   BACKLOG_WARN_BYTES,
   classifyTracks,
   HEALTH_SAMPLE_MS,
@@ -265,6 +266,18 @@ describe('classifyTracks', () => {
       TRACK_STALL_MS
     );
     expect(later.rows[0]?.state).toBe('quiet');
+  });
+});
+
+describe('allStopped', () => {
+  const rows = (...stopped: boolean[]) =>
+    classifyTracks(stopped.map((s, i) => ({ key: `g${i}`, track: 'camera', bytes: 1, stopped: s })), new Map(), 0).rows;
+  it.each([
+    ['no file at all', rows(), false],
+    ['one that goes on', rows(true, false), false],
+    ['each of them', rows(true, true), true],
+  ])('%s', (_, list, all) => {
+    expect(allStopped(list)).toBe(all);
   });
 });
 

@@ -323,7 +323,7 @@ describe('CallStage recording-capability labels', () => {
 
   it('says whose screen share is not recorded beside another problem, each in its own alert', async () => {
     const line = 'The screen share from Sam, Ana is not being recorded until they stop sharing and share again.';
-    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'disk-full' as const };
+    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'failed' as const };
     const { container, rerender } = render(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
     expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full', line]);
     expect(await axe(container)).toHaveNoViolations();
@@ -1129,7 +1129,7 @@ describe('interrupted take notice', () => {
     );
 
     const offer = notice('alert');
-    expect(offer).toHaveTextContent('Recording was interrupted. This browser still has the take.');
+    expect(offer).toHaveTextContent('Recording was interruptedThis browser still has Take 1. Record is off until you choose.');
     expect(within(offer).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Resume recording',
       'Save what was recorded',
@@ -1146,9 +1146,7 @@ describe('interrupted take notice', () => {
   it('offers only to save when nothing pending would continue the take', () => {
     render(<CallStage {...baseProps} resumeOffer={{ take: 1, canResume: false }} />);
 
-    expect(
-      screen.getByText('Recording was interrupted. This browser still has the take.')
-    ).toBeTruthy();
+    expect(screen.getByText('Recording was interrupted')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Resume recording' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Save what was recorded' })).toBeTruthy();
   });
@@ -1194,9 +1192,7 @@ describe('interrupted take notice', () => {
   it('shows no notice when no take was interrupted', () => {
     render(<CallStage {...baseProps} />);
 
-    expect(
-      screen.queryByText('Recording was interrupted. This browser still has the take.')
-    ).toBeNull();
+    expect(screen.queryByText('Recording was interrupted')).toBeNull();
     expect(screen.queryByText('Save what was recorded')).toBeNull();
   });
 
@@ -1208,7 +1204,89 @@ describe('interrupted take notice', () => {
 
     expect(notice('warn').textContent).toBe('Saved 1 file to your folder.');
     expect(notice('warn').querySelector('svg path')).toHaveAttribute('d', warning);
-    expect(screen.queryByText('Recording was interrupted. This browser still has the take.')).toBeNull();
+    expect(screen.queryByText('Recording was interrupted')).toBeNull();
+  });
+});
+
+describe('a take whose files are not safe', () => {
+  const FAILED = 'NotFoundError: The folder is gone';
+  const failedOffer = { take: 2, canResume: false, failed: FAILED, lengthMs: 751_000 };
+  const disk = { recordingError: 'Disk full — recording stopped. Free up space.', recordingReason: 'disk-full' as const };
+  const lost = { recordingError: 'Recording failed: gone', recordingReason: 'folder-lost' as const };
+  const unsaved = { recordingError: 'Saving didn’t finish (gone).', recordingReason: 'save-failed' as const };
+  const props = { ...baseProps, folderName: 'Podcast' };
+  const FULL_TEXT = 'Free up space, then press End & save to keep what was recorded.';
+  const file = (key: string, stopped: boolean) => ({ key, track: 'camera' as const, bytes: 1, ...(stopped ? { stopped } : {}) });
+  const said = () => Array.from(notice('alert').querySelectorAll('.font-semibold:not(button), .font-semibold:not(button) + div'), (el) => el.textContent);
+
+  it.each<[string, Partial<ComponentProps<typeof CallStage>>, string[]]>([
+    ['a full disk and every file stopped', { ...disk, readTrackHealth: () => [file('own:camera', true), file('g0:mp4', true)] }, ['Disk full — recording stopped', FULL_TEXT]],
+    ['a full disk while another file goes on', { ...disk, readTrackHealth: () => [file('own:camera', true), file('g0:mp4', false)] }, ['Disk full: some files have stopped', FULL_TEXT]],
+    ['a folder that is lost', lost, ['openMeet can’t write to Podcast any more', 'Press End & save to keep what was recorded, then choose the folder again.']],
+    ['a lost folder without a name', { ...lost, folderName: null }, ['openMeet can’t write to your recording folder any more', 'Press End & save to keep what was recorded, then choose the folder again.']],
+  ])('says what happened and what to press: %s', async (_, over, words) => {
+    const { container } = render(<CallStage {...props} phase="recording" {...over} />);
+    expect(said()).toEqual(words);
+    expect(within(notice('alert')).queryByRole('button')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // "Press End & save" is untrue once it was pressed, and before a take runs: a resume that meets a full disk fails first.
+  it.each([disk, lost])('asks for End & save only while the take runs ($recordingReason)', (over) => {
+    const { rerender } = render(<CallStage {...props} {...over} phase="finalizing" />);
+    expect(notices('alert')).toEqual([]);
+    rerender(<CallStage {...props} {...over} phase="done" />);
+    expect(notices('alert')).toEqual([]);
+    rerender(<CallStage {...props} {...over} phase="in-call" />);
+    expect(said()).toEqual([over.recordingError]);
+  });
+
+  it('offers a failed save once, in one alert, and Record says why it is off', async () => {
+    const onSaveRecording = vi.fn();
+    const onLeaveForLater = vi.fn();
+    const handlers = { onSaveRecording, onLeaveForLater };
+    const { container, rerender } = render(
+      <CallStage {...props} {...unsaved} {...handlers} phase="done" resumeOffer={failedOffer} />
+    );
+    expect(said()).toEqual([
+      'Saving stopped part-way',
+      'Your recording is still kept in this browser. Record is off until you choose.',
+    ]);
+    const buttons = within(notice('alert')).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Save what was recorded', 'Leave it for later']);
+    for (const button of buttons) fireEvent.click(button);
+    expect(onSaveRecording).toHaveBeenCalledTimes(1);
+    expect(onLeaveForLater).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(
+      'Your recording is still kept in this browser. Record is off until you choose.'
+    );
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...props} {...unsaved} {...handlers} phase="done" resumeOffer={failedOffer} recoveryBusy />);
+    for (const button of within(notice('alert')).getAllByRole('button')) expect(button).toHaveAttribute('aria-disabled', 'true');
+
+    // Left for later, or with nothing kept.
+    rerender(<CallStage {...props} {...unsaved} {...handlers} phase="done" resumeOffer={null} />);
+    expect(said()).toEqual(['Saving stopped part-way', 'Some files in Podcast may be incomplete.']);
+    expect(within(notice('alert')).queryByRole('button')).toBeNull();
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    expect(record).not.toHaveAttribute('aria-disabled');
+    expect(record).not.toHaveAttribute('aria-describedby');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('goes on showing another problem beside the offer', () => {
+    render(<CallStage {...props} phase="done" resumeOffer={failedOffer} recordingError="Something else" recordingReason="failed" />);
+    expect(notices('alert')).toHaveLength(2);
+  });
+
+  it('names the interrupted take by its own number, and Record is off with the same words', async () => {
+    const { container } = render(<CallStage {...props} take={0} resumeOffer={{ take: 3, canResume: true }} />);
+    expect(said()).toEqual(['Recording was interrupted', 'This browser still has Take 3. Record is off until you choose.']);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(
+      'This browser still has Take 3. Record is off until you choose.'
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

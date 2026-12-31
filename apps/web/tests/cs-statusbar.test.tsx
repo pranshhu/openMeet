@@ -214,26 +214,61 @@ describe('CallStage initial device state from stream', () => {
 describe('CallStage after a take', () => {
   // A finalize that threw used to hold 'finalizing' for good, with Leave off.
   // Without a summary the host's line said "Saved — 0 files".
-  it('says saving did not finish, keeps the backup to hand, and lets the host leave', () => {
+  it('says saving did not finish, keeps the backup to hand, and lets the host leave', async () => {
     const onLeave = vi.fn();
-    render(
-      <CallStage
-        {...baseProps}
-        phase="done"
-        recordingError="Saving didn’t finish (disk full). Some files in your recording folder may be incomplete."
-        backupUrl="blob:backup"
-        onLeave={onLeave}
-      />
-    );
+    const props = {
+      ...baseProps,
+      phase: 'done' as const,
+      recordingError: 'Saving didn’t finish (disk full). Some files in your recording folder may be incomplete.',
+      recordingReason: 'save-failed' as const,
+      backupUrl: 'blob:backup',
+      onLeave,
+    };
+    const offer = { take: 2, canResume: false, failed: 'NotFoundError: The folder is gone', lengthMs: 751_000 };
+    const { container, rerender } = render(<CallStage {...props} resumeOffer={offer} />);
     const bar = screen.getByTestId('status-bar');
-    expect(bar).toHaveTextContent('Saving didn’t finish.');
+    const line = () => within(bar).getByText('Not fully saved', { selector: 'summary *' });
+    const details = () => line().closest('details')!;
+    expect(bar).toHaveTextContent('Stopped00:12:31·Take 2');
     expect(bar).not.toHaveTextContent(/Saved/);
+    expect(screen.queryByTestId('track-health')).toBeNull();
+    fireEvent.click(line());
+    expect(details().open).toBe(true);
+    const reason = within(details()).getByText('NotFoundError: The folder is gone');
+    expect(reason).toHaveClass('font-mono');
+    expect(reason.parentElement).toHaveTextContent('Details');
+    expect(reason.closest('[aria-live="off"]')).toHaveClass('absolute', 'z-40');
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-    expect(notice('alert')).toHaveTextContent(/disk full/);
+    expect(await axe(container)).toHaveNoViolations();
+
+    // Left for later, or with nothing kept: nothing says how long the take was.
+    rerender(<CallStage {...props} />);
+    expect(details()).toHaveTextContent('disk full');
+    expect(bar).not.toHaveTextContent('Stopped');
+
+    // Saved from its crash copy.
+    rerender(<CallStage {...props} recordingError={null} recordingReason={null} takeNotice="Saved 2 files to your folder." />);
+    expect(within(bar).queryByText('Not fully saved')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
     const leave = screen.getByRole('button', { name: 'Leave call' });
     expect(leave).not.toHaveAttribute('aria-disabled');
     fireEvent.click(leave);
     expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('says after a reload that an interrupted take is not saved yet, with its number and no length', async () => {
+    const { container, rerender } = render(<CallStage {...baseProps} resumeOffer={{ take: 3, canResume: false }} />);
+    const bar = screen.getByTestId('status-bar');
+    expect(bar).toHaveTextContent('Stopped·Take 3');
+    expect(bar).not.toHaveTextContent('Ready to record');
+    const line = within(bar).getByText('Not saved yet', { selector: 'summary *' });
+    fireEvent.click(line);
+    expect(within(line.closest('details')!).getByText('Take 3 is kept in this browser.')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...baseProps} resumeOffer={null} />);
+    expect(bar).toHaveTextContent('Ready to record');
+    expect(within(bar).queryByText('Not saved yet')).toBeNull();
   });
 
   // The summary holds the host's downloads; the bar only gives the verdict.

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { problemOf } from '@/hooks/useRoom';
 import {
   asksToKeepTake,
+  problemWords,
   HOST_GONE,
   HOST_GONE_STILL_RECORDING,
   NO_PROBLEM,
@@ -65,11 +66,25 @@ describe('asksToKeepTake', () => {
   });
 });
 
+describe('problemWords', () => {
+  const NEW_WORDS: ProblemReason[] = ['disk-full', 'folder-lost', 'save-failed'];
+  const p = { raw: 'As before.', role: 'host' as const, recording: true, who: null, hostName: null, folderName: 'Podcast', safeCopy: true };
+  it.each((Object.keys(REASONS) as ProblemReason[]).filter((r) => !NEW_WORDS.includes(r)))('keeps the sentence of %s', (reason) => {
+    expect(problemWords({ ...p, reason })).toEqual({ title: 'As before.' });
+  });
+
+  it.each(NEW_WORDS)('never shows the raw reason of %s, and names no folder it does not know', (reason) => {
+    const { title, text } = problemWords({ ...p, reason, folderName: null });
+    expect(`${title} ${text}`).not.toMatch(/As before|null|Podcast/);
+  });
+});
+
 describe('problemOf', () => {
   const named = (name: string, over: object = {}) => Object.assign(new Error('x'), { name }, over);
 
   it.each([
     ['DiskFullError', 'disk-full'],
+    ['FolderLostError', 'folder-lost'],
     ['UnsupportedCodecError', 'cannot-record'],
     ['ConnectionTimeoutError', 'not-reaching-host'],
     ['ChannelNeverOpenedError', 'not-reaching-host'],

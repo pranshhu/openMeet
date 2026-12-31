@@ -466,6 +466,23 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([`Disk is full ${line}`, line]);
     });
 
+    it('says a failed save with the words on the screen, once, and asks for no End & save after it was pressed', () => {
+      FakeNotification.permission = 'granted';
+      const props = { ...baseCallStageProps, folderName: 'Podcast' };
+      const disk = { recordingError: 'Disk full — recording stopped. Free up space.', recordingReason: 'disk-full' as const };
+      const { rerender } = render(<CallStage {...props} {...disk} phase="recording" />);
+      rerender(<CallStage {...props} {...disk} phase="finalizing" />);
+      const failed = { recordingError: 'Saving didn’t finish (gone).', recordingReason: 'save-failed' as const, phase: 'done' as const };
+      const offer = { take: 1, canResume: false, failed: 'Error: gone', lengthMs: 1 };
+      rerender(<CallStage {...props} {...failed} resumeOffer={offer} />);
+      rerender(<CallStage {...props} {...failed} resumeOffer={offer} recoveryBusy />);
+      rerender(<CallStage {...props} {...failed} resumeOffer={null} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
+        'Disk full: some files have stopped Free up space, then press End & save to keep what was recorded.',
+        'Saving stopped part-way Your recording is still kept in this browser. Record is off until you choose.',
+      ]);
+    });
+
     it('does not sound or raise system notification for silent mic', () => {
       FakeNotification.permission = 'granted';
       render(

@@ -127,7 +127,7 @@ describe('a host who can record, with nobody else in the room', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue alone' }));
     expect(
-      screen.getByText('Recording was interrupted. This browser still has the take.')
+      screen.getByText('This browser still has Take 1. Record is off until you choose.')
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Resume recording' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save what was recorded' }));

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, useCallback, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, useCallback, type ComponentProps, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
@@ -23,13 +23,13 @@ import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, priva
 import { Icon } from './Icon';
 import { MicTest } from './MicTest';
 import { Dialog, modalOpen, useConfirm } from './ui/Dialog';
-import { CallNotices } from './CallNotices';
+import { CallNotices, drawnProblem, OFFER_TEXT_ID, offerWords } from './CallNotices';
 import { CountdownOverlay } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { RecordingHealth } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
-import { StatusLine } from './StatusLine';
+import { LINE_PANEL, StatusLine } from './StatusLine';
 import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
@@ -45,7 +45,7 @@ import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
-import { useTrackHealth } from '@/hooks/use-track-health';
+import { allStopped, useTrackHealth } from '@/hooks/use-track-health';
 import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
@@ -169,6 +169,8 @@ export function CallStage({
   resumeOffer,
   onResumeRecording,
   onSaveRecording,
+  onLeaveForLater,
+  safeCopy = false,
   takeNotice,
   recoveryBusy = false,
   notRecorded,
@@ -341,9 +343,13 @@ export function CallStage({
   /** Offer the host one file from this device. Left out on the host's own page. */
   onSendFile?: ((file: File) => void) | undefined;
   /** A take in this room ended without its files and its crash copy is here. */
-  resumeOffer?: { take: number; canResume: boolean } | null;
+  resumeOffer?: RoomState['resumeOffer'];
   onResumeRecording?: () => void;
   onSaveRecording?: () => void;
+  /** After a save that failed: the take stays in this browser, and Record is on again. */
+  onLeaveForLater?: () => void;
+  /** Every Backup of the running take is whole on this browser's disk. */
+  safeCopy?: boolean;
   /** One line after an interrupted take was saved from inside the call. */
   takeNotice?: string | null;
   /** A Resume or a Save of the interrupted take is running, so neither can be pressed, nor Record. */
@@ -798,17 +804,48 @@ export function CallStage({
     </div>
   );
 
-  useProblemAlert({
-    active: phase === 'recording' || phase === 'finalizing',
-    message:
-      [recordingError, unrecordedScreenLine(unrecordedScreens ?? [])].filter(Boolean).join(' ') ||
-      (everyoneLeft && !aloneOk ? EVERYONE_LEFT : null),
-  });
-
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
   const hostName = (remotePeers.find((p) => p.role === 'host')?.name ?? '').trim().split(/\s+/)[0] || null;
+  // Only of the host's own files: a guest whose sending stopped is still recorded in that browser.
+  const filesStopped = useSyncExternalStore(health.subscribe, () => isHost && allStopped(health.rows()), () => false);
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
+  // Set while rendering, so that the clock stands still with the frame that says so.
+  if (filesStopped !== (stoppedAt !== null)) setStoppedAt(filesStopped ? Date.now() : null);
+  const stopped = resumeOffer
+    ? { atMs: resumeOffer.lengthMs ?? null }
+    : stoppedAt !== null
+      ? { atMs: stoppedAt - (takeStartedAt ?? stoppedAt) }
+      : undefined;
+  const stillRecording = phase === 'recording' && !filesStopped;
+  const failedSave = resumeOffer?.failed ? offerWords(resumeOffer) : null;
+  const said = [
+    failedSave,
+    drawnProblem({
+      phase, resumeOffer, recordingError, recordingReason, role, safeCopy, hostName,
+      recording: stillRecording, who: recordingWho, folderName: folderName ?? null,
+    }),
+  ].flatMap((words) => (words ? [words.title, words.text] : []));
+  useProblemAlert({
+    active: phase === 'recording' || phase === 'finalizing' || failedSave !== null,
+    message:
+      [...said, unrecordedScreenLine(unrecordedScreens ?? [])].filter(Boolean).join(' ') ||
+      (everyoneLeft && !aloneOk ? EVERYONE_LEFT : null),
+  });
+  /** What a press on the line about a take that is not saved opens. */
+  const lineDetails = (line: string, body: ReactNode) => (
+    // aria-live off, as the bar is a live region: this is read when it is opened.
+    <div aria-live="off" className={LINE_PANEL}>
+      {/* On a phone the line itself is only its dot. */}
+      <p aria-hidden="true" className="mb-1 font-semibold sm:hidden">
+        {line}
+      </p>
+      {body}
+    </div>
+  );
+  const saveFailure = resumeOffer?.failed ?? (recordingReason === 'save-failed' ? recordingError : null);
+
   // A rundown is stepped through during a take, so it is offered only where
   // one can be started: to a host who can record.
   const hasRundown = isHost && canRecord;
@@ -937,7 +974,7 @@ export function CallStage({
   // One press of Record at a time: the dialog hands the focus back to Record before the picker is up.
   const askingRef = useRef(false);
   const handleRecord = async () => {
-    if (askingRef.current) return;
+    if (askingRef.current || resumeOffer) return;
     askingRef.current = true;
     try {
       setRecordMenuOpen(false);
@@ -964,6 +1001,8 @@ export function CallStage({
     }
   };
   const recordNextTake = () => {
+    // Not over a take that still waits for the host's choice: this lets go of its offer.
+    if (resumeOffer) return;
     onNewTake();
     void handleRecord();
   };
@@ -1115,24 +1154,35 @@ export function CallStage({
         phase={phase}
         roomRecording={roomRecording}
         countdownEndsAt={countdownEndsAt}
+        stopped={stopped}
         canRecord={canRecord}
         companion={companion}
         // Why there is no Record button, when that is just how the room works (a guest or producer).
         hint={!canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
-        take={take}
+        take={resumeOffer?.take ?? take}
         takeStartedAt={takeStartedAt}
         afterTake={afterTake}
         peopleCount={1 + remotePeers.filter((p) => !p.companion).length}
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
         line={
-          phase === 'recording' &&
-          (presentsFile && ownShare === null ? (
-            // A screen is judged on what this browser recorded, so its own row cannot say this.
-            <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+          phase === 'recording' ? (
+            presentsFile && ownShare === null ? (
+              // A screen is judged on what this browser recorded, so its own row cannot say this.
+              <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+            ) : (
+              <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
+            )
           ) : (
-            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
-          ))
+            resumeOffer &&
+            !resumeOffer.failed && (
+              <StatusLine
+                dot="rec"
+                text="Not saved yet"
+                details={lineDetails('Not saved yet', <p>{`Take ${resumeOffer.take} is kept in this browser.`}</p>)}
+              />
+            )
+          )
         }
         shortcuts={companion && shortcuts}
         spoken={[
@@ -1175,8 +1225,23 @@ export function CallStage({
                 {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in ${takes[takes.length - 1]?.folder ?? 'your recording folder'}.`}
               </span>
             ) : isHost ? (
-              // No summary means the finalize threw; the notice says why.
-              <span className="text-[#fdd663]">Saving didn’t finish.</span>
+              // No summary means the finalize threw. Once the take was saved from its crash copy, the notice about that says all.
+              (saveFailure !== null || !takeNotice) && (
+                <StatusLine
+                  dot="rec"
+                  text="Not fully saved"
+                  details={
+                    saveFailure &&
+                    lineDetails(
+                      'Not fully saved',
+                      <>
+                        <p className="mb-1 text-xs text-fg-2">Details</p>
+                        <p className="font-mono text-xs wrap-anywhere">{saveFailure}</p>
+                      </>
+                    )
+                  }
+                />
+              )
             ) : lastTakeSettled && !unconfirmed ? (
               lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
             ) : (
@@ -1280,6 +1345,7 @@ export function CallStage({
               recoveryBusy={recoveryBusy}
               onResumeRecording={onResumeRecording}
               onSaveRecording={onSaveRecording}
+              onLeaveForLater={onLeaveForLater}
               takeNotice={takeNotice}
               micNote={micNote}
               onDismissMicNote={() => setMicDismissed((d) => (micNote ? [...d, micNote] : d))}
@@ -1293,6 +1359,8 @@ export function CallStage({
               recordingError={recordingError}
               recordingReason={recordingReason}
               recordingWho={recordingWho}
+              recording={stillRecording}
+              safeCopy={safeCopy}
               unrecordedScreens={unrecordedScreens}
               deviceError={deviceError}
               finalizingCopy={finalizingCopy}
@@ -1510,6 +1578,7 @@ export function CallStage({
           onSetPeerRecorded,
           roomRecording,
           resumeOffer,
+          blockedBy: resumeOffer ? OFFER_TEXT_ID : undefined,
           choosable,
           folderName,
           onChooseFolder,

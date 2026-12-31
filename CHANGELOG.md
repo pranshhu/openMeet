@@ -12,6 +12,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- When saving stops part-way at **End & save**, the host is told whether the recording is still kept
+  in the browser, and saves it from there with **Save what was recorded**, or with **Leave it for
+  later** from the lobby another time. Before, the call said only that saving did not finish.
+- While a take runs, the host reads what a full disk or a lost folder means for it: some files have
+  stopped, or the recording has. When every file has stopped, the status bar says "Stopped" with the
+  time it stopped at, instead of "Recording" with a clock that went on.
 - The host can now choose the recordings folder in the lobby before joining, so pressing
   **Record** in the call starts the countdown with no dialog. While a refusal is shown,
   **Ready to record** is off; the message goes away when another folder is picked or when the
@@ -364,6 +370,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Record** is off while a take that was not saved waits for the host's choice, and says why. Before,
+  a press started the next take and the offer to save the last one was gone from the call.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves

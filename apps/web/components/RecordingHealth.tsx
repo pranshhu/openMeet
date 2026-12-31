@@ -3,9 +3,9 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import type { TrackReading } from '@/hooks/recording-controller';
 import { formatHiddenDuration } from '@/hooks/use-take-guard';
-import { byAcks, type TrackHealth, type TrackRow, type TrackState } from '@/hooks/use-track-health';
+import { allStopped, byAcks, type TrackHealth, type TrackRow, type TrackState } from '@/hooks/use-track-health';
 import { formatBytes } from '@/lib/sync-report';
-import { StatusDot, StatusLine } from './StatusLine';
+import { LINE_PANEL, StatusDot, StatusLine } from './StatusLine';
 
 const TRACK_LABEL: Record<TrackReading['track'], string> = {
   camera: 'Camera',
@@ -62,7 +62,7 @@ const bad = (r: TrackRow) => r.state === 'behind' || r.state === 'quiet' || r.st
 function verdict(
   rows: readonly TrackRow[],
   to: 'chip' | { isHost: boolean; hostName: string | null; silent: boolean; alone?: boolean | undefined }
-): { dot: 'ok' | 'warn' | 'wait'; text: string } {
+): { dot: 'ok' | 'warn' | 'wait' | 'rec'; text: string } {
   const worst = rows.reduce((w, r) => (STATES.indexOf(r.state) > STATES.indexOf(w.state) ? r : w));
   const { state } = worst;
   const dot = bad(worst) ? 'warn' : state === 'ok' ? 'ok' : 'wait';
@@ -77,6 +77,7 @@ function verdict(
     return { dot, text: formatBytes((rows.find((r) => r.track === 'camera') ?? worst).bytes) };
   }
   if (to.isHost) {
+    if (allStopped(rows)) return { dot: 'rec', text: 'Tracks stopped' };
     if (bad(worst)) {
       const people = new Set(rows.filter(bad).map((r) => r.peerId));
       if (people.size > 1) return { dot, text: 'Check tracks' };
@@ -115,6 +116,7 @@ export function RecordingHealth({
 
   return (
     <StatusLine
+      testId="track-health"
       {...verdict(rows, { isHost, hostName, silent, alone })}
       details={
         // aria-live off: the status bar is a live region, and byte counts read
@@ -122,7 +124,7 @@ export function RecordingHealth({
         <div
           data-testid="track-health-panel"
           aria-live="off"
-          className="absolute top-full right-4 z-40 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14"
+          className={LINE_PANEL}
         >
           <ul className="space-y-2">
             {rows.map((row) => (

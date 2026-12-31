@@ -770,7 +770,10 @@ backup in the background and listed in the summary once it is there; it comes fr
 own backup, so its camera file can end a few seconds before the reload. If the host presses
 **Save what was recorded** instead, the guests' recording stops and each is pointed to the
 backup their own browser kept; after a save or a delete from the lobby that happens when the
-host next joins the room. While a take
+host next joins the room. **Record** is off until the host has chosen one of the two. When saving stops
+part-way at **End & save** itself, because the disk is full or the folder is gone, the call offers
+**Save what was recorded** at once, into any folder; **Leave it for later** turns **Record** on again and
+keeps the take for the lobby. While a take
 runs, the guests' bytes are also kept in this browser every few seconds, so the copy is a
 few seconds behind, usually three to four and up to about eight at the very start of a
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the

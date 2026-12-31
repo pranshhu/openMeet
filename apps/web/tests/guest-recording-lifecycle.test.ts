@@ -1414,6 +1414,22 @@ describe('host backup after a take in useRoom', () => {
     expect(result.current.state.recordingError).toMatch(/^Saving didn’t finish \(report blew up\)/);
   });
 
+  it('offers a take again whose crash copy stayed for a short guest file, when a later step throws', async () => {
+    const markEnded = vi.fn().mockResolvedValue(undefined);
+    const receiver = {
+      fileName: 'guest_x.mp4',
+      digestHex: async () => 'abc',
+      bytesWritten: 1,
+      answerResume: vi.fn(),
+      get guestStartHostMs(): null {
+        throw new Error('report blew up');
+      },
+    };
+    const { result } = await hostTake(undefined, { journal: { markEnded, notes: { files: [{ short: true }] } }, receiver });
+    expect(markEnded).toHaveBeenCalledTimes(1);
+    expect(result.current.state.resumeOffer).toMatchObject({ canResume: false, failed: 'Error: report blew up' });
+  });
+
   // A file that did not close is the one case the crash copy is still worth
   // something, so the lobby can offer what did get committed.
   it('keeps the crash journal when a file could not be closed', async () => {
