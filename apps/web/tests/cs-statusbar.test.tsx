@@ -1,6 +1,6 @@
 import { Profiler, type ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within, cleanup } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { baseProps, takeSummary, doneProps, bobPeer, patPeer, guestFile, AT_1405, AT_1420 } from './helpers/call-stage';
@@ -709,6 +709,19 @@ describe('CallStage: what a guest whose take was sent is told', () => {
 
   it('reads neither when this device recorded nothing in the take', () => {
     expect(said({ lastTakeRecorded: false })).toEqual([]);
+  });
+
+  it('reads no verdict on a take it was left out of when the one before did not all arrive, and keeps its download', () => {
+    const leftOut = { drained: false, lastTakeRecorded: false, backupUrl: 'blob:b' };
+    expect(said(leftOut)).toEqual([]);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/may not have reached the host|Your backup of this take/);
+    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:b');
+    cleanup();
+    expect(said({ ...leftOut, backupUnsent: true })).toEqual([UNCONFIRMED]);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/may not have reached the host/);
+    cleanup();
+    expect(said({ ...leftOut, backupQueued: true, backupTransfers: [send('offered')] })).toEqual([UNCONFIRMED]);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Your backup of this take/);
   });
 
   it('reads what is unconfirmed also when this device recorded nothing in the last take', () => {

@@ -54,6 +54,12 @@ describe('RecBadge', () => {
     expect(screen.queryByText('·')).toBeNull();
   });
 
+  it('recording: draws no clock where the page does not know when the take began', () => {
+    const { container } = draw(<RecBadge state="recording" />);
+    expect(container).toHaveTextContent(/^RecordingREC$/);
+    expect(container.querySelector('.font-mono')).toBeNull();
+  });
+
   it('countdown: Recording starts in, the count and the take', async () => {
     const { container } = draw(<RecBadge state="countdown" time={3} take={2} />);
     expect(container).toHaveTextContent(/^Recording starts in 3·Take 2$/);
