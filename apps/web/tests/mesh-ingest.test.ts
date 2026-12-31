@@ -202,7 +202,7 @@ type ResumeNote = {
   clockAtMs?: number;
   sha256State?: { nextIdx: number; words: number[]; remainder: number[]; length: number };
 };
-type JournalPosition = { nextIdx: number; end: number };
+type JournalPosition = { nextIdx: number; end: number; cut?: true };
 
 /**
  * A journal whose parts are already on disk from the crashed session: replay
@@ -1811,6 +1811,31 @@ describe('a take resumed from its journal', () => {
       channels: [],
     });
     expect('short' in j.journal.notes.files[0]!).toBe(false);
+  });
+
+  it('keeps short when a second resume cannot read a position or sees cut: true', async () => {
+    // Removal that must fail this test: the position && !position.cut check when clearing note.short.
+    const jNull = resumeJournal([{ ...r1Note, short: true } as ResumeNote], {}, r1Parts);
+    await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: jNull.journal,
+      dir: fakeDir([], []),
+      channels: [],
+    });
+    expect((jNull.journal.notes.files[0] as { short?: true }).short).toBe(true);
+
+    const jCut = resumeJournal(
+      [{ ...r1Note, short: true } as ResumeNote],
+      { 'guest_rec.mp4': { nextIdx: 2, end: 200, cut: true } },
+      r1Parts
+    );
+    await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: jCut.journal,
+      dir: fakeDir([], []),
+      channels: [],
+    });
+    expect((jCut.journal.notes.files[0] as { short?: true }).short).toBe(true);
   });
 
   it('keeps the other guests when one channel refuses the resume announcement', async () => {

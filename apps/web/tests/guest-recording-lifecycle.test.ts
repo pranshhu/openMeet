@@ -1411,6 +1411,19 @@ describe('host backup after a take in useRoom', () => {
     expect(markEnded).not.toHaveBeenCalled();
   });
 
+  it('reaches done without waiting for a markEnded that never settles', async () => {
+    // Removal that must fail this test: awaiting h.journal.markEnded() in useRoom.ts.
+    const finish = vi.fn().mockResolvedValue(undefined);
+    const markEnded = vi.fn(() => new Promise<void>(() => {}));
+    const { result } = await hostTake(undefined, {
+      shortFiles: new Set(['guest_rec.mp4']),
+      journal: { finish, markEnded, notes: { files: [] } },
+    });
+    expect(markEnded).toHaveBeenCalledTimes(1);
+    expect(finish).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe('done');
+  });
+
   it('marks the host’s camera, WAV, and screen backups when its take finalized normally', async () => {
     const { backup, wavBackup, screenBackup } = await hostTake();
     expect(backup.markFinalized).toHaveBeenCalled();

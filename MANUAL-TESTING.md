@@ -648,8 +648,8 @@ Also not covered automatically. Needs 3 browser profiles.
   copy stopped on a storage write that never answered still offers Resume, which cannot
   go past where the copy stopped. A finished copy the browser refuses to delete stays
   listed in that room's lobby under **openMeet no longer needs this copy, but the browser
-  could not delete it.** with **Delete** only. A saved resumed take with a missing guest
-  part keeps its copy marked `ended` (skipped by Resume) and lists it under **This take
+  could not delete it.** with **Delete** only. A saved take whose folder did not take back
+  all of a guest's recording at the resume keeps its copy marked `ended` (skipped by Resume) and lists it under **This take
   was saved, but part of a guest's recording is missing in your folder.** with **Save to
   folder** and **Delete**.
 - **A take saved from the lobby after a crash** holds what a guest sent before they

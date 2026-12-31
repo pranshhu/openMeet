@@ -595,14 +595,12 @@ three-second countdown before each take, and an on-screen notice and REC pill. S
 who joins while a take is already running, for example after the host started recording
 alone, gets the notice and the REC pill as they join and no countdown, and is recorded
 from that moment.
-Files (including in-call chat) land only on the
-host's disk, plus a backup in each participant's own browser storage and a crash copy of
-each take's guest recordings in the host's browser storage, which openMeet removes
-after the host has ended the take (retrying for up to 20 s; any copy the browser still
-refuses to delete stays listed in the room's lobby with **Delete**, and a copy kept because
-part of a guest's recording was missing after a resume stays listed there with **Save to
-folder** and **Delete**; see [If the host's browser crashes](#if-the-hosts-browser-crashes)); nothing is
-uploaded. During a take the host also records each recorded guest's live call audio
+Files (including in-call chat) land only on the host's disk, plus a backup in each
+participant's own browser storage and a crash copy of each take's guest recordings in
+the host's browser storage. openMeet removes that crash copy after the host ends the
+take, unless saving failed or, when the take was resumed, the folder did not take back
+all of a guest's recording (see [If the host's browser crashes](#if-the-hosts-browser-crashes)).
+Nothing is uploaded. During a take the host also records each recorded guest's live call audio
 into the host's folder, a copy that starts only after that guest's browser has begun
 its own recording. **The host is responsible for getting consent where the law requires
 it** (all-party-consent jurisdictions, GDPR).
@@ -748,11 +746,12 @@ runs, the guests' bytes are also kept in this browser every few seconds, so the 
 few seconds behind, usually three to four and up to about eight at the very start of a
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the
 take ends and records as usual. A take whose copy stopped part-way is not offered in the call after
-a reload; the lobby still lists what the copy holds. openMeet retries removing the
-copy for up to 20 s after the host ends the take, sometimes only when a lobby is next opened
-in that browser. A finished copy the browser still refuses to delete stays listed in the
-room's lobby with **Delete** only; a copy kept because part of a guest's recording was
-missing after a resume stays listed there with **Save to folder** and **Delete**.
+a reload; the lobby still lists what the copy holds. After the host ends the take,
+openMeet removes the copy. If the browser refuses, openMeet tries again for up to 20 s
+while the page is open, and then each time a lobby is opened in that browser; until it
+works, the room's lobby lists the copy with **Delete** only. When saving failed, or when
+the folder did not take back all of a guest's recording at a resume, the copy stays, and
+the room's lobby lists it with **Save to folder** and **Delete**.
 
 An unsaved recording holds the guests' camera, microphone and screen recordings, their
 names and the chapter markers, in this browser on the host's computer. It is not on

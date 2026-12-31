@@ -1082,14 +1082,21 @@ describe('Lobby', () => {
     }
   });
 
-  it('lists a finished copy that could not be deleted with Delete only, even with no unsaved recordings', async () => {
+  /** A lobby holding one finished copy of this room that could not be deleted. */
+  async function renderFinished() {
     const hostStartMs = 1759824000000;
     const when = new Date(hostStartMs).toLocaleString();
     const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
     const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
     const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const renderLobby = () => render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    return { copy, when, findJournalsSpy, findFinishedSpy, renderLobby };
+  }
+
+  it('lists a finished copy that could not be deleted with Delete only, even with no unsaved recordings', async () => {
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
     try {
-      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const { container } = renderLobby();
       const title = await screen.findByText('openMeet no longer needs this copy, but the browser could not delete it.');
       expect(title).toBeInTheDocument();
       const row = screen.getByText(`${when} · 1 MB`);
@@ -1105,11 +1112,7 @@ describe('Lobby', () => {
   });
 
   it('announces the undeletable copy title once and not again when Delete is pressed', async () => {
-    const hostStartMs = 1759824000000;
-    const when = new Date(hostStartMs).toLocaleString();
-    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
-    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
-    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
@@ -1117,7 +1120,7 @@ describe('Lobby', () => {
     try {
       render(<Announcer />);
       const said = spoken();
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      renderLobby();
       const btn = await screen.findByRole('button', { name: `Delete copy from ${when}` });
       await waitFor(() => expect(said()).toEqual([finishedTitle]));
       fireEvent.click(btn);
@@ -1131,16 +1134,12 @@ describe('Lobby', () => {
   });
 
   it('keeps an undeletable copy and shows an alert when Delete rejects', async () => {
-    const hostStartMs = 1759824000000;
-    const when = new Date(hostStartMs).toLocaleString();
-    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
-    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
-    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
     const deleteSpy = vi
       .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
       .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      renderLobby();
       fireEvent.click(await screen.findByRole('button', { name: `Delete copy from ${when}` }));
       const alert = await screen.findByRole('alert');
       expect(alert.textContent).toBe('This copy could not be deleted. Close other openMeet tabs, then try again.');
@@ -1153,14 +1152,10 @@ describe('Lobby', () => {
   });
 
   it('deletes an undeletable copy without a confirmation dialog when Delete succeeds', async () => {
-    const hostStartMs = 1759824000000;
-    const when = new Date(hostStartMs).toLocaleString();
-    const copy: FinishedTakeJournal = { dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 };
-    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([]);
-    const findFinishedSpy = vi.spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals').mockResolvedValue([copy]);
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
     const deleteSpy = vi.spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal').mockResolvedValue(undefined);
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      renderLobby();
       fireEvent.click(await screen.findByRole('button', { name: `Delete copy from ${when}` }));
       await waitFor(() => {
         expect(deleteSpy).toHaveBeenCalledWith(JOURNAL_A);
@@ -1171,6 +1166,160 @@ describe('Lobby', () => {
       findJournalsSpy.mockRestore();
       findFinishedSpy.mockRestore();
       deleteSpy.mockRestore();
+    }
+  });
+
+  it.each(['unsaved', 'short', 'finished'] as const)(
+    'clears the delete alert after a retry succeeds on a %s row',
+    async (kind) => {
+      // Removal that must fail this test: setSaveNote(null) in deleteCopy.
+      const hostStartMs = 1759824000000;
+      const when = new Date(hostStartMs).toLocaleString();
+      const findJournalsSpy = vi
+        .spyOn(await import('@/lib/take-journal'), 'findTakeJournals')
+        .mockResolvedValue(
+          kind === 'finished'
+            ? []
+            : [fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs }, 2_500_000_000, true, kind === 'short')]
+        );
+      const findFinishedSpy = vi
+        .spyOn(await import('@/lib/take-journal'), 'findFinishedTakeJournals')
+        .mockResolvedValue(
+          kind === 'finished'
+            ? [{ dirName: JOURNAL_A, room: 'xyz-abcd-pqr', startedMs: hostStartMs, bytes: 1_000_000 }]
+            : []
+        );
+      const deleteSpy = vi
+        .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+        .mockRejectedValueOnce(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }))
+        .mockResolvedValueOnce(undefined);
+      const buttonName = kind === 'finished' ? `Delete copy from ${when}` : `Delete unsaved recording from ${when}`;
+      try {
+        render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+        const btn = await screen.findByRole('button', { name: buttonName });
+        fireEvent.click(btn);
+        if (kind !== 'finished') answer(await asked(DELETE_UNSAVED), 'Delete');
+        await screen.findByRole('alert');
+
+        fireEvent.click(screen.getByRole('button', { name: buttonName }));
+        if (kind !== 'finished') answer(await asked(DELETE_UNSAVED), 'Delete');
+        await waitFor(() => {
+          expect(screen.queryByRole('button', { name: buttonName })).not.toBeInTheDocument();
+        });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      } finally {
+        findJournalsSpy.mockRestore();
+        findFinishedSpy.mockRestore();
+        deleteSpy.mockRestore();
+      }
+    }
+  );
+
+  it('re-mounts the alert when Delete on a finished row is refused twice', async () => {
+    // Removal that must fail this test: clearing saveNote before the await in deleteCopy.
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const deleteSpy = vi
+      .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+      .mockRejectedValue(Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' }));
+    try {
+      renderLobby();
+      const btn = await screen.findByRole('button', { name: `Delete copy from ${when}` });
+      fireEvent.click(btn);
+      const firstAlert = await screen.findByRole('alert');
+      fireEvent.click(btn);
+      await waitFor(() => {
+        const next = screen.getByRole('alert');
+        expect(next).not.toBe(firstAlert);
+      });
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('does not delete a finished row while another tab holds the take lock', async () => {
+    // Removal that must fail this test: calling recordingElsewhere() in deleteCopy for finished rows.
+    const { request } = takeHeldElsewhere();
+    let recording = false;
+    request.mockImplementation(async (name: string, _opts: unknown, cb: (lock: unknown) => unknown) =>
+      cb(recording && name === 'openmeet-take:xyz-abcd-pqr' ? null : {})
+    );
+    const { when, findJournalsSpy, findFinishedSpy, renderLobby } = await renderFinished();
+    const deleteSpy = vi
+      .spyOn(await import('@/lib/take-journal'), 'deleteTakeJournal')
+      .mockResolvedValue(undefined);
+    try {
+      renderLobby();
+      const btn = await screen.findByRole('button', { name: `Delete copy from ${when}` });
+      recording = true;
+      fireEvent.click(btn);
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(
+        'Another tab in this browser is recording this room, so nothing was changed here. ' +
+          'End that recording, then reload this page.'
+      );
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(screen.queryByText(`${when} · 1 MB`)).not.toBeInTheDocument();
+    } finally {
+      findJournalsSpy.mockRestore();
+      findFinishedSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('re-reads the crash copy at Save to folder and refuses when it is gone', async () => {
+    // Removal that must fail this test: the findTakeJournals re-read and !now guard in saveUnsaved.
+    const { when, findJournalsSpy } = await renderUnsaved();
+    const fresh = fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000, true, true);
+    const folder = { getFileHandle: vi.fn() } as unknown as FsDirectoryHandle;
+    const pickSpy = vi
+      .spyOn(await import('@/lib/fs-writer'), 'pickRecordingDirectory')
+      .mockResolvedValue(folder);
+    const saveSpy = vi.spyOn(await import('@/lib/take-recovery'), 'saveRecoveredTake').mockResolvedValue({
+      files: [{ name: 'guest_r.mp4', bytes: 1024, source: 'journal' }],
+      json: 'sync_rec-1.json',
+      chapters: false,
+    });
+    try {
+      findJournalsSpy.mockResolvedValueOnce([fresh]);
+      fireEvent.click(saveButton(when));
+      await waitFor(() => expect(saveSpy).toHaveBeenCalledWith(fresh, folder));
+
+      pickSpy.mockClear();
+      saveSpy.mockClear();
+      cleanup();
+      const { when: w, findJournalsSpy: f } = await renderUnsaved();
+      f.mockResolvedValueOnce([]);
+      fireEvent.click(saveButton(w));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(
+        'This copy could not be read, so nothing was saved. Reload this page to see what is still here.'
+      );
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(screen.getByText(unsavedRow(w))).toBeInTheDocument();
+      f.mockRestore();
+    } finally {
+      pickSpy.mockRestore();
+      saveSpy.mockRestore();
+      findJournalsSpy.mockRestore();
+    }
+  });
+
+  it('orders the unsaved title before the missing-part title when both exist', async () => {
+    // Removal that must fail this test: rendering the unsaved callout after the short callout.
+    const shortTitle = "This take was saved, but part of a guest's recording is missing in your folder.";
+    const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([
+      fakeJournal(JOURNAL_A, { room: 'xyz-abcd-pqr', hostStartMs: 1759824000000 }, 2_500_000_000, true, true),
+      fakeJournal('openmeet-take-1759800000000-xyz-abcd-pqr', { room: 'xyz-abcd-pqr', hostStartMs: 1759800000000 }, 1_000_000, true, false),
+    ]);
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const unsavedEl = await screen.findByText(UNSAVED);
+      const shortEl = screen.getByText(shortTitle);
+      expect(unsavedEl.compareDocumentPosition(shortEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } finally {
+      findJournalsSpy.mockRestore();
     }
   });
 

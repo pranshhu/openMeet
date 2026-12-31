@@ -196,6 +196,7 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
   for (const note of notes) {
     let hasParts = false;
     let writer: FileWriter | null = null;
+    let carriedBytes = 0;
     try {
       if (!isJournalFileName(note.file)) {
         files.push({ name: note.file, bytes: 0, source: 'failed', reason: 'bad file name' });
@@ -219,25 +220,19 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
         continue;
       }
       const carried = Boolean(note.short && existing && existing.size >= journalEnd);
-      if (carried && !(existing instanceof Blob)) {
-        // Opening without copying the longer file first would truncate it on close.
-        files.push({ name: note.file, bytes: existing!.size, source: 'failed', reason: 'recovery failed' });
-        unsaved.push(note.file);
-        continue;
-      }
-
-      writer = new FileWriter();
-      await writer.openIn(folder, note.file);
       if (carried) {
-        try {
-          await writer.write(0, existing as Blob);
-        } catch {
-          await writer.abort();
+        if (!(existing instanceof Blob)) {
+          // Opening without copying the longer file first would truncate it on close.
           files.push({ name: note.file, bytes: existing!.size, source: 'failed', reason: 'recovery failed' });
           unsaved.push(note.file);
           continue;
         }
+        carriedBytes = existing.size;
       }
+
+      writer = new FileWriter();
+      await writer.openIn(folder, note.file);
+      if (carried) await writer.write(0, existing as Blob);
       // replay stops at the first part it cannot read or write, so fewer
       // writes than parts is a file that ends early or has a hole.
       let written = 0;
@@ -252,12 +247,15 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
           written += 1;
         },
       });
-      if (written < parts.length) {
-        if (carried) await writer.abort();
+      // Asked again: another tab may have saved this file in the meantime.
+      const there = (await existingFile(folder, note.file))?.size ?? 0;
+      if (written < parts.length || there > writer.size) {
+        const keep = carried || there > writer.size;
+        if (keep) await writer.abort();
         else await writer.close();
         files.push({
           name: note.file,
-          bytes: carried ? existing!.size : writer.size,
+          bytes: keep ? there : writer.size,
           source: 'failed',
           reason: 'rebuilt only in part',
         });
@@ -286,7 +284,7 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
       held += partBytes;
     } catch {
       if (writer && !writer.isClosed) await writer.abort();
-      files.push({ name: note.file, bytes: 0, source: 'failed', reason: 'recovery failed' });
+      files.push({ name: note.file, bytes: carriedBytes, source: 'failed', reason: 'recovery failed' });
       if (hasParts) unsaved.push(note.file);
     }
   }
@@ -297,6 +295,13 @@ async function rebuild(journal: TakeJournal, folder: FsDirectoryHandle, notes: J
       result = await copyBackupInto(journal, folder, entry);
     } catch {
       result = { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
+    }
+    if (journal.ended && result.reason === 'backup unavailable') {
+      const bytes = (await existingFile(folder, entry.file))?.size ?? 0;
+      if (bytes > 0) {
+        await repairWavHeader(folder, entry.file);
+        result = { name: entry.file, bytes, source: 'kept' };
+      }
     }
     files.push(result);
     if (result.source === 'failed') unsaved.push(entry.file);
@@ -316,6 +321,7 @@ export async function copyBackupInto(
   folder: FsDirectoryHandle,
   entry: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen' }
 ): Promise<RecoveredFile> {
+  let file: File | null = null;
   try {
     if (!isJournalFileName(entry.file)) {
       return { name: entry.file, bytes: 0, source: 'failed', reason: 'bad file name' };
@@ -326,7 +332,7 @@ export async function copyBackupInto(
       return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
     }
     const dir = await getDirectory.call(root, entry.dir);
-    const file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
+    file = await assembleBackupFromDir(dir, entry.dir, entry.kind === 'wav' ? 'wav' : 'mp4');
     if (!file) return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
 
     const existing = await existingFile(folder, entry.file);
@@ -347,7 +353,7 @@ export async function copyBackupInto(
     await writer.close();
     return { name: entry.file, bytes: file.size, source: 'backup' };
   } catch {
-    return { name: entry.file, bytes: 0, source: 'failed', reason: 'backup unavailable' };
+    return { name: entry.file, bytes: 0, source: 'failed', reason: file ? 'backup could not be written' : 'backup unavailable' };
   }
 }
 
@@ -448,6 +454,7 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     const syncName = takeName('sync', id, notes.take, 'json');
     const chaptersName = takeName('chapters', id, notes.take, 'txt');
     // Two calls: a chapters failure must not be reported as a sync failure.
+    // shortcut: a sync file that an earlier press of Save to folder wrote for a file with a gap stays too; tell the two apart when that is ever seen.
     const hasSync = journal.ended && ((await existingFile(folder, syncName))?.size ?? 0) > 0;
     const hasChapters = journal.ended && ((await existingFile(folder, chaptersName))?.size ?? 0) > 0;
     const jsonOk = hasSync || (await writeTakeSidecars(folder, [{ name: syncName, content: report.json }]));
@@ -466,7 +473,7 @@ export async function saveRecoveredTake(journal: TakeJournal, folder: FsDirector
     return {
       files,
       json: jsonOk ? syncName : null,
-      chapters: chaptersOk && Boolean(report.chapters),
+      chapters: hasChapters || (chaptersOk && Boolean(report.chapters)),
       ...(whole ? {} : { kept: true as const }),
       ...problems,
     };

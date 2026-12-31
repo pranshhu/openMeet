@@ -1355,13 +1355,14 @@ describe('take journal — small closed parts in browser storage', () => {
   });
 
   it('a missing seq or an unreadable part ends the file', async () => {
+    // Removal that must fail this test: returning cut only when bySeq.size > seq in readParts.
     const root = new FakeDirectoryHandle('root');
     const journal = (await open(root))!;
     const dir = await takeDirOf(root).getDirectoryHandle('guest_r.mp4', { create: true });
     await putPart(dir, '000000-0-1.part', new Uint8Array(4));
     await putPart(dir, '000002-4-3.part', new Uint8Array(8));
 
-    expect(await journal.file('guest_r.mp4').position()).toEqual({ nextIdx: 1, end: 4 });
+    expect(await journal.file('guest_r.mp4').position()).toEqual({ nextIdx: 1, end: 4, cut: true });
 
     const unreadable = await takeDirOf(root).getDirectoryHandle('guest_u.mp4', { create: true });
     await putPart(unreadable, '000000-0-1.part', new Uint8Array(4));
@@ -1371,7 +1372,14 @@ describe('take journal — small closed parts in browser storage', () => {
     };
     await putPart(unreadable, '000002-12-3.part', new Uint8Array(8));
 
-    expect(await journal.file('guest_u.mp4').position()).toEqual({ nextIdx: 1, end: 4 });
+    expect(await journal.file('guest_u.mp4').position()).toEqual({ nextIdx: 1, end: 4, cut: true });
+
+    const zeroMiddle = await takeDirOf(root).getDirectoryHandle('guest_z.mp4', { create: true });
+    await putPart(zeroMiddle, '000000-0-1.part', new Uint8Array(4));
+    await putPart(zeroMiddle, '000001-4-2.part', new Uint8Array(0));
+    await putPart(zeroMiddle, '000002-4-3.part', new Uint8Array(4));
+
+    expect(await journal.file('guest_z.mp4').position()).toStrictEqual({ nextIdx: 3, end: 8 });
   });
 
   it('a refused append and a commit with no runs write nothing', async () => {
@@ -1927,6 +1935,53 @@ describe('take journal — small closed parts in browser storage', () => {
     expect(dir.entries.has('take.json')).toBe(false);
   });
 
+  it('finish() during the only run of a commit with a note waiting writes no take.json', async () => {
+    // Removal that must fail this test: the finished check in flushNotes.
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    const file = journal.file('guest_r.mp4');
+    const fileDir = await dir.getDirectoryHandle('guest_r.mp4', { create: true });
+    const realFileGet = fileDir.getFileHandle.bind(fileDir);
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((r) => {
+      releaseClose = r;
+    });
+    let closeStarted!: () => void;
+    const closeStartedP = new Promise<void>((r) => {
+      closeStarted = r;
+    });
+    fileDir.getFileHandle = async (name, opts) => {
+      const handle = await realFileGet(name, opts);
+      const realCreate = handle.createWritable.bind(handle);
+      handle.createWritable = async () => {
+        const w = await realCreate();
+        return {
+          write: w.write,
+          close: async () => {
+            closeStarted();
+            await closeGate;
+            await w.close();
+          },
+        };
+      };
+      return handle;
+    };
+    root.removeEntry = async () => {
+      throw Object.assign(new Error('denied'), { name: 'SecurityError' });
+    };
+
+    journal.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera' }));
+    file.append(0, ab(4));
+    const committing = file.commit(1);
+    await closeStartedP;
+    await journal.finish();
+    releaseClose();
+    await committing;
+
+    expect(dir.entries.has('take.json')).toBe(false);
+  });
+
   it('finish() does not wait for a hung inFlight commit when removeEntry succeeds', async () => {
     const root = new FakeDirectoryHandle('root');
     const journal = (await open(root))!;
@@ -2170,32 +2225,33 @@ describe('take journal — small closed parts in browser storage', () => {
     first.note((n) => {
       n.files[0]!.short = true;
     });
-    await (first as unknown as { markEnded(): Promise<void> }).markEnded();
+    await first.markEnded();
 
-    expect((first as unknown as { ended: boolean }).ended).toBe(true);
+    expect(first.ended).toBe(true);
     expect(takeDirOf(root).entries.has('ended')).toBe(true);
 
     const second = (await open(root))!;
-    expect((second as unknown as { ended: boolean }).ended).toBe(true);
+    expect(second.ended).toBe(true);
     expect(second.notes.files[0]?.short).toBe(true);
   });
 
-  it('markEnded waits for an in-flight take.json write and skips ended when it fails', async () => {
+  it('markEnded still writes ended when a note arrives during its take.json write', async () => {
+    // Removal that must fail this test: deciding by notesDirty in markEnded instead of the write result.
     const root = new FakeDirectoryHandle('root');
     const first = (await open(root))!;
     const dir = takeDirOf(root);
-    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0 }));
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0, short: true }));
     first.file('guest_r.mp4').append(0, ab(4));
     await first.file('guest_r.mp4').commit(1);
 
     const realGetFile = dir.getFileHandle.bind(dir);
-    let writeStarted!: () => void;
-    const writeStartedP = new Promise<void>((r) => {
-      writeStarted = r;
+    let closeStarted!: () => void;
+    const closeStartedP = new Promise<void>((r) => {
+      closeStarted = r;
     });
-    let releaseWrite!: () => void;
-    const writeGate = new Promise<void>((r) => {
-      releaseWrite = r;
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((r) => {
+      releaseClose = r;
     });
     dir.getFileHandle = async (name, opts) => {
       const handle = await realGetFile(name, opts);
@@ -2206,8 +2262,61 @@ describe('take journal — small closed parts in browser storage', () => {
           return {
             write: w.write,
             close: async () => {
-              writeStarted();
-              await writeGate;
+              closeStarted();
+              await closeGate;
+              await w.close();
+            },
+          };
+        };
+      }
+      return handle;
+    };
+
+    const marking = first.markEnded();
+    await closeStartedP;
+    first.note((n) => n.markers.push({ atMs: 100, label: 'late', from: 'guest' }));
+    releaseClose();
+    await marking;
+
+    expect(dir.entries.has('ended')).toBe(true);
+    const reopened = (await open(root))!;
+    expect(reopened.ended).toBe(true);
+    expect(reopened.notes.files[0]?.short).toBe(true);
+  });
+
+  it('markEnded writes take.json itself while a commit write is held, and skips ended if its write fails', async () => {
+    // Removal that must fail this test: (a) keeping the notesFlush queue; (b) dropping this.notesDirty = true in markEnded or ignoring flushNotes().
+    const root = new FakeDirectoryHandle('root');
+    const first = (await open(root))!;
+    const dir = takeDirOf(root);
+    first.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', key: 'k1', slot: 0 }));
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    const realGetFile = dir.getFileHandle.bind(dir);
+    let writeCount = 0;
+    let firstStarted!: () => void;
+    const firstStartedP = new Promise<void>((r) => {
+      firstStarted = r;
+    });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    dir.getFileHandle = async (name, opts) => {
+      const handle = await realGetFile(name, opts);
+      if (name === 'take.json') {
+        const realCreate = handle.createWritable.bind(handle);
+        handle.createWritable = async () => {
+          const nth = ++writeCount;
+          const w = await realCreate();
+          return {
+            write: w.write,
+            close: async () => {
+              if (nth === 1) {
+                firstStarted();
+                await firstGate;
+              }
               await w.close();
             },
           };
@@ -2221,43 +2330,96 @@ describe('take journal — small closed parts in browser storage', () => {
     });
     first.file('guest_r.mp4').append(4, ab(4));
     const committing = first.file('guest_r.mp4').commit(2);
-    await writeStartedP;
+    await firstStartedP;
 
-    let endedSettled = false;
-    const marking = (first as unknown as { markEnded(): Promise<void> }).markEnded().then(() => {
-      endedSettled = true;
-    });
-    await Promise.resolve();
-    expect(endedSettled).toBe(false);
-    expect(dir.entries.has('ended')).toBe(false);
-
-    releaseWrite();
-    await committing;
-    await marking;
+    await first.markEnded();
     expect(dir.entries.has('ended')).toBe(true);
-    const reopened = (await open(root))!;
-    expect(reopened.notes.files[0]?.short).toBe(true);
+    const during = (await open(root))!;
+    expect(during.notes.files[0]?.short).toBe(true);
 
-    // Second case: take.json write fails, so ended must NOT be written.
+    releaseFirst();
+    await committing;
+    expect(dir.entries.has('ended')).toBe(true);
+    const after = (await open(root))!;
+    expect(after.notes.files[0]?.short).toBe(true);
+
+    // (b) Both the held commit write and markEnded's own write fail: ended must not be written.
     const root2 = new FakeDirectoryHandle('root');
     const second = (await open(root2))!;
     const dir2 = takeDirOf(root2);
+    second.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', short: true }));
     const realGet2 = dir2.getFileHandle.bind(dir2);
+    let rejectFirst!: (err: Error) => void;
+    let first2Started!: () => void;
+    const first2StartedP = new Promise<void>((r) => {
+      first2Started = r;
+    });
+    let writeCount2 = 0;
     dir2.getFileHandle = async (name, opts) => {
       const handle = await realGet2(name, opts);
       if (name === 'take.json') {
+        handle.createWritable = async () => {
+          const nth = ++writeCount2;
+          return {
+            write: async () => {},
+            close: () => {
+              if (nth === 1) {
+                first2Started();
+                return new Promise<void>((_res, rej) => {
+                  rejectFirst = rej;
+                });
+              }
+              return Promise.reject(new Error('disk full'));
+            },
+          };
+        };
+      }
+      return handle;
+    };
+
+    second.file('guest_r.mp4').append(0, ab(4));
+    const committing2 = second.file('guest_r.mp4').commit(1);
+    await first2StartedP;
+
+    await second.markEnded();
+    expect(dir2.entries.has('ended')).toBe(false);
+    rejectFirst(new Error('disk full'));
+    await committing2;
+    expect(dir2.entries.has('ended')).toBe(false);
+  });
+
+  it('a take.json write that never settles does not hold up another file commit', async () => {
+    // Removal that must fail this test: restoring the notesFlush queue.
+    const root = new FakeDirectoryHandle('root');
+    const journal = (await open(root))!;
+    const dir = takeDirOf(root);
+    const realGetFile = dir.getFileHandle.bind(dir);
+    let hungStarted!: () => void;
+    const hungStartedP = new Promise<void>((r) => {
+      hungStarted = r;
+    });
+    dir.getFileHandle = async (name, opts) => {
+      const handle = await realGetFile(name, opts);
+      if (name === 'take.json') {
         handle.createWritable = async () => ({
           write: async () => {},
-          close: async () => {
-            throw new Error('disk full');
+          close: () => {
+            hungStarted();
+            return new Promise<void>(() => {});
           },
         });
       }
       return handle;
     };
-    second.note((n) => n.files.push({ file: 'guest_r.mp4', kind: 'camera', short: true }));
-    await (second as unknown as { markEnded(): Promise<void> }).markEnded();
-    expect(dir2.entries.has('ended')).toBe(false);
+
+    journal.note((n) => n.files.push({ file: 'guest_a.mp4', kind: 'camera' }));
+    journal.file('guest_a.mp4').append(0, ab(4));
+    void journal.file('guest_a.mp4').commit(1);
+    await hungStartedP;
+
+    journal.file('guest_b.mp4').append(0, ab(4));
+    await expect(journal.file('guest_b.mp4').commit(1)).resolves.toBeUndefined();
+    expect(fileDirOf(root, 'guest_b.mp4').entries.has('000000-0-1.part')).toBe(true);
   });
 
   it('fileNoteFrom keeps short: true and drops non-true values', async () => {
@@ -2911,6 +3073,25 @@ describe('take journal — small closed parts in browser storage', () => {
     };
     await expect(listed(angry)).resolves.toEqual([]);
   });
+
+  it.each(['finished', 'ended', 'dead'] as const)(
+    'deleteTakeJournal restores the %s mark when removeEntry deletes it and then rejects',
+    async (mark) => {
+      // Removal that must fail this test: restoring the saved marks in deleteTakeJournal's catch.
+      const root = new FakeDirectoryHandle('root');
+      const dir = await root.getDirectoryHandle(TAKE_DIR, { create: true });
+      await dir.getFileHandle(mark, { create: true });
+      root.removeEntry = async () => {
+        dir.entries.delete(mark);
+        throw Object.assign(new Error('locked'), { name: 'NoModificationAllowedError' });
+      };
+
+      await expect(deleteTakeJournal(TAKE_DIR, async () => root as never)).rejects.toMatchObject({
+        name: 'NoModificationAllowedError',
+      });
+      expect(dir.entries.has(mark)).toBe(true);
+    }
+  );
 });
 
 describe('a room with a chosen name', () => {

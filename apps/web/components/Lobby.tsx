@@ -195,6 +195,21 @@ export function Lobby({
     return true;
   }
 
+  async function deleteCopy(dirName: string): Promise<boolean> {
+    setSaveNote(null);
+    if (await recordingElsewhere()) return false;
+    try {
+      await deleteTakeJournal(dirName);
+      return true;
+    } catch {
+      setSaveNote({
+        text: 'This copy could not be deleted. Close other openMeet tabs, then try again.',
+        problem: true,
+      });
+      return false;
+    }
+  }
+
   async function removeUnsaved(j: TakeJournal) {
     const yes = await confirm({
       title: 'Delete this unsaved recording?',
@@ -203,30 +218,12 @@ export function Lobby({
       danger: true,
     });
     if (!yes) return;
-    if (await recordingElsewhere()) return;
-    try {
-      await deleteTakeJournal(j.dirName);
-    } catch {
-      setSaveNote({
-        text: 'This copy could not be deleted. Close other openMeet tabs, then try again.',
-        problem: true,
-      });
-      return;
-    }
+    if (!(await deleteCopy(j.dirName))) return;
     setJournals((prev) => prev.filter((x) => x.dirName !== j.dirName));
   }
 
   async function removeFinished(j: FinishedTakeJournal) {
-    if (await recordingElsewhere()) return;
-    try {
-      await deleteTakeJournal(j.dirName);
-    } catch {
-      setSaveNote({
-        text: 'This copy could not be deleted. Close other openMeet tabs, then try again.',
-        problem: true,
-      });
-      return;
-    }
+    if (!(await deleteCopy(j.dirName))) return;
     setFinishedJournals((prev) => prev.filter((x) => x.dirName !== j.dirName));
   }
 
@@ -241,7 +238,13 @@ export function Lobby({
       if (await recordingElsewhere()) return;
       setSaveNote(null);
       setSaving(true);
-      const result: SaveResult = await saveRecoveredTake(j, folder);
+      // Another tab may have resumed and saved this take since the row was drawn.
+      const now = (await findTakeJournals()).find((x) => x.dirName === j.dirName);
+      if (!now) {
+        setSaveNote({ text: 'This copy could not be read, so nothing was saved. Reload this page to see what is still here.', problem: true });
+        return;
+      }
+      const result: SaveResult = await saveRecoveredTake(now, folder);
       const saved = result.files.filter((f) => f.source !== 'failed').length;
       const unsaved = result.unsaved ?? [];
       const lines = [`Saved ${saved} ${saved === 1 ? 'file' : 'files'} to your folder.`];

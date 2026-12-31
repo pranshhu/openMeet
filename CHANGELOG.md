@@ -450,13 +450,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
-- Finished crash copies are retried for up to 20 s after End & save when the browser still holds
-  the folder open, and any finished copy the browser refuses to delete stays listed in that room's
-  lobby with **Delete** only. Deleting a copy now keeps the row and shows an alert when deletion
-  fails.
-- When a resumed take finishes with part of a guest's recording missing in the folder, the crash
-  copy is kept (marked `ended`, skipped by Resume) so **Save to folder** in that room's lobby can
-  fill the gap without overwriting a longer file or the saved sync and chapters files.
+- openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
+  after **End & save** when the browser refuses at first. A copy that still can't be removed is
+  listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
+- When the folder did not take back all of a guest's recording at a resume, **End & save** no
+  longer deletes the crash copy. The room's lobby lists it, and **Save to folder** with the same
+  folder fills the gap and leaves the take's other files as they are.
 - A guest no longer reads "Sent to the host." while the host has not confirmed a shared screen
   or the backup of an earlier take of the visit. For the camera and the microphone the line
   still means that everything left this device, not that the host wrote it. A device that

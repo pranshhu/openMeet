@@ -831,6 +831,9 @@ export async function undoHostStart(h: RecordingHandles, removeOwn = false): Pro
     h.hostPcm?.stopAndFlush(),
   ]);
   const finishJournal = () => {
+    // A directory that was already there keeps its own take's notes, and is not this take's to remove.
+    // shortcut: a directory of the same millisecond (a clock set back) whose notes cannot be read is taken for this take's and removed.
+    // Have openTakeJournal refuse a directory that is already there when that is ever seen.
     if (journal?.notes.recordingId !== h.recordingId) return null;
     let cancel = () => {};
     const givenUp = new Promise<void>((r) => {
@@ -840,9 +843,6 @@ export async function undoHostStart(h: RecordingHandles, removeOwn = false): Pro
   };
   await Promise.allSettled([
     closeAllWriters(h),
-    // A directory that was already there keeps its own take's notes, and is not this take's to remove.
-    // shortcut: a directory of the same millisecond (a clock set back) whose notes cannot be read is taken for this take's and removed.
-    // Have openTakeJournal refuse a directory that is already there when that is ever seen.
     finishJournal(),
   ]);
   await copiesRemoved;
@@ -1146,15 +1146,13 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     const short = position !== null && replayed < position.end;
     if (short) {
       (h.shortFiles ??= new Set()).add(note.file);
-      args.journal.note((n) => {
-        const f = n.files.find((x) => x.file === note.file);
-        if (f) f.short = true;
+      args.journal.note(() => {
+        note.short = true;
       });
       args.onError?.(new Error('A guest file could not be fully rebuilt from the crash copy.'));
-    } else if (note.short) {
-      args.journal.note((n) => {
-        const f = n.files.find((x) => x.file === note.file);
-        if (f) delete f.short;
+    } else if (note.short && position && !position.cut) {
+      args.journal.note(() => {
+        delete note.short;
       });
     }
     const from = position && (short ? { nextIdx: position.nextIdx, end: replayed } : position);

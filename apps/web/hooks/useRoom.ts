@@ -1406,9 +1406,9 @@ export function useRoom(slug: string) {
   /**
    * Offer to continue or save this room's interrupted take.
    *
-   * Only a crash copy whose notes parsed and whose commits have not stopped can
-   * be continued: a resume would promise crash safety it cannot keep. A take
-   * another tab is still running is not ours to offer either.
+   * Only a crash copy whose notes parsed, whose commits have not stopped and whose
+   * take has not ended can be continued: a resume would promise crash safety it
+   * cannot keep. A take another tab is still running is not ours to offer either.
    */
   const offerResume = useCallback(async () => {
     if (recordingRef.current || roleRef.current !== 'host') return;
@@ -2649,7 +2649,8 @@ export function useRoom(slug: string) {
       // report are measured from it, across both host files.
       hostStartRef.current = h.hostStartMs ?? Date.now();
       // The markers placed before the crash belong to this take; its report is
-      // built from this list and the crash copy is removed when the take ends.
+      // built from this list and the crash copy is removed when the take ends
+      // unless the folder did not take back all of a guest's file at the resume.
       markersRef.current = [...journal.notes.markers];
       relayedMarkersCountRef.current = markersRef.current.filter((m) => m.from !== 'host').length;
       // A screen share that was already running sent its channel before the
