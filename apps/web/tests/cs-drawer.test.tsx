@@ -182,16 +182,14 @@ describe('CallStage: the panel at the right', () => {
     expect(slides.show).toHaveBeenCalledTimes(1);
   });
 
-  it('stays open with the media board and the text on the stage in a wide window', () => {
+  it('stays open with the text on the stage in a wide window', () => {
     localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
     render(<CallStage {...host} />);
     pressMore('Teleprompter');
     fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
-    pressMore('Sounds');
     for (const name of ['Chat', 'People']) {
       press(name);
       expect(panel(name)).toBeInTheDocument();
-      expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
       expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
     }
   });
@@ -445,14 +443,14 @@ describe('CallStage: the panels on a phone', () => {
     expect(sheet('Chat')).toHaveFocus();
   });
 
-  it('starts the notices at the top over both sheets, and closes the media board under them', () => {
+  it('starts the notices at the top over both sheets, and puts them in the place of the sounds', () => {
     windowThatIs(true, 'coarse');
     render(<CallStage {...host} />);
     for (const name of ['Chat', 'People']) {
       pressMore('Sounds');
-      expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
+      expect(sheet('Sounds')).toBeInTheDocument();
       press(name);
-      expect(screen.queryByLabelText('Close media board')).toBeNull();
+      expect(sheet('Sounds')).toBeNull();
       expect(screen.getByTestId('notice-tray').firstElementChild).toHaveClass('hidden');
       expect(screen.getByTestId('notice-tray').parentElement).not.toHaveClass('bottom-0');
       fireEvent.click(within(sheet(name)!).getByRole('button', { name: 'Close' }));

@@ -1022,8 +1022,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
-  other place, as long as it is still shown: the marker's note hides while a panel covers the bar. On a phone the media board is closed while a panel is open, also when a
-  wide window with one open turns narrow; the teleprompter's text on the stage stays, and so does the bar under the sheet of the
+  other place, as long as it is still shown: the marker's note hides while a panel covers the bar. The
+  teleprompter's text on the stage stays while a panel is open, and so does the bar under a phone's sheet of the
   **Show** tab, because somebody who reads a script needs the Mic key. The chat sheet says "Chat is saved
   with the recording while a take runs." only while **To** is on Everyone, and not to a person the
   host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
@@ -1151,24 +1151,23 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
   incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
   and **Mark with a note** come first; a producer has Teleprompter, Volume and Keyboard
-  shortcuts. **Teleprompter** and **Rundown** open the **Show** tab on that tool and close the panel when the tool is
-  on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
+  shortcuts. **Teleprompter**, **Rundown**, **Sounds** and **Volume** open the **Show** tab on that tool and close the panel when
+  the tool is on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
   back to the key, except **Use in OBS**, which copies the room's address with
   `?view=stage` alone, never `location.href` (a host's own address can hold the host token), and
   says in its own line whether it worked. The key's name says what waits: "More, 1 script waiting"
   with a **1**, else "More, someone is turned down" with a dot.
-- **`components/LevelsPanel.tsx`** — **Volume** in the More menu (not on a present-only device,
-  which plays nobody) opens a strip between the stage and the bar with a fader for each person
-  who has a tile. `useStageFeeds` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
+- **`components/LevelsPanel.tsx`** — the **Volume** tool of the **Show** tab (not on a present-only device,
+  which plays nobody): a slider for each person who has a tile. `useStageFeeds` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
   that person's `StageFeed.volume`; `VideoTile` sets it as the `volume` of its `<video>`. It is
   this tab's playback only: nothing is sent, and no recorder, backup or call-audio copy reads a
   tile's element. While someone is below full volume the More key carries a dot and its row says so.
-  Each row also has a meter of what arrives from that person, read before the fader: while the
-  panel is on screen one `AudioContext` of its own holds a `MediaStreamAudioSourceNode` and an
+  Each row also has a meter of what arrives from that person, read before the slider: while the
+  tool is on screen one `AudioContext` of its own holds a `MediaStreamAudioSourceNode` and an
   `AnalyserNode` per stream, connected to nothing else, and a 100 ms timer writes each bar
-  straight to the DOM. Hiding the panel closes the context.
+  straight to the DOM. Another tool or a closed panel closes the context.
 - **Raise hand** — a row of the More menu at every width, ticked while the hand is up (not for a
   producer or a present-only device, which have no tile). `useRoom().setHandRaised` keeps the choice
   in a ref and in `state.handRaised` and sends it with `presence` as `handRaised: true`; the field
@@ -1244,8 +1243,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   shows what is left of a reaction or nothing. The pictures are elements of the page: no
   recorder, file or crash copy holds one.
 - **The control bar's keyboard** (`components/ui/Menu.tsx`) — the row of keys is a
-  `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels and camera
-  settings strips stay outside). Every bar button stays a Tab stop, with no
+  `role="toolbar"` named "Call controls" (not the wrapper above it, so the camera
+  settings strip stays outside). Every bar button stays a Tab stop, with no
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
@@ -1342,10 +1341,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they are not single letters, so they stay on
   while the single keys are off.
 - **The Show tab** (`components/ShowTab.tsx`) — the tools a show is run with, one at a time, in the panel beside the
-  stage: `CallStage` holds which (`showTool`) and gives the list, Prompter for everyone but a present-only device and Rundown for a
-  host who can record. With one tool there is no choice to draw; without any there is no tab. `openShow` and `toggleShow` are the one
+  stage: `CallStage` holds which (`showTool`) and gives the list, Prompter and Volume for everyone but a present-only device, Rundown for a
+  host who can record and Sounds for a host or a guest. With one tool there is no choice to draw; without any there is no tab. `openShow` and `toggleShow` are the one
   way in, from the More menu, **T** and a present-only host's **Show rundown** key, and closing the panel gives the focus back to that
-  key. On a phone the tab is a `Sheet` named after its tool. What lies on the stage for these tools is one column in `stage-main`,
+  key. `chooseTool` is the one place where a tool is chosen, by those and by **Show tools**, and the only one that calls
+  `onOpenMediaBoard`: for Sounds, while there is no board. Making the board puts another audio track on every connection and
+  gives the next take two channels, so the tab as it opens, the other tools and an effect never do it. On a phone the tab is a `Sheet` named after its tool. What lies on the stage for these tools is one column in `stage-main`,
   beside `Stage` and never around it, so no `<video>` moves: the teleprompter's text and the rundown's line. The column lets presses
   through and starts under the red alerts, whose height `ui/NoticeTray.tsx` writes as `--alerts` on `stage-main`. `CallStage` measures the
   column and writes `--dock`, the height of a text at the bottom, above which the notices, the note field and the chat pop-up stay, and
@@ -2058,7 +2059,7 @@ minute (`readingMinutes`).
   title, the report has a `nameTags` section: each recorded person's name, title and files, for an
   editor's lower thirds. The host's title is the one it joined with; a guest's is kept by peer id
   past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is the **Summary** tab of the drawer
-  (under the stage on phones, where opening it closes the media board); "Record another take" runs `newTake` then
+  (under the stage on phones); "Record another take" runs `newTake` then
   `recordWithCountdown` in one click (same folder, no second prompt). It is offered with nobody else
   in the room too: the take that follows is the host's alone, and `RoomView` keeps the call screen up
   through the count. The summary's file list leaves out a
@@ -2192,12 +2193,15 @@ minute (`readingMinutes`).
   would carry every pad twice. While the microphone is off the stable track is off with it, so
   what a pad plays then is not in that take; where there is no stable stream (`isFallback`) no
   pad is (`MediaBoard.recordsInRunningTake` is false). The pads play live and drop chapter markers
-  either way, and the board panel says which case applies while it does: its "This take keeps
-  your mic only" line where no pad is in that take, and a `role="status"` line while the
+  either way, and the **Sounds** tool says which case applies while it does: its "This take keeps
+  your mic only. Sounds are recorded from the next take." line where no pad is in that take, and a `role="status"` line while the
   microphone is off (`CallStage` passes `midTake` and `micOffInTake`). `RoomView` holds the board
   this page made (`board`, handed to `CallStage` with `onBoard`), as it holds `chatTo`, so a call
   screen built again after "Everyone else left" shows the same board and a click that shows it
   is not the board being made during a take; only the click that makes it sets those lines.
+  `MediaBoardPanel` is that tool: it keeps no copy of the pads or of what plays, because it is mounted only while it is on
+  screen and a pad plays on without it. Its line about markers is left out for a guest set as not recorded (`marks`), whose
+  markers the host drops, and without a board it says only that sounds aren’t available.
   A pad set to loop
   (`setLoop`) repeats until it is stopped, and
   the switch reaches a pad that is already playing. Each pad plays through a gain node of its
@@ -2209,16 +2213,14 @@ minute (`readingMinutes`).
   `recordedChannels` either way. The person who fires a pad hears it from a second
   destination node that only the pads feed, played by an element (`playLocally`) on the
   chosen speaker.
-- `board-sounds.ts` `BOARD_SOUNDS`: the ready sounds the media board panel offers under "Ready
+- `board-sounds.ts` `BOARD_SOUNDS`: the ready sounds the **Sounds** tool offers under "Ready
   sounds" (Chime, Rimshot, Soft bed). One is computed in the page when its button is clicked
   (`render`: sine tones and noise at `WAV_SAMPLE_RATE`), wrapped as a 24-bit mono WAV
   (`soundFile`, with `wavHeader` and `f32ToS24LE`) and handed to `MediaBoard.load` like a file
   the person picked, so it is a pad like any other. No audio ships for them and nothing is made
   before the click. Every partial of the bed is a whole number of cycles long, so it loops
   without a click, and its pad starts set to loop and fade. A sound already on the board is not
-  offered again. The panel draws the row above an empty board's text and, once the board holds
-  a pad, as the first item of the scrolling list, where it scrolls with the pads. On an empty
-  board a row of many shipped recordings makes the panel taller (see Known gaps).
+  offered again. The row stands under the pads and **Add a sound**, and scrolls with them.
 - `sound-files.ts` `SOUND_FILES`: recordings a deploy ships as further ready sounds, offered
   after the computed ones. An entry names a file in `apps/web/public/sounds/` (served at
   `/sounds/<file>`), the license it is handed out under and its source. `fetchSoundFile`
@@ -2752,14 +2754,11 @@ minute (`readingMinutes`).
   voice. Like every pad, a ready sound is gone from the board after a reload and is added
   again with one click.
 - **Nothing bounds the number of ready sounds a site lists.** Each shipped recording is one
-  more button in `SOUND_FILES`. Once the board holds a pad the row scrolls with the pads. On
-  an empty board on a phone about three buttons fit on a line and every further line makes
-  the open board about 52 px taller; from the fourth line on it is taller than a full board
-  of pads and can reach the top status bar.
+  more button in `SOUND_FILES`, and the notes under them move down by a line for every few.
 - **A ready sound added twice.** A shipped recording is downloaded when its button is
-  clicked. If the media board is closed and opened again before the download ends, the
-  board offers that button again and does not show the new pad until it is opened once
-  more or something else is added; a click in between adds the sound a second time.
+  clicked. If another tool or tab is chosen and **Sounds** again before the download ends, the
+  button is offered again and the new pad is not shown until something is pressed there or **Sounds** is
+  chosen once more; a click on the button in between adds the sound a second time.
 - **A guest's offset is null when none of its clock-sync pings was answered before its
   recording ended:** the host never recorded while that guest did, or no answer came back
   within 1.5 s (`perPingTimeoutMs`) on a slow link. `sync.json` then says to align by

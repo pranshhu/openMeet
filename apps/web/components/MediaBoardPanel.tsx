@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { MediaBoard, Pad } from '@/lib/media-board';
 import { BOARD_SOUNDS, soundFile, type BoardSound } from '@/lib/board-sounds';
 import { SOUND_FILES, fetchSoundFile, type SoundFile } from '@/lib/sound-files';
 import { Icon } from './Icon';
+import { Button } from './ui/Button';
+
+// Out here, so that it stays the same function and React calls it once.
+const takeFocus = (el: HTMLElement | null) => el?.focus();
 
 /**
  * Pads for intros, stingers and ad reads. Firing one plays it into the call and
@@ -14,26 +18,31 @@ export function MediaBoardPanel({
   board,
   midTake = false,
   micOffInTake = false,
+  marks,
   onFire,
-  onClose,
 }: {
   board: MediaBoard | null;
-  /** First opened during this take, whose recording therefore has no pads. */
-  midTake?: boolean;
-  /** First opened during this take, which records the pads only while the microphone is on; it is off. */
-  micOffInTake?: boolean;
+  /** Made during this take, whose recording therefore has no pads. */
+  midTake?: boolean | undefined;
+  /** Made during this take, which records the pads only while the microphone is on; it is off. */
+  micOffInTake?: boolean | undefined;
+  /** False for a guest the host left out of the recording: the host drops that guest's markers. */
+  marks: boolean;
   onFire: (name: string) => void;
-  onClose: () => void;
-}) {
-  const [pads, setPads] = useState<Pad[]>(board?.pads ?? []);
+}): ReactNode {
   const [error, setError] = useState<string | null>(null);
   // A second click before the first pad is on the board would add it twice.
   const [adding, setAdding] = useState(false);
+  // The pad that takes the focus from the button that added it.
+  const [heir, setHeir] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  // What is playing lives on the board, not here: the panel unmounts on close
-  // while a pad plays on, and a local copy came back wrong on reopen.
+  // The pads and what is playing live on the board, not here: the panel unmounts
+  // while a pad plays on, and a local copy came back wrong.
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   useEffect(() => board?.onPadEnded(refresh), [board]);
+
+  if (!board) return <p className="p-4 text-sm/5 text-fg-2">Sounds aren’t available in this call.</p>;
+  const { pads } = board;
 
   async function addFiles(files: FileList | null) {
     if (!board || !files) return;
@@ -45,10 +54,10 @@ export function MediaBoardPanel({
         setError(`Could not decode ${f.name}. Use WAV, MP3, or M4A.`);
       }
     }
-    setPads([...board.pads]);
+    refresh();
   }
 
-  async function addSound(sound: BoardSound | SoundFile) {
+  async function addSound(sound: BoardSound | SoundFile, button: HTMLElement) {
     if (!board) return;
     setError(null);
     setAdding(true);
@@ -58,10 +67,11 @@ export function MediaBoardPanel({
         board.setLoop(pad.id, true);
         board.setFade(pad.id, true);
       }
+      // The button goes, and on the page itself one letter switches the microphone.
+      if ([button, document.body].includes(document.activeElement as HTMLElement)) setHeir(pad.id);
     } catch {
       setError(`Could not add ${sound.name}.`);
     }
-    setPads([...board.pads]);
     setAdding(false);
   }
 
@@ -76,142 +86,112 @@ export function MediaBoardPanel({
     refresh();
   }
 
-  function toggleLoop(pad: Pad) {
-    if (!board) return;
-    board.setLoop(pad.id, !pad.loop);
-    setPads([...board.pads]);
-  }
-
-  function toggleFade(pad: Pad) {
-    if (!board) return;
-    board.setFade(pad.id, !pad.fade);
-    setPads([...board.pads]);
-  }
-
   // A sound already on the board is not offered again.
   const ready = [...BOARD_SOUNDS, ...SOUND_FILES].filter((s) => !pads.some((p) => p.name === s.name));
-  // Drawn above an empty board's text, and first in the scrolling list once
-  // there are pads: there it takes its room from the list, so the panel is
-  // no taller for it and does not reach the status bar on a phone.
-  const readyRow = board && ready.length > 0 && (
-    <div role="group" aria-label="Ready sounds" className="flex flex-wrap items-center gap-2">
-      <span aria-hidden="true" className="w-full text-[11px] text-white/70 sm:w-auto">
-        Ready sounds
-      </span>
-      {ready.map((s) => (
-        <button
-          key={s.name}
-          type="button"
-          disabled={adding}
-          onClick={() => void addSound(s)}
-          aria-label={`Add ${s.name}`}
-          className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-50 sm:min-h-0"
-        >
-          + {s.name}
-        </button>
-      ))}
-    </div>
-  );
 
-  // The control bar sits below the stage, so the bottom offset only has to
-  // clear the picture that floats over a shared screen on a phone.
   return (
-    <div className="pointer-events-auto absolute inset-x-2 bottom-24 z-20 mx-auto max-w-md rounded-xl bg-black/85 p-3 ring-1 ring-white/10 backdrop-blur sm:inset-x-auto sm:bottom-40 sm:right-6">
-      <div className="mb-2 flex items-center gap-2 text-xs text-white/70">
-        <span className="text-sm font-medium text-white">Media board</span>
-        <button
-          onClick={() => inputRef.current?.click()}
-          className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/15 sm:min-h-0"
-        >
-          Add audio…
-        </button>
-        <button onClick={onClose} className="ml-auto rounded-full p-3.5 hover:bg-white/10 sm:p-2" aria-label="Close media board">
-          <Icon name="close" className="h-4 w-4" />
-        </button>
-      </div>
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept="audio/*"
-        multiple
-        hidden
-        onChange={(e) => void addFiles(e.target.files)}
-      />
-
-      {error && <p role="alert" className="mb-2 text-xs text-[#f6aea9]">{error}</p>}
-
-      {pads.length === 0 && readyRow && <div className="mb-2">{readyRow}</div>}
-      {pads.length === 0 ? (
-        <p className="text-xs text-white/70">
-          Load intros, stingers or ad reads. They play into the call and drop a chapter marker; the
-          audio stays on your computer.
+    // 44px to tap on a phone.
+    <div className="flex flex-col items-start gap-4 p-4 text-sm/5 text-fg-2 max-sm:[&_button]:min-h-11">
+      {error && (
+        <p role="alert" className="text-rec wrap-anywhere">
+          {error}
         </p>
-      ) : (
-        <ul className="-m-1 grid max-h-[40dvh] grid-cols-2 gap-2 overflow-y-auto p-1">
-          {readyRow && <li className="col-span-2">{readyRow}</li>}
+      )}
+      {pads.length > 0 && (
+        // In rem: two beside each other, and one where large text leaves no room for "Playing" in half of it.
+        <div role="group" aria-label="Sounds" className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           {pads.map((pad) => {
-            const playing = board?.isPlaying(pad.id) ?? false;
+            const playing = board.isPlaying(pad.id);
             return (
-              <li key={pad.id}>
+              <div key={pad.id} className="flex min-w-0 flex-col gap-2">
+                {/* The name comes first for a screen reader, and lies under the state. */}
                 <button
+                  type="button"
+                  ref={pad.id === heir ? takeFocus : undefined}
                   onClick={() => toggle(pad)}
                   aria-pressed={playing}
-                  className={`w-full truncate rounded-lg px-3 py-2 text-left text-xs transition-colors ${
-                    playing ? 'bg-[#0b57d0] text-white' : 'bg-white/10 text-white/85 hover:bg-white/15'
-                  }`}
                   title={pad.name}
+                  className={`flex h-20 w-full cursor-pointer flex-col-reverse justify-between gap-2 rounded-lg border p-3 text-left font-semibold ${
+                    playing ? 'border-primary bg-primary text-primary-fg' : 'border-hairline bg-control text-fg hover:bg-hover'
+                  }`}
                 >
-                  <span className="block truncate">{pad.name}</span>
-                  {/* white/70 is 3.9:1 on the playing blue; white/90 is 5.5:1. */}
-                  <span className={`text-[11px] ${playing ? 'text-white/90' : 'text-white/70'}`}>
-                    {(pad.durationMs / 1000).toFixed(1)}s
+                  <span className="w-full truncate">{pad.name}</span>{' '}
+                  <span className={`flex w-full items-center justify-between gap-2 text-xs/4 ${playing ? '' : 'font-medium text-fg-2'}`}>
+                    <Icon name={playing ? 'volume_up' : 'music_note'} size={20} className="shrink-0" />
+                    <span className="whitespace-nowrap">{playing ? 'Playing' : `${(pad.durationMs / 1000).toFixed(1)} s`}</span>
                   </span>
                 </button>
-                {/* 44px to tap on a phone. Lit white, as an active control-bar button is. */}
-                <div className="mt-1 flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleLoop(pad)}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    kind={pad.loop ? 'primary' : 'secondary'}
+                    size="sm"
                     aria-pressed={!!pad.loop}
                     aria-label={`Loop ${pad.name}`}
                     title="Repeat until stopped"
-                    className={`min-h-11 rounded-md px-3 text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-0 sm:py-1 ${
-                      pad.loop ? 'bg-white text-[#202124]' : 'bg-white/10 text-white/70 hover:bg-white/15'
-                    }`}
+                    onClick={() => {
+                      board.setLoop(pad.id, !pad.loop);
+                      refresh();
+                    }}
                   >
                     Loop
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleFade(pad)}
+                  </Button>
+                  <Button
+                    kind={pad.fade ? 'primary' : 'secondary'}
+                    size="sm"
                     aria-pressed={!!pad.fade}
                     aria-label={`Fade ${pad.name}`}
                     title="Fade in when fired, fade out when stopped"
-                    className={`min-h-11 rounded-md px-3 text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-0 sm:py-1 ${
-                      pad.fade ? 'bg-white text-[#202124]' : 'bg-white/10 text-white/70 hover:bg-white/15'
-                    }`}
+                    onClick={() => {
+                      board.setFade(pad.id, !pad.fade);
+                      refresh();
+                    }}
                   >
                     Fade
-                  </button>
+                  </Button>
                 </div>
-              </li>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
-      {/* Honest about the known gap, and only while it applies. A take already
-          running when the board first opens keeps its recorder's track: where
-          the pads cannot be mixed into that track the take has none of them,
-          and where they can it has them only while the microphone is on. */}
-      {midTake && (
-        <p className="mt-2 text-xs text-[#fdd663]">This take keeps your mic only — pads are recorded from the next take.</p>
+      <Button kind="secondary" icon="add" onClick={() => inputRef.current?.click()}>
+        Add a sound
+      </Button>
+      <input ref={inputRef} type="file" accept="audio/*" multiple hidden onChange={(e) => void addFiles(e.target.files)} />
+      {ready.length > 0 && (
+        <div role="group" aria-label="Ready sounds" className="flex flex-wrap gap-2">
+          <span aria-hidden="true" className="w-full font-semibold text-fg">
+            Ready sounds
+          </span>
+          {ready.map((s) => (
+            <Button
+              key={s.name}
+              kind="secondary"
+              size="sm"
+              icon="add"
+              disabled={adding}
+              aria-label={`Add ${s.name}`}
+              onClick={(e) => void addSound(s, e.currentTarget)}
+            >
+              {s.name}
+            </Button>
+          ))}
+        </div>
       )}
-      {micOffInTake && (
-        <p role="status" className="mt-2 text-xs text-[#fdd663]">
-          Your microphone is off, so this take is not recording the pads you play. Turn it on to record them.
-        </p>
-      )}
+      <div className="flex flex-col gap-2">
+        {/* Honest about the known gap, and only while it applies. A take already
+            running when the board is made keeps its recorder's track: where
+            the pads cannot be mixed into that track the take has none of them,
+            and where they can it has them only while the microphone is on. */}
+        {midTake && <p className="text-warn">This take keeps your mic only. Sounds are recorded from the next take.</p>}
+        {micOffInTake && (
+          <p role="status" className="text-warn">
+            Your microphone is off, so this take is not recording the sounds you play. Turn it on to record them.
+          </p>
+        )}
+        <p>Sounds mix into your video’s audio, not into your studio audio.</p>
+        {marks && <p>Each sound you play adds a marker during a take.</p>}
+      </div>
     </div>
   );
 }

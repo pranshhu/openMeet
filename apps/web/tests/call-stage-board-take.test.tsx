@@ -51,9 +51,9 @@ const props = {
 /** A board whose pads reach the take that is already recording. */
 const recordedBoard = () => Object.assign(fakeBoard(), { recordsInRunningTake: true });
 
-const MIC_ONLY = 'This take keeps your mic only — pads are recorded from the next take.';
+const MIC_ONLY = 'This take keeps your mic only. Sounds are recorded from the next take.';
 const MIC_OFF =
-  'Your microphone is off, so this take is not recording the pads you play. Turn it on to record them.';
+  'Your microphone is off, so this take is not recording the sounds you play. Turn it on to record them.';
 
 const openBoard = () => pressMore('Sounds');
 
@@ -62,7 +62,7 @@ describe('CallStage: a media board first opened during a take', () => {
     render(<CallStage {...props} onOpenMediaBoard={recordedBoard} />);
     openBoard();
 
-    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(screen.getByText(/^Sounds mix into your video’s audio/)).toBeInTheDocument();
     expect(screen.queryByText(MIC_ONLY)).toBeNull();
     expect(screen.queryByText(MIC_OFF)).toBeNull();
   });
@@ -104,7 +104,7 @@ describe('CallStage: a media board first opened during a take', () => {
     render(<CallStage {...props} board={fakeBoard()} onBoard={vi.fn()} onOpenMediaBoard={open} />);
     openBoard();
 
-    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(screen.getByText(/^Sounds mix into your video’s audio/)).toBeInTheDocument();
     expect(open).not.toHaveBeenCalled();
     expect(screen.queryByText(MIC_ONLY)).toBeNull();
   });
@@ -121,10 +121,11 @@ describe('CallStage: a media board first opened during a take', () => {
   it('hands the board this click makes to its owner', () => {
     const made = fakeBoard();
     const onBoard = vi.fn();
-    render(<CallStage {...props} board={null} onBoard={onBoard} onOpenMediaBoard={() => made} />);
+    const { rerender } = render(<CallStage {...props} board={null} onBoard={onBoard} onOpenMediaBoard={() => made} />);
     openBoard();
 
     expect(onBoard).toHaveBeenCalledWith(made);
+    rerender(<CallStage {...props} board={made} onBoard={onBoard} onOpenMediaBoard={() => made} />);
     expect(screen.getByText(MIC_ONLY)).toBeInTheDocument();
   });
 });

@@ -87,17 +87,13 @@ describe('MediaBoardPanel: ready sounds', () => {
   it('adds a ready sound as a pad with one click and stops offering it', async () => {
     const board = fakeBoard();
     const fired: string[] = [];
-    const first = render(<MediaBoardPanel board={board} onFire={(n) => fired.push(n)} onClose={() => {}} />);
+    const first = render(<MediaBoardPanel board={board} onFire={(n) => fired.push(n)} marks />);
     const group = screen.getByRole('group', { name: 'Ready sounds' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      '+ Chime',
-      '+ Rimshot',
-      '+ Soft bed',
+      'Chime',
+      'Rimshot',
+      'Soft bed',
     ]);
-    // On a phone the label takes a line of its own and each button is 44 px to tap.
-    expect(group.className).toMatch(/flex-wrap/);
-    expect(within(group).getByText('Ready sounds').className).toMatch(/w-full.*sm:w-auto/);
-    expect(screen.getByRole('button', { name: 'Add Chime' }).className).toMatch(/min-h-11.*sm:min-h-0/);
 
     await click('Add Chime');
     expect(board.pads.map((p) => p.name)).toEqual(['Chime']);
@@ -110,13 +106,13 @@ describe('MediaBoardPanel: ready sounds', () => {
 
     // The panel unmounts on close; what is on the board is still not offered.
     first.unmount();
-    render(<MediaBoardPanel board={board} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={board} onFire={() => {}} marks />);
     expect(screen.queryByRole('button', { name: 'Add Chime' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Add Soft bed' })).toBeInTheDocument();
   });
 
   it('puts the bed on the board set to loop and to fade, and a sting as it is', async () => {
-    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} marks />);
     await click('Add Soft bed');
     await click('Add Chime');
     const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
@@ -128,7 +124,7 @@ describe('MediaBoardPanel: ready sounds', () => {
 
   it('makes no sound before its button is clicked', async () => {
     const made = BOARD_SOUNDS.map((s) => vi.spyOn(s, 'render'));
-    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} marks />);
     expect(made.map((m) => m.mock.calls.length)).toEqual([0, 0, 0]);
     await click('Add Rimshot');
     expect(made.map((m) => m.mock.calls.length)).toEqual([0, 1, 0]);
@@ -136,7 +132,7 @@ describe('MediaBoardPanel: ready sounds', () => {
 
   it('adds a sound once when its button is clicked twice', async () => {
     const board = fakeBoard();
-    render(<MediaBoardPanel board={board} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={board} onFire={() => {}} marks />);
     const add = screen.getByRole('button', { name: 'Add Chime' });
     // Two separate clicks: the page is drawn again between them, as in a browser.
     fireEvent.click(add);
@@ -151,7 +147,7 @@ describe('MediaBoardPanel: ready sounds', () => {
     board.load = async () => {
       throw new Error('decode error');
     };
-    render(<MediaBoardPanel board={board} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={board} onFire={() => {}} marks />);
     await click('Add Chime');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not add Chime.');
     expect(board.pads).toEqual([]);
@@ -166,29 +162,25 @@ describe('MediaBoardPanel: ready sounds', () => {
 
   it('draws no row when there is nothing to offer', async () => {
     // No microphone to mix into: there is no board to put a sound on.
-    const none = render(<MediaBoardPanel board={null} onFire={() => {}} onClose={() => {}} />);
+    const none = render(<MediaBoardPanel board={null} onFire={() => {}} marks />);
     expect(screen.queryByRole('group', { name: 'Ready sounds' })).toBeNull();
     none.unmount();
 
-    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} marks />);
     expect(screen.getByRole('group', { name: 'Ready sounds' })).toBeInTheDocument();
     for (const s of BOARD_SOUNDS) await click(`Add ${s.name}`);
     expect(screen.queryByRole('group', { name: 'Ready sounds' })).toBeNull();
   });
 
-  // The panel grows upward over the stage, and only the list of pads scrolls:
-  // a row outside it would push a full board up over the status bar on a phone.
-  it('keeps the ready sounds inside the scrolling list once the board has pads', async () => {
-    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} onClose={() => {}} />);
-    // An empty board has no list: the row stands right above its opening text.
-    expect(screen.queryByRole('list')).toBeNull();
-    const text = screen.getByText(/Load intros, stingers or ad reads/);
-    expect(text.previousElementSibling?.contains(screen.getByRole('group', { name: 'Ready sounds' }))).toBe(true);
-
+  // A ready sound's button goes with the press, and on the page itself one letter switches the microphone.
+  it('gives the focus of a pressed ready sound to its pad, and takes it from nobody', async () => {
+    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} marks />);
+    act(() => screen.getByRole('button', { name: 'Add Chime' }).focus());
     await click('Add Chime');
-    // getByRole fails on two matches, so this is also "drawn once".
-    const group = screen.getByRole('group', { name: 'Ready sounds' });
-    // First in the list, above the pads, where it stood before the pad came.
-    expect(screen.getByRole('list').firstElementChild?.contains(group)).toBe(true);
+    expect(screen.getByTitle('Chime')).toHaveFocus();
+
+    act(() => screen.getByRole('button', { name: 'Add a sound' }).focus());
+    await click('Add Rimshot');
+    expect(screen.getByRole('button', { name: 'Add a sound' })).toHaveFocus();
   });
 });

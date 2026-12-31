@@ -112,8 +112,8 @@ metadata are kept, with no end date, and the
   are told, and turn it back on themselves), ask someone to restart their connection
   or to switch microphone or camera (they decide on their own screen), or remove
   someone from the room
-- Teleprompter, chapter markers, and a media board for stingers, ad reads and looping
-  music beds
+- Teleprompter, chapter markers, and a media board (**Sounds**) for stingers, ad reads and
+  looping music beds, side by side in the call's **Show** tab with a volume for each person
 - A typed note on a chapter marker: press **N** during a take, or **Add note** after a
   marker, type a few words and press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
@@ -861,7 +861,7 @@ Known gaps, listed below:
   End & save to keep this recording"), and the rest of each guest's part exists only in
   that guest's in-browser backup. The new tab records only from its own new take.
 - **A pad played with your microphone off isn't recorded in a take that was already
-  running when you first opened the media board.** It is heard in the call and drops its
+  running when you first chose Sounds.** It is heard in the call and drops its
   chapter marker, and a looping pad drops out of that take's MP4 for as long as the
   microphone is off; turn the microphone on to record it, or play it in the next take,
   where it is recorded either way. In that one take pads are also recorded in mono

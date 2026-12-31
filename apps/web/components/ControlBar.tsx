@@ -1,8 +1,7 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
-import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
-import { LevelsPanel } from './LevelsPanel';
+import type { CallPhase } from '@/hooks/useRoom';
 import { CameraSettings } from './CameraSettings';
 import { ControlButton } from './ControlButton';
 import { toolbarKeyDown } from './ui/Menu';
@@ -18,7 +17,6 @@ export interface MenuState {
 }
 
 export interface BarStrips {
-  levels: { peers: RemotePeer[]; volumes: ReadonlyMap<string, number>; onVolume(peerId: string, volume: number): void } | null;
   cameraSettings: { track: MediaStreamTrack; key: string | undefined; onClose(): void } | null;
   /** A deck is shown: its strip on the stage has the arrow keys, so the bar leaves them alone. */
   slides: boolean;
@@ -87,9 +85,6 @@ export function ControlBar({
     >
       {/* In the flow above the bar, so it covers no face and no other
           panel, and it hides with the bar while a panel is open on a phone. */}
-      {strips.levels && (
-        <LevelsPanel peers={strips.levels.peers} volumes={strips.levels.volumes} onVolume={strips.levels.onVolume} />
-      )}
       {strips.cameraSettings && (
         <CameraSettings
           key={strips.cameraSettings.key}

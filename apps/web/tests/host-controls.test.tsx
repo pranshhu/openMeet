@@ -88,22 +88,20 @@ describe('the host mutes a person', () => {
     expect(screen.queryByRole('button', { name: 'People' })).toBeNull();
   });
 
-  // The media board lies on the stage and People stands beside it. A phone has room for one (cs-drawer.test.tsx).
-  it('stays open with the media board on a computer, whichever opens first', () => {
+  it('shares its place with the sounds: the one pressed last is on screen', () => {
     hook.mutePeer = vi.fn();
     hook.openMediaBoard = vi.fn(() => null);
     render(<RoomView slug="abc-defg-hij" />);
 
     pressMore('Sounds');
-    expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Sounds' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
+    expect(screen.queryByRole('tabpanel', { name: 'Show' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close media board' }));
     pressMore('Sounds');
-    expect(screen.getByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Sounds' })).toBeChecked();
+    expect(screen.queryByRole('tabpanel', { name: 'People' })).toBeNull();
   });
 });
 

@@ -2053,10 +2053,10 @@ describe('chat', () => {
 
     Object.assign(state, { phase: 'recording' });
     rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText(/Load intros, stingers or ad reads/)).toBeNull();
+    expect(screen.queryByText(/^Sounds mix into your video’s audio/)).toBeNull();
     pressMore('Sounds');
 
-    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(screen.getByText(/^Sounds mix into your video’s audio/)).toBeInTheDocument();
     expect(hook.openMediaBoard).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });

@@ -364,6 +364,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
+  beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
+  over the pictures and a strip above the bar. A sound that plays says "Playing", also after another
+  tool was chosen or the panel closed. Opening the tab changes nothing about a recording: the sound
+  board is made only when **Sounds** is chosen.
 - While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
   "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
   place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says

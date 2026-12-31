@@ -32,14 +32,14 @@ describe('MediaBoardPanel: ready sounds from files', () => {
   it('offers a listed recording after the made sounds and fetches it only when it is added', async () => {
     answer(true);
     const board = fakeBoard();
-    render(<MediaBoardPanel board={board} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={board} onFire={() => {}} marks />);
     const group = screen.getByRole('group', { name: 'Ready sounds' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      '+ Chime',
-      '+ Rimshot',
-      '+ Soft bed',
-      '+ Applause',
-      '+ Lounge',
+      'Chime',
+      'Rimshot',
+      'Soft bed',
+      'Applause',
+      'Lounge',
     ]);
     await click('Add Chime');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ describe('MediaBoardPanel: ready sounds from files', () => {
   it('says so when the recording cannot be fetched, and leaves its button', async () => {
     answer(false);
     const board = fakeBoard();
-    render(<MediaBoardPanel board={board} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={board} onFire={() => {}} marks />);
     await click('Add Applause');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not add Applause.');
     expect(board.pads).toEqual([]);
@@ -63,7 +63,7 @@ describe('MediaBoardPanel: ready sounds from files', () => {
 
   it('puts a recording listed as a bed on the board set to loop and to fade, and another as it is', async () => {
     answer(true);
-    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} onClose={() => {}} />);
+    render(<MediaBoardPanel board={fakeBoard()} onFire={() => {}} marks />);
     await click('Add Lounge');
     await click('Add Applause');
     const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
