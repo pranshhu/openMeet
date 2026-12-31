@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { FileWriter, isFsAccessSupported, pickRecordingDirectory } from '@/lib/fs-writer';
+import { DiskFullError, FileWriter, FolderLostError, isFsAccessSupported, pickRecordingDirectory } from '@/lib/fs-writer';
 import { writeTakeSidecars } from '@/hooks/recording-controller';
 
 function fakeWritable() {
@@ -241,7 +241,6 @@ describe('FileWriter', () => {
   });
 
   it('maps QuotaExceededError to DiskFullError', async () => {
-    const { DiskFullError } = await import('@/lib/fs-writer');
     const writable = {
       write: vi.fn().mockRejectedValue(Object.assign(new Error('full'), { name: 'QuotaExceededError' })),
       close: vi.fn(),
@@ -250,6 +249,40 @@ describe('FileWriter', () => {
     const fw = new FileWriter({ picker: vi.fn().mockResolvedValue(handle) });
     await fw.openFile('h.mp4');
     await expect(fw.write(0, new ArrayBuffer(4))).rejects.toBeInstanceOf(DiskFullError);
+  });
+
+  it.each(['NotAllowedError', 'SecurityError', 'NotFoundError', 'InvalidStateError', 'TypeMismatchError'])(
+    'gives a write that a lost folder refuses its own error, with the words of the %s',
+    async (name) => {
+      const writable = {
+        write: vi.fn().mockRejectedValue(Object.assign(new Error('It is gone.'), { name })),
+        close: vi.fn(),
+      };
+      const fw = new FileWriter();
+      await fw.openIn({ getFileHandle: async () => ({ name: 'h.mp4', createWritable: async () => writable }) }, 'h.mp4');
+      const e = await fw.write(0, new ArrayBuffer(4)).catch((err: unknown) => err);
+      expect(e).toBeInstanceOf(FolderLostError);
+      expect(e).toMatchObject({ name: 'FolderLostError', message: 'It is gone.' });
+    }
+  );
+
+  it('leaves the error of a folder that refuses to open a file as the browser gave it', async () => {
+    const refused = Object.assign(new Error('no'), { name: 'NotAllowedError' });
+    const fw = new FileWriter();
+    await expect(fw.openIn({ getFileHandle: () => Promise.reject(refused) }, 'h.mp4')).rejects.toBe(refused);
+  });
+
+  it('knows that a write failed, also after a later one lands', async () => {
+    const writable = fakeWritable();
+    const fw = new FileWriter();
+    await fw.openIn({ getFileHandle: async () => ({ name: 'h.mp4', createWritable: async () => writable }) }, 'h.mp4');
+    await fw.write(0, new ArrayBuffer(1));
+    expect(fw.failed).toBe(false);
+    writable.write.mockRejectedValueOnce(new Error('x'));
+    await fw.write(1, new ArrayBuffer(1)).catch(() => {});
+    expect(fw.failed).toBe(true);
+    await fw.write(1, new ArrayBuffer(1));
+    expect(fw.failed).toBe(true);
   });
 
   it('tracks size as the furthest byte reached and does not decrease on write at position 0', async () => {

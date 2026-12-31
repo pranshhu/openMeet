@@ -134,6 +134,7 @@ export function TakePanel({
   sidecarFiles,
   downloads,
   onNewTake,
+  blockedBy,
   onDiscardTake,
   onDone,
 }: {
@@ -145,6 +146,8 @@ export function TakePanel({
   sidecarFiles: RoomState['sidecarFiles'];
   downloads: { sync: DownloadLink | null; chapters: DownloadLink | null; copies: readonly DownloadLink[] };
   onNewTake: () => void;
+  /** The id of the text that says why no take can start now. */
+  blockedBy?: string | undefined;
   onDiscardTake: (take: number) => void;
   onDone: () => void;
 }): ReactNode {
@@ -208,7 +211,12 @@ export function TakePanel({
         ))}
 
       <div className="flex flex-wrap gap-2">
-        <Button kind={attention ? 'secondary' : 'primary'} onClick={onNewTake}>
+        <Button
+          kind={attention ? 'secondary' : 'primary'}
+          onClick={onNewTake}
+          disabled={blockedBy !== undefined}
+          aria-describedby={blockedBy}
+        >
           Record another take
         </Button>
         <Button kind={attention ? 'ghost' : 'secondary'} onClick={onDone}>

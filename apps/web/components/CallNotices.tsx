@@ -4,8 +4,8 @@ import { Fragment, type ReactNode } from 'react';
 import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
-import type { CallPhase } from '@/hooks/useRoom';
-import { asksToKeepTake, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
+import type { CallPhase, RoomState } from '@/hooks/useRoom';
+import { asksToKeepTake, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { BackupNotice } from './BackupNotice';
 import { FileNotice } from './FileNotice';
@@ -14,6 +14,42 @@ import { KnockNotice } from './KnockNotice';
 import { NOTICE_MS, RecordingNotice } from './RecordingNotice';
 import { Notice, type NoticeActions } from './ui/Notice';
 import { NoticeTray } from './ui/NoticeTray';
+
+/** The text of the one offer that is drawn: it says why Record is off. */
+export const OFFER_TEXT_ID = 'take-offer-text';
+const RECORD_IS_OFF = 'Record is off until you choose.';
+
+/** What the red notice about a problem says now, and the alarm with it. Null while there is none to draw. */
+export function drawnProblem({
+  phase,
+  resumeOffer,
+  recordingError,
+  recordingReason,
+  ...rest
+}: {
+  phase: CallPhase;
+  resumeOffer?: RoomState['resumeOffer'] | undefined;
+  recordingError: string | null;
+  recordingReason: ProblemReason | null;
+} & Omit<Parameters<typeof problemWords>[0], 'reason' | 'raw'>): { title: string; text?: string | undefined } | null {
+  if (!recordingError) return null;
+  const over = phase === 'finalizing' || phase === 'done';
+  // Both ask for End & save, which only a running take has. Before one they say why it did not go on.
+  const inTake = recordingReason === 'disk-full' || recordingReason === 'folder-lost';
+  if (inTake && over) return null;
+  // After End & save there is nothing left to keep.
+  if (phase === 'done' && asksToKeepTake(recordingReason)) return null;
+  if (recordingReason === 'save-failed' && resumeOffer?.failed) return null;
+  if (!recordingReason || (inTake && phase !== 'recording')) return { title: recordingError };
+  return problemWords({ ...rest, reason: recordingReason, raw: recordingError });
+}
+
+/** The words of an offer to save a take, or to go on with it. */
+export function offerWords(offer: NonNullable<RoomState['resumeOffer']>): { title: string; text: string } {
+  return offer.failed
+    ? { title: 'Saving stopped part-way', text: `Your recording is still kept in this browser. ${RECORD_IS_OFF}` }
+    : { title: 'Recording was interrupted', text: `This browser still has Take ${offer.take}. ${RECORD_IS_OFF}` };
+}
 
 export interface CallNoticesProps {
   /** On a phone an open panel hides the bar. */
@@ -40,10 +76,11 @@ export interface CallNoticesProps {
   backgroundNote: string | null;
   onDismissBackgroundNote: () => void;
   batteryNote: string | null;
-  resumeOffer?: { take: number; canResume: boolean } | null | undefined;
+  resumeOffer?: RoomState['resumeOffer'] | undefined;
   recoveryBusy: boolean;
   onResumeRecording?: (() => void) | undefined;
   onSaveRecording?: (() => void) | undefined;
+  onLeaveForLater?: (() => void) | undefined;
   takeNotice?: string | null | undefined;
   micNote: MicWarning | null;
   onDismissMicNote: () => void;
@@ -57,6 +94,9 @@ export interface CallNoticesProps {
   recordingError: string | null;
   recordingReason: ProblemReason | null;
   recordingWho: string | null;
+  /** A take runs, and at least one of its files has not stopped. */
+  recording: boolean;
+  safeCopy: boolean;
   unrecordedScreens?: readonly string[] | undefined;
   deviceError: string | null;
   finalizingCopy: string;
@@ -83,7 +123,8 @@ export interface CallNoticesProps {
 
 /** Every notice of the call. The tray sorts them by kind; within a kind they keep the order they have here. */
 export function CallNotices(props: CallNoticesProps): ReactNode {
-  const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, recordingError, marked } = props;
+  const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, marked } = props;
+  const problemNow = drawnProblem({ ...props, who: props.recordingWho, folderName: props.folderName ?? null });
   const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
   const saveRecording = {
@@ -186,9 +227,19 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         <Notice
           kind="alert"
           busy={props.recoveryBusy}
-          title="Recording was interrupted. This browser still has the take."
+          {...offerWords(resumeOffer)}
+          textId={OFFER_TEXT_ID}
           actions={
-            resumeOffer.canResume
+            resumeOffer.failed
+              ? [
+                  saveRecording,
+                  {
+                    label: 'Leave it for later',
+                    onClick: () => props.onLeaveForLater?.(),
+                    disabled: props.recoveryBusy,
+                  },
+                ]
+              : resumeOffer.canResume
               ? [
                   {
                     label: 'Resume recording',
@@ -237,10 +288,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           title="Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes."
         />
       )}
-      {/* After End & save there is nothing left to keep. */}
-      {recordingError && !(phase === 'done' && asksToKeepTake(props.recordingReason)) && (
-        <Notice kind="alert" title={recordingError} />
-      )}
+      {problemNow && <Notice kind="alert" {...problemNow} />}
       {screenLine && <Notice kind="alert" title={screenLine} />}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
       {helpAsk && phase !== 'finalizing' && (

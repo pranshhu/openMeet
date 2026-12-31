@@ -1888,7 +1888,10 @@ minute (`readingMinutes`).
   `pickRecordingDirectory` (`showDirectoryPicker` with `mode: 'readwrite'`: write access is
   granted when the folder is chosen, so creating a file later needs no click) → all writes
   **chained through `writeTail`** (host own-track writes are fire-and-forget; serialization
-  prevents interleaved corruption). `QuotaExceededError`→`DiskFullError`.
+  prevents interleaved corruption). `QuotaExceededError`→`DiskFullError`; the names in `LOST_FOLDER`→
+  `FolderLostError`, which keeps the browser's own words. `failed` turns true at the first refused write and stays
+  so, because the browser's stream takes nothing more; `ChunkReceiver.writeFailed` says the same of a guest's
+  file, and `collectTrackHealth` gives both as `stopped`.
 - `retransmit-buffer.ts`: FIFO keeping every chunk that was not acked; it stores a `cap` and never
   reads it, so no byte cap applies; always keeps ≥1 item; `truncate(idx)`, `since(idx)`.
 - `sha256.ts` `StreamingSha256`: **true incremental FIPS 180-4 SHA-256** (O(1) memory — keeps only
@@ -2176,6 +2179,17 @@ minute (`readingMinutes`).
   and marks the guests it bound as told so their call-audio copy starts. A save that removes the
   crash copy sends `recording-stop`, and a host that joins with no crash copy to continue stops
   guests still recording the old take, once per connection.
+  A save that throws in `endTake` makes the same offer on the page (`resumeOffer` with `failed`, the raw reason, and
+  `lengthMs`), unless the crash copy is dead, was never there, or `finish()` was already called on it: then nothing is
+  promised. `failedSaveRef` holds that journal, so a reconnect and a guest's channel leave its offer alone, and
+  `leaveRecordingForLater` puts its name in `leftForLaterRef`, which `offerResume` passes over until the page is reloaded.
+  Save waits for the files of the failed save to close first: one that closed later would land on top of the
+  rebuilt one. While any offer stands Record is off (`blockedBy` in `bar/RecordKeys`, described by the notice's
+  text), and `handleRecord` and `recordNextTake` start nothing, since a new take lets go of the offer.
+  The status bar says "Stopped" with the offer's take number, and "Not fully saved" or "Not saved yet" with
+  the rest behind it. It says "Stopped" in a take too, on the host's page, once every row of `useTrackHealth` is `stopped`;
+  that change is the one thing for which a sample draws `CallStage` again.
+  `safeCopy` is true while every Backup of the take is `wholeOnDisk`, read once a second.
   While a take runs the host also keeps a **call-audio copy** of every guest who is being recorded
   (`syncCallCopies`, driven by one effect in `useRoom`): an audio-only `MediaRecorder` on the guest's
   incoming live track (`pickCallAudioMime`: AAC or Opus in MP4, else WebM/Opus), written to
@@ -2549,7 +2563,11 @@ minute (`readingMinutes`).
   switching phase unmounts `CallStage`, which takes "End & save" with it, and that button is the
   only thing that closes the file handle. CallStage plays two short beeps and, if the tab is
   hidden and notifications are permitted, shows a system notification so the problem is noticed
-  right away.
+  right away. The sentence of `useRoom` is the raw detail. For a full disk, a folder that is lost in a take and a save
+  that failed, the notice and the alarm both show the words of `drawnProblem` (`CallNotices`, from `problemWords` in
+  `lib/problem.ts`). The first two ask for End & save, so they show only while `phase` is `recording`; a resume that
+  fails before that shows the raw sentence. `diskFullTakes` keeps the number of every take that met a full disk, for the
+  rest of the visit.
 - Worker tests run on `@cloudflare/vitest-plugin`, which gives each test file its own storage
   but shares it between the tests in a file; reset DB state manually in tests.
 - `@openmeet/protocol` resolves via tsconfig `paths` + vitest `alias` — breaking either breaks all
@@ -2835,7 +2853,9 @@ minute (`readingMinutes`).
   guest's browser is capturing, that capture ends there, as on the host's stop.
 - **A guest can read "Sent to the host." for a file that the host's folder did not keep.** The host
   confirms a piece once it is written, and a file reaches the folder only when it is closed. When that
-  close fails, the host reads "Saving didn’t finish" and the guest is not told.
+  close fails, the host reads "Saving stopped part-way" and the guest is not told.
+- **After a save that failed, Save what was recorded brings back no screen the host shared.** The crash copy holds the
+  guests' files and the host's camera and audio. The host's own screen is only in its Backup, offered as a download.
 - **A guest who presses Leave within about half a second after a take has ended can cut off the message
   that a file is complete.** The host then waits 45 s and calls that camera file incomplete, although it
   holds every byte. The backup stays with the guest.

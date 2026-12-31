@@ -1599,6 +1599,25 @@ describe('interrupted take', () => {
     expect(saveRecordingFromCall).toHaveBeenCalledTimes(1);
   });
 
+  it('hands a save that failed to the call screen, with the folder it was for and the way to leave it', () => {
+    const leaveRecordingForLater = vi.fn();
+    Object.assign(hook, { leaveRecordingForLater });
+    Object.assign(state, inCall, {
+      role: 'host',
+      phase: 'done',
+      folderName: 'Podcast',
+      recordingError: 'Saving didn’t finish (gone).',
+      recordingReason: 'save-failed',
+      resumeOffer: { take: 1, canResume: false, failed: 'Error: gone', lengthMs: 5000 },
+    });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave it for later' }));
+    expect(leaveRecordingForLater).toHaveBeenCalledTimes(1);
+    state = { ...state, resumeOffer: null };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Some files in Podcast may be incomplete.')).toBeInTheDocument();
+  });
+
   it('tells the call screen while a resume or a save runs', () => {
     Object.assign(state, inCall, {
       role: 'host',

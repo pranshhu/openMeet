@@ -3276,7 +3276,7 @@ export interface TrackReading {
   bytes: number;
   /** Own track on a guest: bytes of it the host has acknowledged writing. */
   acked?: number;
-  /** The sender gave up streaming this file; the rest is only in its backup. */
+  /** The sender gave up streaming this file and the rest is only in its backup, or the folder refused a write to it. */
   stopped?: boolean;
   /** Own track on a guest who chose to send this take afterwards: this file is not streamed, and is offered then. */
   deferred?: boolean;
@@ -3306,6 +3306,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
           ...(s.isAbandoned ? { stopped: true, ...(h.deferred && backup?.dirName ? { deferred: true } : {}) } : {}),
         }
       : {};
+  const refused = (w: FileWriter | undefined) => (w?.failed ? { stopped: true } : {});
   const camera = h.hostRecorder ?? h.guestRecorder;
   if (camera) {
     own.push({
@@ -3315,6 +3316,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
       // reaches the disk with; the writer counts what did.
       bytes: h.hostWriter ? h.hostWriter.size : camera.totalBytes,
       ...sent(h.sender, h.backup),
+      ...refused(h.hostWriter),
     });
   }
   const pcm = h.hostPcm ?? h.guestPcm;
@@ -3324,6 +3326,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
       track: 'wav',
       bytes: h.hostWavWriter ? h.hostWavWriter.size : pcm.totalBytes,
       ...sent(h.wavSender, h.wavBackup),
+      ...refused(h.hostWavWriter),
     });
   }
   if (h.screenRecorder) {
@@ -3332,6 +3335,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
       track: 'screen',
       bytes: h.screenWriter ? h.screenWriter.size : h.screenRecorder.totalBytes,
       ...sent(h.screenSender, h.screenBackup),
+      ...refused(h.screenWriter),
     });
   }
 
@@ -3343,7 +3347,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
   const named = (name: unknown, fallback: string) =>
     (typeof name === 'string' && name.trim() ? name : fallback);
   const received = (key: string, who: string, peerId: string, track: TrackReading['track'], r: ChunkReceiver) =>
-    guests.push({ key, who, peerId, track, bytes: r.bytesWritten, ...(r.isAbandoned ? { stopped: true } : {}) });
+    guests.push({ key, who, peerId, track, bytes: r.bytesWritten, ...(r.isAbandoned || r.writeFailed ? { stopped: true } : {}) });
   // The file of a guest who left, or who reloaded into a new slot, never
   // grows again. Listed, it would read as a stalled track until the take
   // ends and hide the next real one.

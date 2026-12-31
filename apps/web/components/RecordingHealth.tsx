@@ -3,11 +3,11 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import type { TrackReading } from '@/hooks/recording-controller';
 import { formatHiddenDuration } from '@/hooks/use-take-guard';
-import { byAcks, type TrackHealth, type TrackRow, type TrackState } from '@/hooks/use-track-health';
+import { allStopped, byAcks, type TrackHealth, type TrackRow, type TrackState } from '@/hooks/use-track-health';
 import { formatBytes, formatTimecode } from '@/lib/sync-report';
 import { Icon } from './Icon';
 import { Elapsed } from './StatusBar';
-import { StatusDot, StatusLine } from './StatusLine';
+import { LINE_PANEL, StatusDot, StatusLine } from './StatusLine';
 
 const KIND = {
   camera: ['videocam', 'Camera'],
@@ -52,7 +52,7 @@ const dotOf = (r: TrackRow) => (bad(r) ? 'warn' : r.state === 'ok' ? 'ok' : 'wai
 function verdict(
   rows: readonly TrackRow[],
   to: 'chip' | { isHost: boolean; hostName: string | null; silent: boolean; alone?: boolean | undefined }
-): { dot: 'ok' | 'warn' | 'wait'; text: ReactNode } {
+): { dot: 'ok' | 'warn' | 'wait' | 'rec'; text: ReactNode } {
   const worst = rows.reduce((w, r) => (STATES.indexOf(r.state) > STATES.indexOf(w.state) ? r : w));
   const { state } = worst;
   const dot = dotOf(worst);
@@ -61,6 +61,7 @@ function verdict(
     return { dot, text: formatBytes((rows.find((r) => r.track === 'camera') ?? worst).bytes) };
   }
   if (to.isHost) {
+    if (allStopped(rows)) return { dot: 'rec', text: 'Tracks stopped' };
     if (bad(worst)) {
       const people = new Set(rows.filter(bad).map((r) => r.peerId));
       if (people.size > 1) return { dot, text: 'Check tracks' };
@@ -118,12 +119,15 @@ export function TracksTab({
   health,
   take,
   startedAt,
+  stoppedMs,
   you,
   folderName,
 }: {
   health: TrackHealth;
   take: number | undefined;
   startedAt: number | undefined;
+  /** How long the take had run when its last file stopped. */
+  stoppedMs?: number | null | undefined;
   you: string;
   folderName: string | null | undefined;
 }): ReactNode {
@@ -135,7 +139,7 @@ export function TracksTab({
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <span className="font-semibold">{take ? `Take ${take}` : 'This take'}</span>
           <span className="font-mono tabular-nums text-fg-2">
-            <Elapsed from={startedAt} format={formatTimecode} />
+            {typeof stoppedMs === 'number' ? formatTimecode(stoppedMs) : <Elapsed from={startedAt} format={formatTimecode} />}
           </span>
         </div>
         <TrackRows rows={rows} you={you} />
@@ -171,16 +175,17 @@ export function RecordingHealth({
   const rows = useSyncExternalStore(health.subscribe, health.rows, health.rows);
   if (rows.length === 0) return null;
   const line = verdict(rows, { isHost, hostName, silent, alone });
-  if (tab) return <StatusLine {...line} press={{ open: tab.open, onPress: tab.onToggle }} />;
+  if (tab) return <StatusLine testId="track-health" {...line} press={{ open: tab.open, onPress: tab.onToggle }} />;
 
   return (
     <StatusLine
+      testId="track-health"
       {...line}
       details={
         <div
           data-testid="track-health-panel"
           aria-live="off"
-          className="absolute top-full right-4 z-40 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14"
+          className={LINE_PANEL}
         >
           <TrackRows rows={rows} you="You" host={isHost ? undefined : hostName ? <bdi>{hostName}</bdi> : 'the host'} />
         </div>

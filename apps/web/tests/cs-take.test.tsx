@@ -102,7 +102,7 @@ describe('CallStage: a take whose save failed', () => {
   it('keeps every download behind the line, under this take’s number, and tells which was pressed', async () => {
     const onBackupDownloaded = vi.fn();
     const { container } = render(<CallStage {...failedSave} {...held} onBackupDownloaded={onBackupDownloaded} />);
-    const list = within(bar()).getByText('Take 2 needs attention').closest('details')!;
+    const list = within(bar()).getByText('Not fully saved', { selector: 'summary *' }).closest('details')!;
     expect(list.open).toBe(false);
     expect(list).toHaveTextContent('Saving didn’t finish.');
     expect(screen.queryByTestId('summary-column')).toBeNull();
@@ -123,7 +123,7 @@ describe('CallStage: a take whose save failed', () => {
   it('is green once the take was saved after all, and keeps the links', () => {
     const saved = [takeEntry({ take: 1 }), takeEntry({ verdict: 'saved' })];
     const { rerender } = render(<CallStage {...failedSave} {...held} takes={saved} />);
-    expect(within(bar()).getByText('Take 2 saved')).toBeInTheDocument();
+    expect(within(bar()).getByText('Take 2 saved', { selector: 'summary *' })).toBeInTheDocument();
     expect(bar()).not.toHaveTextContent('Saving didn’t finish.');
     expect(downloads()).toHaveLength(3);
     rerender(<CallStage {...failedSave} takes={saved} />);
@@ -132,7 +132,8 @@ describe('CallStage: a take whose save failed', () => {
 
   it('does not say the take before it instead, when the failed one has no entry', () => {
     render(<CallStage {...failedSave} takes={[takeEntry({ take: 1 })]} />);
-    expect(bar()).toHaveTextContent('Take 2 needs attention');
+    expect(bar()).toHaveTextContent('Not fully saved');
+    expect(bar()).not.toHaveTextContent('Take 1');
   });
 });
 

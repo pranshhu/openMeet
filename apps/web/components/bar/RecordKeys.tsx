@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
-import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
+import type { CallPhase, RemotePeer, RoomState } from '@/hooks/useRoom';
 import type { ProblemReason } from '@/lib/problem';
 import { ControlButton } from '../ControlButton';
 import { Icon, type IconName } from '../Icon';
@@ -20,7 +20,9 @@ export interface RecordKeysProps {
   handleRecord: () => void;
   onSetPeerRecorded: ((peerId: string, recorded: boolean) => void) | undefined;
   roomRecording: boolean;
-  resumeOffer: { take: number; canResume: boolean } | null | undefined;
+  resumeOffer: RoomState['resumeOffer'] | undefined;
+  /** The id of the text that says why Record is off. */
+  blockedBy?: string | undefined;
   choosable: RemotePeer[];
   folderName?: string | null | undefined;
   onChooseFolder?: (() => Promise<void>) | undefined;
@@ -46,6 +48,7 @@ function PillKey({
   shortcut,
   disabled = false,
   busy = false,
+  describedBy,
   className,
   onClick,
 }: {
@@ -57,6 +60,7 @@ function PillKey({
   disabled?: boolean | undefined;
   /** What the key started is still going on: a ring for the icon, and `label` for the word, in the room the word had. */
   busy?: boolean | undefined;
+  describedBy?: string | undefined;
   className: string;
   onClick: () => void;
 }): ReactNode {
@@ -72,6 +76,7 @@ function PillKey({
         if (e.key === 'Enter' && e.repeat) e.preventDefault();
       }}
       aria-disabled={disabled || undefined}
+      aria-describedby={describedBy}
       aria-label={label}
       aria-keyshortcuts={shortcut}
       title={busy ? undefined : `${label} (${shortcut})`}
@@ -107,6 +112,7 @@ export function RecordKeys({
   onSetPeerRecorded,
   roomRecording,
   resumeOffer,
+  blockedBy,
   choosable,
   folderName,
   onChooseFolder,
@@ -138,7 +144,7 @@ export function RecordKeys({
   const offersRecord = (phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext);
   // Not while an interrupted take can be resumed or saved: guests still capture it, and must not change under it.
   const offersChoice = offersRecord && onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0;
-  const locked = recoveryBusy || countdownEndsAt !== null;
+  const locked = recoveryBusy || countdownEndsAt !== null || blockedBy !== undefined;
   // The caller keeps the open state: left open, the menu would come back by itself with the next chevron.
   useEffect(() => {
     if (!offersChoice) menu.close();
@@ -156,6 +162,7 @@ export function RecordKeys({
             label="Start recording"
             shortcut="Alt+R"
             disabled={locked || justSaved}
+            describedBy={blockedBy}
             // After a take, a 390 px phone has room for 2 px more here; 2.5 px push Leave to a third row.
             className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:pr-1.5 @[53rem]:px-4' : 'rounded-full px-3 sm:px-1.5 @[53rem]:px-4'}
             onClick={phase === 'done' ? recordNextTake : handleRecord}

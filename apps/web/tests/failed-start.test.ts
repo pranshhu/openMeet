@@ -19,9 +19,10 @@ import { BackupRecorder, findBackups, isFinalized } from '@/lib/backup-recorder'
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
 import { FileWriter, pickRecordingDirectory } from '@/lib/fs-writer';
+import { problemWords } from '@/lib/problem';
 import { wavHeader } from '@/lib/wav';
 import { fakeChannel, fakeFolder, flush, framesFor } from './backup-fakes';
-import { FakeDirectoryHandle } from './fake-opfs';
+import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
 
 const ROOM = 'abc-defg-hij';
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
@@ -165,7 +166,13 @@ const WAV = /\.wav$/;
 /** The folder, with a switch for the files it refuses and one for a folder that is gone. */
 function folderThatRefuses() {
   const base = fakeFolder();
-  const mode: { refuse?: RegExp | undefined; error?: Error; gone?: boolean } = {};
+  const mode: {
+    refuse?: RegExp | undefined;
+    error?: Error;
+    gone?: boolean;
+    /** Files whose next piece is refused with this error. As in the browser, such a file cannot be closed either. */
+    refuseWrites?: { files: RegExp; error: Error } | undefined;
+  } = {};
   const dir = {
     ...base,
     name: 'Podcast',
@@ -174,16 +181,22 @@ function folderThatRefuses() {
       const handle = await base.getFileHandle(name, o);
       return {
         ...handle,
-        getFile: async () => ({ size: base.files.get(name)?.bytes.length ?? 0 }),
         // As in the browser, the bytes of a file stay as they are until `close()`.
+        getFile: async () => ({ size: base.files.get(name)?.closed ? base.files.get(name)!.bytes.length : 0 }),
         async createWritable() {
           const held = base.files.get(name)!.bytes;
           const w = await handle.createWritable();
+          let broken: Error | undefined;
           return {
-            write: w.write,
+            write: async (d: Parameters<typeof w.write>[0]) => {
+              if (mode.refuseWrites?.files.test(name)) broken ??= mode.refuseWrites.error;
+              if (broken) throw broken;
+              await w.write(d);
+            },
             abort: async () => void base.files.set(name, { bytes: held, closed: true }),
             close: async () => {
               closes.push(name);
+              if (broken) throw broken;
               if (mode.gone) throw named('NotFoundError');
               await w.close();
             },
@@ -1501,6 +1514,335 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       expect(room.current.state.summary?.fileList.find((f) => f.kind === 'screen')?.verdict?.status).toBe('complete');
     }
   );
+});
+
+/** What the host reads about the problem on the page. */
+const words = ({ current: { state } }: Room) =>
+  problemWords({
+    reason: state.recordingReason!,
+    raw: state.recordingError!,
+    role: state.role,
+    recording: false,
+    who: state.recordingWho,
+    hostName: null,
+    folderName: state.folderName,
+    safeCopy: state.safeCopy,
+  });
+const PART_WAY = { title: 'Saving stopped part-way', text: 'Some files in Podcast may be incomplete.' };
+/** Every recorder of the take that runs hands over one more piece. */
+const morePieces = () =>
+  act(async () => {
+    for (const r of FakeMediaRecorder.all) if (r.state === 'recording') r.emit();
+    await flush();
+  });
+
+describe('a save that failed', () => {
+  beforeEach(async () => {
+    // The uncompressed audio here is never fed. And only the take of the test is in this browser.
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    await storage.removeEntry(EARLIER_TAKE);
+  });
+
+  /** A take in which Gita's page has sent three bytes, and all of them. */
+  async function takeWithGuest() {
+    const room = await hostWithFolder({ guest: true });
+    await record(room);
+    const channel = channelOf('recording#g-0');
+    await act(flush);
+    const { frames, sha256 } = await framesFor(new Uint8Array([1, 2, 3]));
+    await act(async () => {
+      for (const frame of frames) channel.deliver(frame);
+      await flush();
+      channel.deliver(JSON.stringify({ type: 'recording-finalized', recordingId: 'g', totalBytes: 3, sha256 }));
+      await flush();
+    });
+    return room;
+  }
+  async function failedSave() {
+    const room = await takeWithGuest();
+    folder.mode.gone = true;
+    await end(room);
+    folder.mode.gone = false;
+    return room;
+  }
+  const save = (room: Room) => act(async () => void (await room.current.saveRecordingFromCall()));
+  const OFFER = {
+    take: 1,
+    canResume: false,
+    failed: 'NotFoundError: NotFoundError says no',
+    lengthMs: expect.any(Number),
+  };
+  const nextTakeWorks = async (room: Room) => {
+    await record(room);
+    expect(room.current.state).toMatchObject({ phase: 'recording', take: 2, recordingError: null, resumeOffer: null });
+    await end(room);
+    expect(room.current.state.takes.map((t) => t.take)).toEqual([1, 2]);
+  };
+
+  it.each([
+    {
+      when: 'it failed after the crash copy was removed',
+      set: async () => {},
+      fails: () =>
+        vi.mocked(URL.createObjectURL).mockImplementationOnce(() => {
+          throw new Error('no room for a link');
+        }),
+    },
+    {
+      when: 'the crash copy had stopped',
+      set: async () => {
+        const open = storage.getDirectoryHandle.bind(storage);
+        storage.getDirectoryHandle = async (name, o) => {
+          const dir = await open(name, o);
+          if (name.startsWith('openmeet-take-')) dir.getDirectoryHandle = () => Promise.reject(named('QuotaExceededError'));
+          return dir;
+        };
+      },
+      fails: () => (folder.mode.gone = true),
+    },
+    {
+      when: 'the take had no crash copy',
+      set: async () => void (navigator.storage.estimate = async () => ({ quota: 1, usage: 1 })),
+      fails: () => (folder.mode.gone = true),
+    },
+  ])('promises nothing and leaves Record on when $when', async ({ set, fails }) => {
+    await set();
+    const room = await takeWithGuest();
+    fails();
+    await end(room);
+    folder.mode.gone = false;
+    expect(room.current.state).toMatchObject({ phase: 'done', recordingReason: 'save-failed', resumeOffer: null });
+    expect(words(room)).toEqual(PART_WAY);
+    await nextTakeWorks(room);
+  });
+
+  it('offers the take, and saves all of it when the host asks', async () => {
+    const room = await failedSave();
+    expect(room.current.state).toMatchObject({
+      phase: 'done',
+      recordingReason: 'save-failed',
+      resumeOffer: OFFER,
+      heldInTab: true,
+      backupBlobUrl: 'blob:x',
+    });
+
+    // A folder prompt that is dismissed changes nothing.
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('AbortError'));
+    await save(room);
+    expect(room.current.state).toMatchObject({ resumeOffer: OFFER, recordingReason: 'save-failed', recoveryBusy: false });
+
+    await save(room);
+    expect(room.current.state).toMatchObject({
+      phase: 'done',
+      resumeOffer: null,
+      recordingError: null,
+      recordingReason: null,
+      takeNotice: 'Saved 2 files to your folder.',
+      heldInTab: true,
+    });
+    const saved = (name: RegExp) => [...folder.files].find(([n]) => name.test(n))?.[1];
+    expect(saved(/^guest-gita_/)).toMatchObject({ closed: true, bytes: new Uint8Array([1, 2, 3]) });
+    // Its first piece and its last, from the host's own Backup.
+    expect(saved(/^host-hana_[^_]+\.mp4$/)).toMatchObject({ closed: true, bytes: new Uint8Array(16) });
+    expect((await findTakeJournals()).map((j) => j.dirName)).toEqual([OTHER_ROOM]);
+    await nextTakeWorks(room);
+  });
+
+  it('goes on offering the take when the folder still takes nothing', async () => {
+    const room = await failedSave();
+    folder.mode.gone = true;
+    await save(room);
+    expect(room.current.state).toMatchObject({ resumeOffer: OFFER, recordingReason: 'save-failed' });
+    expect(room.current.state.takeNotice).toContain('Not saved:');
+  });
+
+  it('rebuilds no file before the ones of the failed save have closed', async () => {
+    // Removal that must fail this test: the wait for the files of the failed save. One that closes late lands on top of the rebuilt one.
+    const room = await hostWithFolder({ presenting: true });
+    await record(room);
+    let closes = () => {};
+    const closing = new Promise<void>((r) => (closes = r));
+    const slow = vi.spyOn(FileWriter.prototype, 'close').mockImplementation(function (this: FileWriter) {
+      return SCREEN.test(this.fileName) ? Promise.reject(named('NotFoundError')) : closing;
+    });
+    await end(room);
+    expect(room.current.state.resumeOffer).toEqual(OFFER);
+    slow.mockRestore();
+    const opened = vi.spyOn(FileWriter.prototype, 'openIn');
+    let saving = Promise.resolve();
+    await act(async () => {
+      saving = room.current.saveRecordingFromCall();
+      await flush();
+    });
+    expect(opened).not.toHaveBeenCalled();
+    await act(async () => {
+      closes();
+      await saving;
+    });
+    expect(opened).toHaveBeenCalled();
+    expect(room.current.state.resumeOffer).toBeNull();
+    opened.mockRestore();
+  });
+
+  it('is offered as it was after a reconnect, also when a guest’s channel arrives', async () => {
+    const room = await failedSave();
+    const { resumeOffer } = room.current.state;
+    // An older take that could be resumed must not take its place.
+    await leaveEarlierTakes();
+    await roomTells(true);
+    channelOf('recording#g-0');
+    await act(flush);
+    expect(room.current.state.resumeOffer).toEqual(OFFER);
+    expect(room.current.state.resumeOffer).toEqual(resumeOffer);
+    await save(room);
+    expect([...folder.files.keys()].some((n) => n.includes('earlier'))).toBe(false);
+  });
+
+  it('is not offered again once it was left for later, and stays in this browser', async () => {
+    const room = await failedSave();
+    act(() => room.current.leaveRecordingForLater());
+    expect(room.current.state).toMatchObject({ resumeOffer: null, recordingReason: 'save-failed' });
+    expect(words(room)).toEqual(PART_WAY);
+
+    await roomTells(true);
+    await act(flush);
+    expect(room.current.state.resumeOffer).toBeNull();
+    // Its guest is not told that the take is over: it can still be saved.
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toHaveLength(1);
+    expect((await findTakeJournals()).some((j) => j.notes.room === ROOM)).toBe(true);
+    await nextTakeWorks(room);
+  });
+
+  it.each(['DiskFullError', 'QuotaExceededError'])('notes a take whose save met a full disk (%s)', async (name) => {
+    const room = await takeWithGuest();
+    const full = vi.spyOn(FileWriter.prototype, 'close').mockRejectedValue(named(name));
+    await end(room);
+    full.mockRestore();
+    expect(room.current.state.diskFullTakes).toEqual([1]);
+  });
+});
+
+describe('a folder that takes no more while a take runs', () => {
+  const OWN = /^host-hana_[^_]+(_take\d)?\.mp4$/;
+  const ownCopies = () => stored().filter((n) => n.startsWith('openmeet-backup-host-') && n !== EARLIER_COPY);
+
+  it('notes a full disk once, for the take it struck, and for the rest of the visit', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    await end(room);
+    expect(room.current.state.diskFullTakes).toEqual([]);
+
+    await record(room);
+    folder.mode.refuseWrites = { files: OWN, error: named('QuotaExceededError') };
+    await morePieces();
+    await morePieces();
+    expect(room.current.state).toMatchObject({ phase: 'recording', recordingReason: 'disk-full', diskFullTakes: [2] });
+    await end(room);
+    expect(room.current.state.diskFullTakes).toEqual([2]);
+    act(() => room.current.leaveRecordingForLater());
+
+    folder.mode.refuseWrites = undefined;
+    await record(room);
+    expect(room.current.state).toMatchObject({ take: 3, diskFullTakes: [2] });
+    await end(room);
+  });
+
+  it.each([
+    { error: 'QuotaExceededError', reason: 'disk-full' },
+    { error: 'NotFoundError', reason: 'folder-lost' },
+  ])('keeps the host’s own spare copy after $reason, also when the save goes through', async ({ error, reason }) => {
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    const room = await hostWithFolder();
+    await record(room);
+    await act(flush);
+    folder.mode.refuseWrites = { files: OWN, error: named(error) };
+    await morePieces();
+    expect(room.current.state.recordingReason).toBe(reason);
+    const closes = vi.spyOn(FileWriter.prototype, 'close').mockResolvedValue(undefined);
+    await end(room);
+    closes.mockRestore();
+    expect(room.current.state.summary).not.toBeNull();
+    expect(ownCopies()).toHaveLength(1);
+    expect(await isFinalized(ownCopies()[0]!)).toBe(false);
+  });
+
+  it('stops only the file it refused: the guest’s goes on growing', async () => {
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    const room = await hostWithFolder({ guest: true });
+    await record(room);
+    const channel = channelOf('recording#g-0');
+    await act(flush);
+    const sendsPiece = async (idx: number) => {
+      await act(async () => {
+        channel.deliver(JSON.stringify({ idx, offset: idx * 3, size: 3, ts: 1 }));
+        channel.deliver(new Uint8Array([1, 2, 3]).buffer);
+        await flush();
+      });
+    };
+    const rows = () => room.current.readTrackHealth().map((r) => [r.key, r.bytes, r.stopped]);
+    await sendsPiece(0);
+    folder.mode.refuseWrites = { files: OWN, error: named('QuotaExceededError') };
+    await morePieces();
+    expect(rows()).toEqual([
+      ['own:camera', 8, true],
+      ['g0:mp4', 3, undefined],
+    ]);
+    await sendsPiece(1);
+    expect(rows()[1]).toEqual(['g0:mp4', 6, undefined]);
+    expect(folder.closes).toEqual([]);
+    expect(room.current.state.phase).toBe('recording');
+    channel.deliver(JSON.stringify({ type: 'recording-finalized', recordingId: 'g', totalBytes: 6, sha256: 'x' }));
+    await end(room);
+  });
+});
+
+describe('whether this browser holds a whole copy of the take', () => {
+  const SECOND = 1000;
+  async function running(presenting: boolean) {
+    const room = await hostWithFolder({ presenting });
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    vi.useFakeTimers();
+    act(() => void room.current.startRecording());
+    await wait(100);
+    expect(room.current.state.phase).toBe('recording');
+    return room;
+  }
+
+  it('says no until the first piece is written, then yes, also after the take, and no when the next one starts', async () => {
+    let writes = () => {};
+    const written = new Promise<void>((r) => (writes = r));
+    const real = FakeFileHandle.prototype.createWritable;
+    const slow = vi.spyOn(FakeFileHandle.prototype, 'createWritable').mockImplementation(async function (this: FakeFileHandle) {
+      await written;
+      return real.call(this);
+    });
+    const room = await running(false);
+    await wait(3 * SECOND);
+    expect(room.current.state.safeCopy).toBe(false);
+    await act(async () => writes());
+    await wait(SECOND);
+    expect(room.current.state.safeCopy).toBe(true);
+
+    act(() => void room.current.endRecording());
+    await wait(SECOND);
+    expect(room.current.state).toMatchObject({ phase: 'done', safeCopy: true });
+    slow.mockImplementation(() => new Promise(() => {}));
+    act(() => void room.current.startRecording());
+    await wait(100);
+    slow.mockRestore();
+    expect(room.current.state).toMatchObject({ phase: 'recording', safeCopy: false });
+  });
+
+  it('says no once the copy of one shared screen stays in memory', async () => {
+    const room = await running(true);
+    await wait(SECOND);
+    expect(room.current.state.safeCopy).toBe(true);
+    const screen = [...storage.entries].find(([name]) => name.startsWith('openmeet-backup-screen-'))![1];
+    (screen as FakeDirectoryHandle).getFileHandle = () => Promise.reject(named('QuotaExceededError'));
+    act(() => FakeMediaRecorder.all.at(-1)!.emit());
+    await wait(SECOND);
+    expect(room.current.state.safeCopy).toBe(false);
+  });
 });
 
 describe('startHostRecording on its own', () => {

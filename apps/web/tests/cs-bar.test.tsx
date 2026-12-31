@@ -993,6 +993,31 @@ describe('CallStage: who is recorded', () => {
     expect(screen.getByRole('button', { name: 'Choose who is recorded' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['an interrupted take', { phase: 'in-call' as const, resumeOffer: { take: 1, canResume: true } }],
+    ['a save that failed', { phase: 'done' as const, resumeOffer: { take: 1, canResume: false, failed: 'Error: gone', lengthMs: 1 } }],
+    ['an interrupted take beside a summary', { ...doneProps, resumeOffer: { take: 1, canResume: false } }],
+  ])('starts nothing while %s waits for the host’s choice', (_, during) => {
+    const onRecord = vi.fn();
+    const onNewTake = vi.fn();
+    render(<CallStage {...withGuests} {...during} onSetPeerRecorded={vi.fn()} onRecord={onRecord} onNewTake={onNewTake} />);
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    // Off, and still a place for the focus.
+    expect(record).toHaveAttribute('aria-disabled', 'true');
+    expect(record).toBeEnabled();
+    fireEvent.click(record);
+    record.focus();
+    fireEvent.keyDown(record, { key: 'Enter' });
+    record.click();
+    fireEvent.keyDown(document.body, { key: 'r', code: 'KeyR', altKey: true });
+    const another = screen.queryByRole('button', { name: 'Record another take' });
+    if (another) fireEvent.click(another);
+    expect(onRecord).not.toHaveBeenCalled();
+    expect(onNewTake).not.toHaveBeenCalled();
+    expect(record).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save what was recorded' })).toBeInTheDocument();
+  });
+
   it('closes on Escape back to the arrow, on Record, and when another menu opens', () => {
     const onRecord = vi.fn();
     render(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} onRecord={onRecord} onSwitchMic={vi.fn()} />);

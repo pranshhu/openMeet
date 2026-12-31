@@ -596,9 +596,11 @@ describe('ChunkReceiver', () => {
       sendControl: vi.fn(),
       onError,
     });
+    expect(r.writeFailed).toBe(false);
     await r.handleMessage(encodeChunkHeader({ idx: 0, offset: 0, size: 4, ts: 1 }));
     await r.handleMessage(new Uint8Array([1, 2, 3, 4]).buffer);
     expect(onError).toHaveBeenCalledTimes(1);
+    expect(r.writeFailed).toBe(true);
     expect((onError.mock.calls[0]![0] as Error).name).toBe('DiskFullError');
     expect(r.bytesWritten).toBe(0); // failed write does not count toward bytes
   });

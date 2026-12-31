@@ -274,7 +274,7 @@ export function RoomView({ slug }: { slug: string }) {
     sendScript, dismissIncomingScript,
     readTrackHealth, readOwnShare, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
-    resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
+    resumeRecording, saveRecordingFromCall, leaveRecordingForLater, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
     setSendLater,
   } = useRoom(slug);
@@ -786,6 +786,8 @@ export function RoomView({ slug }: { slug: string }) {
       takeNotice={state.takeNotice}
       onResumeRecording={() => void resumeRecording()}
       onSaveRecording={() => void saveRecordingFromCall()}
+      onLeaveForLater={leaveRecordingForLater}
+      safeCopy={state.safeCopy}
       recoveryBusy={state.recoveryBusy}
       countdownEndsAt={state.countdownEndsAt}
       syncReportUrl={state.syncReportUrl}

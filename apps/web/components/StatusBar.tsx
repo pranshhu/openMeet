@@ -42,6 +42,7 @@ export function StatusBar({
   phase,
   roomRecording,
   countdownEndsAt = null,
+  stopped,
   canRecord,
   companion,
   hint,
@@ -62,6 +63,8 @@ export function StatusBar({
   phase: CallPhase;
   roomRecording: boolean;
   countdownEndsAt?: number | null | undefined;
+  /** Host: nothing of `take` is being saved. `atMs`: how long it had run by then, null when nobody knows. */
+  stopped?: { atMs: number | null } | undefined;
   canRecord: boolean;
   companion?: boolean | undefined;
   hint: string | null;
@@ -78,8 +81,9 @@ export function StatusBar({
   verdict?: ReactNode;
   shortcuts?: ReactNode;
 }): ReactNode {
-  const badge: RecBadgeState | null =
-    phase === 'recording' || roomRecording
+  const badge: RecBadgeState | null = stopped
+    ? 'stopped'
+    : phase === 'recording' || roomRecording
       ? 'recording'
       : countdownEndsAt !== null
         ? 'countdown'
@@ -96,7 +100,7 @@ export function StatusBar({
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     <div
       data-testid="status-bar"
-      data-clock={phase === 'recording' ? '' : undefined}
+      data-clock={phase === 'recording' || typeof stopped?.atMs === 'number' ? '' : undefined}
       aria-live="polite"
       className="relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface px-4 py-2 text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14"
     >
@@ -120,7 +124,9 @@ export function StatusBar({
           <RecBadge
             state={badge}
             time={
-              phase === 'recording' ? (
+              stopped ? (
+                stopped.atMs !== null && clock(stopped.atMs)
+              ) : phase === 'recording' ? (
                 <Elapsed from={takeStartedAt} />
               ) : badge === 'countdown' && countdownEndsAt !== null ? (
                 <span aria-live="off">

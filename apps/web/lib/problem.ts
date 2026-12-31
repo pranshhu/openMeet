@@ -1,3 +1,5 @@
+import type { Role } from '@openmeet/protocol';
+
 /** What a Present-only device that records nothing reads when it is left alone in a take. */
 export const HOST_GONE = 'The host is no longer connected.';
 
@@ -29,6 +31,39 @@ export const NO_PROBLEM: { recordingError: null; recordingReason: null; recordin
   recordingReason: null,
   recordingWho: null,
 };
+
+/**
+ * What people read about a problem. `raw` is the sentence of its error, and all there is to say for most
+ * reasons. `recording`: a take runs, and at least one of its files has not stopped.
+ */
+export function problemWords(p: {
+  reason: ProblemReason;
+  raw: string;
+  role: Role | null;
+  recording: boolean;
+  who: string | null;
+  hostName: string | null;
+  folderName: string | null;
+  safeCopy: boolean;
+}): { title: string; text?: string | undefined } {
+  const folder = p.folderName || 'your recording folder';
+  switch (p.reason) {
+    case 'disk-full':
+      return {
+        title: p.recording ? 'Disk full: some files have stopped' : 'Disk full — recording stopped',
+        text: 'Free up space, then press End & save to keep what was recorded.',
+      };
+    case 'folder-lost':
+      return {
+        title: `openMeet can’t write to ${folder} any more`,
+        text: 'Press End & save to keep what was recorded, then choose the folder again.',
+      };
+    case 'save-failed':
+      return { title: 'Saving stopped part-way', text: `Some files in ${folder} may be incomplete.` };
+    default:
+      return { title: p.raw };
+  }
+}
 
 /** True only while the take runs: once it is saved, there is nothing left to keep. */
 export function asksToKeepTake(reason: ProblemReason | null): boolean {

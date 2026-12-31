@@ -1,6 +1,6 @@
 import { Profiler, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within, cleanup } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { LaneChip, RecordingHealth } from '@/components/RecordingHealth';
 import type { TrackReading } from '@/hooks/recording-controller';
@@ -160,6 +160,8 @@ describe('the words of the line', () => {
     ['two files of one guest', [sams(quiet), sams({ key: 'g0:wav', track: 'wav', ...quiet })], '! Check Sam’s track'],
     ['your own file', [row(quiet), sams({})], '! Check your track'],
     ['you and a guest', [row(quiet), sams(quiet)], '! Check tracks'],
+    ['every file stopped', [row({ state: 'stopped' }), sams({ state: 'stopped' })], '! Tracks stopped'],
+    ['one stopped, one goes on', [row({ state: 'stopped' }), sams({})], '! Check your track'],
     ['two guests of one name', [sams(quiet), jos({ who: 'Sam', ...quiet })], '! Check tracks'],
   ])('host: %s', (_, rows, words) => {
     expect(lineOf(rows)).toBe(words);
@@ -169,6 +171,7 @@ describe('the words of the line', () => {
     ['your files grow', [row({}), row({ key: 'own:wav', track: 'wav' })], '! Recording alone'],
     ['your file is starting', [row({ state: 'starting' })], '! Recording alone'],
     ['your own file went quiet', [row(quiet)], '! Check your track'],
+    ['your files stopped', [row({ state: 'stopped' })], '! Tracks stopped'],
   ])('a host whom everyone left: %s', (_, rows, words) => {
     expect(lineOf(rows, { alone: true })).toBe(words);
   });
@@ -235,6 +238,68 @@ describe('the words of a chip', () => {
   it('draws nothing for a person with no file', () => {
     const { container } = render(<LaneChip health={holding([row({})])} peerId="p-sam" />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('CallStage: a take whose files stop', () => {
+  const START = new Date(2026, 0, 2, 14, 0).getTime();
+  const own = (stopped: boolean): TrackReading => ({ key: 'own:camera', track: 'camera', bytes: 5, ...(stopped ? { stopped } : {}) });
+  const sam = (n: number, stopped = false): TrackReading => ({
+    key: 'g0:mp4', who: 'Sam', peerId: 'p-sam', track: 'camera', bytes: n, ...(stopped ? { stopped } : {}),
+  });
+  const bar = () => screen.getByTestId('status-bar');
+  let readings: TrackReading[] = [];
+  const read = () => readings;
+  const problemNow = { recordingError: 'Disk full.', recordingReason: 'disk-full' as const, folderName: 'Podcast' };
+  const props = { ...baseProps, phase: 'recording' as const, take: 2, takeStartedAt: START, readTrackHealth: read, ...problemNow };
+  beforeEach(() => {
+    vi.setSystemTime(START + 751_000);
+  });
+
+  it('goes on recording while one file still runs', () => {
+    readings = [own(true), sam(1)];
+    render(<CallStage {...props} />);
+    tick();
+    expect(bar()).toHaveTextContent('RecordingREC00:12:32·Take 2');
+    tick();
+    expect(bar()).toHaveTextContent('RecordingREC00:12:33·Take 2');
+    expect(screen.getByText('Disk full: some files have stopped')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'End & save recording' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: /^Marker/ })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('says Stopped once all of them have, with a clock that stands still, and goes on when a new file runs', async () => {
+    readings = [own(false), sam(1)];
+    const { container } = render(<CallStage {...props} />);
+    tick();
+    readings = [own(true), sam(1, true)];
+    tick();
+    expect(bar()).toHaveTextContent('Stopped00:12:33·Take 2');
+    tick(5000);
+    expect(bar()).toHaveTextContent('Stopped00:12:33·Take 2');
+    expect(within(bar()).getByText('Tracks stopped')).toBeInTheDocument();
+    expect(screen.getByText('Disk full — recording stopped')).toBeInTheDocument();
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
+    vi.useFakeTimers({ now: START + 760_000 });
+    cleanup();
+
+    readings = [own(true)];
+    render(<CallStage {...props} />);
+    expect(bar()).toHaveTextContent('Stopped00:12:40·Take 2');
+    readings = [own(true), sam(1)];
+    tick();
+    expect(bar()).toHaveTextContent('RecordingREC00:12:41·Take 2');
+  });
+
+  it('never tells a guest that the recording stopped: this browser still records it', () => {
+    readings = [{ ...own(true), acked: 0 }];
+    render(<CallStage {...props} {...{ recordingError: null, recordingReason: null }} role="guest" roomRecording />);
+    tick();
+    expect(bar()).toHaveTextContent('RecordingREC00:12:32');
+    expect(bar()).not.toHaveTextContent('Stopped00');
+    expect(within(bar()).getByText('Your recording isn’t reaching the host')).toBeInTheDocument();
+    expect(within(bar()).queryByText('Tracks stopped')).toBeNull();
   });
 });
 
