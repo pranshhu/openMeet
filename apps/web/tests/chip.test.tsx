@@ -43,4 +43,12 @@ describe('Chip', () => {
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  // Red words on the red tint have less contrast than 4.5:1.
+  it('has only its icon in red for a file that is not whole', () => {
+    const { container } = render(<Chip kind="cut">Cut short</Chip>);
+    expect(container.querySelector('svg')).toHaveClass('text-rec');
+    expect(screen.getByText('Cut short').closest('.text-rec')).toBeNull();
+    expect(container.firstElementChild).toHaveClass('text-fg');
+  });
 });

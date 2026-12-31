@@ -70,6 +70,26 @@ describe('takeCheck', () => {
     expect(Object.values(who).every((t) => t!.who === null)).toBe(true);
   });
 
+  it('calls the host’s own screen theirs though the report has their name on it, and a guest’s screen that guest’s', () => {
+    const screens = (file: string, sharer: string) =>
+      takeCheck(report({ [file]: { bytes: 0 } }, { screenSegments: [{ file, offsetMs: 0, sharer }] }), false);
+    const own = screens('host-maya-chen_screen_r.mp4', 'Maya Chen');
+    expect(own.trouble).toEqual([{ who: null, own: true, kind: 'screen', endedEarly: false }]);
+    expect(words(own)).toMatchObject({
+      title: 'Take 4 saved · your own recording is incomplete',
+      row: 'Your screen incomplete',
+    });
+    expect(screens('guest-sam-rivera_screen_r.mp4', 'Sam Rivera').trouble).toEqual([
+      { who: 'Sam Rivera', own: false, kind: 'screen', endedEarly: false },
+    ]);
+  });
+
+  it('has no name for a guest whose name shows nothing', () => {
+    const check = takeCheck(report({ 'guest.mp4': cut }, { guests: [guest({ name: '\u200B\u2060' })] }), false);
+    expect(check.trouble).toEqual([{ who: null, own: false, kind: 'video', endedEarly: false }]);
+    expect(words(check).title).toBe('Take 4 saved · a guest’s recording is incomplete');
+  });
+
   it('needs attention for what has no file at all, with every file there complete', () => {
     const check = takeCheck(report({}, { withoutFile: [{ name: 'Priya', cannotRecord: false }] }), false);
     expect(check).toEqual({

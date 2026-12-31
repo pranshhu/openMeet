@@ -9,7 +9,7 @@ import type { CallPhase, RoomState } from '@/hooks/useRoom';
 import { announce } from '@/lib/announce';
 import { asksToKeepTake, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
-import type { TakeEntry } from '@/lib/take-words';
+import { firstName, type TakeEntry } from '@/lib/take-words';
 import { BackupNotice } from './BackupNotice';
 import { FileNotice } from './FileNotice';
 import { HelpAsk } from './HelpAsk';
@@ -56,7 +56,6 @@ export function offerWords(offer: NonNullable<RoomState['resumeOffer']>): { titl
 
 const ASKED_MS = 8000;
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
 /** "Sam, Ana and Leo". */
 export const LIST = new Intl.ListFormat('en-GB');
 /** What people are called in a list: several by their first names. */

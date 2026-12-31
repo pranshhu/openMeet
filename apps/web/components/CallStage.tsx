@@ -1436,7 +1436,7 @@ export function CallStage({
               ) : (
                 unsaved && <p>Saving didn’t finish.</p>
               )}
-              <ul>{copyLinks}</ul>
+              <ul className="max-sm:[&_a]:min-h-11">{copyLinks}</ul>
             </>
           )
         }
@@ -1926,7 +1926,7 @@ export function CallStage({
             if (document.activeElement === document.body) keyOf('chat')?.focus();
           }}
         >
-          <ul ref={copiesRef}>{copyLinks}</ul>
+          <ul ref={copiesRef} className="max-sm:[&_a]:min-h-11">{copyLinks}</ul>
         </Dialog>
       )}
       {micTestOpen && (

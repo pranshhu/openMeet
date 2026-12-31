@@ -3155,7 +3155,10 @@ export function useRoom(slug: string) {
       const { take, hostStartMs } = journal.notes;
       // By its start too: an older crash copy can have the same number.
       const whole = (t: TakeEntry) =>
-        failed.length === 0 && t.verdict === 'failed' && t.take === take && t.startedAt === hostStartMs;
+        t.verdict === 'failed' &&
+        t.take === take &&
+        t.startedAt === hostStartMs &&
+        result.files.every((f) => f.source !== 'failed' && !f.noPicture);
       setState((s) => ({
         ...s,
         ...(s.recordingReason === 'save-failed' ? NO_PROBLEM : {}),
