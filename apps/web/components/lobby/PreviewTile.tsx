@@ -15,7 +15,7 @@ import type { LobbyCapture, MicStatus } from './types';
 
 // The tile is dark on a light page too, so what is drawn over it reads the palette and not the page's tokens.
 const round =
-  'pointer-events-auto inline-flex size-11 items-center justify-center rounded-full transition-colors focus-visible:outline-white';
+  'pointer-events-auto inline-flex size-[44px] items-center justify-center rounded-full transition-colors focus-visible:outline-white';
 const roundOn = 'bg-scrim text-white hover:bg-scrim-strong';
 const roundOff = 'bg-(--stage-3) text-white hover:bg-(--stage-2)';
 
@@ -186,10 +186,12 @@ export function PreviewTile({
 
   return (
     <div className={`w-full lg:col-start-1 lg:row-start-1 ${hostLobby ? 'max-w-180' : 'max-w-2xl'}`}>
-      {/* The tile and a failed preview's callout share one grid cell, so the box is as high as the callout needs. */}
-      <div className="relative grid">
+      {/* The tile and a failed preview's callout share one grid cell; below 16rem the waiting text and strip stack so large letters stay readable.
+          With large letters on a phone the tile has no room for more than the mic and camera buttons: Framing guide or
+          Use camera stands in a second row, and row-[1/2] keeps what lies over the picture on the first. */}
+      <div className="@container relative grid">
         <VideoTile
-          className="col-start-1 row-start-1 aspect-video w-full self-stretch"
+          className={`col-start-1 row-start-1 aspect-video w-full self-stretch${!stream && !previewError ? ' @max-[16rem]:row-span-2' : ''}`}
           stream={stream}
           muted
           label={name.trim() || 'You'}
@@ -203,7 +205,7 @@ export function PreviewTile({
         {stream && camOn && !micOnly && !portrait && <FramingGuide on={hostLobby ? guideOn : undefined} />}
         {stream ? (
           /* Overlaid mic / cam controls */
-          <div className="pointer-events-none absolute inset-x-3 bottom-17 flex gap-3 sm:bottom-15 sm:justify-center">
+          <div className="pointer-events-none absolute inset-x-3 row-[1/2] bottom-[min(4.25rem,calc(100%-44px))] flex gap-3 sm:bottom-[min(3.75rem,calc(100%-44px))] sm:justify-center">
             <button
               ref={micButtonRef}
               type="button"
@@ -230,7 +232,7 @@ export function PreviewTile({
           /* No stream yet: the browser is asking, or it said no. Either way,
              say so and what to do, instead of a blank tile. */
           <div
-            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-14 sm:pb-12'}`}
+            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-14 sm:pb-12 @max-[16rem]:relative @max-[16rem]:inset-auto @max-[16rem]:col-start-1 @max-[16rem]:row-start-1 @max-[16rem]:rounded-b-none @max-[16rem]:py-3'}`}
           >
             {previewError ? (
               // Inserted, not toggled, so a screen reader announces it.
@@ -273,7 +275,9 @@ export function PreviewTile({
         {/* Mounted before its words change, so a screen reader hears them; a failed preview has its own alert.
             Large text makes it cover the buttons: its words stay on top, and a press goes through to the button. */}
         {!previewError && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12">
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-1 flex min-h-14 items-center gap-3 rounded-b-2xl bg-scrim-strong px-4 py-2 text-white sm:min-h-12${!stream ? ' @max-[16rem]:relative @max-[16rem]:inset-auto @max-[16rem]:col-start-1 @max-[16rem]:row-start-2 @max-[16rem]:flex-wrap' : ' row-[1/2]'}`}
+          >
             <Icon name="mic" size={20} className="shrink-0" />
             <div aria-hidden="true" className="h-2 min-w-0 grow basis-12 overflow-hidden rounded-full bg-(--stage-3) sm:max-w-50">
               <div ref={meter} className="h-full rounded-full bg-(--ok)" style={{ width: 0 }} />
@@ -287,9 +291,9 @@ export function PreviewTile({
           </div>
         )}
         {micOnly && stream && (
-          <div className="theme-dark absolute top-3 left-3 flex flex-wrap items-center gap-3">
-            <span className="inline-flex h-6 items-center gap-1.5 rounded-lg bg-scrim px-2 text-xs/4 font-semibold whitespace-nowrap text-(--text-1)">
-              <Icon name="mic" size={16} />
+          <div className="theme-dark absolute top-3 left-3 flex flex-wrap items-center gap-3 max-[20rem]:static max-[20rem]:mt-3 max-[20rem]:justify-center max-[20rem]:rounded-2xl max-[20rem]:bg-(--stage-1) max-[20rem]:p-2">
+            <span className="inline-flex min-h-6 items-center gap-1.5 rounded-lg bg-scrim px-2 text-xs/4 font-semibold whitespace-nowrap text-(--text-1) max-[20rem]:whitespace-normal">
+              <Icon name="mic" size={16} className="shrink-0" />
               Microphone only
             </span>
             <span ref={useCamRef}>

@@ -91,11 +91,11 @@ function FolderRow({ folder }: { folder: LobbyFolder }): ReactNode {
       <div
         className={`flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-control py-1.5 pr-2 pl-4 ${folder.refused ? 'border-rec' : 'border-hairline'}`}
       >
-        <div id={statusId} role="status" className="flex min-w-44 flex-1 flex-wrap items-center gap-2 text-sm/5">
+        <div id={statusId} role="status" className="flex min-w-[min(11rem,100%)] flex-1 flex-wrap items-center gap-2 text-sm/5">
           <Icon name="folder" size={20} className="shrink-0 text-fg-2" />
           {chosen ? (
             <>
-              <span className="min-w-0 truncate font-semibold text-fg">{folder.name}</span>{' '}
+              <span className="min-w-0 truncate font-semibold text-fg max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">{folder.name}</span>{' '}
               <span className="inline-flex shrink-0 items-center gap-1 font-normal text-ok">
                 <Icon name="check" size={16} />
                 <span>ready</span>
@@ -211,7 +211,7 @@ export function HostLobby({ slug, isHost, capture, kept, folder, onSubmitJoin, o
               {isRecordingSupported() && ' In Brave, turn on brave://flags/#file-system-access-api.'}
             </Callout>
           )}
-          <p className="flex items-center gap-2 text-sm/5 text-fg-2">
+          <p className="flex flex-wrap items-center gap-2 text-sm/5 text-fg-2">
             <Chip kind="role">You’re hosting</Chip> in this browser only
           </p>
           <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em]">

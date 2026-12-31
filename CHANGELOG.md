@@ -367,6 +367,17 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   **Trouble with camera or mic?** straight to **Microphone** when the mic needs attention, and
   copies a one-sentence summary for the host with no device names, room slug, or display name.
   The hidden join form and consent block are removed while keeping host check links.
+- On a phone (`iPhone`, `iPad` in the user agent, `iPod`, or `Android`), the guest lobby
+  puts **Join now** near the top of the screen, followed by the optional title field (still
+  linked to the join form with `form="join"`), the early-link line, the recording consent
+  once, the browser note, **Trouble with camera or mic?** and the checks, **More ways to
+  join**, and a two-line **Before you join** section (omitting "Use Chrome or Edge on a
+  computer."). Computers, narrow computer windows, phones in desktop-site mode, and iPads
+  reporting as Macs keep the consent block above **Your name**. Device pickers wrap by
+  available width so they stay readable in a narrow column on wide phones and tablets, the
+  checks jump link stays visible on wide phones and tablets, and the waiting-for-permission
+  preview text stacks above its status strip below `16rem` container width so every line
+  stays readable at doubled browser text size.
 - On the guest, check, and record-alone lobbies, the device pickers, **Test mic**,
   **Camera settings**, **Use microphone only**, recording settings, and capture notes are
   folded into one closed **Trouble with camera or mic?** row. Every lobby preview keeps the
@@ -483,6 +494,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - With the browser's text at double size, the home page fits a small phone: the links at the top
   and the words in a button wrap instead of running off the screen. When a room cannot be made,
   the message about it scrolls into view.
+- With the browser's text at double size, the host's lobby and the recording badge wrap to fit a
+  small phone, and the preview's microphone, camera and settings buttons stay on the preview and
+  clear of one another.
 - When the **To** dropdown in chat disappears while focused (for example when a third person
   leaves or you switch back to **Everyone**), focus now moves straight to the message box (or to
   the chat sheet on a phone), so typing `a` or `v` no longer toggles your microphone or camera.

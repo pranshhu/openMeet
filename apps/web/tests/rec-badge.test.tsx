@@ -76,4 +76,12 @@ describe('RecBadge', () => {
     expect(screen.queryByText('REC')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('grows in height and wraps within its container when text is doubled', () => {
+    const { container } = draw(<RecBadge state="guest-idle" />);
+    const badge = container.querySelector('span')!;
+    expect(badge).toHaveClass('min-h-8', 'max-w-full');
+    expect(badge).not.toHaveClass('h-8');
+    expect(badge).not.toHaveClass('whitespace-nowrap');
+  });
 });

@@ -643,7 +643,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `DevicePickers`, `TroubleRow`, `BrowserNote`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
-  (`maxLength` `MAX_TITLE_LENGTH`; not on the producer, Present-only or check screens); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
+  (`maxLength` `MAX_TITLE_LENGTH`; not on the producer, Present-only or check screens; on a phone `GuestLobby` renders it right after **Join now** linked with
+  `form="join"`); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
   `deviceId`, new-stream-before-stop-old). Under the name the join panel has one checkbox, **I’m on speakers (reduce echo)**
   (`ListeningField`). Ticked is the answer `speakers-ec`, unticked is no answer: no `listening` field is
   sent. The answer is kept in `localStorage` as `om_listening`, and only a stored `speakers-ec` is read
@@ -695,7 +696,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   "Nothing is sent to the host before you join.", while Host and Solo keep "Allow camera and mic" /
   "Allow microphone" and "Choose Allow if your browser asks." Every lobby `PreviewTile` draws the
   **Microphone only** chip with **Use camera** beside it and the mode sentence under the tile while
-  `micOnly && stream`, and moves focus after `micOnly` or `previewError` transitions when focus fell
+  `micOnly && stream` (below `20rem`, a phone with large text, the chip and **Use camera** stand under the
+  tile in a grid row of their own, as **Framing guide** does with the camera on), and moves focus after `micOnly` or `previewError` transitions when focus fell
   back to `document.body` (to **Use camera**, to the host's quiet **Use microphone only** or the
   guest/check/solo camera toggle button via `camButtonRef`, or to the mic toggle after **Try again**).
   `HostLobby` also passes `hostLobby` to `PreviewTile` for its gear and quiet **Use microphone only**
@@ -705,6 +707,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   after `RecordingDisclosure` (with **Copy link to open in Chrome** when the browser cannot record or is desktop
   Safari, copying `location.href`, and no button on phones that can record), and `CheckLobby` renders it in
   the right column below `PreflightPanel` (giving hosts the Chromium/Brave warning when `!isRecordingSupported() || !isFsAccessSupported()`).
+  `GuestLobby` reads `isPhone()` once on render (no CSS `order`, no duplicate copy, no `useNarrow`); because
+  `app/r/[slug]/page.tsx` mounts `RoomView` only inside `useEffect`, `navigator.userAgent` is already settled on
+  first render with no mismatch or layout jump. On a phone (`iPhone`, `iPad` in UA, `iPod`, or `Android`, including
+  Android tablets) the join column puts **Join now** near the top with `gap-4 lg:gap-x-10` on the outer grid:
+  `UnsavedRecordings` above `BackupsPanel`, `form#join` (**Your name**, **I’m on speakers (reduce echo)**, **Join now**,
+  quiet line, and the `#preflight` jump link without `lg:hidden`), the optional title field (`form="join"`), the early
+  line, `RecordingDisclosure` once, `BrowserNote`, `TroubleRow` + `PreflightPanel`, `MoreWaysToJoin`, the two-line
+  **Before you join** section (omitting `"Use Chrome or Edge on a computer."`), the host-browser hint, and
+  `InviteLinks` + `SingleKeysSwitch`. Computers, narrow computer windows, phones in desktop-site mode, and iPads
+  reporting as Macs (`isPhone() === false`) keep the stricter order with consent above **Your name**.
   Where the host's browser cannot record MP4 or has no folder access
   (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
   where recording works, with **Copy openMeet address** (its title and first sentence are said once through `announce`, and
@@ -721,8 +733,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
   switched off, muted or ended. A suspended `AudioContext` says nothing and a hidden tab counts no silence. The
   strip is high enough for the longest of these lines, so a change of the line moves nothing on the
-  page. With large text it grows over the buttons on the picture: it lies above them (`z-1`), so its
-  words stay readable, and lets a press through to them. It is not drawn under a preview error.
+  page. While waiting for permission below a `16rem` container width (for example a narrow phone at doubled
+  browser font size), the waiting message and this strip stack in two grid rows with `VideoTile` spanning both
+  so every line can be read by scrolling; at the normal font size a phone from 320 px wide on keeps at least `18rem`, so
+  nothing jumps when the camera opens. With large text over a working preview it grows over the buttons on the picture:
+  it lies above them (`z-1`), so its words stay readable, and lets a press through to them. It is not drawn under a preview error.
   The lobby's readiness panel (`PreflightPanel`) shows a `Callout` for each check that warns or
   fails (the MP4 recorder, the WAV master, browser storage, the connection), in a `role="status"` that stays
   mounted while it is empty; a check that passes is not drawn. With `recording={false}` (a host who
@@ -734,12 +749,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and `SoloLobby` render **Wear headphones.** under the panel inside `{stream && (...)}`, and `CheckLobby`
   renders it under `TroubleRow` inside `{stream && (...)}`,
   while `GuestLobby` already shows it in **Before you join**. `DevicePickers` holds only Camera,
-  Microphone, Speaker and the optional `micTest` slot; on `GuestLobby`, `CheckLobby` and `SoloLobby`,
+  Microphone, Speaker and the optional `micTest` slot, wrapping by available width (`flex-wrap`,
+  `grow basis-44`) so three lists do not squeeze into a phone's 400 px column on wide screens; on `GuestLobby`, `CheckLobby` and `SoloLobby`,
   `TroubleRow` (`components/lobby/TroubleRow.tsx`) folds `DevicePickers`, **Test mic** (gated on an
   audio track, with its 2-line hint), **Camera settings** (when the camera offers controls, returning
   focus on close), **Use microphone only** (with its 2-line hint) and `RecordingControls` into one
   closed **Trouble with camera or mic?** row. On `GuestLobby`, **Present only** sits inside the
-  closed **More ways to join** row after the host-browser hint. **Test mic**
+  closed **More ways to join** row (after the host-browser hint on a computer, and between `TroubleRow` +
+  `PreflightPanel` and **Before you join** on a phone). **Test mic**
   (`components/MicTest.tsx`, `lib/mic-test.ts`) is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends; a green check then stands beside the line that says so. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
