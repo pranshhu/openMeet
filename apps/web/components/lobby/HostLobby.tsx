@@ -67,7 +67,7 @@ function CopyButton({
       >
         {state === 'copied' ? done : state === 'failed' ? 'Couldn’t copy' : children}
       </Button>
-      {/* Not in the button, whose words never wrap, and not a live region: `say` reads it out. */}
+      {/* Not in the button, whose words stay on one line in all but the narrowest windows, and not a live region: `say` reads it out. */}
       {state === 'failed' && <p className="basis-full text-sm/5 text-fg-2">{help}</p>}
     </>
   );

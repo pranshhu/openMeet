@@ -66,7 +66,7 @@ export function Button(props: ButtonProps): ReactNode {
   const look = disabled ? DISABLED[kind] : kind === 'link' && quiet ? `${LINK} text-fg-2` : KINDS[kind];
   const className = [
     block ? 'flex w-full' : 'inline-flex',
-    'items-center justify-center gap-2 rounded-lg border text-center font-semibold whitespace-nowrap',
+    'items-center justify-center gap-2 rounded-lg border text-center font-semibold whitespace-nowrap max-[20rem]:whitespace-normal max-[20rem]:py-1.5',
     kind === 'link' ? LINK_SIZES[size] : SIZES[size],
     look,
     disabled ? 'cursor-not-allowed' : 'cursor-pointer',

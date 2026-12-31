@@ -256,6 +256,17 @@ describe('Landing page without sponsors', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('lets the header and its nav wrap when text is doubled on a small phone', async () => {
+    const container = await showPage();
+    const header = screen.getByRole('banner');
+    expect(header).toHaveClass('min-h-18', 'flex-wrap');
+    expect(header).not.toHaveClass('h-18');
+    const nav = within(header).getByRole('navigation');
+    expect(nav).toHaveClass('flex-wrap', 'gap-x-6');
+    expect(nav).not.toHaveClass('gap-6');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('shows a picture of a recording in progress that nobody can reach', async () => {
     const frame = (await showPage()).querySelector<HTMLElement>('.theme-dark')!;
     expect(frame).toHaveAttribute('aria-hidden', 'true');
@@ -584,6 +595,52 @@ describe('Choose your own link', () => {
     expect(busy).toHaveAttribute('aria-busy', 'true');
     expect(busy).toHaveFocus();
     expect(roomCalls().map(([, init]) => init.body)).toEqual(['{"name":"my-show"}', '{"name":"my-show"}']);
+  });
+
+  it('scrolls the problem notice into view once per failed Create link, not on every redraw', async () => {
+    const prevScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const targets: Element[] = [];
+    const scrollIntoView = vi.fn(function (this: Element) {
+      targets.push(this);
+    });
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      let resolveSponsors = (_: Response) => {};
+      vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+        if (String(url).includes('/api/sponsors')) {
+          return new Promise<Response>((resolve) => {
+            resolveSponsors = resolve;
+          });
+        }
+        return new Response('{}', { status: 500 });
+      });
+
+      render(<Landing />);
+      await screen.findByRole('heading', { level: 1, name: HEADLINE });
+      fireEvent.click(screen.getByRole('button', { name: 'Choose your own link' }));
+      submit('my-show');
+
+      const alert = await screen.findByRole('alert');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(targets[0]).toBe(alert);
+
+      // A redraw while the same notice stays mounted must not scroll again.
+      await act(async () => {
+        resolveSponsors(new Response(JSON.stringify({ checkoutUrl: CHECKOUT, sponsors: [] }), { status: 200 }));
+      });
+      await screen.findByRole('region', { name: 'Sponsors' });
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      // Retrying removes and re-adds the notice, so a second failure scrolls again.
+      fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+      const secondAlert = await screen.findByRole('alert');
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(targets[1]).toBe(secondAlert);
+    } finally {
+      if (prevScrollIntoView === undefined) delete (HTMLElement.prototype as any).scrollIntoView;
+      else HTMLElement.prototype.scrollIntoView = prevScrollIntoView;
+    }
   });
 
   it('two presses in one tick on New Room send 1 POST', async () => {
