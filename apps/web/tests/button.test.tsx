@@ -132,6 +132,14 @@ describe('Button', () => {
     expect(screen.getByRole('button', { name: 'Leave' }).className.split(' ')).not.toContain('w-full');
   });
 
+  it('stays on one line normally and wraps with vertical padding below 20rem', () => {
+    inDark(<Button>Choose your own link</Button>);
+    const tokens = screen.getByRole('button', { name: 'Choose your own link' }).className.split(' ');
+    expect(tokens).toEqual(
+      expect.arrayContaining(['whitespace-nowrap', 'max-[20rem]:whitespace-normal', 'max-[20rem]:py-1.5']),
+    );
+  });
+
   it('a quiet link reads in fg-2 instead of the link colour', async () => {
     const { container } = inDark(
       <Button kind="link" quiet>

@@ -23,6 +23,10 @@ type LastRoom = { slug: string; live: boolean } | null;
 const CHIP =
   'min-h-8 items-center rounded-lg border border-hairline px-3 py-1 font-mono text-sm/5 font-medium text-fg-2';
 
+function revealAlert(el: HTMLDivElement | null) {
+  el?.scrollIntoView?.({ block: 'nearest' });
+}
+
 export default function Landing() {
   const [start, setStart] = useState<Start>('ok');
   const [creating, setCreating] = useState<Creating>(null);
@@ -223,7 +227,7 @@ export default function Landing() {
                   />
                 )}
                 {problem && (
-                  <div role="alert">
+                  <div ref={revealAlert} role="alert">
                     <Callout
                       kind="danger"
                       title={problem.title}

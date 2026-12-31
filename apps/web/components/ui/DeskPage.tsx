@@ -21,9 +21,9 @@ function Quiet({ href, children }: { href: string; children: ReactNode }) {
 export function DeskPage({ children, strip }: { children: ReactNode; strip?: ReactNode }): ReactNode {
   return (
     <div className="theme-light flex min-h-dvh flex-col bg-bg text-fg">
-      <header className="flex h-18 shrink-0 items-center justify-between px-4 sm:px-12">
+      <header className="flex min-h-18 shrink-0 flex-wrap items-center justify-between px-4 sm:px-12">
         <Logo />
-        <nav className="-mr-2 flex items-center gap-6 sm:mr-0">
+        <nav className="-mr-2 flex flex-wrap items-center gap-x-6 sm:mr-0">
           <Quiet href={REPO}>Source</Quiet>
           <Quiet href={SELF_HOST}>Self-host</Quiet>
         </nav>

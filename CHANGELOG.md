@@ -463,6 +463,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   Chromium browser, version 141 or newer, on Windows 11 or a Mac, where the call's own sound
   is left out of an entire-screen share with system audio. Everywhere else, shared sound is
   recorded as before: one channel, with echo and noise removal and automatic volume.
+- With the browser's text at double size, the home page fits a small phone: the links at the top
+  and the words in a button wrap instead of running off the screen. When a room cannot be made,
+  the message about it scrolls into view.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
