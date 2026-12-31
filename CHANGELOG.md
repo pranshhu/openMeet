@@ -490,6 +490,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest who was left out of a take no longer reads "Sent to the host." or another verdict after
+  it, also when the host ticks them again: that line was about the take before. Their downloads
+  stay, and so does the word that something of this visit has not reached the host.
 - Under **Copy microphone-only link** the host now reads "No camera. Sound and any shared screen
   can be recorded. For rooms of 5 to 8." Before, it said "Sound only, recorded.", although a
   screen that guest shares is recorded too.

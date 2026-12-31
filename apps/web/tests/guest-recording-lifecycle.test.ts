@@ -6170,6 +6170,74 @@ describe('a guest set as not recorded', () => {
     expect(result.current.state.phase).toBe('recording');
   });
 
+  describe('what is known of the room’s last take after it was left out of one', () => {
+    const takeStarts = (recordingId: string) =>
+      act(async () => emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId }));
+    const setRecorded = (recorded: boolean) =>
+      act(async () => emitSignal('peer-recorded', peerRecorded('p-guest', recorded)));
+
+    /** Recorded in take 1, which reached the host, then set as not recorded. */
+    async function leftOutAfterTake1() {
+      const result = await joinGuest();
+      await takeStarts('take-1');
+      await stopTake();
+      await setRecorded(false);
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.lastTakeRecorded).toBe(true);
+      return result;
+    }
+
+    it('is that this device did not record it, also when it is recorded again, and its backup stays', async () => {
+      const result = await leftOutAfterTake1();
+      await takeStarts('take-2');
+      await stopTake();
+      expect(result.current.state.lastTakeRecorded).toBe(false);
+      expect(result.current.state.backupBlobUrl).toBe('blob:mock-url');
+      await setRecorded(true);
+      expect(result.current.state.lastTakeRecorded).toBe(false);
+
+      await takeStarts('take-3');
+      await stopTake();
+      expect(result.current.state.lastTakeRecorded).toBe(true);
+    });
+
+    it('is the same when its earlier take is still being saved as that take starts', async () => {
+      const result = await joinGuest();
+      const saved = { drained: true, backup: new Blob(['b']), wavBackup: null };
+      let save = (_: typeof saved) => {};
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+      await takeStarts('take-1');
+      await stopTake();
+      await setRecorded(false);
+      await takeStarts('take-2');
+      expect(result.current.state.phase).toBe('finalizing');
+      await act(async () => save(saved));
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.lastTakeRecorded).toBe(false);
+    });
+
+    it.each([
+      ['another take that runs', 'take-2', false, false],
+      ['another take that has ended', 'take-2', true, false],
+      ['the take it was recorded in', 'take-1', true, true],
+    ])('goes by the take the Room names when it reconnects: %s', async (_, id, ended, recorded) => {
+      const result = await leftOutAfterTake1();
+      await act(async () =>
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-guest-2',
+          ordinal: 4,
+          peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+          recording: !ended,
+          notRecorded: true,
+          take: { id, ended },
+        })
+      );
+      expect(result.current.state.lastTakeRecorded).toBe(recorded);
+    });
+  });
+
   it('starts no capture when it joins while a take runs and is already set', async () => {
     const result = await joinGuest({ recording: true, notRecorded: true });
 

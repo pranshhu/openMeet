@@ -727,6 +727,8 @@ export function CallStage({
   const unconfirmed =
     backupUnsent ||
     [...latestBackupStatuses(backupTransfers ?? []).values()].some((status) => status !== 'saved');
+  // A take that recorded nothing here has no verdict: only what the visit still owes is said.
+  const lastTakeSettled = drained || !lastTakeRecorded;
   const hasBackupDownload = Boolean(
     backupUrl || wavBackupUrl || lastTakeBackups?.some((f) => f.kind === 'screen')
   );
@@ -915,11 +917,11 @@ export function CallStage({
             ) : isHost ? (
               // No summary means the finalize threw; the notice says why.
               <span className="text-[#fdd663]">Saving didn’t finish.</span>
-            ) : drained && !unconfirmed ? (
+            ) : lastTakeSettled && !unconfirmed ? (
               lastTakeRecorded && <span className="text-[#81c995]">Sent to the host.</span>
             ) : (
               <span className="text-[#fdd663]">
-                {drained
+                {lastTakeSettled
                   ? // The camera and the WAV went out. A shared screen or an earlier take may still be here alone.
                     'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.'
                   : backupQueued

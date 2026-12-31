@@ -281,7 +281,10 @@ export interface RoomState {
   lastTakeBackups: GuestBackupFile[];
   /** Guest: what closing the tab would lose of the takes before the last one. */
   earlierTakeBackups: GuestBackupFile[];
-  /** Guest: the last take recorded something on this device. False for a Present-only device that recorded no screen in it. */
+  /**
+   * Guest: the last take recorded something on this device. False for a Present-only device that recorded no
+   * screen in it, and from the start of a take this guest is left out of until one it is recorded in ends.
+   */
   lastTakeRecorded: boolean;
   // Host-only: editor alignment + seekability companion for the finished pair.
   syncReportUrl: string | null;
@@ -2143,6 +2146,10 @@ export function useRoom(slug: string) {
         }
         if (m.role === 'guest' && !asProducer) {
           const rec = recordingRef.current;
+          // A take this tab has not heard of began while it was away, and left it out.
+          if (m.notRecorded === true && roomTake?.id && roomTake.id !== hostTakeIdRef.current) {
+            setState((s) => ({ ...s, lastTakeRecorded: false }));
+          }
           // An empty id (pre-upgrade row or overlong id) or an unknown local id never proves another take runs.
           const anotherTake = Boolean(rec && roomTake && !roomTake.ended && roomTake.id !== '' && hostTakeIdRef.current !== null && roomTake.id !== hostTakeIdRef.current);
           if (rec && !rec.ending && (m.notRecorded === true || roomTake?.ended === true)) {
@@ -2274,6 +2281,7 @@ export function useRoom(slug: string) {
           peerRecording: true,
           countdownEndsAt: null,
           ...(!sameId && s.peerRecording ? { peerRecordingSeq: s.peerRecordingSeq + 1 } : {}),
+          ...(!sameId && notRecordedRef.current ? { lastTakeRecorded: false } : {}),
         }));
         const rec = recordingRef.current;
         if (rec && !rec.ending && id && !sameId && hostTakeIdRef.current !== null) overtake(rec, id);
@@ -3795,6 +3803,8 @@ export function useRoom(slug: string) {
             backupBlobUrl,
             wavBackupBlobUrl,
             ...kept,
+            // The next take can run by now, without this guest.
+            ...(s.notRecorded && s.peerRecording ? { lastTakeRecorded: false } : {}),
           }));
           // Asked when the wait is over: by then the guest can have left, or been set as not recorded.
           const mayOffer = () =>

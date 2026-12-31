@@ -1513,7 +1513,9 @@ by the host's stop. `drained` speaks of the camera and
 the WAV master only, and of what left this device, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
 and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
 has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
-Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line.
+Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line, and no more does a
+guest after a take it was left out of, also once it is ticked again: `lastTakeRecorded` turns false as such a
+take starts, and the lines about "this take" are then never shown. The downloads stay.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
