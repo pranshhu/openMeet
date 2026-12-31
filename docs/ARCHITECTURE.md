@@ -1133,7 +1133,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   Volume), **In the call** (Raise hand, the reactions), **View** (Pop out, Stop incoming video),
   then **Use in OBS** and **Keyboard shortcuts**. A guest has **In the call** (Raise hand, the
   reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
-  incoming video, Pop out) and Keyboard shortcuts; a producer has Teleprompter, Volume and Keyboard
+  incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
+  and **Mark with a note** come first; a producer has Teleprompter, Volume and Keyboard
   shortcuts. A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
@@ -1256,14 +1257,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   disables the arrow and a button disabled while it has focus drops the keyboard's place. The Share
   menu's two file rows are buttons that click a hidden file input in the same press, so the browser
   opens its file window.
-- **`components/MarkerNote.tsx`** — a chapter marker with a typed note. `useMarkerNote` holds
-  whether the field is open for the take that is running and listens for **N** (ignored while
-  typing, as **M** is); the pencil button beside the marker button opens it too. `MarkerNote` is
-  the field: it sits at the top of the stage, or at the bottom from 640 px up while the teleprompter
-  is open (`toastPlace`), and before the notices in the page, so
-  the recording notice is drawn over it, and on a phone it hides with the control bar while chat
-  is open. Enter hands the trimmed note to `onMark`, the entry the marker button and the media
-  board use, so a note has no path of its own: it is the marker's label in `chapters_<id>.txt`,
+- **`components/MarkerNote.tsx`** — a chapter marker with a typed note. A press of the Marker key,
+  **M**, or a guest's **Mark this moment** goes through `mark` in `CallStage`, which calls `onMark` and shows
+  what became of it as a toast in the notice tray (`CallNotices`'s `marked`, a new `seq` for each press):
+  "Marker at 12:31" with **Add note** on the host's page, "Marker added" on a guest's, or "Marker
+  not added: the host can’t be reached." when `onMark` answers `null`. A pad of the media board and a
+  segment of the rundown call `onMark` themselves and show no toast. `useMarkerNote` holds the note
+  that is open in the take that is running, with the marker it is for, and listens for **N** (ignored
+  while typing, as **M** is); **Add note** opens it for the marker of the toast, and a guest's **Mark with a
+  note** opens it for none. **Save** on a marker calls `useRoom().noteMarker`, which finds it by identity (two
+  can share a second) and changes its label in the take's list and in the crash copy's notes, so the
+  chapters file has one line for it. **Save** without one calls `mark` with the moment the field
+  opened, and until then there is no marker. The toast and the field go when the take ends.
+  `MarkerNote` is the field: it sits at the bottom of the stage from 640 px up, where the notices end above
+  it (`peer-data-note` in `ui/NoticeTray.tsx`), and at the top on a phone, where the keyboard covers
+  the bottom and where it hides with the control bar while chat is open. A note is the marker's label in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy's `take.json`. The field takes at most
   `MAX_MARKER_LABEL_LENGTH` characters (`packages/protocol/src/constants.ts`): the length the Room and
   the host accept from another participant, and the length the crash copy reads back.
@@ -1310,7 +1318,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   off if you use voice control or dictation."), so the keys can be off before the call starts. The
   check page (`checkOnly`), which joins no call, and Record alone do not have it. While the keys are
   off, `ControlButton` leaves a one-character `shortcut` out of `aria-keyshortcuts` and of the tooltip,
-  the two marker buttons drop the key from their names, and the list's hint says they are off. Alt+R
+  the Marker key and a guest's two marker rows drop the key they name, and the list's hint says they are off. Alt+R
   and Alt+S are chords and stay on. The four slide keys (**Right** and **Page Down**, **Left** and
   **Page Up**) are `SlideControls`' own listener and are only listed, as one row whose key caps
   (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they are not single letters, so they stay on
@@ -1417,8 +1425,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   countdown comes first. The host can also pick the folder in the lobby before joining (`HostLobby`'s
   `FolderRow`, passed as `LobbyFolder` from `RoomView`); `RecordKeys` keeps the in-call **Change** /
   **Choose folder** control. The arrow and the folder action are off during a count and a recovery, so the
-  folder never moves under a take. In a take the host has **Marker**, the note key and the **End & save**
-  pill; a recorded guest has the first two. Record stays off for one second after a save (`justSaved`),
+  folder never moves under a take. In a take the host has **Marker** and the **End & save**
+  pill. A Present-only device has **Marker** too; every other recorded guest marks from **More**. **Leave** asks first
+  while this tab's own recording runs (`handleLeave` in `CallStage`; on a guest's Present-only device only while its
+  screen is shared). The question closes when the take ends behind it, and the phase is read again after the
+  answer, because leaving during the save would start a second one. Record stays off for one second after a save (`justSaved`),
   because it takes the place of End & save and a double press would start the next take. A break is
   End & save, then **Record another take**: a new take with a new id, whose files end in `_take<n>`.
 
@@ -2695,7 +2706,7 @@ minute (`readingMinutes`).
   and the sound of a shared screen or a presented video has no fader.
 - **M does not mark a moment while a fader or a list has the keyboard.** The marker keys skip
   every `<input>` and every `<select>`, as they do the teleprompter's sliders; a list takes a
-  typed letter to choose an option. The bookmark button still marks.
+  typed letter to choose an option. The Marker key and a guest's **Mark this moment** still mark.
 - **A level meter is drawn only while Volume is open.** It shows what arrives, so it does not
   move with the fader, and it has one colour: nothing marks a person who is clipping.
 - **A ready sound plays at the level it was made at.** A pad has no volume of its own: Chime
@@ -2818,15 +2829,17 @@ minute (`readingMinutes`).
 - **A marker or a note from a guest is lost while the host is not recording.** The host places
   every marker when it arrives and has no take to place it on after a reload and before
   **Resume recording**, or once it has dropped. One sent while that guest's own connection to
-  the Room is down is lost too (`SignalClient.send` drops it). The guest's own count still rises.
+  the Room is down is lost too (`SignalClient.send` drops it). While the host is away or that
+  connection is down the guest reads "Marker not added: the host can’t be reached."; while the host is
+  back and has not resumed, "Marker added", which is not true.
 - **A guest's note reaches every browser in the call.** It is a marker's `label`, and the Room
   passes a `marker` on to everyone else, as it does chat, and keeps nothing. Only the host's
   page keeps the note and no page shows it during the call. The host's own notes never leave
   its browser.
 - **A note that is still being typed when the take ends is dropped.** The field closes with the
-  take and nothing is marked before Enter. A reload of the page loses it the same way.
-- **A producer, and a guest whose browser cannot record, have no marker controls.** The marker
-  button, the note button and both keys are there only while this tab's own capture runs.
+  take and nothing is saved before Enter or **Save**. A reload of the page loses it the same way.
+- **A producer, and a guest whose browser cannot record, have no marker controls.** The Marker
+  key, the two rows in **More** and both keys are there only while this tab's own capture runs.
 - **A guest's note is placed when it reaches the host, not when the guest began typing.** The
   host's own note is placed at the moment its field opened. A guest's clock is not trusted and
   the `marker` message carries no time, so a guest's note sits a few seconds after its moment.

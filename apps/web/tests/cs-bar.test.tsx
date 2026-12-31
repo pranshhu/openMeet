@@ -17,9 +17,10 @@ vi.mock('@/lib/mic-test', async (original) => ({
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
 describe('CallStage recording-capability labels', () => {
-  it('gives a guest the Marker key during recording, but not "End & save recording"', () => {
+  it('gives a guest neither the Marker key, which is in More, nor "End & save recording" during recording', () => {
     render(<CallStage {...baseProps} role="guest" phase="recording" />);
-    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M)' })).toHaveTextContent(/^Marker$/);
+    expect(screen.queryByRole('button', { name: /^Marker/ })).toBeNull();
+    expect(moreRow('Mark this moment')).toBeInTheDocument();
     expect(screen.queryByLabelText('End & save recording')).toBeNull();
   });
 
@@ -28,6 +29,7 @@ describe('CallStage recording-capability labels', () => {
     const onEnd = vi.fn();
     const props = { ...baseProps, role: 'host' as const, phase: 'recording' as const, onMark, onEnd };
     const { container, rerender } = render(<CallStage {...props} />);
+    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M)' })).toHaveTextContent(/^Marker$/);
     fireEvent.click(screen.getByRole('button', { name: 'Marker, mark this moment (M)' }));
     expect(onMark.mock.calls).toEqual([['']]);
     rerender(<CallStage {...props} markerCount={1} />);

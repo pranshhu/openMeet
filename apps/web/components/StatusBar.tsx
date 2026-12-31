@@ -13,10 +13,10 @@ function clock(ms: number): string {
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-/** How long this take has run. Mounts with the take, so its clock starts there. */
-export function Elapsed() {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
+/** How long this take has run: since `from`, or else since this was drawn, which is as the take starts. */
+export function Elapsed({ from }: { from?: number | undefined }) {
+  const [drawn] = useState(() => Date.now());
+  const [now, setNow] = useState(drawn);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -24,7 +24,7 @@ export function Elapsed() {
   // aria-live off: the bar is a live region, and a clock read out every second would drown out what matters.
   return (
     <span role="timer" aria-live="off">
-      {clock(now - start)}
+      {clock(now - (from ?? drawn))}
     </span>
   );
 }
@@ -40,6 +40,7 @@ export function StatusBar({
   companion,
   hint,
   take,
+  takeStartedAt,
   afterTake,
   peopleCount,
   markerCount,
@@ -59,6 +60,7 @@ export function StatusBar({
   companion?: boolean | undefined;
   hint: string | null;
   take?: number | undefined;
+  takeStartedAt?: number | undefined;
   afterTake?: boolean | undefined;
   peopleCount: number;
   markerCount: number;
@@ -110,7 +112,7 @@ export function StatusBar({
             state={badge}
             time={
               phase === 'recording' ? (
-                <Elapsed />
+                <Elapsed from={takeStartedAt} />
               ) : badge === 'countdown' && countdownEndsAt !== null ? (
                 <span aria-live="off">
                   <CountdownLeft endsAt={countdownEndsAt} />
