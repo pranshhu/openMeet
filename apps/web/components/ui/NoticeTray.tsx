@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
+import { heard } from './Notice';
 
 /** The top edge of Sheet, for what ends above it: its max-height plus the keyboard, `--kb`. */
 export const ABOVE_SHEET = 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]';
@@ -36,8 +37,9 @@ export function NoticeTray({
       ref.current!.parentElement!.style.setProperty('--alerts', `${room}px`);
     };
     measure();
-    const came = alerts.find((a) => shown.current.get(a) !== a.textContent);
-    for (const a of alerts) shown.current.set(a, a.textContent);
+    // As it is heard: seconds that count on do not make another alert.
+    const came = alerts.find((a) => shown.current.get(a) !== heard(a).textContent);
+    for (const a of alerts) shown.current.set(a, heard(a).textContent);
     came?.scrollIntoView?.({ block: 'nearest' });
     if (typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(measure);

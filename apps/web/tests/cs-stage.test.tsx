@@ -6,6 +6,7 @@ import { SCREEN_NOT_SAVED } from '@/hooks/useRoom';
 import { chooseTitle } from '@/lib/name-tag';
 import { baseProps, LOGO, logoImgs } from './helpers/call-stage';
 import { axe } from './helpers/axe';
+import { notice, notices } from './helpers/notices';
 import { laterTick, spoken } from './helpers/announce';
 import { Announcer } from '@/components/Announcer';
 
@@ -1134,5 +1135,117 @@ describe('CallStage: everyone else left during a take', () => {
     rerender(<CallStage {...alone} leftInTake={[]} remotePeers={[sam]} />);
     expect(title()).toBeNull();
     expect(bar).toHaveFocus();
+  });
+});
+
+describe('CallStage: a tile whose connection is lost', () => {
+  const stream = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const camera = stream('sam');
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: camera, role: 'guest' as const };
+  const ana = { peerId: 'p-ana', name: 'Ana', stream: stream('ana'), role: 'guest' as const };
+  const up = { up: true, lostAt: null };
+  const lost = { up: false, lostAt: 5 };
+  const props = { ...baseProps, phase: 'recording' as const, remotePeers: [sam, ana], remoteStream: camera };
+  const covers = () => screen.queryAllByText('Reconnecting…');
+  // The notice says the name too.
+  const tileOf = (name: string) =>
+    screen.getAllByText(name).map((el) => el.closest<HTMLElement>('.aspect-video')).find(Boolean)!;
+  const videos = (c: HTMLElement) => Array.from(c.querySelectorAll('video'));
+
+  it.each(['host', 'guest', 'producer'] as const)('says so over the same <video> on the page of a %s', (role) => {
+    const { container, rerender } = render(<CallStage {...props} role={role} links={{ 'p-sam': up, 'p-ana': up }} />);
+    const before = videos(container);
+    expect(covers()).toEqual([]);
+    // Sam's drops while Ana's connects.
+    rerender(<CallStage {...props} role={role} links={{ 'p-sam': lost, 'p-ana': up }} />);
+    expect(covers()).toHaveLength(1);
+    expect(tileOf('Sam Rivera')).toContainElement(covers()[0]!);
+    expect(videos(container)).toEqual(before);
+    rerender(<CallStage {...props} role={role} links={{ 'p-sam': up, 'p-ana': up }} />);
+    expect(covers()).toEqual([]);
+    expect(videos(container)).toEqual(before);
+  });
+
+  it('says nothing of a first connection', () => {
+    render(<CallStage {...props} links={{ 'p-sam': { up: false, lostAt: null }, 'p-ana': up }} />);
+    expect(covers()).toEqual([]);
+  });
+
+  it('keeps the only other tile, and its <video>, while this page rebuilds the connection', () => {
+    const one = { ...props, role: 'guest' as const, remotePeers: [{ ...sam, role: 'host' as const }] };
+    const { container, rerender } = render(<CallStage {...one} links={{ 'p-sam': up }} />);
+    const before = videos(container);
+    expect(before).toHaveLength(2);
+    rerender(
+      <CallStage {...one} remoteStream={null} remotePeers={[{ ...one.remotePeers[0]!, stream: null }]} links={{ 'p-sam': lost }} />
+    );
+    expect(covers()).toHaveLength(1);
+    expect(videos(container)).toEqual(before);
+    rerender(<CallStage {...one} links={{ 'p-sam': up }} />);
+    expect(videos(container)).toEqual(before);
+  });
+
+  describe('of somebody who dropped out of the take', () => {
+    const gone = { peerId: 'p-sam', name: 'Sam Rivera', recorded: true, lost: true };
+    const read = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 9 }];
+    const without = { ...props, remotePeers: [ana], remoteStream: ana.stream, readTrackHealth: read };
+    const traces = () => [covers().length, notices('alert').length, screen.queryAllByText('Sam disconnected').length];
+
+    it('stands beside the others with its chip, and counts as a tile', async () => {
+      const { container } = render(<CallStage {...without} leftInTake={[gone]} />);
+      expect(traces()).toEqual([1, 1, 1]);
+      const tile = tileOf('Sam Rivera');
+      expect(tile).toContainElement(covers()[0]!);
+      expect(within(tile).getByText('Stopped')).toBeInTheDocument();
+      expect(tile.parentElement!.style.getPropertyValue('--tile')).toBe(tileWidth(3));
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps everybody’s <video>, Sam’s too', () => {
+      const { container, rerender } = render(<CallStage {...props} readTrackHealth={read} />);
+      const [, anas, mine] = videos(container);
+      const sams = tileOf('Sam Rivera').querySelector('video');
+      rerender(<CallStage {...without} leftInTake={[gone]} />);
+      expect(tileOf('Sam Rivera').querySelector('video')).toBe(sams);
+      expect(videos(container)).toEqual(expect.arrayContaining([sams, anas, mine]));
+    });
+
+    it('goes with its notice and its line when Sam is back, who has one tile', () => {
+      const { rerender } = render(<CallStage {...without} leftInTake={[gone]} />);
+      rerender(<CallStage {...without} remotePeers={[ana, { ...sam, peerId: 'p-sam-2' }]} leftInTake={[]} />);
+      expect(traces()).toEqual([0, 0, 0]);
+      expect(screen.getAllByText('Sam Rivera')).toHaveLength(1);
+    });
+
+    it('goes with its notice and its line on Dismiss, and all three come back when Sam drops again', () => {
+      const leo = { ...gone, peerId: 'p-leo', name: 'Leo' };
+      const { rerender } = render(<CallStage {...without} leftInTake={[gone]} />);
+      fireEvent.click(within(notice('alert')).getByRole('button', { name: 'Dismiss' }));
+      expect(traces()).toEqual([0, 0, 0]);
+      expect(screen.queryByText('Sam Rivera')).toBeNull();
+      // Somebody else who drops is named alone.
+      rerender(<CallStage {...without} leftInTake={[gone, leo]} />);
+      expect(notice('alert')).toHaveTextContent('Leo lost connection');
+      expect(screen.getByText('Leo disconnected')).toBeInTheDocument();
+      rerender(<CallStage {...without} leftInTake={[{ ...gone, peerId: 'p-sam-2' }]} />);
+      expect(traces()).toEqual([1, 1, 1]);
+    });
+
+    it.each([
+      ['pressed Leave or was removed', { lost: false }],
+      ['was not recorded', { recorded: false }],
+    ])('is not there for somebody who %s', (_, over) => {
+      render(<CallStage {...without} leftInTake={[{ ...gone, ...over }]} />);
+      expect(traces()).toEqual([0, 0, 0]);
+    });
+
+    it('leaves the last one to the card', () => {
+      render(<CallStage {...without} remotePeers={[]} remoteStream={null} leftInTake={[gone]} />);
+      expect(screen.getByRole('heading', { name: 'Everyone else left' })).toBeInTheDocument();
+      expect(traces()).toEqual([0, 0, 0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep recording alone' }));
+      expect(traces()).toEqual([0, 0, 0]);
+      expect(screen.getByText('Recording alone')).toBeInTheDocument();
+    });
   });
 });

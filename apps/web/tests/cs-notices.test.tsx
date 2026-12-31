@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { Icon } from '@/components/Icon';
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
+import { CANNOT_CONNECT, HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, guestFile, LOGO, logoImgs, pressMore } from './helpers/call-stage';
 import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { notice, notices } from './helpers/notices';
@@ -1750,5 +1751,254 @@ describe('CallStage: notices of something that is still true', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('CallStage: a connection that is lost', () => {
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+  const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' as const };
+  const UNSTABLE = 'Connection unstable. Reconnecting…';
+  const STAYS_IN_TAB = 'Keep this tab open. This browser isn’t keeping a copy that survives a crash.';
+  const SENT_ON = 'Your recording is safe in this browser. Keep this tab open: sending goes on when you’re back.';
+  const SENT_LATER = 'Your recording is safe in this browser. Keep this tab open.';
+  const guest = { ...baseProps, role: 'guest' as const, phase: 'recording' as const, remotePeers: [maya, sam] };
+  const down = (lostAt: number | null, blocked?: 'relay' | 'no-relay' | 'negotiation') => ({ up: false, lostAt, blocked });
+  const up = { up: true, lostAt: null };
+  const words = (kind: 'alert' | 'warn') => notices(kind).map((n) => n.querySelector('.font-semibold')!.parentElement!.textContent);
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  describe('on the page of everybody but the host', () => {
+    beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
+    afterEach(() => void vi.useRealTimers());
+
+    it.each([
+      ['a guest', {}],
+      ['a producer', { role: 'producer' as const, phase: 'in-call' as const }],
+      ['a Present-only device', { companion: true }],
+    ])('is amber for %s at first, red after 60 s, and gone when it is back', (_, who) => {
+      const props = { ...guest, ...who };
+      const { rerender } = render(<CallStage {...props} links={{ 'p-maya': down(1_000_000), 'p-sam': up }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+      expect(words('alert')).toEqual([]);
+      pass(59_999);
+      // It changed on the way: the time still counts from the first loss.
+      rerender(<CallStage {...props} links={{ 'p-maya': down(1_000_000), 'p-sam': down(1_050_000) }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+      pass(1);
+      expect(words('warn')).toEqual([]);
+      expect(words('alert')[0]).toMatch(/^Connection lost/);
+      expect(within(notice('alert')).queryByRole('button')).toBeNull();
+      rerender(<CallStage {...props} links={{ 'p-maya': up }} />);
+      expect(notices()).toEqual([]);
+    });
+
+    it('goes with Dismiss until the next loss, and comes in red all the same', () => {
+      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000) }} />);
+      const dismiss = () => fireEvent.click(within(notice('warn')).getByRole('button', { name: 'Dismiss' }));
+      dismiss();
+      expect(notices()).toEqual([]);
+      pass(60_000);
+      expect(words('alert')[0]).toMatch(/^Connection lost/);
+      rerender(<CallStage {...guest} links={{ 'p-maya': up }} />);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(1_061_000) }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+    });
+
+    it('is not there for another guest’s connection, for a first connection, or while the page says the host is gone', () => {
+      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': up, 'p-sam': down(1_000_000) }} />);
+      expect(notices()).toEqual([]);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(null) }} />);
+      expect(notices()).toEqual([]);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(1) }} recordingReason="host-gone" recordingError={HOST_GONE} />);
+      pass(60_000);
+      expect(words('alert')).toEqual(['The host is no longer connected']);
+      expect(words('warn')).toEqual([]);
+    });
+
+    const RECORDED = {};
+    const screenRow = () => [{ key: 'own:screen:0', track: 'screen' as const, bytes: 5 }];
+    it.each([
+      ['recorded, with a safe copy', RECORDED, true, SENT_ON],
+      ['recorded, with a safe copy, sent later', { sendLater: true }, true, SENT_LATER],
+      ['recorded, without one', RECORDED, false, STAYS_IN_TAB],
+      ['recorded, without one, sent later', { sendLater: true }, false, STAYS_IN_TAB],
+      ['a Present-only device that shares', { companion: true, readTrackHealth: screenRow }, true, SENT_ON],
+      ['a Present-only device that shares nothing', { companion: true, readTrackHealth: () => [] }, true, ''],
+      ['no take', { phase: 'in-call' as const }, true, ''],
+      ['left out of the take', { phase: 'in-call' as const, roomRecording: true, notRecorded: true }, true, ''],
+      ['a producer', { role: 'producer' as const, phase: 'in-call' as const, roomRecording: true }, true, ''],
+    ])('says of the recording only what is true: %s', (_, props, safeCopy, text) => {
+      render(<CallStage {...guest} {...props} safeCopy={safeCopy} links={{ 'p-maya': down(1) }} />);
+      pass(60_000);
+      expect(words('alert')).toEqual([`Connection lost${text}`]);
+    });
+    it('is careful when nobody says whether the copy is safe', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1) }} />);
+      pass(60_000);
+      expect(words('alert')).toEqual([`Connection lost${STAYS_IN_TAB}`]);
+    });
+
+    it.each(['relay', 'no-relay', 'negotiation'] as const)('says at once why the host cannot be reached (%s)', (cause) => {
+      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000, cause) }} />);
+      expect(words('alert')).toEqual([`${CANNOT_CONNECT[cause]}${STAYS_IN_TAB}`]);
+      expect(words('warn')).toEqual([]);
+      // Somebody else’s has nothing to do with this recording.
+      rerender(<CallStage {...guest} links={{ 'p-maya': up, 'p-sam': down(null, cause) }} />);
+      expect(words('alert')).toEqual([CANNOT_CONNECT[cause]]);
+      rerender(<CallStage {...baseProps} phase="recording" remotePeers={[sam]} links={{ 'p-sam': down(1_000_000, cause) }} />);
+      expect(words('alert')).toEqual([CANNOT_CONNECT[cause]]);
+    });
+  });
+
+  it('says the host is gone as a title and a text, and the title alone where nothing records', async () => {
+    const gone = { ...guest, remotePeers: [], recordingReason: 'host-gone' as const };
+    const { container, rerender } = render(<CallStage {...gone} recordingError={HOST_GONE_STILL_RECORDING} />);
+    expect(within(notice('alert')).getByText('The host is no longer connected')).toBeInTheDocument();
+    expect(
+      within(notice('alert')).getByText(
+        'This browser is still recording you, and the host can get this part if they come back. To stop recording, press Leave.'
+      )
+    ).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...gone} recordingError={HOST_GONE} />);
+    expect(words('alert')).toEqual(['The host is no longer connected']);
+  });
+
+  it.each([
+    ['amber', { links: { 'p-maya': down(Date.now()) } }],
+    ['red', { links: { 'p-maya': down(null, 'relay' as const) } }],
+  ])('passes the accessibility check when it is %s', async (_, props) => {
+    const { container } = render(<CallStage {...guest} {...props} />);
+    expect(notices()).toHaveLength(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  describe('on the host’s page', () => {
+    const dropped = (name: string, over = {}) => ({ peerId: `gone-${name}`, name, recorded: true, lost: true, ...over });
+    const host = { ...baseProps, phase: 'recording' as const, remotePeers: [ana] };
+
+    it.each([
+      [['Sam Rivera'], 'Sam Rivera lost connection', 'Sam is picked up automatically if they come back.'],
+      [['Sam Rivera', 'Ana Ortiz'], 'Sam and Ana lost connection', 'They are picked up automatically if they come back.'],
+      [['Sam Rivera', 'Leo', ''], 'Sam, Leo and a guest lost connection', 'They are picked up automatically if they come back.'],
+      [[''], 'A guest lost connection', 'They are picked up automatically if they come back.'],
+    ])('names who dropped: %j', (names, title, back) => {
+      render(<CallStage {...host} leftInTake={names.map((n) => dropped(n))} />);
+      expect(words('alert')).toEqual([`${title}Your recording keeps running. ${back}`]);
+      expect(Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent)[0]).toBe(names.length > 1 ? 'Sam' : names[0] || 'A guest');
+      expect(within(notice('alert')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    });
+
+    it('passes the accessibility check', async () => {
+      const { container } = render(<CallStage {...host} leftInTake={[dropped('Sam Rivera')]} />);
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    describe('a recording that does not arrive', () => {
+      beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
+      afterEach(() => void vi.useRealTimers());
+      const row = (who: string, peerId: string, over = {}) => ({ key: `g-${peerId}`, track: 'camera' as const, who, peerId, bytes: 9, ...over });
+      const samRow = row('Sam Rivera', 'p-sam');
+      const inTake = (readTrackHealth: ComponentProps<typeof CallStage>['readTrackHealth'], props = {}) => (
+        <>
+          <Announcer />
+          <CallStage {...host} remotePeers={[ana, sam]} readTrackHealth={readTrackHealth!} {...props} />
+        </>
+      );
+
+      it('is said after 15 s with the seconds, which nobody hears, and goes when bytes come', async () => {
+        let bytes = 9;
+        const read = () => [row('Sam Rivera', 'p-sam', { bytes })];
+        render(inTake(read));
+        const said = spoken('assertive');
+        pass(14_000);
+        expect(notices('alert')).toEqual([]);
+        pass(1_000);
+        expect(words('alert')).toEqual(['Sam Rivera’s recording isn’t reaching you (15 s)']);
+        pass(1_000);
+        const seconds = screen.getByText('(16 s)');
+        expect(seconds).toHaveAttribute('aria-hidden', 'true');
+        await act(async () => void vi.advanceTimersByTime(3_000));
+        expect(said()).toEqual(['Sam Rivera’s recording isn’t reaching you']);
+        bytes = 10;
+        pass(1_000);
+        expect(notices('alert')).toEqual([]);
+      });
+
+      it('does not pull the notices back each second', () => {
+        const seen = vi.fn();
+        HTMLElement.prototype.scrollIntoView = seen;
+        const read = () => [samRow];
+        try {
+          render(inTake(read));
+          pass(15_000);
+          expect(seen).toHaveBeenCalledTimes(1);
+          for (let s = 0; s < 3; s++) pass(1_000);
+          expect(seen).toHaveBeenCalledTimes(1);
+        } finally {
+          Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
+      });
+
+      it.each([
+        ['a guest who sends later or gave up', [{ ...samRow, stopped: true }]],
+        ['a shared screen', [{ ...samRow, track: 'screen' as const }]],
+        ['the host’s own camera', [{ key: 'own:camera', track: 'camera' as const, bytes: 9 }]],
+        ['somebody who just left', [row('Leo', 'p-leo')]],
+      ])('is not said of %s', (_, rows) => {
+        const read = () => rows;
+        render(inTake(read));
+        pass(20_000);
+        expect(notices('alert')).toEqual([]);
+      });
+
+      it('names the one who is behind for the longest', () => {
+        const start = Date.now();
+        // Ana’s last bytes came 5 s in.
+        const read = () => [row('Ana', 'p-ana', { bytes: Math.min(5_000, Date.now() - start) }), samRow];
+        render(inTake(read));
+        pass(25_000);
+        expect(words('alert')[0]).toMatch(/^Sam Rivera’s/);
+      });
+
+      it('asks once, says so for 8 s, and then offers it again', async () => {
+        const onAskPeer = vi.fn(() => true);
+        const read = () => [samRow];
+        render(inTake(read, { onAskPeer }));
+        pass(15_000);
+        fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
+        expect(onAskPeer.mock.calls).toEqual([['p-sam', 'reconnect']]);
+        fireEvent.click(screen.getByRole('button', { name: 'Asked Sam' }));
+        expect(onAskPeer).toHaveBeenCalledTimes(1);
+        pass(7_999);
+        expect(screen.getByRole('button', { name: 'Asked Sam' })).toBeInTheDocument();
+        pass(1);
+        expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
+      });
+
+      it('says for 8 s that the ask did not go out', () => {
+        const read = () => [samRow];
+        render(inTake(read, { onAskPeer: () => false }));
+        pass(15_000);
+        fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
+        expect(within(notice('alert')).getByText('Could not ask Sam Rivera. Try again.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
+        pass(8_000);
+        expect(screen.queryByText('Could not ask Sam Rivera. Try again.')).toBeNull();
+      });
+    });
+
+    it('passes the accessibility check with a recording that does not arrive', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const read = () => [{ key: 'g', track: 'camera' as const, who: 'Sam Rivera', peerId: 'p-sam', bytes: 9 }];
+      const { container } = render(<CallStage {...host} remotePeers={[sam]} readTrackHealth={read} onAskPeer={() => true} />);
+      now.mockReturnValue(1_015_000);
+      pass(1_000);
+      vi.useRealTimers();
+      now.mockRestore();
+      expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
   });
 });

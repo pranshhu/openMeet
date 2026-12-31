@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
-import { useProblemAlert, requestProblemNotifications, useChime } from '@/hooks/use-problem-alert';
+import { useProblemAlert, requestProblemNotifications, useChime, useLongerThan } from '@/hooks/use-problem-alert';
 import { CallStage } from '@/components/CallStage';
+import { HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 
 class FakeGainNode {
   gain = {
@@ -514,6 +515,52 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       ]);
     });
 
+    describe('a connection that is lost', () => {
+      const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
+      const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+      const bodies = () => FakeNotification.instances.map((n) => n.options?.body);
+      beforeEach(() => {
+        vi.useFakeTimers({ now: 1_000_000 });
+        FakeNotification.permission = 'granted';
+      });
+      afterEach(() => void vi.useRealTimers());
+
+      it('is silent on a guest’s page while it is probably coming back, and sounds once when it is lost', () => {
+        const props = { ...baseCallStageProps, role: 'guest' as const, phase: 'recording' as const, remotePeers: [maya] };
+        const { rerender } = render(<CallStage {...props} links={{ 'p-maya': { up: false, lostAt: 1_000_000 } }} />);
+        act(() => void vi.advanceTimersByTime(59_000));
+        expect(bodies()).toEqual([]);
+        act(() => void vi.advanceTimersByTime(1_000));
+        expect(bodies()).toEqual(['Connection lost']);
+        rerender(<CallStage {...props} links={{ 'p-maya': { up: false, lostAt: 1_000_000 } }} />);
+        act(() => void vi.advanceTimersByTime(60_000));
+        expect(bodies()).toEqual(['Connection lost']);
+      });
+
+      it('sounds once with the title alone for a guest whose host left', () => {
+        const props = { ...baseCallStageProps, role: 'guest' as const, phase: 'recording' as const };
+        render(<CallStage {...props} recordingReason="host-gone" recordingError={HOST_GONE_STILL_RECORDING} />);
+        expect(bodies()).toEqual(['The host is no longer connected']);
+      });
+
+      it('sounds once on the host’s page for a recording that does not arrive, not again as the seconds count', () => {
+        const read = () => [{ key: 'g', track: 'camera' as const, who: 'Sam Rivera', peerId: 'p-sam', bytes: 9 }];
+        render(<CallStage {...baseCallStageProps} phase="recording" remotePeers={[sam]} readTrackHealth={read} />);
+        act(() => void vi.advanceTimersByTime(14_000));
+        expect(bodies()).toEqual([]);
+        for (let s = 0; s < 6; s++) act(() => void vi.advanceTimersByTime(1_000));
+        expect(screen.getByText('(20 s)')).toBeInTheDocument();
+        expect(bodies()).toEqual(['Sam Rivera’s recording isn’t reaching you']);
+      });
+
+      it('sounds on the host’s page for a guest who dropped, beside an older problem too', () => {
+        const props = { ...baseCallStageProps, phase: 'recording' as const, remotePeers: [sam], recordingError: 'Disk is full' };
+        const { rerender } = render(<CallStage {...props} />);
+        rerender(<CallStage {...props} leftInTake={[{ peerId: 'p-ana', name: 'Ana Ortiz', recorded: true, lost: true }]} />);
+        expect(bodies()).toEqual(['Disk is full', 'Disk is full Ana Ortiz lost connection']);
+      });
+    });
+
     it('does not sound or raise system notification for silent mic', () => {
       FakeNotification.permission = 'granted';
       render(
@@ -540,5 +587,44 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(() => fireEvent.click(recordBtn)).not.toThrow();
       expect(onRecord).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('useLongerThan', () => {
+  beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
+  afterEach(() => void vi.useRealTimers());
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('is true once `since` is that long ago, on one timer', () => {
+    const { result, rerender } = renderHook(({ since }) => useLongerThan(since, 60_000), {
+      initialProps: { since: 990_000 as number | null },
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    rerender({ since: 990_000 });
+    expect(vi.getTimerCount()).toBe(1);
+    pass(49_999);
+    expect(result.current).toBe(false);
+    pass(1);
+    expect(result.current).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts again with null and with another time', () => {
+    const { result, rerender, unmount } = renderHook(({ since }) => useLongerThan(since, 60_000), {
+      initialProps: { since: null as number | null },
+    });
+    pass(70_000);
+    expect(result.current).toBe(false);
+    rerender({ since: Date.now() });
+    pass(60_000);
+    expect(result.current).toBe(true);
+    rerender({ since: null });
+    expect(result.current).toBe(false);
+    rerender({ since: Date.now() });
+    expect(result.current).toBe(false);
+    pass(59_999);
+    expect(result.current).toBe(false);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

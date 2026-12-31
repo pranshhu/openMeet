@@ -67,7 +67,7 @@ describe('asksToKeepTake', () => {
 });
 
 describe('problemWords', () => {
-  const NEW_WORDS: ProblemReason[] = ['disk-full', 'folder-lost', 'save-failed'];
+  const NEW_WORDS: ProblemReason[] = ['disk-full', 'folder-lost', 'save-failed', 'host-gone'];
   const p = { raw: 'As before.', role: 'host' as const, recording: true, who: null, hostName: null, folderName: 'Podcast', safeCopy: true };
   it.each((Object.keys(REASONS) as ProblemReason[]).filter((r) => !NEW_WORDS.includes(r)))('keeps the sentence of %s', (reason) => {
     expect(problemWords({ ...p, reason })).toEqual({ title: 'As before.' });
@@ -76,6 +76,15 @@ describe('problemWords', () => {
   it.each(NEW_WORDS)('never shows the raw reason of %s, and names no folder it does not know', (reason) => {
     const { title, text } = problemWords({ ...p, reason, folderName: null });
     expect(`${title} ${text}`).not.toMatch(/As before|null|Podcast/);
+  });
+
+  it('says of a host who is gone that this browser still records, only while it does', () => {
+    const gone = (raw: string) => problemWords({ ...p, role: 'guest', reason: 'host-gone', raw });
+    expect(gone(HOST_GONE)).toEqual({ title: 'The host is no longer connected' });
+    expect(gone(HOST_GONE_STILL_RECORDING)).toEqual({
+      title: 'The host is no longer connected',
+      text: 'This browser is still recording you, and the host can get this part if they come back. To stop recording, press Leave.',
+    });
   });
 });
 

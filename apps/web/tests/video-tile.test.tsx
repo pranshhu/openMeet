@@ -291,3 +291,38 @@ describe('initial', () => {
     expect(screen.getByText('SR')).toBeInTheDocument();
   });
 });
+
+describe('VideoTile: while the connection is lost', () => {
+  it('lies over the same <video>, which plays on, and goes again', () => {
+    const stream = newStream();
+    const { container, rerender } = render(<VideoTile stream={stream} muted={false} label="Sam" />);
+    const video = container.querySelector('video')!;
+    rerender(<VideoTile stream={stream} muted={false} label="Sam" reconnecting />);
+    expect(screen.getByText('Reconnecting…')).toBeInTheDocument();
+    expect(container.querySelector('video')).toBe(video);
+    expect(video).toHaveClass('opacity-100');
+    expect(video.srcObject).toBe(stream);
+    rerender(<VideoTile stream={stream} muted={false} label="Sam" />);
+    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    expect(container.querySelector('video')).toBe(video);
+  });
+
+  it('takes the place of the initials, under the name, the chip and the raised hand', async () => {
+    const { container } = render(
+      <VideoTile stream={null} muted={false} label="Sam Rivera" reconnecting laneChip={<b>Stopped</b>} presence={<i>hand</i>} />
+    );
+    expect(screen.queryByText('SR')).toBeNull();
+    const cover = screen.getByText('Reconnecting…').parentElement!;
+    for (const mark of ['Sam Rivera', 'Stopped', 'hand']) {
+      expect(cover.compareDocumentPosition(screen.getByText(mark)) & Node.DOCUMENT_POSITION_FOLLOWING, mark).toBeTruthy();
+    }
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has a spinner that says nothing and stands still with reduced motion', () => {
+    const { container } = render(<VideoTile stream={null} muted={false} label="Sam" reconnecting />);
+    const spinner = container.querySelector('.animate-spin')!;
+    expect(spinner).toHaveAttribute('aria-hidden', 'true');
+    expect(spinner).toHaveClass('motion-reduce:animate-none');
+  });
+});

@@ -1,10 +1,12 @@
 'use client';
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
+import { formatHiddenDuration } from '@/hooks/use-take-guard';
 import type { CallPhase, RoomState } from '@/hooks/useRoom';
+import { announce } from '@/lib/announce';
 import { asksToKeepTake, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { BackupNotice } from './BackupNotice';
@@ -50,6 +52,15 @@ export function offerWords(offer: NonNullable<RoomState['resumeOffer']>): { titl
     ? { title: 'Saving stopped part-way', text: `Your recording is still kept in this browser. ${RECORD_IS_OFF}` }
     : { title: 'Recording was interrupted', text: `This browser still has Take ${offer.take}. ${RECORD_IS_OFF}` };
 }
+
+const ASKED_MS = 8000;
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
+/** "Sam, Ana and Leo". */
+export const LIST = new Intl.ListFormat('en-GB');
+/** What people are called in a list: several by their first names. */
+export const called = (names: readonly string[], short = names.length > 1): string[] =>
+  names.map((name, i) => (short ? firstName(name) : name.trim()) || (i > 0 ? 'a guest' : 'A guest'));
 
 export interface CallNoticesProps {
   /** On a phone an open panel hides the bar. */
@@ -116,6 +127,13 @@ export interface CallNoticesProps {
   heardKnocks?: Set<string> | undefined;
   /** The People panel is shown and lists who waits. */
   knocksListed?: boolean | undefined;
+  /** The connection to the host, or one to anybody that cannot be made. */
+  connection: { title: string; text?: string; red: boolean; onDismiss?: () => void } | null;
+  /** Host: the names of those who dropped out of the running take. */
+  dropped: { names: readonly string[]; onDismiss: () => void } | null;
+  /** Host: whose recording has not arrived for the longest. */
+  behind: { peerId: string; name: string; seconds: number } | null;
+  onAskRestart?: ((peerId: string) => void) | undefined;
   /** What the last press of Marker came to. A new `seq` shows it, says it and starts its time again. */
   marked: { seq: number; title: ReactNode; text?: string | undefined; actions?: NoticeActions | undefined } | null;
   onMarkedDone: () => void;
@@ -125,6 +143,21 @@ export interface CallNoticesProps {
 export function CallNotices(props: CallNoticesProps): ReactNode {
   const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, marked } = props;
   const problemNow = drawnProblem({ ...props, who: props.recordingWho, folderName: props.folderName ?? null });
+  const { connection, dropped, behind, onAskRestart } = props;
+  const [asked, setAsked] = useState<{ peerId: string; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    const timer = setTimeout(() => setAsked(null), ASKED_MS);
+    return () => clearTimeout(timer);
+  }, [asked]);
+  const askedNow = asked?.peerId === behind?.peerId ? asked : null;
+  function askRestart(peerId: string, name: string) {
+    if (askedNow && !askedNow.failed) return;
+    // The caller's function says whether the ask went out, which its type does not promise.
+    const sent: unknown = onAskRestart?.(peerId);
+    if (sent !== false) announce(`Asked ${firstName(name)}`);
+    setAsked({ peerId, failed: sent === false });
+  }
   const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
   const saveRecording = {
@@ -289,6 +322,64 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         />
       )}
       {problemNow && <Notice kind="alert" {...problemNow} />}
+      {connection && (
+        <Notice
+          kind={connection.red ? 'alert' : 'warn'}
+          title={connection.title}
+          text={connection.text}
+          onDismiss={connection.onDismiss}
+        />
+      )}
+      {dropped && (
+        <Notice
+          kind="alert"
+          title={
+            <>
+              {LIST.formatToParts(called(dropped.names)).map(({ type, value }, i) =>
+                type === 'element' ? <bdi key={i}>{value}</bdi> : value
+              )}
+              {' lost connection'}
+            </>
+          }
+          text={
+            <>
+              {'Your recording keeps running. '}
+              {dropped.names.length === 1 && dropped.names[0]!.trim() ? (
+                <>
+                  <bdi>{firstName(dropped.names[0]!)}</bdi> is
+                </>
+              ) : (
+                'They are'
+              )}
+              {' picked up automatically if they come back.'}
+            </>
+          }
+          actions={[{ label: 'Dismiss', onClick: dropped.onDismiss }]}
+        />
+      )}
+      {behind && (
+        <Notice
+          kind="alert"
+          title={
+            <>
+              <bdi>{behind.name}</bdi>’s recording isn’t reaching you{' '}
+              <span aria-hidden="true">({formatHiddenDuration(behind.seconds * 1000)})</span>
+            </>
+          }
+          text={askedNow?.failed && `Could not ask ${behind.name}. Try again.`}
+          actions={
+            onAskRestart && [
+              {
+                label:
+                  askedNow && !askedNow.failed
+                    ? `Asked ${firstName(behind.name)}`
+                    : `Ask ${firstName(behind.name)} to restart`,
+                onClick: () => askRestart(behind.peerId, behind.name),
+              },
+            ]
+          }
+        />
+      )}
       {screenLine && <Notice kind="alert" title={screenLine} />}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
       {helpAsk && phase !== 'finalizing' && (

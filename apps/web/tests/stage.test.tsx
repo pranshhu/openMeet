@@ -495,6 +495,21 @@ describe('Stage: a person keeps their own picture', () => {
     expect(left[0]![1]).toBe(secondSam);
   });
 
+  it.each([
+    ['in the grid', false],
+    ['beside a presentation', true],
+  ])('%s, while their connection is lost', (_, presenting) => {
+    const { container, rerender } = render(stage([bob, cara], presenting));
+    const before = pictures(container);
+    rerender(stage([bob, { ...cara, reconnecting: true }], presenting));
+    const cover = screen.getByText('Reconnecting…');
+    expect(cover.closest('.aspect-video')).toContainElement(screen.getByText('Cara'));
+    expect(pictures(container)).toEqual(before);
+    rerender(stage([bob, cara], presenting));
+    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    expect(pictures(container)).toEqual(before);
+  });
+
   it('draws the lane chip of a feed on its tile', () => {
     render(stage([{ ...bob, laneChip: <span>12 MB</span> }, cara], false));
     expect(within(screen.getByText('Bob').parentElement!).getByText('12 MB')).toBeInTheDocument();

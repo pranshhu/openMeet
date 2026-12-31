@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Requests browser permission for problem notifications if Notification exists
@@ -14,6 +14,17 @@ export function requestProblemNotifications(): void {
   } catch {
     // Alert failures must never break the call.
   }
+}
+
+/** True once `since` is `ms` ago; null starts again. */
+export function useLongerThan(since: number | null, ms: number): boolean {
+  const [passed, setPassed] = useState<number | null>(null);
+  useEffect(() => {
+    if (since === null) return;
+    const timer = setTimeout(() => setPassed(since), since + ms - Date.now());
+    return () => clearTimeout(timer);
+  }, [since, ms]);
+  return since !== null && passed === since;
 }
 
 function useOwnAudioContext(): React.MutableRefObject<AudioContext | null> {

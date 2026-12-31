@@ -32,6 +32,13 @@ const FIRST_ACTION: Record<NoticeKind, ButtonKind> = {
   toast: 'link',
 };
 
+/** What a screen reader gets of it: a copy without the hidden parts. */
+export function heard(el: Element): Element {
+  const copy = el.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy;
+}
+
 /** No live role: one that is inserted with its text is not reliably spoken, so an effect calls `announce()`. */
 export function Notice({
   kind,
@@ -70,9 +77,7 @@ export function Notice({
   // No dependency list: the words are nodes, so only the page can tell whether they changed.
   useEffect(() => {
     if (speak === false || hidden || !words.current) return;
-    const spoken = words.current.cloneNode(true) as HTMLElement;
-    for (const el of spoken.querySelectorAll('[aria-hidden="true"]')) el.remove();
-    const now = Array.from(spoken.children, (el) => el.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    const now = Array.from(heard(words.current).children, (el) => el.textContent).join(' ').replace(/\s+/g, ' ').trim();
     if (now === said.current) return;
     said.current = now;
     announce(now, speak);

@@ -61,6 +61,7 @@ beforeEach(() => {
     localStream: null,
     localName: 'Ana',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
@@ -960,11 +961,13 @@ describe('recording', () => {
     ]);
   });
 
-  // The page shows that warning in the place of a problem, but it is none.
-  it('hands the call no reason with a warning about the connection', () => {
-    const connectionWarning = 'Connection lost — retrying…';
-    expect(recordedGuest({ connectionWarning, recordingReason: 'disconnected' })).toBeNull();
-    expect(notices('alert').map((n) => n.textContent)).toEqual([connectionWarning]);
+  // It counts as trouble and is said while connecting. The call goes by the link of each person.
+  it('hands the call the links, and no warning about the connection', () => {
+    const remotePeers = [{ peerId: 'p-maya', name: 'Maya', stream: null, role: 'host' }];
+    const links = { 'p-maya': { up: false, lostAt: Date.now() } };
+    expect(recordedGuest({ connectionWarning: 'Connection lost — retrying…', remotePeers, links })).toBeNull();
+    expect(notices('alert')).toEqual([]);
+    expect(notices('warn').map((n) => n.querySelector('.font-semibold')!.textContent)).toEqual(['Connection unstable. Reconnecting…']);
   });
 
   it('passes low-power mode and its switch to the call', () => {

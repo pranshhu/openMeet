@@ -307,6 +307,7 @@ describe('the screens of a person asked for a passcode', () => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     connectionWarning: null,
+    links: {},
     takes: [],
   };
 

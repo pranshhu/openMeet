@@ -5,8 +5,8 @@ import type { BrowserNote, Listening, Role } from '@openmeet/protocol';
 import type { StageFeed } from '@/components/Stage';
 import { PresenceBadge } from '@/components/PresenceBadge';
 import { ReactionBadge } from '@/components/ReactionBadge';
-import { LaneChip } from '@/components/RecordingHealth';
-import type { RemotePeer } from '@/hooks/useRoom';
+import { LaneChip, StoppedChip } from '@/components/RecordingHealth';
+import type { RemotePeer, RoomState } from '@/hooks/useRoom';
 import type { TrackHealth } from '@/hooks/use-track-health';
 import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
 import { LISTENING_TAG } from '@/lib/listening';
@@ -58,6 +58,9 @@ export interface StageFeedsInput {
   reactions: ShownReactions | undefined;
   remoteStream: MediaStream | null;
   remotePeers: RemotePeer[];
+  links: RoomState['links'];
+  /** Who dropped out of the running take: a tile each, with no stream. */
+  dropped: readonly { peerId: string; name: string }[];
   peerName: string | null | undefined;
   peerPresence: { micOn: boolean; camOn: boolean; screenSharing: boolean } | null | undefined;
   capabilities: Capabilities;
@@ -100,6 +103,8 @@ export function useStageFeeds({
   reactions,
   remoteStream,
   remotePeers,
+  links,
+  dropped,
   peerName,
   peerPresence,
   capabilities,
@@ -125,6 +130,7 @@ export function useStageFeeds({
   };
 
   // Who is not recorded has no chip: that place on their tile says so.
+  const reconnecting = (p: RemotePeer) => (links[p.peerId]?.lostAt ?? null) !== null;
   const chip = (p: RemotePeer) => health && !p.notRecorded && <LaneChip health={health} peerId={p.peerId} />;
 
   const local: StageFeed = {
@@ -158,8 +164,8 @@ export function useStageFeeds({
   const firstRemotePresence = firstRemote?.presence ?? peerPresence ?? null;
   // With one other person the stage stays on this camera until theirs arrives.
   // With more, everyone listed has a tile, the first one too: their initial
-  // until their own camera arrives.
-  const remote: StageFeed | null = firstRemote && (remoteStream || stagePeers.length > 1)
+  // until their own camera arrives. A tile that was there stays while the connection is rebuilt.
+  const remote: StageFeed | null = firstRemote && (remoteStream || stagePeers.length > 1 || reconnecting(firstRemote))
     ? {
         id: firstRemote.peerId,
         stream: remoteStream,
@@ -172,11 +178,12 @@ export function useStageFeeds({
         micOff: firstRemotePresence?.micOn === false,
         notRecorded: firstRemote.notRecorded,
         laneChip: chip(firstRemote),
+        reconnecting: reconnecting(firstRemote),
         presence: marks(firstRemotePresence, firstRemote.peerId),
       }
     : null;
 
-  const others = stagePeers.slice(1).map((r) => {
+  const others = stagePeers.slice(1).map((r): StageFeed => {
     const presence = r.presence;
     return {
       id: r.peerId,
@@ -190,9 +197,21 @@ export function useStageFeeds({
       micOff: presence?.micOn === false,
       notRecorded: r.notRecorded,
       laneChip: chip(r),
+      reconnecting: reconnecting(r),
       presence: marks(presence, r.peerId),
     };
   });
+  for (const { peerId, name } of dropped) {
+    others.push({
+      id: peerId,
+      stream: null,
+      name: name || 'Guest',
+      muted: true,
+      camOff: true,
+      reconnecting: true,
+      laneChip: <StoppedChip />,
+    });
+  }
   const otherScreens = [
     ...(remoteScreens ?? []).slice(1).map((r) => {
       const peer = remotePeers.find((p) => p.peerId === r.peerId);

@@ -28,6 +28,7 @@ beforeEach(() => {
     localStream: null,
     localName: 'Gita',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,

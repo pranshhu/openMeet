@@ -45,6 +45,7 @@ beforeEach(() => {
     localStream: stream,
     localName: 'Ana',
     connectionWarning: null,
+    links: {},
     takes: [],
     remotePeers: [],
     remoteStream: null,

@@ -22,6 +22,7 @@ export function VideoTile({
   micOff,
   notRecorded,
   laneChip,
+  reconnecting,
   camOff = false,
   fit = 'cover',
   // Outer-box sizing. Default 16:9 (waiting room); the stage passes the width of
@@ -51,6 +52,8 @@ export function VideoTile({
   notRecorded?: boolean | undefined;
   /** Drawn at the top right as given, in place of "Not recorded". */
   laneChip?: ReactNode;
+  /** The connection to this person is lost: said over the picture, which stays mounted. */
+  reconnecting?: boolean | undefined;
   camOff?: boolean;
   fit?: 'cover' | 'contain';
   className?: string;
@@ -133,12 +136,22 @@ export function VideoTile({
         onResize={readShape}
         className={`h-full w-full ${whole ? 'object-contain' : 'object-cover'} transition-opacity duration-200 ${showVideo ? 'opacity-100' : 'opacity-0'} ${mirror ? '-scale-x-100' : ''}`}
       />
-      {!showVideo && (
+      {!showVideo && !reconnecting && (
         // Above the tag and sized by the tile, so the smallest tile still shows whole letters.
         <div className="absolute inset-x-0 top-0 bottom-7 flex items-center justify-center @[320px]:bottom-0">
           <div className="flex size-[25cqw] items-center justify-center rounded-full bg-(--stage-3) text-[10cqw] font-semibold tracking-[0.02em] select-none @[320px]:size-16 @[320px]:text-xl">
             {initial(label)}
           </div>
+        </div>
+      )}
+      {reconnecting && (
+        // Between the name and the marks, which are as high as the text is large. A tile too low for that keeps the spinner alone, in the row of the marks.
+        <div className="absolute inset-0 flex items-center justify-center gap-[0.5em] bg-scrim pb-7 text-xs/none font-semibold @[7.5rem]:pb-0 @[20rem]:text-sm/5">
+          <span
+            aria-hidden="true"
+            className="size-[1em] shrink-0 animate-spin rounded-full border-2 border-(--stage-line) border-t-(--text-1) motion-reduce:animate-none @[20rem]:size-5"
+          />
+          <span className="sr-only @[7.5rem]:not-sr-only @[7.5rem]:whitespace-nowrap">Reconnecting…</span>
         </div>
       )}
       <span

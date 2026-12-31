@@ -8,6 +8,20 @@ export const HOST_GONE_STILL_RECORDING =
   HOST_GONE +
   ' This browser is still recording you, and the host can get this part if they come back. To stop recording, press Leave.';
 
+const HOST_GONE_TEXT = HOST_GONE_STILL_RECORDING.slice(HOST_GONE.length + 1);
+
+/** What people read about a connection that cannot be made, by its cause. */
+export const CANNOT_CONNECT = {
+  relay:
+    'Can’t connect to the other person. A firewall on one of your networks may be ' +
+    'blocking the call — try another Wi-Fi network or a phone hotspot.',
+  'no-relay':
+    'Can’t connect to the other person. Your networks block a direct connection and ' +
+    'this server has no relay (TURN). Try the same Wi-Fi network or a phone hotspot, ' +
+    'or ask whoever runs this openMeet to set up TURN.',
+  negotiation: 'Negotiation failed while connecting. Try rejoining the room.',
+} as const;
+
 /** What went wrong in a recording. Code asks this, never the sentence that people read. */
 export type ProblemReason =
   | 'disconnected' | 'removed' | 'host-gone' | 'folder' | 'folder-lost' | 'disk-full' | 'save-failed' | 'send-failed'
@@ -58,6 +72,8 @@ export function problemWords(p: {
         title: `openMeet can’t write to ${folder} any more`,
         text: 'Press End & save to keep what was recorded, then choose the folder again.',
       };
+    case 'host-gone':
+      return { title: HOST_GONE.slice(0, -1), text: p.raw === HOST_GONE_STILL_RECORDING ? HOST_GONE_TEXT : undefined };
     case 'save-failed':
       return { title: 'Saving stopped part-way', text: `Some files in ${folder} may be incomplete.` };
     default:
