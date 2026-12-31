@@ -86,7 +86,7 @@ function TrackRows({ rows, you, host }: { rows: readonly TrackRow[]; you: string
       {rows.map((row) => {
         const [icon, kind] = KIND[row.track];
         return (
-          <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-hairline bg-control p-3">
+          <li key={row.key} className="flex flex-wrap items-center gap-x-[12px] gap-y-1 rounded-xl border border-hairline bg-control p-[12px]">
             <span className="flex size-[40px] shrink-0 items-center justify-center rounded-lg bg-hover text-fg-2">
               <Icon name={icon} size={20} />
             </span>
@@ -96,7 +96,7 @@ function TrackRows({ rows, you, host }: { rows: readonly TrackRow[]; you: string
             </span>
             <span className="ml-auto flex max-w-full flex-col items-end">
               <span className="font-mono font-medium tabular-nums">{formatBytes(row.bytes)}</span>
-              <span className={`flex items-center gap-2 tabular-nums ${bad(row) ? 'text-warn' : 'text-fg-2'}`}>
+              <span className={`flex items-center gap-[8px] tabular-nums ${bad(row) ? 'text-warn' : 'text-fg-2'}`}>
                 <StatusDot dot={dotOf(row)} />
                 <span className="min-w-0 wrap-anywhere">{word(row, host)}</span>
               </span>
