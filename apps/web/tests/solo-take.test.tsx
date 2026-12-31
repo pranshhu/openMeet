@@ -254,7 +254,7 @@ describe('the record-alone link', () => {
     present.unmount();
 
     const check = await openSolo('?check=1');
-    expect(screen.getByRole('heading', { name: 'Check your setup' })).toBeInTheDocument();
+    expect(screen.getByText('Check your setup')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
     check.unmount();
 

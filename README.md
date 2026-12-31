@@ -129,7 +129,9 @@ metadata are kept, with no end date, and the
   during the break, and **Record another take** records the next part in the same folder
 - A **check link** for each room (**Copy check link** under **More ways to join** in the host's
   lobby): a guest tests camera, microphone and connection days ahead, on the green room's own
-  checks, without joining
+  checks, without joining; the page answers in one sentence whether the setup works or what to
+  check, copies a one-sentence summary for the host with no device names, room slug, or display
+  name, and shows no join form or consent block
 - Green room: mic level, codec, free disk and TURN reachability checked before joining
 - **Test mic** in the green room (inside **Trouble with camera or mic?** for guests): five seconds of your own microphone, played
   back to you and then deleted

@@ -20,7 +20,7 @@ import { chooseListening } from '@/lib/listening';
 import { chooseTitle } from '@/lib/name-tag';
 import { micOnlyKey, useLobbyCapture } from '@/hooks/use-lobby-capture';
 import { useConfirm } from '@/components/ui/Dialog';
-import type { BackupItem, LobbyBackups, LobbyBodyProps, SaveNote } from './lobby/types';
+import type { BackupItem, LobbyBackups, LobbyBodyProps, LobbyFolder, SaveNote } from './lobby/types';
 import { ProducerLobby } from './lobby/ProducerLobby';
 import { PresentLobby } from './lobby/PresentLobby';
 import { HostLobby } from './lobby/HostLobby';
@@ -53,6 +53,7 @@ export function Lobby({
   checkOnly = false,
   solo = false,
   audio = false,
+  folder,
 }: {
   slug: string;
   onJoin: (
@@ -74,6 +75,8 @@ export function Lobby({
   solo?: boolean;
   /** The microphone-only link: the first preview opens the microphone alone. */
   audio?: boolean;
+  /** Host: the recordings folder picked before joining. */
+  folder?: LobbyFolder | undefined;
 }) {
   // A producer link that also carries ?present=1 is still a producer.
   const isPresent = present && !producer;
@@ -358,7 +361,15 @@ export function Lobby({
     removeUnsaved,
     removeFinished,
   };
-  const body: LobbyBodyProps = { slug, isHost, capture, kept, onSubmitJoin: submitJoin, onPresentOnly: presentOnly };
+  const body: LobbyBodyProps = {
+    slug,
+    isHost,
+    capture,
+    kept,
+    ...(folder ? { folder } : {}),
+    onSubmitJoin: submitJoin,
+    onPresentOnly: presentOnly,
+  };
 
   // Before checkOnly: the record-alone link sets both.
   if (solo)

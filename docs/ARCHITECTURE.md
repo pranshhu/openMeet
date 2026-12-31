@@ -637,14 +637,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
   already the host's; the effect after it copies a token that an old version left in session storage
-  into local storage (`lib/host-token.ts`). `HostLobby` and `GuestLobby` are
-  `theme-dark` and share `LobbyHeader`; `CheckLobby`, `SoloLobby`,
+  into local storage (`lib/host-token.ts`). `HostLobby`, `GuestLobby` and `CheckLobby` are
+  `theme-dark` and share `LobbyHeader`; `SoloLobby`,
   `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
   `DevicePickers`, `TroubleRow`, `BrowserNote`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
-  (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
-  the form on the check page); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
+  (`maxLength` `MAX_TITLE_LENGTH`; not on the producer, Present-only or check screens); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
   `deviceId`, new-stream-before-stop-old). Under the name the join panel has one checkbox, **I’m on speakers (reduce echo)**
   (`ListeningField`). Ticked is the answer `speakers-ec`, unticked is no answer: no `listening` field is
   sent. The answer is kept in `localStorage` as `om_listening`, and only a stored `speakers-ec` is read
@@ -704,8 +703,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `guestGuidance(canRecord, customUa?, customTouchPoints?)` in `lib/browser-guidance.ts`, replaces
   `guestRecordingGuidance` and `PreviewTile`'s old `recordingNotice`: `GuestLobby` renders it right
   after `RecordingDisclosure` (with **Copy link to open in Chrome** when the browser cannot record or is desktop
-  Safari, copying `location.href`, and no button on phones that can record), and `CheckLobby` renders it below the
-  intro link (giving hosts the Chromium/Brave warning when `!isRecordingSupported() || !isFsAccessSupported()`).
+  Safari, copying `location.href`, and no button on phones that can record), and `CheckLobby` renders it in
+  the right column below `PreflightPanel` (giving hosts the Chromium/Brave warning when `!isRecordingSupported() || !isFsAccessSupported()`).
   Where the host's browser cannot record MP4 or has no folder access
   (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
   where recording works, with **Copy openMeet address** (its title and first sentence are said once through `announce`, and
@@ -731,8 +730,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   a failing MP4 check is still appended to **Copy result**. **Copy result** (`CopyCheckResult`) copies every check, the
   passing ones too, headed by the microphone's line from the preview: each lobby page keeps the
   `MicStatus` that `PreviewTile` reports and hands it to the panel, which neither draws it nor counts it in
-  `onLevel`. `PreflightPanel` no longer renders **Test mic** or **Wear headphones.**: `HostLobby`,
-  `CheckLobby` and `SoloLobby` render **Wear headphones.** under the panel inside `{stream && (...)}`,
+  `onLevel`. `PreflightPanel` no longer renders **Test mic** or **Wear headphones.**: `HostLobby`
+  and `SoloLobby` render **Wear headphones.** under the panel inside `{stream && (...)}`, and `CheckLobby`
+  renders it under `TroubleRow` inside `{stream && (...)}`,
   while `GuestLobby` already shows it in **Before you join**. `DevicePickers` holds only Camera,
   Microphone, Speaker and the optional `micTest` slot; on `GuestLobby`, `CheckLobby` and `SoloLobby`,
   `TroubleRow` (`components/lobby/TroubleRow.tsx`) folds `DevicePickers`, **Test mic** (gated on an
@@ -760,9 +760,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
   "and a red REC badge shows while recording.").
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** inside
-  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, `BrowserNote`, closed `TroubleRow`, readiness
-  panel and **Wear headphones.**, with the join form hidden and the backup and unsaved-recording lists left out, so a
-  guest can test a device ahead of the call. It never calls `join`. A link that also carries
+  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`:
+  a dark page with `LobbyHeader` (no badge), the **Check your setup** chip beside **Nothing is recorded on this page**,
+  a `verdict()` summary in an always-mounted `role="status"` region, `BrowserNote`, closed `TroubleRow` (with `rowRef`),
+  `PreflightPanel` (`copyResult={false}`, memoized checks reported via `useEffectEvent`), **Wear headphones.** under `TroubleRow`,
+  **Go to the room**, `InviteLinks` at the bottom (keeping **Copy check link** for hosts), and `TelemetryNotice short` in the footer.
+  It waits for the connection check to answer and a sound to be heard before saying **You’re all set** (a connection `warn` counts as
+  a problem while other warnings stay under the verdict), updates when a camera track ends, renders microphone problem callouts outside
+  the verdict live region (with **Choose another microphone** opening `TroubleRow` and focusing `Microphone`, also when the mic is off
+  while its button stays on), and copies a one-sentence summary with no device names, room slug, or display name (using
+  `PreviewError.refused` for blocked errors and the tile callout title for other preview errors). The hidden join form,
+  `RecordingDisclosure`, and the backup and unsaved-recording lists are absent; it never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
   is handed to the lobby as `audio`: the first preview opens the microphone alone, as it does
   when `localStorage` holds `'1'` under `om_mic_only_<slug>` (a storage that throws, or holds
@@ -1319,7 +1327,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **The recording keys** (`components/bar/RecordKeys.tsx`) — between takes the host has the **Record**
   pill, and its arrow while there is a guest to choose. The arrow's menu, "Who is recorded", ticks the
   guests, names the folder with **Change** or **Choose folder** (`chooseFolder`), and says that the
-  countdown comes first. The arrow and the folder action are off during a count and a recovery, so the
+  countdown comes first. The host can also pick the folder in the lobby before joining (`HostLobby`'s
+  `FolderRow`, passed as `LobbyFolder` from `RoomView`); `RecordKeys` keeps the in-call **Change** /
+  **Choose folder** control. The arrow and the folder action are off during a count and a recovery, so the
   folder never moves under a take. In a take the host has **Marker**, the note key and the **End & save**
   pill; a recorded guest has the first two. Record stays off for one second after a save (`justSaved`),
   because it takes the place of End & save and a double press would start the next take. A break is
@@ -1480,8 +1490,11 @@ storage the take is streamed, the choice is taken back and an alert says why.
 The host's folder is chosen before the count, so guests never wait through one while the host
 looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecord` opens a dialog
 ("Choose where to save this recording"); its **Choose folder** calls `chooseFolder`, which runs
-`pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder` never throws and opens no picker while a count, a start, a take, a resume or a
-recovery save runs. A pick that resolves after a take has started (or while `startHostRecording`
+`pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder` never throws and opens no picker while another picker (`choosingRef`, cleared in `finally`), a count, a start, a take, a resume or a
+recovery save runs. `join()` clears `recordingError` and keeps the folder, so a lobby refusal never carries
+into the call. The host lobby draws `FolderRow` where the browser can save, and hides "Ready to record"
+while `folder.refused` is true, also when an earlier folder is kept.
+A pick that resolves after a take has started (or while `startHostRecording`
 holds the folder it captured as `dir`) leaves the take's folder untouched and tells the host via
 `sayFolder` (`takeHadStarted`); a pick that resolves during the countdown becomes the folder the
 take starts in. Failing to pick a new folder keeps the old one, and appends `Still using <old>.`
@@ -1942,7 +1955,7 @@ minute (`readingMinutes`).
 - `screen.ts`: `getDisplayMedia({ video: true, audio })` — video and tab/system audio when available. When `navigator.mediaDevices.getSupportedConstraints?.().restrictOwnAudio` is false or absent, `getScreenStream` calls `getDisplayMedia({ video: true, audio: true })` synchronously with no `await` before it (keeping Safari and Firefox click activation). When `restrictOwnAudio` is listed, a private `canRestrictOwnAudio` helper checks `navigator.userAgentData` before opening the picker (`applyConstraints` is rejected afterwards): it returns true only for `platform === 'macOS'` (Chrome offers system sound for a screen there only from macOS 14.2) or `platform === 'Windows'` when the major number of `platformVersion` from `getHighEntropyValues(['platformVersion'])` is 13 or more (Windows 11); missing `userAgentData`, other platforms such as ChromeOS or Linux, a rejected promise, or a non-numeric version fall back to `audio: true`. Checking only `getSupportedConstraints().restrictOwnAudio` is not enough because Chromium 141+ reports it as `true` on every OS while only Windows 11 and macOS 14.2+ implement it, silently dropping the option elsewhere and leaving call voices uncancelled (issuetracker.google.com/issues/499572767). When allowed, `audio` turns echo cancellation, noise suppression and gain control off and asks for `{ ideal: 2 }` channels alongside `restrictOwnAudio: true`, so a shared tab or screen is stereo and steady while the capturing page's own sound stays out of an entire-screen share with system audio. Without that, `audio` stays `true` and shared sound is processed as before (one channel, with echo and noise removal and automatic volume). No `exact` constraint is used, so an unsupported value never costs the share. A photo or a video file is presented through a canvas (`presentFile`): a computer picks it from the arrow beside Share, a phone from the Share menu, which also offers the rear camera (`presentRearCamera`). A phone runs one camera at a time, so sharing the rear camera stops the front camera, and a press on Camera meanwhile is kept and takes effect when the share ends. `state.camAfterShare` holds what Camera returns to (null while there is no such share), and a `CallStage` or `WaitingRoom` that mounts during the share starts its Camera button from it, because the front track is disabled then. A phone's real screen comes from a second device joined with "Present only". A presented video's sound goes to the call; `presentFile(file, monitor)` also plays it on the presenting device when `monitor` is set, which `toggleScreenShare` does on a computer that is not a present-only device. That device plays it through an element (`playLocally`), on the chosen speaker. A presented video's track is marked `contentHint = 'motion'` in `presentFile`, and `PeerConnection.addTrack` marks a track as a screen (`'detail'`) only when it carries no hint, so the clip is sent with the camera's budget at its own frame rate; a photo and a shared screen stay capped at `SCREEN_MAX_FPS`.
 - `slides.ts`: `presentSlides(files)` presents a deck of pictures, the picked files whose type is an image, in name order with numbers counted as numbers (`slide2` before `slide10`). ONE canvas and ONE captured stream serve the whole deck, so `show(index)` redraws the canvas instead of changing tracks: the video track every peer receives and a screen file that is already recording go on unbroken, and a slide turned during a take stays in the same `*_screen_*.mp4`. The slide on screen is repainted every 200 ms, as a photo is, and only that slide is held decoded: showing another revokes the one before. A `show` that is overtaken by a later one before its picture has loaded draws nothing, and a picture that cannot be decoded is a black slide. `toggleScreenShare` takes a list of files for this, keeps `stop` in `customStopRef` like a presented file's, and sets `state.slides`, which `RoomView` hands to `CallStage`, whose `ControlBar` draws `SlideControls` (**Previous**, `Slide n of count`, **Next**) above the control bar while it is set. The row reads its first slide from `slides.index`, so it keeps its place across the call screen being unmounted. While it is mounted it also owns a `keydown` listener on `window`: Right and Page Down press **Next**, Left and Page Up press **Previous** (a presentation clicker sends Page Down and Page Up), so on the last slide and the first they do nothing. A held key, Ctrl, Cmd, Alt or Shift, a target inside `input, textarea, select, [contenteditable]` and a row that is not displayed (`checkVisibility`) leave the key to the browser; a key that turned a slide, or found its button disabled, is cancelled so the page does not scroll. One PDF is a deck as well (a PDF chosen with any other file presents nothing): `lib/pdf-slides.ts` opens it in the presenter's tab and draws one page at a time, with the same single canvas and stream, so a page and a picture take the same path through `show` and the same stale-slide rule. It is the only file that imports PDF.js, and it does so with a dynamic `import()` the first time a PDF is presented, so no other page carries the library. PDF.js reads the bytes in a worker of its own, a module script served from the site itself (`pdf.worker.min.mjs`), with `isEvalSupported: false` and no URL for fonts, color profiles or code: nothing is fetched and nothing is evaluated as code. The bounds: a file over 100 MB is refused before it is read, an open that takes over 15 s is given up and its worker ended, a deck has at most 1000 pages, an embedded picture is limited to 50 megapixels, and one page renders at a time (a newer page, or the end of the deck, cancels the render in flight) and is cancelled after 10 s. A page is drawn to fit 1920 x 1080 in its own canvas, which is freed when the next page is shown. A PDF that cannot be presented, or a choice of files that has no picture or mixes a PDF with other files, presents nothing and says why: `openPdf` and `presentSlides` reject with the words the presenter reads (`This PDF is over 100 MB.`, `This PDF has a password. Save a copy without one and present that.`, `Could not open this PDF.` for any other failure to open, no page, or the 15 s limit, and `Pick one PDF, or one or more pictures.`), `toggleScreenShare` resolves with that message when the source was a list of files (and with null otherwise, as for a dismissed screen picker), and `CallStage` shows it as its `deviceError` line, cleared when the next set of slides is chosen. A page that cannot be drawn is a black slide.
 - `recording-controller.ts`: HOST `startHostRecording` is handed **one folder**
-  (asked for once a session by `useRoom.chooseFolder`, before the countdown; it asks itself
+  (asked for once a session by `useRoom.chooseFolder`, in the lobby or before the countdown; it asks itself
   only when handed none; later takes reuse it and get a `_take<n>` suffix) and opens
   `host_<id>.mp4` and `host_<id>.wav` (when PCM capture works) up front.
   A host companion running `startHostRecording` with an empty camera/mic stream skips host camera MP4,
@@ -2084,7 +2097,7 @@ minute (`readingMinutes`).
 2. **WebRTC signaling** — perfect negotiation over WS relay; guest creates DataChannel, host
    `ondatachannel`; ICE trickled in parallel; DO never inspects SDP.
 3. **Recording happy path** — **host-driven**: only the host has a Record button (it owns the disk).
-   Host click → the first time, a dialog and the one folder prompt (`chooseFolder`), then a three-second countdown (`recordWithCountdown`), shown
+   Host click → when no folder was chosen in the lobby, a dialog and the one folder prompt (`chooseFolder`), then a three-second countdown (`recordWithCountdown`), shown
    to the others by WS `recording-countdown` →
    `startHostRecording` (opens `host_*.mp4` + `host_*.wav`) → WS `recording-started` → DO relays →
    every guest shows the consent notice and auto-runs `beginGuestRecording` — a guest the host set as not recorded shows the notice and starts

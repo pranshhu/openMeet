@@ -43,10 +43,15 @@ export const micOnlyKey = (slug: string) => `om_mic_only_${slug}`;
 function previewProblem(e: unknown, micAlone: boolean): PreviewError {
   if (e instanceof MediaPermissionError) {
     return micAlone
-      ? { title: 'Microphone is blocked', body: 'Allow it in the address bar, then press Try again.' }
+      ? {
+          title: 'Microphone is blocked',
+          body: 'Allow it in the address bar, then press Try again.',
+          refused: true,
+        }
       : {
           title: 'Camera or microphone is blocked',
           body: 'Allow them in the address bar, then press Try again.',
+          refused: true,
         };
   }
   if (e instanceof MediaDeviceMissingError) {

@@ -9,6 +9,7 @@ export type MicStatus = 'waiting' | 'ok' | 'loud' | 'silent' | 'off';
 export interface PreviewError {
   title: string;
   body: string;
+  refused?: true;
 }
 
 export interface BackupItem {
@@ -88,11 +89,18 @@ export interface LobbyCapture {
   markLive(on: boolean): void;
 }
 
+export interface LobbyFolder {
+  name: string | null;
+  refused: boolean;
+  choose(): Promise<void>;
+}
+
 export interface LobbyBodyProps {
   slug: string;
   isHost: boolean;
   capture: LobbyCapture;
   kept: LobbyBackups;
+  folder?: LobbyFolder | undefined;
   onSubmitJoin(name: string, title: string): Promise<void>;
   onPresentOnly(name: string): Promise<void>;
 }

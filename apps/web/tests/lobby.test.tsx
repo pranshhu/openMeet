@@ -1534,14 +1534,22 @@ describe('Lobby', () => {
     }
   });
 
-  it.each([
-    ['solo recording', { solo: true }],
-    ['the check-your-setup link', { checkOnly: true }],
-  ])('tells the visitor about error reporting on %s too', async (_page, props) => {
+  it('tells the visitor about error reporting on solo recording too', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} solo />);
       expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('tells the visitor about error reporting on the check-your-setup link too', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
+      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -3316,8 +3324,7 @@ describe('Lobby: a title under the name', () => {
     present.unmount();
 
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
-    const hidden = screen.getByLabelText('Your title, optional', { selector: 'input' }) as HTMLInputElement;
-    expect(hidden.closest('form')).toHaveAttribute('hidden');
+    expect(screen.queryByLabelText('Your title, optional')).toBeNull();
   });
 
   it('joins with the title typed, and with none when it was left empty', async () => {
@@ -4451,15 +4458,15 @@ describe('Lobby: the host’s page', () => {
   });
 
   it.each([
-    ['a host on the check page', true, { checkOnly: true }],
-    ['a host on the record-alone page', true, { checkOnly: true, solo: true }],
-    ['a guest', false, {}],
-  ])('offers one mic test to %s, and copies what the preview heard', async (_who, host, page) => {
+    ['a host on the check page', true, { checkOnly: true }, 'Copy a summary for the host', 'my microphone is off'],
+    ['a host on the record-alone page', true, { checkOnly: true, solo: true }, 'Copy result', 'Problem: Mic is off.'],
+    ['a guest', false, {}, 'Copy result', 'Problem: Mic is off.'],
+  ])('offers one mic test to %s, and copies what the preview heard', async (_who, host, page, button, text) => {
     if (!host) localStorage.removeItem(`om_host_${SLUG}`);
     render(<Lobby slug={SLUG} onJoin={vi.fn()} {...page} />);
     fireEvent.click(await ready());
-    fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-    expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0]).toContain('Problem: Mic is off.');
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0]).toContain(text);
     expect(document.getElementById('preflight')).not.toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Test mic' })).toHaveLength(1);
   });
@@ -4542,6 +4549,113 @@ describe('Lobby: the host’s page', () => {
     const links = screen.getAllByRole('link', { name: /^Privacy/ });
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
+  });
+
+  describe('folder row', () => {
+    const HINT =
+      'Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.';
+    const Q10 =
+      'openMeet can’t save into that folder. Make a new folder, for example Podcast, and choose that one.';
+    const rowGroup = () => screen.getByRole('group', { name: 'Recordings save to' });
+
+    it('shows the hint and Choose folder before a folder is picked, and hides it when the browser cannot save', async () => {
+      const choose = vi.fn(async () => {});
+      const { container, unmount } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: false, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      expect(within(group).getByRole('status')).toHaveTextContent('Not chosen yet');
+      expect(within(group).getByText(HINT)).toBeInTheDocument();
+      const btn = within(group).getByRole('button', { name: 'Choose folder' });
+      expect(badge()).toBeInTheDocument();
+      // Right after the invite row and before Recording settings.
+      const invite = screen.getByRole('button', { name: 'Copy link only' });
+      const settings = screen.getByText('Recording settings');
+      expect(invite.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(group.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(btn);
+      expect(choose).toHaveBeenCalledTimes(1);
+      expect(await axe(container)).toHaveNoViolations();
+      unmount();
+
+      delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: false, choose }} />);
+      await ready();
+      expect(screen.queryByRole('group', { name: 'Recordings save to' })).toBeNull();
+    });
+
+    it('shows the chosen folder with ready and Change, and hides the hint', async () => {
+      const choose = vi.fn(async () => {});
+      const { container } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: false, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      const status = within(group).getByRole('status');
+      expect(within(status).getByText('Podcast')).toBeInTheDocument();
+      expect(within(status).getByText('ready')).toBeInTheDocument();
+      expect(status.textContent).not.toContain('·');
+      expect(within(group).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+      expect(screen.queryByText(HINT)).toBeNull();
+      expect(badge()).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('shows the refusal alert without a folder and hides Ready to record', async () => {
+      const choose = vi.fn(async () => {});
+      const { container } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: true, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      expect(within(group).getByRole('status')).toHaveTextContent('Not chosen yet');
+      expect(within(group).getByRole('alert')).toHaveTextContent(Q10);
+      expect(screen.queryByText(HINT)).toBeNull();
+      expect(badge()).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps the previous folder and Change after a refusal while hiding Ready to record', async () => {
+      const choose = vi.fn(async () => {});
+      const { container } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: true, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      const status = within(group).getByRole('status');
+      expect(within(status).getByText('Podcast')).toBeInTheDocument();
+      expect(within(status).getByText('ready')).toBeInTheDocument();
+      expect(within(group).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+      expect(within(group).getByRole('alert')).toHaveTextContent(
+        'Permission to write to that folder was denied. Still using Podcast.'
+      );
+      expect(badge()).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps the same button element and focus across Choose folder, Change, and refused states', async () => {
+      const choose = vi.fn(async () => {});
+      const { rerender } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: false, choose }} />
+      );
+      await ready();
+      const btn = within(rowGroup()).getByRole('button', { name: 'Choose folder' });
+      btn.focus();
+      expect(btn).toHaveFocus();
+
+      rerender(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: false, choose }} />);
+      expect(within(rowGroup()).getByRole('button', { name: 'Change' })).toBe(btn);
+      expect(btn).toHaveFocus();
+
+      rerender(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: true, choose }} />);
+      expect(within(rowGroup()).getByRole('button', { name: 'Change' })).toBe(btn);
+      expect(btn).toHaveFocus();
+
+      rerender(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast2', refused: false, choose }} />);
+      expect(within(rowGroup()).getByRole('button', { name: 'Change' })).toBe(btn);
+      expect(btn).toHaveFocus();
+    });
   });
 });
 

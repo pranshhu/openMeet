@@ -12,6 +12,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- The host can now choose the recordings folder in the lobby before joining, so pressing
+  **Record** in the call starts the countdown with no dialog. While a refusal is shown,
+  **Ready to record** is off; the message goes away when another folder is picked or when the
+  host joins, and a folder chosen earlier is kept.
 - **Add to Outlook** in the host lobby's calendar entry (under **Room options**); pressing
   **Add to Google Calendar** or **Add to Outlook** sends the room link and session times to
   that company.
@@ -358,6 +362,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The check-setup link (`?check=1`) is now a dark, verdict-first page that waits for the
+  connection check and microphone sound before saying **You’re all set**, lets visitors open
+  **Trouble with camera or mic?** straight to **Microphone** when the mic needs attention, and
+  copies a one-sentence summary for the host with no device names, room slug, or display name.
+  The hidden join form and consent block are removed while keeping host check links.
 - On the guest, check, and record-alone lobbies, the device pickers, **Test mic**,
   **Camera settings**, **Use microphone only**, recording settings, and capture notes are
   folded into one closed **Trouble with camera or mic?** row. Every lobby preview keeps the
@@ -369,8 +378,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   `guestRecordingGuidance` helpers are removed.
 - The guest's lobby is dark, like the host's. Above **Your name** it says what a recording
   saves and where, and what is missing when this browser can't record, beside a sample of the
-  red REC badge. The check page says the same, and the **Present only** page says it for the
-  shared screen and the chat. The preview says why the browser asks for the camera and the
+  red REC badge. The **Present only** page says it for the shared screen and the chat. The preview says why the browser asks for the camera and the
   microphone. **Join now** can be pressed without a name and then points at the field. The
   invite message and the calendar entry end with "and a red REC badge shows while recording."
 - The host's lobby folds what is not needed every time into three closed rows:

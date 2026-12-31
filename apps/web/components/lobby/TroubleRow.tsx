@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { cameraControls } from '@/lib/camera-controls';
 import { CameraSettings } from '@/components/CameraSettings';
 import { MicTest } from '@/components/MicTest';
@@ -14,9 +14,11 @@ import type { LobbyCapture } from './types';
 export function TroubleRow({
   capture,
   solo = false,
+  rowRef,
 }: {
   capture: LobbyCapture;
   solo?: boolean | undefined;
+  rowRef?: RefObject<HTMLDivElement | null> | undefined;
 }): ReactNode {
   const { stream, micOnly, previewError, live, reopening, chooseMicOnly } = capture;
   const [cameraSettingsOpen, setCameraSettingsOpen] = useState(false);
@@ -35,7 +37,7 @@ export function TroubleRow({
   }, [hasCameraControls]);
 
   return (
-    <div>
+    <div ref={rowRef}>
       <Disclosure title="Trouble with camera or mic?">
         <DevicePickers
           capture={capture}

@@ -409,6 +409,7 @@ export function RoomView({ slug }: { slug: string }) {
         checkOnly={check || solo}
         solo={solo}
         audio={audio}
+        folder={{ name: state.folderName ?? null, refused: Boolean(state.recordingError), choose: chooseFolder }}
         onSendBackups={sendBackups}
         onJoin={(stream, name, asCompanion, screenStream, stereo) =>
           void join(stream, name, producer, asCompanion, screenStream, stereo)
