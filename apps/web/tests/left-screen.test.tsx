@@ -4,7 +4,8 @@ import { LeftScreen, leftView, type LeftView } from '@/components/LeftScreen';
 import { StatusScreen } from '@/components/StatusScreen';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import type { RoomState } from '@/hooks/useRoom';
-import type { TakeEntry } from '@/lib/take-words';
+import { buildSyncReport } from '@/lib/sync-report';
+import { takeCheck, type TakeEntry } from '@/lib/take-words';
 import { axe } from './helpers/axe';
 import { guestFile, takeEntry } from './helpers/call-stage';
 
@@ -281,13 +282,48 @@ describe('a host with a take in trouble', () => {
     ]);
   });
 
-  // The report judges the host's own file by nothing but its size, so a full disk can have cut it unnamed.
-  it('is led to the copy after a full disk, also when only a guest’s file is named', () => {
-    show(host({ takes: [attention([SAMS])], diskFullTakes: [1], ...COPY, heldInTab: true }));
-    expect(text()).toContain('Sam’s studio audio for Take 1 was cut short: your disk ran out of space.');
+  it('is led to the copy after a full disk that cut no file by name', () => {
+    show(host({ takes: [attention([])], diskFullTakes: [1], ...COPY, heldInTab: true }));
+    expect(text()).toContain('Something is missing from Take 1: your disk ran out of space.');
     expect(text()).toContain('Free up some space, then download this browser’s safety copy.');
     expect(choices()[0]).toBe('primary: Download recording (4 MB)');
-    expect(text()).not.toContain('Everything else is in');
+  });
+
+  it('is not sent to their own copy when a full disk cut only a guest’s file', () => {
+    show(host({ takes: [attention([SAMS])], diskFullTakes: [1], ...COPY, heldInTab: true }));
+    expect(text()).toContain('Sam’s studio audio for Take 1 was cut short: your disk ran out of space.');
+    expect(text()).toContain('Everything else is in Podcast.');
+    expect(text()).not.toContain('safety copy');
+    expect(choices()[0]).not.toContain('Download recording');
+  });
+
+  it('never reads "saved" while their own file is cut, also when the guest’s copy has come', () => {
+    const sent = { finalized: true, abandoned: false, sha256Sent: 'a', sha256Written: 'b' };
+    const { data } = buildSyncReport({
+      recordingId: 'r',
+      hostStartMs: STARTED,
+      hostFile: 'host_r.mp4',
+      guests: [{ slot: 0, name: 'Sam Rivera', file: 'guest_r.mp4', wavFile: 'guest_r.wav', startHostMs: STARTED, rttMs: 5 }],
+      checks: new Map([
+        ['host_r.mp4', { bytes: 1249, refused: true }],
+        ['guest_r.mp4', { bytes: 10, received: { ...sent, sha256Written: 'a' } }],
+        ['guest_r.wav', { bytes: 10, received: sent }],
+      ]),
+    });
+    const s = host({ takes: [take(takeCheck(data, true))], diskFullTakes: [1], ...COPY, heldInTab: true });
+    const { rerender, onDownload } = show(s);
+    const expectOwnCut = () => {
+      expect(title()).toBe('Take 1 needs your attention');
+      expect(text()).toContain('Your own video for Take 1 didn’t finish saving: your disk ran out of space.');
+      expect(text()).toContain('Free up some space, then download this browser’s safety copy.');
+      expect(text()).not.toMatch(/\bsaved\b/i);
+      expect(choices()[0]).toBe('primary: Download recording (4 MB)');
+    };
+    expectOwnCut();
+    const come = { ...s, backupTransfers: [transfer({ from: 'Sam Rivera' })] };
+    expect(leftView(come)).toBe('host-risk');
+    rerender(<LeftScreen slug="abc-defg-hij" state={come} hostName="Maya" onDownload={onDownload} />);
+    expectOwnCut();
   });
 
   it('is never offered another take’s copy as the one of the take that failed', () => {

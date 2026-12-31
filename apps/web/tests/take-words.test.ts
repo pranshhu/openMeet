@@ -107,6 +107,27 @@ describe('takeCheck', () => {
     expect(takeCheck(data, false).verdict).toBe('attention');
   });
 
+  it('names the host’s own file that the folder refused a piece of', () => {
+    const check = takeCheck(report({ 'host.mp4': { bytes: 1249, refused: true } }), true);
+    expect(check).toEqual({ files: 4, verdict: 'attention', trouble: [{ who: null, own: true, kind: 'video', endedEarly: false }] });
+    expect(words(check)).toEqual({
+      line: 'Take 4 needs attention',
+      title: 'Take 4 saved · your own recording is incomplete',
+      row: 'Your video incomplete',
+    });
+  });
+
+  it.each([
+    ['Sam Rivera', 'Sam Rivera’s call audio copy is incomplete', 'Sam’s call audio copy incomplete'],
+    [undefined, 'a guest’s call audio copy is incomplete', 'A guest’s call audio copy incomplete'],
+  ])('does not call the recording of %s incomplete when it is only the copy of the call', (name, title, row) => {
+    const check = takeCheck(
+      report({ 'call1_r.m4a': { bytes: 10, refused: true } }, { callCopies: [{ file: 'call1_r.m4a', offsetMs: 0, name }] }),
+      false
+    );
+    expect(words(check)).toMatchObject({ title: `Take 4 saved · ${title}`, row });
+  });
+
   it('needs attention after a full disk, whatever the files say', () => {
     expect(takeCheck(report(), true)).toEqual({ files: 4, verdict: 'attention', trouble: [] });
   });

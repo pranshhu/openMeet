@@ -257,6 +257,14 @@ describe('TakePanel: a guest whose browser may have the rest', () => {
     expect(row('Take 1')).toHaveTextContent('Your screen incomplete');
   });
 
+  it('asks nobody for a copy of the live call, which was made on this computer', () => {
+    render(panel({ fileList: [...files, sams('call', 'call1_r.m4a', SHORT)] }));
+    expect(title()).toHaveTextContent('Take 1 saved · Sam Rivera’s call audio copy is incomplete');
+    expect(row('call1_r.m4a')).toHaveTextContent('Incomplete');
+    expect(screen.queryByText(/browser may have the rest/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Copy a message for/ })).toBeNull();
+  });
+
   it.each([
     ['an offer of theirs waits', [offer()], 0],
     ['their copy is on its way', [offer({ status: 'active' })], 0],

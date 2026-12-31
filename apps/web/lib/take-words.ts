@@ -101,11 +101,13 @@ export function takeWords(t: TakeCheck & { take: number }, added: readonly strin
   // Two files of guests without a name can be two people's.
   const together = files.length === 1 || ((one.own || one.who) && files.every((f) => f.own === one.own && f.who === one.who));
   const whose = one.own ? 'your own' : one.who ? `${one.who}’s` : 'a guest’s';
+  // The copy of the live call is not that guest's recording.
+  const what = files.every((f) => f.kind === 'call') ? KIND.call : 'recording';
   const early = files.every((f) => f.endedEarly);
   const owner = one.own ? 'Your' : one.who ? `${firstName(one.who)}’s` : 'A guest’s';
   return {
     line,
-    title: `${saved} · ${together ? `${whose} recording ${early ? 'stopped early' : 'is incomplete'}` : `${files.length} files are incomplete`}`,
+    title: `${saved} · ${together ? `${whose} ${what} ${early ? 'stopped early' : 'is incomplete'}` : `${files.length} files are incomplete`}`,
     row: files.length > 1 ? `${files.length} files need attention` : `${owner} ${KIND[one.kind!]} ${one.endedEarly ? 'cut short' : 'incomplete'}`,
   };
 }

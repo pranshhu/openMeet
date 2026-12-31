@@ -170,6 +170,21 @@ describe('left', () => {
     );
   });
 
+  it('names the sync file and the chapters for the take they belong to, when a later one failed', () => {
+    Object.assign(state, {
+      role: 'host',
+      syncReportUrl: 'blob:sync',
+      chaptersUrl: 'blob:chapters',
+      reportTake: 1,
+      backupBlobUrl: 'blob:backup',
+      takes: [takeEntry({ take: 1 }), takeEntry({ take: 2, verdict: 'failed', files: 0 })],
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    const names = [...document.querySelectorAll('a[download]')].map((a) => a.getAttribute('download'));
+    expect(names).toEqual(expect.arrayContaining(['openmeet-abc-defg-hij-take1-sync.json', 'openmeet-abc-defg-hij-take1-chapters.txt']));
+    expect(names.filter((n) => n!.includes('-backup-')).every((n) => n!.includes('-take2-'))).toBe(true);
+  });
+
   it('falls back to the role when the name has nothing usable', () => {
     Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', localName: '😀' });
     render(<RoomView slug="abc-defg-hij" />);

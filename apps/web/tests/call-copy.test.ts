@@ -686,8 +686,15 @@ describe('syncCallCopies', () => {
     expect((await collectFileChecks(h)).has('call1_rec.m4a')).toBe(false);
   });
 
-  it('a copy whose write fails after bytes reached the file is not listed either', async () => {
-    const { dir, files, removeEntry } = fakeDir();
+  it.each([
+    ['the folder took nothing more, so it holds the last commit', 6, new Error('close failed')],
+    ['the file could still be closed', 10, undefined],
+    // It is there for the host to see, and nothing is in it.
+    ['nothing was committed', 0, new Error('close failed')],
+  ])('a copy whose write fails after bytes reached the file is listed as cut, with the size it has there: %s', async (_when, size, closeError) => {
+    const { dir: base, files, removeEntry } = fakeDir();
+    const open = base.getFileHandle;
+    const dir = { ...base, getFileHandle: async (name: string) => ({ ...(await open(name)), getFile: async () => ({ size }) }) };
     const h = handles(dir);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     syncCallCopies(h, [peer('p1')]);
@@ -698,14 +705,15 @@ describe('syncCallCopies', () => {
     await tick();
     const file = files.get('call1_rec.m4a')!;
     file.write.mockRejectedValue(new Error('write failed'));
+    if (closeError) file.close.mockRejectedValue(closeError);
     mr.emit(6);
     await tick();
     await h.callCopies![0]!.finished;
 
     expect(file.write.mock.calls.length).toBe(2);
     expect(removeEntry).not.toHaveBeenCalled();
-    expect(collectCallCopies(h)).toEqual([]);
-    expect((await collectFileChecks(h)).has('call1_rec.m4a')).toBe(false);
+    expect(collectCallCopies(h).map((c) => c.file)).toEqual(['call1_rec.m4a']);
+    expect((await collectFileChecks(h)).get('call1_rec.m4a')).toEqual({ bytes: size, refused: true });
   });
 
   it('a copy whose close fails is not listed, so the summary cannot call it complete', async () => {

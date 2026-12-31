@@ -28,13 +28,15 @@ export function NoticeTray({
   // No dependency list: a child decides for itself whether it draws an alert.
   useEffect(() => {
     const el = box.current!;
+    // Read once: a change of size can be heard after the tray has gone and before this effect is cleaned up.
+    const stage = ref.current!.parentElement!;
     const alerts = [...el.querySelectorAll<HTMLElement>('[data-kind=alert]')];
     const measure = () => {
       const lowest = alerts.at(-1);
       // The difference is a sideways scrollbar, which a wide toast brings.
       const room = lowest ? lowest.offsetTop + lowest.offsetHeight + el.offsetHeight - el.clientHeight : 0;
       // On the element the tray sits in, where what lies on the stage starts under the alerts too.
-      ref.current!.parentElement!.style.setProperty('--alerts', `${room}px`);
+      stage.style.setProperty('--alerts', `${room}px`);
     };
     measure();
     // As it is heard: seconds that count on do not make another alert.

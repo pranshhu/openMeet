@@ -676,6 +676,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A host’s own file that the folder stopped taking during a take, as on a full disk, is no longer called
+  "Complete. Recorded on this computer.": the **Take** panel, `sync.json` and the page after **Leave call** say that part of it
+  is missing, and go on saying it when a guest’s copy arrives. The copy of a guest’s live call audio is listed the same way.
 - A host who left after a good save is no longer told that saved files exist only in that tab. The
   page says so only of a file that is not known to be in the folder.
 - A take that did not all reach the host and left no safety copy counts as missing for the rest of the

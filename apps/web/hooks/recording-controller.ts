@@ -117,6 +117,8 @@ export interface CallCopy {
   finished?: Promise<void>;
   /** A write or the close failed, so what the folder holds of it is unknown. */
   failed?: boolean;
+  /** The size in the folder of a copy that it refused a piece of; none when the folder has no such file. */
+  cutBytes?: number | undefined;
   /** Commits the file every `CALL_COPY_CHECKPOINT_MS` while the copy runs. */
   checkpointer?: ReturnType<typeof setInterval>;
 }
@@ -1825,6 +1827,8 @@ function finishCallCopy(h: RecordingHandles, c: CallCopy): Promise<void> {
   })().catch((e: unknown) => {
     c.failed = true;
     warnCallCopy(e);
+  }).then(async () => {
+    if (c.writer.failed && h.dir) c.cutBytes = (await folderFile(h.dir, c.writer.fileName))?.size;
   }));
 }
 
@@ -3197,11 +3201,14 @@ export function collectScreenSegments(
 
 /**
  * Copies the folder really holds: the writer committed bytes and no write or
- * close of it failed. A failed copy may be gone or half-written, so the summary
- * and the sync file must not name it.
+ * close of it failed, or the folder refused a piece and was asked what it has.
+ * Any other failed copy may be gone or half-written, so the summary and the
+ * sync file must not name it.
  */
 const keptCallCopies = (h: RecordingHandles): CallCopy[] =>
-  (h.callCopies ?? []).filter((c) => !c.failed && c.writer.size > 0 && c.writer.fileName);
+  (h.callCopies ?? []).filter(
+    (c) => c.cutBytes !== undefined || (!c.failed && c.writer.size > 0 && c.writer.fileName)
+  );
 
 /** Call copies that are in the folder, each with its start relative to the host recording start. */
 export function collectCallCopies(h: RecordingHandles): CallCopyInput[] {
@@ -3234,17 +3241,18 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
     // its received block, with the digest comparison withheld because no
     // digest can stand for the whole file, so it still reads Incomplete.
     // A resumed file the sender finished can still be known to have a hole:
-    // its replay stopped short, nothing arrived for it after the reload, or the
-    // receiver gave up on a gap. That is not merely unverified: it is never
+    // its replay stopped short, nothing arrived for it after the reload, the
+    // folder refused a piece, or the receiver gave up on a gap. That is not merely unverified: it is never
     // "recovered", and the sender's digest is compared, so it reads as
     // differing from what was sent.
     const finished = Boolean(r?.resumed && r.receivedFinalized && !r.isAbandoned);
     const holed = Boolean(
-      r && finished && (h.shortFiles?.has(w.fileName) || r.bytesWritten === 0 || r.gaveUpOnGap)
+      r && finished && (h.shortFiles?.has(w.fileName) || r.bytesWritten === 0 || w.failed || r.gaveUpOnGap)
     );
     const recovered = finished && !holed;
     out.set(w.fileName, {
       bytes: w.size,
+      ...(w.failed ? { refused: true } : {}),
       ...((w === h.hostWriter && h.audioOnly) || r?.senderAudioOnly ? { audioOnly: true } : {}),
       ...(recovered
         ? { recovered: true }
@@ -3277,7 +3285,9 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
   }
   // A finished call copy closed its own file and is not in allWriters; one the
   // take removed, or whose write or close failed, has no file to check.
-  for (const c of keptCallCopies(h)) out.set(c.writer.fileName, { bytes: c.writer.size });
+  for (const c of keptCallCopies(h)) {
+    out.set(c.writer.fileName, c.cutBytes === undefined ? { bytes: c.writer.size } : { bytes: c.cutBytes, refused: true });
+  }
   return out;
 }
 
