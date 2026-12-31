@@ -417,6 +417,8 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
 
   // jsdom lays nothing out, so the classes stand for the places.
   it('sits at the top on a phone and at the bottom from sm, where the notices keep clear of it, and leaves a phone with the bar', () => {
+    const phone = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => phone);
     render(<CallStage {...guest} roomRecording />);
     key('n');
     expect(band()).toHaveClass('top-3', 'sm:top-auto', 'sm:bottom-4', 'flex', 'pointer-events-none');
@@ -429,8 +431,15 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
     expect(band()).toHaveAttribute('data-note');
     expect(tray).toHaveClass('max-sm:peer-data-note:top-16', 'sm:peer-data-note:bottom-18');
 
-    fireEvent.click(screen.getByLabelText('Chat'));
-    expect(band()).toHaveClass('hidden', 'sm:flex');
-    expect(band()).not.toHaveClass('flex');
+    // Beside the drawer it stays: the bar is there too.
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    expect(band()).toHaveClass('flex');
+    act(() => {
+      phone.matches = true;
+      phone.dispatchEvent(new Event('change'));
+    });
+    expect(band()).toHaveClass('hidden');
+    expect(band()).not.toHaveClass('flex', 'sm:flex');
+    vi.unstubAllGlobals();
   });
 });

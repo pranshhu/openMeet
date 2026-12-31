@@ -56,4 +56,19 @@ describe('Sheet', () => {
     fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape', ...init });
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('stays open on Escape while a menu is open inside it', () => {
+    const onClose = vi.fn();
+    render(
+      <Sheet title="People" onClose={onClose}>
+        <div role="menu">
+          <button type="button" role="menuitem">
+            Mute
+          </button>
+        </div>
+      </Sheet>
+    );
+    fireEvent.keyDown(screen.getByRole('menuitem'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

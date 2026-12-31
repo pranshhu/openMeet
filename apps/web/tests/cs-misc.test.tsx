@@ -14,12 +14,11 @@ describe('CallStage layout', () => {
   // flow, the stage simply ends where the bar begins, at every width.
   it('lays the control bar out below the stage instead of floating it over the stage', () => {
     render(<CallStage {...baseProps} />);
-    const column = screen.getByTestId('stage-column');
+    const body = screen.getByTestId('stage-column').parentElement!;
     const main = screen.getByTestId('stage-main');
-    const bar = Array.from(column.children).find((c) => c.contains(screen.getByLabelText('Leave call')))!;
+    const bar = Array.from(body.parentElement!.children).find((c) => c.contains(screen.getByLabelText('Leave call')))!;
 
-    expect(main.contains(bar)).toBe(false);
-    expect(main.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(body.nextElementSibling).toBe(bar);
     expect(bar.className).not.toMatch(/\babsolute\b/);
     expect(main.className).not.toMatch(/(^|\s)pb-\d+/);
   });
@@ -38,36 +37,46 @@ describe('CallStage layout', () => {
     expect(statusBar.parentElement).toHaveClass('overflow-hidden', 'overflow-y-auto');
     expect(statusBar).toHaveClass('shrink-0');
     expect(screen.getByTestId('stage-main')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
-    expect(screen.getByTestId('stage-column').parentElement).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
+    expect(screen.getByTestId('stage-column').parentElement).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
   });
 
   // The bars grow with the text, so at 200 % they left the stage no height and hid Cancel. At normal size this is 0.
-  it('keeps the stage a height that grows with larger text', () => {
-    render(<CallStage {...baseProps} />);
-    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
+  // The box around it is as high at least, or the bar under both would lie over the stage.
+  it.each([
+    ['nobody shares', {}, 'min-h-[max(0px,35rem_-_560px)]'],
+    ['somebody shares', { remoteScreenStream: new EventTarget() as unknown as MediaStream }, 'min-h-[max(14rem,35rem_-_560px)]'],
+    ['this page shares', { screenSharing: true }, 'min-h-[max(18rem,52rem_-_832px)]'],
+  ])('keeps the stage a height that grows with larger text while %s', (_when, props, height) => {
+    render(<CallStage {...baseProps} {...props} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass(height);
+    expect(screen.getByTestId('stage-column').parentElement).toHaveClass(height);
   });
 
   it('does not push the summary down by that height where it stands under the stage', () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
     render(<CallStage {...doneProps} />);
-    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]', 'max-sm:min-h-0');
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-0');
+    expect(screen.getByTestId('stage-main')).not.toHaveClass('min-h-[max(0px,35rem_-_560px)]');
     fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-    expect(screen.getByTestId('stage-main')).not.toHaveClass('max-sm:min-h-0');
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
   });
 
   // Laid over the stage, its buttons were under the notices, which stay there while what they say is true.
   it('stands the summary under the stage in a narrow window, so no notice lies over its buttons', () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
     render(<CallStage {...doneProps} lowPower incomingVideoOff />);
     const summary = screen.getByTestId('summary-column');
-    const body = summary.parentElement!;
-    expect(body).toHaveClass('max-sm:flex-col');
+    const body = screen.getByTestId('stage-column').parentElement!;
+    expect(body).toContainElement(summary);
+    expect(body).toHaveClass('flex-col');
     expect(summary).not.toHaveClass('absolute');
-    expect(summary).toHaveClass('min-h-0', 'shrink-0', 'max-sm:basis-3/5');
+    expect(summary).toHaveClass('min-h-0', 'shrink-0', 'basis-3/5');
     // Or the stage would run on under the summary in a very low window.
     expect(screen.getByTestId('stage-column')).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
     expect(screen.getByTestId('stage-main')).toContainElement(screen.getByTestId('notice-tray'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-    expect(body).not.toHaveClass('max-sm:flex-col');
+    expect(body).not.toHaveClass('flex-col');
   });
 
   it('gives the chat sheet a whole window under the status bar when the window is that low', () => {
@@ -77,7 +86,7 @@ describe('CallStage layout', () => {
     expect(screen.getByRole('dialog', { name: 'Chat' })).toBeInTheDocument();
     const body = screen.getByTestId('stage-column').parentElement!;
     expect(body).toHaveClass('[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]');
-    expect(body).not.toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
+    expect(body).not.toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-32');
   });
 
   // The waiting room was the only place with the invite link, and the host

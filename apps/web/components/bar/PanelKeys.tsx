@@ -18,21 +18,17 @@ export function PanelKeys({ chat, people, summary }: PanelKeysProps) {
         shortcut="C"
         badge={chat.unread}
         variant={chat.open ? 'open' : 'default'}
+        expanded={chat.open}
         onClick={chat.onToggle}
       />
       {people && (
         <ControlButton
           icon="people"
           text="People"
-          label={
-            people.open
-              ? 'People, hide'
-              : people.waiting > 0
-                ? `People, ${people.waiting} waiting to join`
-                : 'People'
-          }
+          label={people.waiting > 0 ? `People, ${people.waiting} waiting to join` : 'People'}
           badge={people.waiting}
           variant={people.open ? 'open' : 'default'}
+          expanded={people.open}
           onClick={people.onToggle}
         />
       )}

@@ -184,7 +184,7 @@ describe('CallStage with nobody else in the call', () => {
   it('offers People to a host with room access, and the panel holds the controls alone', () => {
     render(<CallStage {...baseProps} roomAccess={access([])} />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    const panel = screen.getByRole('region', { name: 'People' });
+    const panel = screen.getByRole('tabpanel', { name: 'People' });
     expect(within(panel).getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
     expect(within(panel).queryByRole('listitem')).toBeNull();
   });
@@ -194,7 +194,7 @@ describe('CallStage with nobody else in the call', () => {
     expect(screen.queryByRole('button', { name: 'People' })).toBeNull();
   });
 
-  it('says how many wait on the People button, and offers to hide the panel while open', () => {
+  it('says how many wait on the People button, open or not', () => {
     render(
       <CallStage
         {...baseProps}
@@ -203,8 +203,9 @@ describe('CallStage with nobody else in the call', () => {
     );
     const button = screen.getByRole('button', { name: 'People, 2 waiting to join' });
     expect(within(button).getByTestId('badge')).toHaveTextContent('2');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button);
-    expect(screen.getByRole('button', { name: 'People, hide' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'People, 2 waiting to join' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('names the button People, with no dot, while nobody waits', () => {

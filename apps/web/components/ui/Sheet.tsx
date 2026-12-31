@@ -30,7 +30,8 @@ export function Sheet({
       aria-label={title}
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !isComposing(e)) onClose();
+        // An open menu closes on the same press, and only it.
+        if (e.key === 'Escape' && !isComposing(e) && !e.currentTarget.querySelector('[role="menu"]')) onClose();
       }}
       // The second limit is the ancestor's own height, so a tall status bar is never covered.
       className="absolute inset-x-0 bottom-[var(--kb,0px)] z-20 flex max-h-[min((100dvh-var(--kb,0px))/2,100%-var(--kb,0px))] [@media(max-height:20rem)]:max-h-[calc(100dvh-var(--kb,0px))] flex-col rounded-t-2xl border border-b-0 border-hairline bg-float pb-[max(0.75rem,env(safe-area-inset-bottom))] text-fg shadow-elev focus-visible:-outline-offset-2"

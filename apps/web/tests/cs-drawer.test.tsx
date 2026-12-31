@@ -1,0 +1,453 @@
+import { StrictMode, type ComponentProps } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { CallStage } from '@/components/CallStage';
+import type { RoomAccess } from '@/lib/room-access';
+import type { PresentedSlides } from '@/lib/slides';
+import { axe } from './helpers/axe';
+import { baseProps, bobPeer, doneProps, fromPat, patPeer, pressMore, remoteMsg } from './helpers/call-stage';
+
+type Props = ComponentProps<typeof CallStage>;
+const host = { ...baseProps, remotePeers: [bobPeer], onMutePeer: vi.fn() } satisfies Partial<Props>;
+const access: RoomAccess = { locked: false, waitingRoom: false, passcode: false, waiting: [] };
+
+const barKey = (name: string | RegExp) => within(screen.getByRole('toolbar', { name: 'Call controls' })).getByRole('button', { name });
+const press = (name: string | RegExp) => {
+  // A press focuses the key first, as it does in a browser.
+  act(() => barKey(name).focus());
+  fireEvent.click(barKey(name));
+};
+const tab = (name: string) => screen.getByRole('tab', { name });
+const panel = (name: string) => screen.queryByRole('tabpanel', { name });
+const SUMMARY = /^Summary/;
+
+/** A window that is a phone's or not, with a mouse or not; the returned function changes its width. */
+function windowThatIs(narrow: boolean, pointer = 'fine') {
+  const query = Object.assign(new EventTarget(), { matches: narrow });
+  vi.stubGlobal('matchMedia', (q: string) =>
+    q === '(max-width: 639px)' ? query : { matches: q === `(pointer: ${pointer})` }
+  );
+  return (next: boolean) =>
+    act(() => {
+      query.matches = next;
+      query.dispatchEvent(new Event('change'));
+    });
+}
+afterEach(() => vi.unstubAllGlobals());
+
+describe('CallStage: the panel at the right', () => {
+  it('stands beside the stage, over the bar, and closes on the key of the panel it shows', async () => {
+    const { container } = render(<CallStage {...host} />);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    press('Chat');
+    expect(panel('Chat')).toBeInTheDocument();
+    const bar = screen.getByRole('toolbar', { name: 'Call controls' });
+    const body = screen.getByTestId('stage-column').parentElement!;
+    expect(body).toContainElement(screen.getByTestId('chat-column'));
+    expect(body).not.toContainElement(bar);
+    expect(body.nextElementSibling).toContainElement(bar);
+    // A layer of its own would hold a red notice under the bar.
+    for (const el of [body, screen.getByTestId('stage-column')]) expect(el.className).not.toMatch(/(^|\s)z-/);
+    expect(await axe(container)).toHaveNoViolations();
+    press('Chat');
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('swaps the panel on another key or tab, and offers each tab when its key is there', async () => {
+    const { container, rerender } = render(<CallStage {...host} />);
+    const drawer = () => screen.getByRole('tablist').parentElement!.parentElement!;
+    press('Chat');
+    const first = drawer();
+    press('People');
+    expect(panel('People')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-column')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(tab('Chat'));
+    expect(panel('Chat')).toBeInTheDocument();
+    expect(drawer()).toBe(first);
+    const names = () => screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(names()).toEqual(['Chat', 'People']);
+    rerender(<CallStage {...host} phase="done" summary={doneProps.summary} />);
+    expect(names()).toEqual(['Chat', 'People', 'Summary']);
+    rerender(<CallStage {...host} role="guest" />);
+    expect(names()).toEqual(['Chat']);
+  });
+
+  it('says on the keys of Chat and People whether their panel is open', () => {
+    render(<CallStage {...host} roomAccess={{ ...access, waiting: [{ peerId: 'w', displayName: 'Wren', role: 'guest' }] }} />);
+    const state = () => [barKey('Chat'), barKey('People, 1 waiting to join')].map((k) => k.getAttribute('aria-expanded'));
+    expect(state()).toEqual(['false', 'false']);
+    press('People, 1 waiting to join');
+    expect(state()).toEqual(['false', 'true']);
+    expect(barKey('Chat')).not.toHaveAttribute('aria-haspopup');
+  });
+
+  it('takes the focus into the message field with a mouse, else to the tab', () => {
+    windowThatIs(false, 'fine');
+    const { unmount } = render(<CallStage {...host} />);
+    press('Chat');
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+    press('People');
+    expect(tab('People')).toHaveFocus();
+    unmount();
+    windowThatIs(false, 'coarse');
+    render(<CallStage {...host} />);
+    press('Chat');
+    expect(tab('Chat')).toHaveFocus();
+  });
+
+  it('takes the focus into the field from C and from the chat pop-up too', () => {
+    windowThatIs(false);
+    const { rerender } = render(<CallStage {...host} />);
+    fireEvent.keyDown(document.body, { key: 'c' });
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    rerender(<CallStage {...host} messages={[remoteMsg('Hello world', 'Bob')]} />);
+    fireEvent.click(screen.getByRole('button', { name: /Hello world/ }));
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
+  it('keeps the focus on the tabs when C or an arrow shows Chat from the People tab', () => {
+    windowThatIs(false);
+    render(<CallStage {...host} />);
+    press('People');
+    fireEvent.keyDown(tab('People'), { key: 'c' });
+    expect(tab('Chat')).toHaveFocus();
+    fireEvent.keyDown(tab('Chat'), { key: 'ArrowRight' });
+    fireEvent.keyDown(tab('People'), { key: 'ArrowRight' });
+    expect(tab('Chat')).toHaveFocus();
+  });
+
+  it('takes no focus later on, after the tab that is shown already was pressed', () => {
+    windowThatIs(false);
+    const { rerender } = render(<CallStage {...host} />);
+    press('Chat');
+    fireEvent.click(tab('Chat'));
+    act(() => barKey('Leave call').focus());
+    rerender(<CallStage {...host} lowPower />);
+    expect(barKey('Leave call')).toHaveFocus();
+  });
+
+  it.each([
+    ['Close panel', () => fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))],
+    ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
+  ])('closes on %s and gives the focus to the key of the panel it showed', async (_way, close) => {
+    render(<CallStage {...host} phase="done" summary={doneProps.summary} />);
+    for (const [name, key] of [['Chat', 'Chat'], ['People', 'People'], ['Summary', SUMMARY]] as const) {
+      if (!panel(name)) press(key);
+      act(() => tab(name).focus());
+      close();
+      expect(screen.queryByRole('tablist')).toBeNull();
+      await waitFor(() => expect(barKey(key)).toHaveFocus());
+    }
+  });
+
+  it('leaves the focus on what is outside the panel when C closes it, and gives one that was on a tab to the key', () => {
+    render(<CallStage {...host} />);
+    press('Chat');
+    act(() => barKey('Leave call').focus());
+    fireEvent.keyDown(barKey('Leave call'), { key: 'c' });
+    expect(panel('Chat')).toBeNull();
+    expect(barKey('Leave call')).toHaveFocus();
+    press('Chat');
+    fireEvent.keyDown(tab('Chat'), { key: 'c' });
+    expect(barKey('Chat')).toHaveFocus();
+  });
+
+  it('keeps room for the message field under the tabs in a low window, where the page scrolls', () => {
+    render(<CallStage {...host} />);
+    const row = () => screen.getByTestId('stage-column').parentElement;
+    expect(row()).not.toHaveClass('min-h-[max(15rem,35rem_-_560px)]');
+    press('Chat');
+    expect(row()).toHaveClass('min-h-[max(15rem,35rem_-_560px)]');
+  });
+
+  it('does not turn the slides that this page shows with an arrow on a tab', () => {
+    const slides = {
+      count: 3,
+      index: 0,
+      show: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(),
+      stream: Object.assign(new EventTarget(), { id: 'deck' }) as unknown as MediaStream,
+    } satisfies PresentedSlides;
+    render(<CallStage {...host} screenSharing slides={slides} />);
+    press('People');
+    fireEvent.keyDown(tab('People'), { key: 'ArrowRight' });
+    fireEvent.keyDown(tab('Chat'), { key: 'ArrowRight' });
+    expect(slides.show).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(slides.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open with the media board and the teleprompter in a wide window', () => {
+    render(<CallStage {...host} />);
+    pressMore('Teleprompter');
+    pressMore('Sounds');
+    for (const name of ['Chat', 'People']) {
+      press(name);
+      expect(panel(name)).toBeInTheDocument();
+      expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
+      expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+    }
+  });
+
+  it('keeps the draft and the chosen person across a swap, and an arrow to Chat chooses a private sender too', () => {
+    const props = { ...host, remotePeers: [bobPeer, patPeer] };
+    const { rerender } = render(<CallStage {...props} />);
+    press('Chat');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'half' } });
+    press('People');
+    rerender(<CallStage {...props} messages={[fromPat]} />);
+    fireEvent.keyDown(tab('People'), { key: 'ArrowLeft' });
+    expect(screen.getByLabelText('To')).toHaveValue('p-pat');
+    expect(screen.getByLabelText('Message')).toHaveValue('half');
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-bob' } });
+    press('People');
+    press('Chat');
+    expect(screen.getByLabelText('To')).toHaveValue('p-bob');
+  });
+});
+
+describe('CallStage: the summary and the panel', () => {
+  const recording = { ...doneProps, onMutePeer: vi.fn(), phase: 'recording' as const, summary: null };
+  const done = { ...recording, phase: 'done' as const, summary: doneProps.summary };
+
+  it('opens by itself when a take ends, and the focus stays where it was', () => {
+    windowThatIs(false);
+    const { rerender } = render(<CallStage {...recording} />);
+    act(() => barKey('Leave call').focus());
+    rerender(<CallStage {...done} />);
+    expect(panel('Summary')).toContainElement(screen.getByTestId('summary-column'));
+    expect(barKey('Leave call')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Back to the call' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Close/ })).toHaveLength(1);
+  });
+
+  it('takes the place of People, but not while the focus is in it', () => {
+    const { rerender } = render(<CallStage {...recording} />);
+    press('People');
+    expect(tab('People')).toHaveFocus();
+    rerender(<CallStage {...done} />);
+    expect(panel('People')).toBeInTheDocument();
+    expect(barKey('Summary, show session summary')).toBeInTheDocument();
+
+    rerender(<CallStage {...recording} />);
+    act(() => barKey('Leave call').focus());
+    rerender(<CallStage {...done} />);
+    expect(panel('Summary')).toBeInTheDocument();
+  });
+
+  it('waits behind its key while the focus is in the People sheet of a phone', () => {
+    windowThatIs(true, 'coarse');
+    const { rerender } = render(<CallStage {...recording} />);
+    press('People');
+    expect(screen.getByRole('dialog', { name: 'People' })).toHaveFocus();
+    rerender(<CallStage {...done} />);
+    expect(screen.getByRole('dialog', { name: 'People' })).toBeInTheDocument();
+    expect(screen.queryByTestId('summary-column')).toBeNull();
+  });
+
+  it('is there from the start when the call screen comes back to one, and takes no focus', async () => {
+    windowThatIs(false);
+    const { container } = render(<CallStage {...done} />, { wrapper: StrictMode });
+    expect(panel('Summary')).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('closes when a take starts, while Chat and People stay', () => {
+    const { rerender } = render(<CallStage {...done} />);
+    rerender(<CallStage {...recording} />);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    for (const name of ['Chat', 'People']) {
+      rerender(<CallStage {...done} />);
+      press(name);
+      rerender(<CallStage {...recording} />);
+      expect(panel(name)).toBeInTheDocument();
+    }
+  });
+});
+
+describe('CallStage: a panel that is no longer offered', () => {
+  const alone = { ...host, remotePeers: [] };
+
+  it('goes, and the focus that was in it goes to the Chat key, never to the page', () => {
+    const { rerender } = render(<CallStage {...host} />);
+    press('People');
+    act(() => screen.getByRole('button', { name: 'Mute Bob' }).focus());
+    rerender(<CallStage {...alone} />);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(barKey('Chat')).toHaveFocus();
+  });
+
+  it('leaves the focus alone when it was elsewhere, or when a dialog has taken it, and takes none when it is back', () => {
+    const folder = { folderName: null, onChooseFolder: vi.fn() };
+    const { rerender } = render(<CallStage {...host} {...folder} />);
+    press('People');
+    act(() => barKey('Leave call').focus());
+    rerender(<CallStage {...alone} {...folder} />);
+    expect(barKey('Leave call')).toHaveFocus();
+    rerender(<CallStage {...host} {...folder} />);
+    expect(panel('People')).toBeInTheDocument();
+    expect(barKey('Leave call')).toHaveFocus();
+
+    act(() => tab('People').focus());
+    fireEvent.click(barKey('Start recording'));
+    const cancel = within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    rerender(<CallStage {...alone} {...folder} />);
+    expect(cancel).toHaveFocus();
+  });
+
+  it('stays while the Room has said who may join', () => {
+    const { rerender } = render(<CallStage {...host} roomAccess={access} />);
+    press('People');
+    rerender(<CallStage {...alone} roomAccess={access} />);
+    expect(panel('People')).toBeInTheDocument();
+  });
+});
+
+describe('CallStage: the panels on a phone', () => {
+  const sheet = (title: string) => screen.queryByRole('dialog', { name: title });
+
+  it('is a sheet each for Chat and People, with the bar hidden and no tabs', async () => {
+    windowThatIs(true, 'coarse');
+    const { container } = render(<CallStage {...host} />);
+    const root = () => screen.getByRole('toolbar', { name: 'Call controls', hidden: true }).parentElement!;
+    for (const name of ['Chat', 'People']) {
+      press(name);
+      expect(sheet(name)).toHaveFocus();
+      expect(within(sheet(name)!).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+      expect(screen.queryByRole('tablist')).toBeNull();
+      expect(root()).toHaveClass('hidden');
+      expect(root()).not.toHaveClass('sm:flex');
+      expect(await axe(container)).toHaveNoViolations();
+      fireEvent.click(within(sheet(name)!).getByRole('button', { name: 'Close' }));
+      expect(root()).toHaveClass('flex');
+      await waitFor(() => expect(barKey(name)).toHaveFocus());
+    }
+  });
+
+  it('gives the sheet that the pop-up brings the focus, when it takes the place of another', () => {
+    windowThatIs(true, 'coarse');
+    const { rerender } = render(<CallStage {...host} />);
+    press('People');
+    rerender(<CallStage {...host} messages={[remoteMsg('Hello world', 'Bob')]} />);
+    fireEvent.click(screen.getByRole('button', { name: /Hello world/ }));
+    expect(sheet('People')).toBeNull();
+    expect(sheet('Chat')).toHaveFocus();
+  });
+
+  it('starts the notices at the top over both sheets, and closes the media board under them', () => {
+    windowThatIs(true, 'coarse');
+    render(<CallStage {...host} />);
+    for (const name of ['Chat', 'People']) {
+      pressMore('Sounds');
+      expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
+      press(name);
+      expect(screen.queryByLabelText('Close media board')).toBeNull();
+      expect(screen.getByTestId('notice-tray').firstElementChild).toHaveClass('hidden');
+      expect(screen.getByTestId('notice-tray').parentElement).not.toHaveClass('bottom-0');
+      fireEvent.click(within(sheet(name)!).getByRole('button', { name: 'Close' }));
+    }
+  });
+
+  it('keeps the summary under the stage with Back to the call', async () => {
+    windowThatIs(true, 'coarse');
+    render(<CallStage {...doneProps} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('stage-column').parentElement).toHaveClass('flex-col');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+    expect(screen.queryByTestId('summary-column')).toBeNull();
+    await waitFor(() => expect(barKey(SUMMARY)).toHaveFocus());
+  });
+});
+
+describe('CallStage: a window that crosses 640 px with a panel open', () => {
+  it('takes no focus into the message field, and gives a focus that was in the sheet to the selected tab', () => {
+    const turn = windowThatIs(true);
+    render(<CallStage {...host} />, { wrapper: StrictMode });
+    for (const name of ['Chat', 'People']) {
+      press(name);
+      act(() => screen.getByRole('button', { name: 'Close' }).focus());
+      turn(false);
+      expect(tab(name)).toHaveFocus();
+      turn(true);
+      expect(screen.getByRole('dialog', { name })).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    }
+  });
+
+  it('leaves the focus on what is outside the panel', () => {
+    const turn = windowThatIs(true);
+    render(<CallStage {...host} />);
+    pressMore('Teleprompter');
+    press('Chat');
+    const script = screen.getByLabelText('Teleprompter script');
+    act(() => script.focus());
+    turn(false);
+    expect(script).toHaveFocus();
+  });
+
+  it('keeps the focus in the summary when it goes under the stage', () => {
+    const turn = windowThatIs(false);
+    render(<CallStage {...doneProps} />);
+    act(() => tab('Summary').focus());
+    turn(true);
+    expect(screen.getByTestId('summary-column')).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+describe('CallStage: the pictures and the panel', () => {
+  it('keeps every <video> the same node while panels open, swap, close, change width and open by themselves', () => {
+    const turn = windowThatIs(false);
+    const recording = { ...doneProps, onMutePeer: vi.fn(), phase: 'recording' as const, summary: null };
+    const { container, rerender } = render(<CallStage {...recording} />);
+    const videos = () => Array.from(container.querySelectorAll('video'));
+    const before = videos();
+    expect(before.length).toBeGreaterThan(0);
+    const same = () => {
+      const now = videos();
+      expect(now).toHaveLength(before.length);
+      now.forEach((v, i) => expect(v).toBe(before[i]));
+    };
+    press('Chat');
+    same();
+    press('People');
+    same();
+    fireEvent.click(tab('Chat'));
+    same();
+    turn(true);
+    same();
+    turn(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    same();
+    rerender(<CallStage {...recording} phase="done" summary={doneProps.summary} />);
+    expect(panel('Summary')).toBeInTheDocument();
+    same();
+  });
+
+  it('does not mount the rundown again: the segment that runs is still the one that runs', () => {
+    localStorage.setItem(`openmeet-rundown-${baseProps.slug}`, 'Hello\nNews');
+    render(<CallStage {...host} />);
+    pressMore('Rundown');
+    const strip = () => screen.getByRole('region', { name: /rundown/i });
+    const before = strip();
+    press('Chat');
+    press('People');
+    press('People');
+    expect(strip()).toBe(before);
+  });
+});
+
+describe('CallStage: choosing a device closes the panel', () => {
+  it.each([[true], [false]])('and the focus stays on that device’s arrow, also a moment later (phone: %s)', async (narrow) => {
+    windowThatIs(narrow);
+    render(<CallStage {...baseProps} role="guest" helpAsk="microphone" onDismissHelpAsk={vi.fn()} onSwitchMic={vi.fn()} />);
+    press('Chat');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
+    expect(screen.queryByLabelText('Message')).toBeNull();
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    expect(barKey('Mic options')).toHaveFocus();
+  });
+});

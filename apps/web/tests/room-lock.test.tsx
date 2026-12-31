@@ -313,7 +313,7 @@ describe('Nobody new in the People panel', () => {
   it('is marked from what the Room said, and a click only asks for another choice', () => {
     const onChange = vi.fn();
     render(
-      <PeoplePanel people={[bo]} onMute={vi.fn()} onClose={vi.fn()}>
+      <PeoplePanel people={[bo]} onMute={vi.fn()}>
         <RoomAccess access={{ locked: true, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />
       </PeoplePanel>
     );
@@ -330,7 +330,7 @@ describe('Nobody new in the People panel', () => {
   it('is not marked while the room is open, and asks to lock it', () => {
     const onChange = vi.fn();
     render(
-      <PeoplePanel people={[bo]} onMute={vi.fn()} onClose={vi.fn()}>
+      <PeoplePanel people={[bo]} onMute={vi.fn()}>
         <RoomAccess access={{ locked: false, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />
       </PeoplePanel>
     );
@@ -342,7 +342,7 @@ describe('Nobody new in the People panel', () => {
   });
 
   it('is not there when the panel is given nothing to draw above its list', () => {
-    render(<PeoplePanel people={[bo]} onMute={vi.fn()} onClose={vi.fn()} />);
+    render(<PeoplePanel people={[bo]} onMute={vi.fn()} />);
     expect(screen.queryByText('Room access')).toBeNull();
   });
 
@@ -365,7 +365,7 @@ describe('Nobody new in the People panel', () => {
     };
     render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
     expect(screen.queryByText('Room access')).toBeNull();
   });
 });
