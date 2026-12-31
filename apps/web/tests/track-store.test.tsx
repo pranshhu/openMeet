@@ -476,6 +476,7 @@ describe('CallStage: the chip on somebody else’s shared screen', () => {
     remotePeers: [sam, pad],
     remoteScreenStream: theirs,
     remoteScreens: [{ peerId: 'p-sam', stream: theirs }, { peerId: 'p-pad', stream: pads }],
+    links: { 'p-sam': { up: true, lostAt: null }, 'p-pad': { up: true, lostAt: null } },
   };
   const CHIP = 'Screen recorded';
   const picture = (label: string) => within(within(screen.getByTestId('stage-main')).getByText(label).parentElement!);
@@ -502,6 +503,7 @@ describe('CallStage: the chip on somebody else’s shared screen', () => {
   it.each([
     ['its file stopped', { stopped: true }, {}],
     ['that person’s connection is down', {}, { links: { 'p-sam': { up: false, lostAt: null } } }],
+    ['the room closed this tab, which then knows no connection', {}, { links: {} }],
     ['the take has ended', {}, { phase: 'finalizing' as const, roomRecording: false }],
     ['nobody is known to share it', {}, { remoteScreens: [] }],
   ])('goes when %s', (_, reading, props) => {
@@ -619,15 +621,16 @@ describe('the line of a device that only presents', () => {
   });
 
   const notSaved = (): null => null;
+  const isSaved = (): 'saved' => 'saved';
   const idle = { phase: 'in-call' as const, roomRecording: false };
   const over = { phase: 'done' as const, roomRecording: false, lastTakeRecorded: false };
   it.each([
     ['before a take', { ...idle, links: up }, '✓', REACHING],
     ['before a take, with a host who has no name', { ...idle, hostName: null, links: up }, '✓', 'Your screen is reaching the host'],
     ['before a take, while it connects to the host', { ...idle, links: down }, '…', CONNECTING],
-    ['before a take, before its first connection to the host', { ...idle, links: { 'p-sam': { up: true, lostAt: null } } }, '…', CONNECTING],
     ['in a take, while it connects to the host', { links: down, readTrackHealth: growing, readOwnShare: () => 'saved' as const }, '…', CONNECTING],
     ['in a take that lost both the share and the connection', { links: down, readTrackHealth: growing, readOwnShare: notSaved }, '!', NOT_REACHING],
+    ['in a take that lost the share after the room closed its tab', { links: {}, readTrackHealth: growing, readOwnShare: notSaved }, '!', NOT_REACHING],
     ['in a take whose file has not begun', { links: up, readTrackHealth: () => [], readOwnShare: () => null }, '✓', REACHING],
     ['in a take that leaves it out', { ...idle, roomRecording: true, notRecorded: true, links: up }, '✓', REACHING],
     ['after a take that recorded nothing here', { ...over, links: up }, '✓', REACHING],
@@ -643,6 +646,8 @@ describe('the line of a device that only presents', () => {
     ['shares nothing in a take', { screenSharing: false, readTrackHealth: growing, readOwnShare: notSaved }],
     ['has no host', { ...idle, remotePeers: [sam] }],
     ['has no host in a take', { remotePeers: [sam], readTrackHealth: growing, readOwnShare: notSaved }],
+    ['the room closed in a take', { links: {}, readTrackHealth: growing, readOwnShare: isSaved }],
+    ['the room closed in a take that is over', { ...over, links: {} }],
     ['is the host’s own', { ...idle, role: 'host' as const, remotePeers: [sam] }],
     ['is no Present-only device', { ...idle, companion: false }],
   ])('draws none on a device that %s', (_, over) => {

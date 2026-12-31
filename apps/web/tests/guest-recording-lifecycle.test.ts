@@ -1790,6 +1790,21 @@ describe('host backup after a take in useRoom', () => {
     expect(backup.markFinalized).not.toHaveBeenCalled();
   });
 
+  it.each([4001, 4006, 4007])('knows no connection any more once the room closed the tab (%i), whatever one says later', async (code) => {
+    const { result } = await startHostTake();
+    const guest = vi.mocked(PeerConnection).mock.calls.at(-1)![0];
+    act(() => guest.onConnectionStateChange?.('connected'));
+    expect(result.current.state.links).toEqual({ 'p-guest': { up: true, lostAt: null } });
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    act(() => onFatalClose?.(code, ''));
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.links).toEqual({});
+    act(() => guest.onConnectionStateChange?.('disconnected'));
+    act(() => guest.onConnectionStateChange?.('failed'));
+    expect(result.current.state.links).toEqual({});
+    await act(async () => { await result.current.endRecording(); });
+  });
+
   it('does not count trouble reported while the take is being saved', async () => {
     let saved!: (v: { backup: Blob }) => void;
     vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));

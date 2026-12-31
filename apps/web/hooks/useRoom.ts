@@ -1876,6 +1876,8 @@ export function useRoom(slug: string) {
                   countdownEndsAt: null,
                   // Nobody who comes back reaches this page any more.
                   leftInTake: [],
+                  // No connection is rebuilt without the room, so none is on its way back.
+                  links: {},
                   ...(code === WS_CLOSE_REMOVED
                     ? problem(
                         'removed',
@@ -1889,7 +1891,7 @@ export function useRoom(slug: string) {
                       )),
                 };
                 return code === WS_CLOSE_REMOVED
-                  ? withRemoteScreens([], { ...cleared, remotePeers: [], links: {}, remoteStream: null })
+                  ? withRemoteScreens([], { ...cleared, remotePeers: [], remoteStream: null })
                   : cleared;
               }
               return {

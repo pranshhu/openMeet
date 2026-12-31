@@ -987,7 +987,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text).
   On the host's page, while a take runs, `screenChip` and `otherScreens[].chip` go in the `laneChip` slot of those tiles: `LaneChip` with
   `screen`, "Screen recorded", for the `peerId` of that entry in `remoteScreens` and never by a role or a guessed name. It shows only while
-  that person has a screen file and every one of them is `ok`, and not while `links` says that the connection to them is down. The sentence leaves it room; under 24rem of width the chip is its icon.
+  that person has a screen file and every one of them is `ok`, and only while `links` says that the connection to them is up. The sentence leaves it room; under 24rem of width the chip is its icon.
   Somebody who shares
   their computer's screen sees a card, "You’re sharing your screen", with **Stop sharing** and no
   picture of it ("Everyone in the call can see your screen." shows
@@ -1096,7 +1096,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   into view, the page too where it scrolls; words that are `aria-hidden` do not count. Focus stays where it is, and nothing else moves the box.
   A lost connection is drawn from `state.links` and `state.leftInTake`, by `CallStage`. Everybody but the host reads of the link to the host
   only: a warning at once, an alert after 60 s (`useLongerThan`), and nothing while the page says that the host or the room is gone. What the alert
-  says of the recording depends on whether this browser records now, on `safeCopy` and on "send later". A `blocked` link is an alert on every page.
+  says of the recording depends on whether this browser records now, on `safeCopy` and on whether anything is still being sent (not with "send later", nor once a file's sending has stopped). A `blocked` link is an
+  alert on every page, and one to somebody who is not the host stands in a notice of its own beside the host's.
   The host reads who dropped out of the take (`lost` and `recorded`), and one list feeds that alert, the line "Sam disconnected" and one tile
   each, so **Dismiss** takes all three away. A guest's camera or WAV that is `quiet` in `useTrackHealth` gives the host an alert with
   **Ask Sam to restart** (`askPeer`). The alarm gets the titles of the alerts, never a warning and never the seconds.
@@ -1516,7 +1517,7 @@ null; `CallStage` shows it as a note that can be dismissed until the next take s
 `leftInTake` (host only: who left while this take ran and is not back, in order, without Present-only devices; an entry goes when
 somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends or the Room closes this tab for good; `lost` is the Room's
 reason `disconnect`),
-`links` (one `PeerLink` for each person in `remotePeers`, by peer id: whether the live connection is `up`, when it was first
+`links` (one `PeerLink` for each person in `remotePeers`, by peer id, and none once the Room closes this tab for good: whether the live connection is `up`, when it was first
 lost (`lostAt`, kept over `disconnected`, `failed`, a restart and a rebuild, and null until it has been up once), and why it
 cannot be made (`blocked`, after a second `failed` in a row or a negotiation that failed; `CANNOT_CONNECT` in `lib/problem.ts` has
 the sentences). `connectionWarning` stays beside it: one sentence for the whole page, which any connection that connects
@@ -1975,7 +1976,7 @@ minute (`readingMinutes`).
   their words from one function, `word`. When every file is a screen of this browser the good line reads "Your screen is reaching Maya".
   A guest's Present-only device has a line whenever it shares and the host is there, outside a take too; `CallStage` draws it: a warning in a take while
   `readOwnShare` answers null and there is a file, because a screen is judged on what this browser recorded; "Connecting to Maya…" while `links`
-  says that the connection to the host is not up; else "Your screen is reaching Maya", which speaks of the live picture and not of a file. After a take
+  says that the connection to the host is not up, and nothing once the Room has closed this tab; else "Your screen is reaching Maya", which speaks of the live picture and not of a file. After a take
   it shows only when the page has no word and no download left from that take. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.

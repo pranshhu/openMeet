@@ -1818,9 +1818,13 @@ describe('CallStage: a connection that is lost', () => {
 
     const RECORDED = {};
     const screenRow = () => [{ key: 'own:screen:0', track: 'screen' as const, bytes: 5 }];
+    const gaveUp = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 5, acked: 1, stopped: true }];
+    const putOff = () => [{ ...gaveUp()[0]!, deferred: true }];
     it.each([
       ['recorded, with a safe copy', RECORDED, true, SENT_ON],
       ['recorded, with a safe copy, sent later', { sendLater: true }, true, SENT_LATER],
+      ['recorded, with a safe copy, but the sending has stopped for good', { readTrackHealth: gaveUp }, true, SENT_LATER],
+      ['recorded, with a safe copy, and offered after the take', { readTrackHealth: putOff }, true, SENT_LATER],
       ['recorded, without one', RECORDED, false, STAYS_IN_TAB],
       ['recorded, without one, sent later', { sendLater: true }, false, STAYS_IN_TAB],
       ['a Present-only device that shares', { companion: true, readTrackHealth: screenRow }, true, SENT_ON],
@@ -1848,6 +1852,22 @@ describe('CallStage: a connection that is lost', () => {
       expect(words('alert')).toEqual([CANNOT_CONNECT[cause]]);
       rerender(<CallStage {...baseProps} phase="recording" remotePeers={[sam]} links={{ 'p-sam': down(1_000_000, cause) }} />);
       expect(words('alert')).toEqual([CANNOT_CONNECT[cause]]);
+    });
+
+    it('tells of the host’s lost connection beside another guest’s that cannot be made', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000), 'p-sam': down(null, 'relay') }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+      expect(words('alert')).toEqual([CANNOT_CONNECT.relay]);
+      pass(60_000);
+      expect(words('warn')).toEqual([]);
+      expect(words('alert')).toEqual([`Connection lost${STAYS_IN_TAB}`, CANNOT_CONNECT.relay]);
+    });
+
+    it('says the same cause once when the host and another guest cannot be reached, and two causes both', () => {
+      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': down(1, 'relay'), 'p-sam': down(1, 'relay') }} />);
+      expect(words('alert')).toEqual([`${CANNOT_CONNECT.relay}${STAYS_IN_TAB}`]);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(1, 'relay'), 'p-sam': down(1, 'negotiation') }} />);
+      expect(words('alert')).toEqual([`${CANNOT_CONNECT.relay}${STAYS_IN_TAB}`, CANNOT_CONNECT.negotiation]);
     });
   });
 
@@ -1986,6 +2006,32 @@ describe('CallStage: a connection that is lost', () => {
         expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
         pass(8_000);
         expect(screen.queryByText('Could not ask Sam Rivera. Try again.')).toBeNull();
+      });
+
+      it('is not spoken again when those words go, and tells of the next ask that fails', async () => {
+        const read = () => [samRow];
+        render(inTake(read, { onAskPeer: () => false }));
+        const said = spoken('assertive');
+        const ask = async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
+          await act(async () => void vi.advanceTimersByTime(8_000));
+        };
+        await act(async () => void vi.advanceTimersByTime(15_000));
+        const behind = 'Sam Rivera’s recording isn’t reaching you';
+        const failed = `${behind} Could not ask Sam Rivera. Try again.`;
+        await ask();
+        expect(said()).toEqual([behind, failed]);
+        await ask();
+        expect(said().map((t) => t.trim())).toEqual([behind, failed, failed]);
+      });
+
+      it('is not said, with no ask to offer, once the room closed this tab', () => {
+        const read = () => [samRow];
+        const closed = 'The connection to the room ended. Press End & save to keep this recording.';
+        render(inTake(read, { onAskPeer: () => false, recordingReason: 'disconnected', recordingError: closed }));
+        pass(20_000);
+        expect(words('alert')).toEqual([closed]);
+        expect(screen.queryByRole('button', { name: 'Ask Sam to restart' })).toBeNull();
       });
     });
 

@@ -33,6 +33,23 @@ describe('Notice speaks', () => {
     expect(boxOf('Saved')).not.toHaveAttribute('aria-live');
   });
 
+  it('nothing when only the beginning of its last words is left, and all of them when they are back', async () => {
+    const { rerender } = render(notice({ title: 'Sam is behind', text: 'Try again.' }));
+    const said = spoken();
+    await laterTick();
+    rerender(notice({ title: 'Sam is behind' }));
+    expect(said()).toEqual([]);
+    rerender(notice({ title: 'Sam is behind', text: 'Try again.' }));
+    expect(said()).toEqual(['Sam is behind Try again.\u00a0']);
+    await laterTick();
+    // Another word, not the beginning of the same ones.
+    rerender(notice({ title: 'Sam is' }));
+    rerender(notice({ title: 'Samantha' }));
+    await laterTick();
+    rerender(notice({ title: 'Sam' }));
+    expect(said().slice(1)).toEqual(['Samantha', 'Sam']);
+  });
+
   it('nothing on a percentage tick', () => {
     const at = (pct: number) =>
       notice({

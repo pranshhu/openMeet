@@ -133,8 +133,10 @@ export interface CallNoticesProps {
   heardKnocks?: Set<string> | undefined;
   /** The People panel is shown and lists who waits. */
   knocksListed?: boolean | undefined;
-  /** The connection to the host, or one to anybody that cannot be made. */
+  /** The connection to the host. */
   connection: { title: string; text?: string; red: boolean; onDismiss?: () => void } | null;
+  /** Why the connection to somebody who is not the host cannot be made. */
+  otherBlocked: string | null;
   /** Host: the names of those who dropped out of the running take. */
   dropped: { names: readonly string[]; onDismiss: () => void } | null;
   /** Host: whose recording has not arrived for the longest. */
@@ -343,6 +345,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           onDismiss={connection.onDismiss}
         />
       )}
+      {props.otherBlocked && <Notice kind="alert" title={props.otherBlocked} />}
       {dropped && (
         <Notice
           kind="alert"
