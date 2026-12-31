@@ -281,6 +281,14 @@ describe('a host with a take in trouble', () => {
     ]);
   });
 
+  // The report judges the host's own file by nothing but its size, so a full disk can have cut it unnamed.
+  it('is led to the copy after a full disk, also when only a guest’s file is named', () => {
+    show(host({ takes: [attention([SAMS])], diskFullTakes: [1], ...COPY, heldInTab: true }));
+    expect(text()).toContain('Sam’s studio audio for Take 1 was cut short: your disk ran out of space.');
+    expect(text()).toContain('Free up some space, then download this browser’s safety copy.');
+    expect(choices()[0]).toBe('primary: Download recording (4 MB)');
+  });
+
   it('is never offered another take’s copy as the one of the take that failed', () => {
     show(host({ takes: [failed(), take({ take: 2 })], ...COPY }));
     expect(text()).toContain(REJOIN);

@@ -133,7 +133,7 @@ export function FileLinks({
           href={url}
           download={name}
           onClick={() => onDownload?.(url)}
-          className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-link underline underline-offset-2"
+          className="inline-flex min-h-11 items-center rounded-sm text-[0.9375rem] font-medium text-link underline underline-offset-2"
         >
           {label}
         </a>
