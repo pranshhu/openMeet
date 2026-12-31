@@ -79,6 +79,8 @@ export interface ChunkRecordingFinalized {
    * the receiver takes nothing but `true` for it.
    */
   audioOnly?: boolean;
+  /** Index of the last piece the sender put on the wire. */
+  lastIdx?: number;
 }
 
 // Clock-sync (guest <-> host) over the recording DataChannel. The two peers each

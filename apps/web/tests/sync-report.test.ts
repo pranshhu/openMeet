@@ -279,6 +279,24 @@ describe('post-session report', () => {
       expect(taken(['\u202E\u200F']).data.integrity.text).toBe(LATE('a guest'));
     });
 
+    it('says that a shared screen was not saved, in front of whose files are missing', () => {
+      const lost = ['A screen share was not saved here: one.', 'A screen share was not saved here: two.'];
+      const report = (shareLost: string[], missingFor: string[] = []) =>
+        buildSyncReport({
+          ...base,
+          guests: [],
+          checks: new Map<string, FileCheck>([['host_r.mp4', { bytes: 10 }]]),
+          missingFor,
+          shareLost,
+        });
+      const r = report(lost);
+      expect(r.data.integrity).toEqual({ ok: false, text: lost.join(' ') });
+      expect(r.data.warnings).toEqual([lost.join(' ')]);
+      expect((JSON.parse(r.json) as { integrity: string }).integrity).toBe(lost.join(' '));
+      expect(report([lost[0]!], ['Gita']).data.integrity.text).toBe(`${lost[0]} ${LATE('Gita')}`);
+      expect(report([]).data.integrity.ok).toBe(true);
+    });
+
     it('changes nothing when nobody is missing', () => {
       const whole = { ok: true, text: 'Every file is complete.' };
       expect(taken(undefined).data.integrity).toEqual(whole);

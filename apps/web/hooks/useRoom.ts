@@ -75,6 +75,7 @@ import {
   startScreenRecording,
   undoHostStart,
   closeAllWriters,
+  closeSentChannels,
   stopScreenRecording,
   rebindGuestRecordingWhenConnected,
   collectGuestReports,
@@ -346,7 +347,7 @@ export interface RoomState {
   finalizingGuests: string[];
   /** Backups on their way from a guest to the host: incoming on the host, outgoing on a guest. */
   backupTransfers: BackupTransfer[];
-  /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. False again when the host's word on such a screen came later and nothing else is left. */
+  /** A take of this visit did not all arrive, or the host has not confirmed all of it, and its backup, or a shared screen's, was not offered to the host. False again when the host's word came later and nothing else is left. */
   backupUnsent: boolean;
   /** The running take has no crash copy in this browser (storage unavailable or too small). */
   unprotectedRecording: boolean;
@@ -3466,9 +3467,10 @@ export function useRoom(slug: string) {
       /** This take in `unsentTakesRef`. Not its id: two takes can carry the same one. */
       const thisTake = {};
       const screenByUrl = new Map<string, BackupRecorder>();
-      /** `backupUnsent` as it is now; asked again whenever the host's word on a stretch of this take comes. */
+      /** `backupUnsent` as it is now; asked again whenever the host's word on a file of this take comes. */
+      let ask!: () => boolean;
       const followUnsent = (isUnsent: () => boolean): boolean => {
-        const ask = () => {
+        ask = () => {
           unsentTakesRef.current[isUnsent() ? 'add' : 'delete'](thisTake);
           return unsentTakesRef.current.size > 0;
         };
@@ -3503,7 +3505,7 @@ export function useRoom(slug: string) {
         wavBackup: Blob | null | undefined;
         wavBackupBlobUrl: string | null;
         screens: readonly Stretch[];
-        notArrived: boolean;
+        notArrived: (kind: 'camera' | 'wav') => boolean;
         offeredIds: ReadonlySet<string>;
         isUnsent: () => boolean;
       }) => {
@@ -3520,7 +3522,7 @@ export function useRoom(slug: string) {
             transferId: transferIdOf(blob),
             // Whole in OPFS, not only started there: a disk that filled part way keeps the first chunks, and the complete copy is this tab's.
             tabOnly: !recorder?.wholeOnDisk,
-            notArrived: made.notArrived,
+            notArrived: made.notArrived(kind),
             startedAtMs,
           });
         }
@@ -3579,7 +3581,7 @@ export function useRoom(slug: string) {
             setState((s) => ({ ...s, peerRecording: false }));
           }
           const fromLeave = typeof opts === 'object' && opts.from === 'leave';
-          const { drained, backup, wavBackup } = await endGuestRecording(
+          const { drained, backup, wavBackup, unconfirmed } = await endGuestRecording(
             h,
             fromLeave || removedRef.current
               ? () => {
@@ -3593,7 +3595,7 @@ export function useRoom(slug: string) {
                   setState((s) => ({ ...s, ...NOT_PRESENTING }));
                 }
               : undefined
-          );
+          ).finally(() => (h.leaving ? closeSentChannels(h) : undefined));
           // Never marked finalized: a guest can't know the host's file was
           // committed (a host tab that dies before End & save loses its copy), so
           // this backup stays until the guest deletes it.
@@ -3616,7 +3618,9 @@ export function useRoom(slug: string) {
           // and in its lobby either way.
           let backupQueued = false;
           let offeredIds = new Set<string>();
-          let isUnsent = () => (!drained && Boolean(backup || wavBackup)) || screenUnsent();
+          // Files that left this device and wait for the host's word. With a file that did not leave it, both are decided below.
+          const waiting = new Set(drained ? unconfirmed ?? [] : []);
+          let isUnsent = () => (!drained && Boolean(backup || wavBackup)) || screenUnsent() || waiting.size > 0;
           if (
             !drained &&
             !notRecordedRef.current &&
@@ -3647,7 +3651,7 @@ export function useRoom(slug: string) {
             wavBackup,
             wavBackupBlobUrl,
             screens,
-            notArrived: !drained,
+            notArrived: (kind) => !drained || [...waiting].some((w) => w.file === kind),
             offeredIds,
             isUnsent,
           });
@@ -3663,6 +3667,35 @@ export function useRoom(slug: string) {
             wavBackupBlobUrl,
             ...kept,
           }));
+          // Asked when the wait is over: by then the guest can have left, or been set as not recorded.
+          const mayOffer = () =>
+            typeof opts === 'object' &&
+            opts.from === 'recording-stop' &&
+            !notRecordedRef.current &&
+            !removedRef.current &&
+            !releasedRef.current;
+          for (const w of waiting) {
+            void w.all.then(async (all) => {
+              let files: File[] = [];
+              if (!all && mayOffer()) {
+                try {
+                  files = await takeBackupFiles(w.file === 'camera' ? backup : null, w.file === 'wav' ? wavBackup : null);
+                  if (files.length > 0) sendBackups(files);
+                } catch {
+                  // Send to host in the lobby does the same by hand.
+                }
+              }
+              if (all || files.length > 0) waiting.delete(w);
+              const url = w.file === 'camera' ? backupBlobUrl : wavBackupBlobUrl;
+              // A later take can have ended meanwhile, so the file can be in either list.
+              const heard = (f: GuestBackupFile) => (all && f.url === url ? { ...f, notArrived: false } : f);
+              const lastTakeBackups = (lastTakeBackupsRef.current = lastTakeBackupsRef.current.map(heard));
+              const earlierTakeBackups = (earlierTakeBackupsRef.current = earlierTakeBackupsRef.current.map(heard));
+              const backupUnsent = ask();
+              const heldInTab = guestHeldInTab();
+              setState((s) => ({ ...s, backupUnsent, lastTakeBackups, earlierTakeBackups, heldInTab }));
+            });
+          }
         } else {
           const peerNameMap = new Map<string, string>();
           for (const p of remotePeersRef.current) {
@@ -3727,6 +3760,7 @@ export function useRoom(slug: string) {
             ...(h.hostWriter?.fileName ? { hostFile: h.hostWriter.fileName } : {}),
             guests: guestReports,
             missingFor: guestsMissingFiles(h, (peerId) => peerNameMap.get(peerId)),
+            shareLost: [...(h.shareLost ?? [])],
             checks,
             hostStartMs: h.hostStartMs ?? Date.now(),
             hostTrackFps: h.videoFps,
@@ -3883,7 +3917,7 @@ export function useRoom(slug: string) {
             wavBackup,
             wavBackupBlobUrl,
             screens,
-            notArrived: true,
+            notArrived: () => true,
             offeredIds: new Set(),
             isUnsent: () => backupHeld || screenUnsent(),
           });
@@ -3983,6 +4017,7 @@ export function useRoom(slug: string) {
     // to tear everything down without closing the writers, so clicking the wrong
     // one of two adjacent buttons cost the whole recording.
     if (recordingRef.current) {
+      recordingRef.current.leaving = true;
       try {
         await endRecording({ from: 'leave' });
       } catch {

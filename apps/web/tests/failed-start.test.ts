@@ -1147,6 +1147,19 @@ describe('a guest’s camera or uncompressed audio whose file is slow to open', 
       await wait(20_200);
       expect(room.current.state.phase).toBe('done');
       expect(room.current.state.recordingError).toBe(`${LOST_SHARE} ${NOT_IN_TIME}`);
+      expect(room.current.state.summary?.integrity.text.endsWith(`${LOST_SHARE} ${NOT_IN_TIME}`)).toBe(true);
+    });
+
+    it('does not call every file complete when only a share was lost', async () => {
+      const room = await running();
+      holdBack(/^guest-gita_screen_/);
+      channelOf('recording-screen#g-1');
+      act(() => void room.current.endRecording());
+      await wait(20_200);
+      expect(room.current.state.phase).toBe('done');
+      expect(room.current.state.recordingError).toBe(LOST_SHARE);
+      expect(room.current.state.summary?.integrity).toMatchObject({ ok: false });
+      expect(room.current.state.summary?.integrity.text).toContain(LOST_SHARE);
     });
 
     it('uses the name the guest has now', async () => {

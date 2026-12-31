@@ -1439,8 +1439,12 @@ whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenU
 it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
 has ended. `backupUnsent` is then false again, unless something else of that take or another take of
-this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
-the WAV master only, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
+this visit (`unsentTakesRef`) still keeps it true. A camera or WAV file counts the same way while the
+host has not confirmed its last piece (`unconfirmed` from `endGuestRecording`). When that word can no longer
+come, or nothing new was confirmed for 30 s, or two minutes have passed, that file's Backup is offered,
+unless the guest has left, was removed or is set as not recorded by then, or the take ended another way than
+by the host's stop. `drained` speaks of the camera and
+the WAV master only, and of what left this device, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
 and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
 has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
 Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line.
@@ -1637,7 +1641,8 @@ minute (`readingMinutes`).
   Each chunk is split into ≤64 KiB fragments (`DC_MAX_MESSAGE_BYTES`), each with its
   own header `idx`/`offset`; `rawSend` = one fragment's two-frame header+payload. Ack truncates
   retransmit buffer. `rebind(channel)` moves the sender onto a new channel after a reconnect.
-  `drain()` polls 100ms until empty or 30s cap. `giveUp()` is for a far end that is gone for good
+  `drain()` polls 100ms until empty or 30s cap: it says that everything left this device, not that the
+  host has it, which is what `lastAckedIdx` says. `giveUp()` is for a far end that is gone for good
   (the host removed this tab): the queue is emptied, later chunks are not kept, `drain()` answers
   false at once and no finish signal follows; unlike the backlog cap it sends nothing and raises
   no error.
@@ -1646,6 +1651,8 @@ minute (`readingMinutes`).
   `stream-abandoned` and no error is raised. A stream that stopped at the backlog cap or by
   `defer()` sends `stream-abandoned` again for every `resume_offset` it is sent, because the
   receiver that says where its file stands can be a new one, in a host page that reloaded.
+  A stream that finished sends its `recording-finalized` again the same way (`finishMessage`), behind the
+  last piece that `resume()` replays: a host whose file opened only after the guest had finished never heard it.
   `deferGuestStreams` (`recording-controller.ts`) calls `defer()` on a guest's camera, WAV
   and screen senders and marks the handles `deferred`, which `startScreenRecording` reads
   for a share that starts later; it refuses when the camera backup has no directory in
@@ -2058,7 +2065,10 @@ minute (`readingMinutes`).
    file, `GUEST_TAIL_TIMEOUT_MS`, and ≤2 min in all, `GUEST_TAIL_HARD_CAP_MS`, both in running
    time, `afterRunningTime`, so a page that "Leave site?" holds does not use them up) for each guest's
    `recording-finalized` before closing writers — closing early truncates the guest's tail, and a
-   guest that keeps sending cannot hold the save open. A guest screen segment whose channel is
+   guest that keeps sending cannot hold the save open. The message names the last piece the guest sent
+   (`lastIdx`, optional: an older page leaves it out), and the wait goes on until the receiver has every piece up
+   to it (`ChunkReceiver.allArrived`), because pieces that are sent again come after the message. A gap that was
+   given up on is not waited for. A guest screen segment whose channel is
    still open is waited for the same way; one whose channel has closed is not, and its writer was
    closed by that event, except that a keyed screen file which had bytes and no finish message is
    kept open for the sharer's return and closed with the other files.
@@ -2067,7 +2077,9 @@ minute (`readingMinutes`).
    channel arrived. A `resume_query` that comes meanwhile is answered at once with "nothing yet", so a sharer
    whose connection was rebuilt sends the share again without waiting for the file. All openings together
    may keep 64 MiB; a share that goes past it is asked for from its beginning once its file is open, and
-   is not answered before. Once the host's own recorders have stopped, `endHostRecording` waits up to
+   is not answered before. When nothing of such a share has come by the end of the save (`screenReplays`), the
+   host's page says "A screen share was not saved here: it did not arrive in time. The sharer may still have it
+   in their own backup." Once the host's own recorders have stopped, `endHostRecording` waits up to
    10 s in all (`SCREEN_OPENING_TIMEOUT_MS`) for the call copies (`callCopies`) and for guests' camera and WAV
    files that are still opening (`guestOpenings`). A late call copy is let go with `discard` and nothing is said
    about it. `undoHostStart` does not wait for `guestOpenings` at all: a file that opens after `filesClosed` is
@@ -2086,7 +2098,8 @@ minute (`readingMinutes`).
    at a time. The report has its own list: `guestFilesUnopened` holds every camera and WAV file that was asked for
    since this page was loaded and is not in the folder, also one the folder refused, and `guestsMissingFiles`
    turns it into the names that `buildSyncReport` gets as `missingFor`. A resumed take starts the set
-   empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. A screen
+   empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. So does a lost share: `shareLost` holds each
+   sentence the host's page said about one, and the report repeats them in front of the names. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:
@@ -2103,8 +2116,16 @@ minute (`readingMinutes`).
    `RECORDER_STOP_TIMEOUT_MS`; the Backup's own stop is not), while data channels stay open for draining.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
-   up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for
-   it, and Leave ends it, because Leave closes the connections.
+   up, or the host has confirmed nothing new for 30 s, or two minutes have passed. It goes on by itself after the guest's take has ended, which does not wait for
+   it, and Leave ends it, because Leave closes the channel.
+   On Leave (`RecordingHandles.leaving`) the page closes the camera, WAV and screen channels itself once the finish
+   messages are sent, and waits for their `close` events, 3 s at most (`closeSentChannels`), before it closes the
+   connections: a channel closes behind what it still holds, a connection takes that with it. A guest's stop closes
+   no camera or WAV channel, because the host's word still comes on it.
+   The camera and the WAV are confirmed the same way: `bindHostChannel` flushes the ack behind the newest message
+   once the finish message is in, so a guest hears it without waiting for the other guests' files.
+   `endGuestRecording` hands back a promise for each file whose last piece is not confirmed yet (`unconfirmed`)
+   and waits for none of them.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
@@ -2536,11 +2557,9 @@ minute (`readingMinutes`).
   leaves. The call screen does not offer the control while that take can still be resumed or saved
   (`resumeOffer`), so the host's page never sends it then. If the setting does arrive while a
   guest's browser is capturing, that capture ends there, as on the host's stop.
-- **After a host reload a guest can read "Sent to the host." for a part the host never wrote.**
-  Once the host is back but has not resumed, the guest's stream leaves its browser into a channel
-  nothing reads yet. If the host then saves instead of resuming, the guest's page counts those
-  bytes as sent. The host's summary says that file ended early, and the guest's own backup holds
-  all of it.
+- **A guest can read "Sent to the host." for a file that the host's folder did not keep.** The host
+  confirms a piece once it is written, and a file reaches the folder only when it is closed. When that
+  close fails, the host reads "Saving didn’t finish" and the guest is not told.
 - **A presented video keeps sounding while its presenter waits alone.** When everyone
   else leaves and the tab shows "Everyone else left", there is no **Stop** key on
   screen; on a computer the clip is heard until someone joins and the call is back, or

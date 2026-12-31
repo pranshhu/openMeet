@@ -276,6 +276,10 @@ export interface RecordingHandles {
   screenBackups?: BackupRecorder[] | undefined;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
+  /** Channels of this guest's stretches that are sent and wait for the host's word. */
+  screenConfirming?: Set<RTCDataChannel>;
+  /** The guest pressed Leave: see `closeSentChannels`. */
+  leaving?: boolean;
   /** Guest: the finished backup of every stretch that stopped, once its recorder has handed over the last piece. */
   screenStops?: Map<BackupRecorder, Promise<Blob | null>>;
   /** Guest: when this take started on this device. */
@@ -296,8 +300,10 @@ export interface RecordingHandles {
   screenLive?: Map<number, string>;
   /** Guest screen channels whose file is still opening. One that was given up is not in here any more. */
   screenOpenings?: Set<ScreenOpening>;
-  /** The host was told that the file of a guest's share did not open in time. */
-  shareLost?: true;
+  /** What the host was told about guests' shares that were not saved. */
+  shareLost?: Set<string>;
+  /** Shares that are sent again from the start because the host could not keep them, each with whom to tell. */
+  screenReplays?: Map<ChunkReceiver, ((err: unknown) => void) | undefined>;
   /** Screen notes written for each sharer in this take, by peerId. */
   screenNotesBySharer?: Map<string, number>;
   /** Set at the first screen share refused for want of a free file name, so later refusals stay silent. */
@@ -1375,7 +1381,18 @@ export function bindHostChannel(
 ): void {
   channel.binaryType = 'arraybuffer';
   if (channelRef) channelRef.current = channel;
-  channel.onmessage = (ev: MessageEvent) => { void receiver.handleMessage(ev.data as string | ArrayBuffer); };
+  let written: Promise<void> = Promise.resolve();
+  let taken = 0;
+  let confirmedBytes = -1;
+  channel.onmessage = (ev: MessageEvent) => {
+    const mine = ++taken;
+    written = Promise.allSettled([written, receiver.handleMessage(ev.data as string | ArrayBuffer)]).then(() => {
+      // Behind the newest message only: one commit for a backlog, not one per piece.
+      if (mine !== taken || !receiver.receivedFinalized || receiver.bytesWritten === confirmedBytes) return;
+      confirmedBytes = receiver.bytesWritten;
+      receiver.flushAck();
+    });
+  };
   // A guest asks on its channel's open, which races this bind when the host is
   // still opening the file. Announcing here lets it replay exactly what is
   // missing instead of racing its own query.
@@ -1663,8 +1680,14 @@ const SCREEN_KEPT_MESSAGE_BYTES = 1024;
  */
 export const SCREEN_OPENING_TIMEOUT_MS = 10_000;
 
-/** How long a finished stretch waits for the host's word: longer than the host's wait above and one commit (15 s). */
+/**
+ * How long a finished stretch waits for the host's next word: longer than the host's wait above and one
+ * commit (15 s). The whole wait has the host's own limit, `GUEST_TAIL_HARD_CAP_MS`.
+ */
 const SCREEN_CONFIRM_TIMEOUT_MS = 30_000;
+
+/** How long a guest who leaves waits for the channels to close behind what they still hold. */
+const LEAVE_CLOSE_TIMEOUT_MS = 3000;
 
 /** How long a screen-share channel gets to open before we give up on it. */
 export const SCREEN_CHANNEL_OPEN_TIMEOUT_MS = 15_000;
@@ -1901,7 +1924,7 @@ function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
   o.onError?.(lost);
-  h.shareLost = true;
+  (h.shareLost ??= new Set()).add(SHARE_LOST_TEXT);
 }
 
 /**
@@ -2076,6 +2099,13 @@ export async function endHostRecording(
       await patchReceiverWav(entry.receiver, entry.writer);
     }
   }
+  for (const [r, tell] of h.screenReplays ?? []) {
+    if (r.bytesWritten > 0 || r.isAbandoned) continue;
+    const lost = new Error('A screen share was not saved here: it did not arrive in time. The sharer may still have it in their own backup.');
+    lost.name = 'GuestLimitError';
+    tell?.(lost);
+    (h.shareLost ??= new Set()).add(lost.message);
+  }
   // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
   const cameWhole = (key: string) => {
     // The camera of slot 0 is not in `guestReceivers`.
@@ -2086,14 +2116,14 @@ export async function endHostRecording(
   if (late.length) {
     const text = lateFilesText([...new Set(late.map((key) => guestNameForKey(h, key, opts?.getPeerName)))]);
     // The page shows one message at a time, and this one takes the place of the one about the share.
-    h.onWarn?.(h.shareLost ? `${SHARE_LOST_TEXT} ${text}` : text);
+    h.onWarn?.([...(h.shareLost ?? []), text].join(' '));
   }
 
   // A screen file that never finished within the limits is ended early, as the
   // close of its channel would mark it. An empty file that close already
   // removed is not listed.
   for (const r of liveScreenReceivers(h)) {
-    if (r.receivedFinalized) continue;
+    if (r.allArrived) continue;
     if (!h.screenWriters?.some((w) => w.fileName === r.fileName)) continue;
     (h.screenEndedEarlyByFile ??= new Set()).add(r.fileName);
   }
@@ -2121,7 +2151,13 @@ export async function endHostRecording(
 export async function endGuestRecording(
   h: RecordingHandles,
   onCaptured?: () => void
-): Promise<{ drained: boolean; backup: Blob | null; wavBackup?: Blob | null }> {
+): Promise<{
+  drained: boolean;
+  backup: Blob | null;
+  wavBackup?: Blob | null;
+  /** The files that all left this device and whose last piece the host has not confirmed yet; `all` says whether it did. */
+  unconfirmed?: { file: 'camera' | 'wav'; all: Promise<boolean> }[];
+}> {
   // The recording is over for this guest, so its clock sync stops asking.
   h.clockSync?.stop();
   let resolveScreenFlushed!: () => void;
@@ -2130,7 +2166,8 @@ export async function endGuestRecording(
   // waits: a shared screen that cannot be sent, or a recorder that never
   // answers, must not keep the others recording after the take has ended.
   const screenStopped = stopScreenRecording(h, resolveScreenFlushed);
-  const flushed = Promise.all([h.guestRecorder?.stopAndFlush(), h.guestPcm?.stopAndFlush()]);
+  const camFlushed = h.guestRecorder?.stopAndFlush() ?? Promise.resolve();
+  const wavFlushed = h.guestPcm?.stopAndFlush() ?? Promise.resolve();
   // Settled, not awaited, so a backup that fails to stop is still reported only
   // after the host was told the file is final.
   const stopped = Promise.allSettled([
@@ -2139,47 +2176,65 @@ export async function endGuestRecording(
     screenStopped,
   ]);
   // A callback that throws must not hide a Backup error or keep the take from ending.
-  if (onCaptured) void Promise.allSettled([flushed, screenFlushed, h.backup?.whenFlushed(), h.wavBackup?.whenFlushed()]).then(onCaptured).catch(() => {});
+  if (onCaptured) void Promise.allSettled([camFlushed, wavFlushed, screenFlushed, h.backup?.whenFlushed(), h.wavBackup?.whenFlushed()]).then(onCaptured).catch(() => {});
+  // Each file goes its own way to its finish message: the host waits per file,
+  // and gives up one that says nothing for 45 s, so a slow camera must not hold
+  // back the word on a WAV that is whole.
   // Same reason as the host path: drain() must not start until the last chunk
   // has actually been handed to the sender, or the tail is silently dropped.
   // For the WAV that is the final PCM batch AND the rewritten header.
-  await flushed;
-  // In parallel, not in series. Each drain is capped at DRAIN_HARD_CAP_MS, so
-  // running them one after another put the guest's worst case at 90s while the
-  // host waited 20 — the host gave up on a tail that was still legitimately
-  // arriving. Parallel bounds the whole thing at one cap.
   // A Backup with no sender is a channel that never opened: none of that file reached the host.
-  const [drained, wavDrained] = await Promise.all([
-    h.sender ? h.sender.drain() : Promise.resolve(!h.backup),
-    h.wavSender ? h.wavSender.drain() : Promise.resolve(!h.wavBackup),
-  ]);
-  // One more clock estimate, taken once the camera channel is empty. Skipped
-  // when that channel is closed or still holds data: the round would only run
-  // out its three seconds before the host is told the file is final.
-  if (drained && h.channel?.readyState === 'open') await h.clockSync?.again();
-  const sha256 = (await h.sender?.digestHex()) ?? '';
-  // Finalize EACH channel it owns, not just the camera. The host waits per file
-  // now, because separate SCTP streams give no ordering guarantee between them:
-  // one signal on the camera channel could arrive before the WAV's final header
-  // chunk had landed on the audio channel.
-  const canFinalizeMain = h.sender ? (!h.sender.isAbandoned && !h.sender.hasQueuedChunks) : true;
-  if (canFinalizeMain) {
-    finalizeChannel(h.channel, h.recordingId, h.sender?.lastAckedIdx ?? 0, sha256, h.videoFps, h.audioOnly);
-  }
-  const canFinalizeWav = h.wavSender ? (!h.wavSender.isAbandoned && !h.wavSender.hasQueuedChunks) : true;
-  if (canFinalizeWav) {
-    finalizeChannel(
-      h.wavChannel,
-      h.recordingId,
-      h.wavSender?.lastAckedIdx ?? 0,
-      (await h.wavSender?.digestHex()) ?? ''
-    );
-  }
+  const finishMain = (async () => {
+    await camFlushed;
+    const drained = h.sender ? await h.sender.drain() : !h.backup;
+    // One more clock estimate, taken once the camera channel is empty. Skipped
+    // when that channel is closed or still holds data: the round would only run
+    // out its three seconds before the host is told the file is final.
+    if (drained && h.channel?.readyState === 'open') await h.clockSync?.again();
+    const sha256 = (await h.sender?.digestHex()) ?? '';
+    const canFinalizeMain = h.sender ? !h.sender.isAbandoned && !h.sender.hasQueuedChunks : true;
+    if (canFinalizeMain) {
+      finalizeChannel(h.channel, h.recordingId, h.sender?.lastAckedIdx ?? 0, sha256, h.videoFps, h.audioOnly, h.sender);
+    }
+    return drained;
+  })();
+  const finishWav = (async () => {
+    await wavFlushed;
+    const wavDrained = h.wavSender ? await h.wavSender.drain() : !h.wavBackup;
+    const canFinalizeWav = h.wavSender ? !h.wavSender.isAbandoned && !h.wavSender.hasQueuedChunks : true;
+    if (canFinalizeWav) {
+      finalizeChannel(
+        h.wavChannel,
+        h.recordingId,
+        h.wavSender?.lastAckedIdx ?? 0,
+        (await h.wavSender?.digestHex()) ?? '',
+        undefined,
+        undefined,
+        h.wavSender
+      );
+    }
+    return wavDrained;
+  })();
+  const [drained, wavDrained] = await Promise.all([finishMain, finishWav]);
   const [backup, wavBackup, screen] = await stopped;
   if (backup.status === 'rejected') throw backup.reason;
   if (wavBackup.status === 'rejected') throw wavBackup.reason;
   if (screen.status === 'rejected') throw screen.reason;
-  return { drained: drained && wavDrained, backup: backup.value, wavBackup: wavBackup.value };
+  // Asked last, and not awaited: the word on most files has come by now, and a missing one must not keep the take from ending.
+  const unconfirmed = ([
+    ['camera', drained, h.sender, h.channel],
+    ['wav', wavDrained, h.wavSender, h.wavChannel],
+  ] as const).flatMap(([file, left, sender, channel]) =>
+    left && channel && sender && !sender.isAbandoned && !sender.hasQueuedChunks && sender.lastAckedIdx < sender.lastSentIdx
+      ? [{ file, all: hostHasAll(sender, channel) }]
+      : []
+  );
+  return {
+    drained: drained && wavDrained,
+    backup: backup.value,
+    wavBackup: wavBackup.value,
+    ...(unconfirmed.length ? { unconfirmed } : {}),
+  };
 }
 
 /**
@@ -2200,20 +2255,23 @@ function finalizeChannel(
   totalBytes: number,
   sha256: string,
   frameRate?: number,
-  audioOnly?: boolean
+  audioOnly?: boolean,
+  sender?: ChunkSender
 ): void {
+  const lastIdx = sender?.lastSentIdx;
+  const json = JSON.stringify({
+    type: 'recording-finalized',
+    recordingId,
+    totalBytes,
+    sha256,
+    ...(frameRate ? { frameRate } : {}),
+    ...(audioOnly ? { audioOnly: true } : {}),
+    ...(Number.isSafeInteger(lastIdx) && lastIdx! >= 0 ? { lastIdx } : {}),
+  });
+  if (sender) sender.finishMessage = json;
   if (channel?.readyState !== 'open') return;
   try {
-    channel.send(
-      JSON.stringify({
-        type: 'recording-finalized',
-        recordingId,
-        totalBytes,
-        sha256,
-        ...(frameRate ? { frameRate } : {}),
-        ...(audioOnly ? { audioOnly: true } : {}),
-      })
-    );
+    channel.send(json);
   } catch {
     // The host bounds its own wait, so a channel that died here costs it the
     // timeout rather than hanging finalize on this side.
@@ -2474,7 +2532,7 @@ export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () =>
     await sender.drain();
     if (!sender.isAbandoned && !sender.hasQueuedChunks) {
       const sha256 = (await sender.digestHex()) ?? '';
-      finalizeChannel(channel, h.recordingId, sender.lastAckedIdx ?? 0, sha256);
+      finalizeChannel(channel, h.recordingId, sender.lastAckedIdx ?? 0, sha256, undefined, undefined, sender);
       arrived = hostHasAll(sender, channel);
     }
   }
@@ -2488,8 +2546,10 @@ export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () =>
   const letGo = () => {
     try { channel?.close(); } catch { /* already gone */ }
   };
-  if (arrived) {
+  if (arrived && channel) {
+    const confirming = (h.screenConfirming ??= new Set()).add(channel);
     void arrived.then((all) => {
+      confirming.delete(channel);
       letGo();
       if (!all || !sb) return;
       h.screenUnsent?.delete(sb);
@@ -2501,15 +2561,46 @@ export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () =>
   await backupStopped;
 }
 
+/**
+ * For a guest who leaves: close the channels the take went out on, and wait for that, 3 s at most. A channel
+ * closes behind what it still holds, while a connection that closes takes the last pieces and the finish
+ * messages with it.
+ */
+export async function closeSentChannels(h: RecordingHandles): Promise<void> {
+  const open = [h.channel, h.wavChannel, ...(h.screenConfirming ?? [])].filter((c) => c?.readyState === 'open');
+  let cancel = () => {};
+  await Promise.race([
+    Promise.all(
+      open.map(
+        (c) =>
+          new Promise<void>((resolve) => {
+            c!.addEventListener('close', () => resolve(), { once: true });
+            c!.close();
+          })
+      )
+    ),
+    new Promise<void>((resolve) => (cancel = afterRunningTime(LEAVE_CLOSE_TIMEOUT_MS, resolve))),
+  ]);
+  cancel();
+}
+
 /** True once the host has confirmed the last piece; false when it can no longer do so, or takes too long. */
 async function hostHasAll(sender: ChunkSender, channel: RTCDataChannel): Promise<boolean> {
   const confirmed = () => sender.lastAckedIdx >= sender.lastSentIdx;
   let timeUp = false;
-  const cancel = afterRunningTime(SCREEN_CONFIRM_TIMEOUT_MS, () => (timeUp = true));
+  let lastAcked = sender.lastAckedIdx;
+  let cancelIdle = afterRunningTime(SCREEN_CONFIRM_TIMEOUT_MS, () => (timeUp = true));
+  const cancelCap = afterRunningTime(GUEST_TAIL_HARD_CAP_MS, () => (timeUp = true));
   while (!confirmed() && !timeUp && !sender.isAbandoned && channel.readyState === 'open') {
     await new Promise((resolve) => setTimeout(resolve, 100));
+    if (sender.lastAckedIdx > lastAcked) {
+      lastAcked = sender.lastAckedIdx;
+      cancelIdle();
+      cancelIdle = afterRunningTime(SCREEN_CONFIRM_TIMEOUT_MS, () => (timeUp = true));
+    }
   }
-  cancel();
+  cancelIdle();
+  cancelCap();
   return confirmed();
 }
 
@@ -2681,6 +2772,7 @@ async function openScreenSegment(
   followScreenChannel(h, seg, channel, sharerPeerIdOrName, onError, opening.kept ?? []);
   // Asked for at once: the sharer can have stopped, and then no later piece shows the gap.
   if (!opening.kept) receiver.answerResume();
+  if (!opening.kept && !opening.replaced) (h.screenReplays ??= new Map()).set(receiver, onError);
   // The closures above share one scope, which keeps `opening` in memory until the take is over.
   opening.kept = [];
   return true;
@@ -2725,7 +2817,8 @@ function followScreenChannel(
   const take = (data: string | ArrayBuffer) => {
     // The take was saved without the rest of this share, and its sharer's page must not wait for more.
     if (writer.isClosed) {
-      turnAway(channel);
+      // With all of it saved this is the finish message once more, and the word on the last piece still goes out here.
+      if (!receiver.allArrived) turnAway(channel);
       return;
     }
     // Without the results: each would hold the one before it until the take is over.

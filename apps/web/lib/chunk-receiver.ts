@@ -94,6 +94,8 @@ export class ChunkReceiver {
   private writeFailed = false;
   private pendingHeader: ChunkHeader | null = null;
   private lastIdx = -1;
+  /** The last piece the finish message named; -1 while none did. */
+  private finalIdx = -1;
   private lastOffset = 0;
   private chunksSinceAck = 0;
   private lastAckAt = Date.now();
@@ -116,7 +118,7 @@ export class ChunkReceiver {
   private _senderAudioOnly = false;
   private _abandoned = false;
   private _timedOut = false;
-  /** `resolveEarly()` released the wait. It counts only while the finish signal is missing. */
+  /** `resolveEarly()` released the wait. It counts only while something is missing. */
   private _resolvedEarly = false;
   private _receivedFinalHeader = false;
   private _wavHead: ArrayBuffer | null = null;
@@ -188,9 +190,9 @@ export class ChunkReceiver {
     return this._timedOut;
   }
 
-  /** No finish signal arrived for this file. */
+  /** No finish signal arrived for this file, or a piece before it did not. */
   get endedEarly(): boolean {
-    return this._abandoned || this._timedOut || (this._resolvedEarly && !this._receivedFinalized);
+    return this._abandoned || this._timedOut || (this._resolvedEarly && !this.allArrived);
   }
 
   get receivedFinalHeader(): boolean {
@@ -204,6 +206,14 @@ export class ChunkReceiver {
 
   get receivedFinalized(): boolean {
     return this._receivedFinalized;
+  }
+
+  /** The finish message is in, and no piece before it is still on its way. */
+  get allArrived(): boolean {
+    return (
+      this._receivedFinalized &&
+      (this.nextIdx > this.finalIdx || this.gapAsks >= GAP_ASKS_BEFORE_GIVING_UP || this.jumpReported)
+    );
   }
 
   /** A gap was given up on: five answers left it unfilled, so this file takes nothing past it. */
@@ -265,7 +275,7 @@ export class ChunkReceiver {
   }
 
   /**
-   * Wait for the sender's `recording-finalized`, or give up after `timeoutMs` of no progress.
+   * Wait for the sender's `recording-finalized` and every piece before it, or give up after `timeoutMs` of no progress.
    *
    * `hardCapMs` bounds the whole wait whatever the progress: a sender that
    * keeps delivering can otherwise hold the file open for as long as it likes.
@@ -278,7 +288,7 @@ export class ChunkReceiver {
    * from closing and keeping the bytes it already has on disk.
    */
   whenFinalized(timeoutMs: number, hardCapMs = Infinity): Promise<void> {
-    if (this._receivedFinalized || this._abandoned || this._resolvedEarly) return Promise.resolve();
+    if (this.allArrived || this._abandoned || this._resolvedEarly) return Promise.resolve();
     if (timeoutMs <= 0 || hardCapMs <= 0) {
       this._timedOut = true;
       return Promise.resolve();
@@ -306,8 +316,8 @@ export class ChunkReceiver {
   }
 
   /**
-   * Stop waiting for the finish signal. The file ended early for as long as
-   * that signal has not arrived.
+   * Stop waiting for the rest. The file ended early for as long as the finish
+   * signal, or a piece before it, has not arrived.
    */
   resolveEarly(): void {
     this._resolvedEarly = true;
@@ -319,6 +329,15 @@ export class ChunkReceiver {
   }
 
   async handleMessage(data: string | ArrayBuffer): Promise<void> {
+    await this.take(data);
+    // Pieces that are sent again come after the finish message.
+    if (this.allArrived) {
+      this._timedOut = false;
+      this.finalizeResolve?.();
+    }
+  }
+
+  private async take(data: string | ArrayBuffer): Promise<void> {
     if (typeof data === 'string') {
       let parsed: unknown;
       try {
@@ -335,7 +354,11 @@ export class ChunkReceiver {
           // Bytes sent after the file closed were dropped, so this proves nothing about it.
           if (this.writer.isClosed) return;
           this._receivedFinalized = true;
-          this._timedOut = false;
+          const last = (parsed as ChunkRecordingFinalized).lastIdx;
+          // A bounded receiver keeps its place in `lastIdx`, not in `nextIdx`.
+          if (this.maxBytes === undefined && typeof last === 'number' && Number.isSafeInteger(last)) {
+            this.finalIdx = last;
+          }
           const sha = (parsed as ChunkRecordingFinalized).sha256;
           if (typeof sha === 'string' && sha.length <= 64) {
             this._senderSha256 = sha;
@@ -344,7 +367,6 @@ export class ChunkReceiver {
           if (fps !== null) this._senderFrameRate = fps;
           // The sender's word, kept as a label for the report: nothing but `true` counts.
           if ((parsed as ChunkRecordingFinalized).audioOnly === true) this._senderAudioOnly = true;
-          this.finalizeResolve?.();
         } else if (t === 'stream-abandoned') {
           this._abandoned = true;
           this.finalizeResolve?.();

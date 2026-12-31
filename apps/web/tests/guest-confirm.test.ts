@@ -1,0 +1,530 @@
+// "Sent to the host." says that the host confirmed the last piece of every file.
+// Real here: useRoom, both ends of the recording controller, the senders, the
+// receivers and the backups. Faked: signalling, the connection (each channel
+// delays what it carries), the host's folder and what the browser provides.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+import { encodeChunkHeader } from '@openmeet/protocol';
+import { useRoom } from '@/hooks/useRoom';
+import { bindHostChannel } from '@/hooks/recording-controller';
+import { latestBackupStatuses } from '@/hooks/backup-return';
+import { BackupRecorder } from '@/lib/backup-recorder';
+import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { DiskFullError } from '@/lib/fs-writer';
+import { fakeChannel, type FakeChannel } from './backup-fakes';
+import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
+
+const ROOM = 'abc-defg-hij';
+/** One way over the connection. */
+const DELAY = 20;
+type Kind = 'camera' | 'wav' | 'screen';
+
+let delay = DELAY;
+
+/** One end of a channel: what it sends arrives `delay` later. */
+class End extends EventTarget {
+  readyState = 'open';
+  binaryType = '';
+  bufferedAmount = 0;
+  onmessage: ((ev: { data: unknown }) => void) | null = null;
+  onbufferedamountlow: (() => void) | null = null;
+  other!: End;
+  /** Acks this end keeps back until `letGo`. */
+  held: string[] = [];
+  holds = false;
+  send(data: string | ArrayBuffer) {
+    if (this.readyState !== 'open') throw new Error('the channel is not open');
+    if (this.holds && typeof data === 'string' && data.includes('"type":"ack"')) this.held.push(data);
+    else setTimeout(() => this.other.readyState === 'open' && this.other.onmessage?.({ data }), delay);
+  }
+  letGo() {
+    this.holds = false;
+    this.held.splice(0).forEach((ack) => this.send(ack));
+  }
+  /** Both ends hear of it once everything this end had sent is there, or never. */
+  neverCloses = false;
+  close() {
+    if (this.readyState !== 'open') return;
+    this.readyState = 'closing';
+    if (!this.neverCloses) setTimeout(() => this.drop(), delay + 5);
+  }
+  /** The connection is gone, and what was under way with it. */
+  drop() {
+    for (const end of [this, this.other]) {
+      if (end.readyState === 'closed') continue;
+      end.readyState = 'closed';
+      end.dispatchEvent(new Event('close'));
+    }
+  }
+}
+
+/** What the host does with the next take's file of each kind. */
+interface HostFile {
+  /** The folder refuses this write, counted from 0. */
+  refuses?: number;
+  /** The file opened after the take was saved, so nobody listens. */
+  opensLate?: boolean;
+  /** The host's word is kept back until `letGo`. */
+  holds?: boolean;
+  /** The guest's end never reports that it closed. */
+  neverCloses?: boolean;
+}
+let host: Partial<Record<Kind, HostFile>> = {};
+/** The host's ends of the latest take. */
+let ends = {} as Record<Kind, End>;
+let receivers = {} as Record<Kind, ChunkReceiver>;
+const connect = (kind: Kind) => {
+  const guest = new End();
+  const mine = new End();
+  guest.other = mine;
+  mine.other = guest;
+  ends[kind] = mine;
+  const file = host[kind] ?? {};
+  mine.holds = Boolean(file.holds);
+  guest.neverCloses = Boolean(file.neverCloses);
+  let writes = 0;
+  const receiver = new ChunkReceiver({
+    recordingId: 'take',
+    writer: { write: async () => { if (writes++ === file.refuses) throw new DiskFullError(); } } as never,
+    sendControl: (json) => mine.readyState === 'open' && mine.send(json),
+    onError: () => {},
+  });
+  receivers[kind] = receiver;
+  if (!file.opensLate) bindHostChannel(mine as never, receiver);
+  return guest;
+};
+
+let signalHandlers: Record<string, ((m: any) => void)[]> = {};
+/** The channel each offered backup travels on, by its transfer id. */
+let backupChannels: Record<string, FakeChannel> = {};
+
+vi.mock('@/lib/api', () => ({
+  getTurnCred: vi.fn().mockResolvedValue({ iceServers: [] }),
+  getRoom: vi.fn().mockResolvedValue({ slug: 'abc-defg-hij', expires_at: Date.now() + 10_000_000 }),
+}));
+vi.mock('@/lib/host-token', () => ({ getHostToken: vi.fn().mockReturnValue(null) }));
+vi.mock('@/lib/signal', () => ({
+  SignalClient: vi.fn().mockImplementation(() => ({
+    connect: vi.fn(),
+    close: vi.fn(),
+    send: vi.fn(),
+    on: vi.fn((type: string, handler: (m: any) => void) => {
+      (signalHandlers[type] ??= []).push(handler);
+    }),
+  })),
+}));
+vi.mock('@/lib/media', () => ({
+  MediaManager: vi.fn().mockImplementation(() => ({
+    adopt: vi.fn(),
+    stop: vi.fn(),
+    setAudioEnabled: vi.fn(),
+    setVideoEnabled: vi.fn(),
+  })),
+}));
+vi.mock('@/lib/peer', () => ({
+  PeerConnection: vi.fn().mockImplementation(() => ({
+    start: vi.fn(),
+    close: vi.fn(() => Object.values(ends).forEach((end) => end.drop())),
+    setLocalStream: vi.fn(),
+    setLocalStreamAfterFirstOffer: vi.fn(),
+    setPeerCount: vi.fn(),
+    createControlChannel: vi.fn(),
+    addTrack: vi.fn(),
+    removeTrack: vi.fn(),
+    connectionState: 'connected',
+    whenConnected: vi.fn().mockResolvedValue(undefined),
+    createRecordingChannel: vi.fn(() => connect('camera')),
+    createRecordingAudioChannel: vi.fn(() => connect('wav')),
+    createRecordingScreenChannel: vi.fn(() => connect('screen')),
+    createBackupChannel: vi.fn((name: string) => (backupChannels[name] = fakeChannel(name))),
+  })),
+}));
+
+/** Hands over three pieces: as it starts, a moment later, and as it stops. */
+class FakeMediaRecorder {
+  static isTypeSupported = () => true;
+  state = 'inactive';
+  ondataavailable: ((ev: any) => void) | null = null;
+  onstop: (() => void) | null = null;
+  private emit() {
+    this.ondataavailable?.({ data: new Blob([new Uint8Array(8)]) });
+  }
+  start() {
+    this.state = 'recording';
+    this.emit();
+    setTimeout(() => this.emit(), 10);
+  }
+  stop() {
+    this.state = 'inactive';
+    this.emit();
+    queueMicrotask(() => this.onstop?.());
+  }
+}
+/** A microphone that gives one frame: the WAV is its first header, its samples and its last header. */
+class FakeTrackProcessor {
+  readable = new ReadableStream({
+    start(c) {
+      c.enqueue({
+        sampleRate: 48000,
+        numberOfChannels: 1,
+        numberOfFrames: 4,
+        allocationSize: () => 16,
+        copyTo: () => {},
+        close: () => {},
+      });
+      c.close();
+    },
+  });
+}
+
+const track = (id: string, kind: string) =>
+  Object.assign(new EventTarget(), {
+    id,
+    kind,
+    enabled: true,
+    readyState: 'live',
+    stop: vi.fn(),
+    getSettings: () => ({ width: 1280, height: 720, frameRate: 30 }),
+  }) as any;
+const stream = (...tracks: any[]) =>
+  Object.assign(new EventTarget(), {
+    getTracks: () => tracks,
+    getAudioTracks: () => tracks.filter((t) => t.kind === 'audio'),
+    getVideoTracks: () => tracks.filter((t) => t.kind === 'video'),
+  }) as unknown as MediaStream;
+
+/** Time passes, in steps small enough for each answer to be heard. */
+const pass = (ms: number) =>
+  act(async () => {
+    for (let at = 0; at < ms; at += 10) await vi.advanceTimersByTimeAsync(10);
+  });
+const emitSignal = async (type: string, payload: Record<string, unknown> = {}) => {
+  await act(async () => {
+    for (const h of signalHandlers[type] ?? []) h({ type, from: 'host', ...payload });
+  });
+  await pass(200);
+};
+
+async function joinedGuest(screen?: MediaStream) {
+  const { result } = renderHook(() => useRoom(ROOM));
+  await act(async () => {
+    await result.current.join(stream(track('camera', 'video'), track('mic', 'audio')), 'Gita', false, false, screen);
+  });
+  await emitSignal('role-assigned', {
+    role: 'guest',
+    peerId: 'p-guest',
+    ordinal: 2,
+    peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Hana' }],
+    recording: false,
+  });
+  return result;
+}
+type Room = Awaited<ReturnType<typeof joinedGuest>>;
+async function startTake(room: Room) {
+  await emitSignal('recording-started', { recordingId: 'take' });
+  expect(room.current.state.phase).toBe('recording');
+}
+async function endTake(room: Room) {
+  await emitSignal('recording-stop', { recordingId: 'take' });
+  for (let i = 0; i < 400 && room.current.state.phase !== 'done'; i += 1) await pass(100);
+  expect(room.current.state.phase).toBe('done');
+}
+async function take(room: Room) {
+  await startTake(room);
+  await endTake(room);
+}
+const offered = (room: Room) => room.current.state.backupTransfers.map((t) => t.kind);
+/** The status bar reads "Sent to the host.", as `CallStage` decides it. */
+const saysSent = ({ current: { state } }: Room) =>
+  state.drained &&
+  !state.backupUnsent &&
+  [...latestBackupStatuses(state.backupTransfers).values()].every((status) => status === 'saved');
+const file = (room: Room, kind: Kind) => room.current.state.lastTakeBackups.find((f) => f.kind === kind);
+/** This browser gives no storage, so every backup stays in memory and has no name. */
+const noStorage = () => Reflect.deleteProperty(navigator, 'storage');
+
+let fullDisk: { mockRestore(): void } | undefined;
+beforeEach(() => {
+  host = {};
+  ends = {} as typeof ends;
+  receivers = {} as typeof receivers;
+  delay = DELAY;
+  signalHandlers = {};
+  backupChannels = {};
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+  vi.stubGlobal('MediaStreamTrackProcessor', FakeTrackProcessor);
+  const storage = new FakeDirectoryHandle();
+  Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => storage } });
+  let urls = 0;
+  globalThis.URL.createObjectURL = vi.fn(() => `blob:${++urls}`);
+  globalThis.URL.revokeObjectURL = vi.fn();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  fullDisk?.mockRestore();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, 'storage');
+});
+
+describe('a guest’s take of which the host did not confirm everything', () => {
+  it.each<[string, HostFile]>([
+    ['the folder refused a piece in the middle of the camera file', { refuses: 1 }],
+    ['the folder refused the last piece of the camera file', { refuses: 2 }],
+    ['the camera file was open only after the take was saved', { opensLate: true }],
+  ])('does not read as sent, and the camera’s backup is offered after 30 seconds, when %s', async (_how, camera) => {
+    host = { camera };
+    const room = await joinedGuest();
+    await take(room);
+    expect(room.current.state.drained).toBe(true);
+    expect(room.current.state.backupUnsent).toBe(true);
+    expect(offered(room)).toEqual([]);
+    expect(file(room, 'camera')?.notArrived).toBe(true);
+
+    await pass(31_000);
+    // The WAV was confirmed, so it is not offered.
+    expect(offered(room)).toEqual(['camera']);
+    expect(file(room, 'camera')?.transferId).toBe(room.current.state.backupTransfers[0]!.id);
+    expect(file(room, 'wav')?.notArrived).toBe(false);
+    expect(room.current.state.drained).toBe(true);
+    expect(room.current.state.backupQueued).toBe(false);
+    expect(saysSent(room)).toBe(false);
+  });
+
+  it('is offered as soon as the channel closes, because no word can come any more', async () => {
+    host = { wav: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    ends.wav.close();
+    await pass(200);
+    expect(offered(room)).toEqual(['audio']);
+  });
+
+  it('stays in this tab, and is asked for, when its backup is only in memory', async () => {
+    noStorage();
+    host = { camera: { refuses: 2 } };
+    const room = await joinedGuest();
+    await take(room);
+    await pass(31_000);
+    expect(offered(room)).toEqual([]);
+    expect(room.current.state).toMatchObject({ drained: true, backupUnsent: true, heldInTab: true });
+  });
+
+  it('is offered from an earlier take, and the later take is not touched', async () => {
+    // The folders open, so the backups have names, and take nothing: only this tab has them.
+    fullDisk = vi.spyOn(FakeFileHandle.prototype, 'createWritable').mockRejectedValue(new Error('full'));
+    host = { camera: { opensLate: true } };
+    const room = await joinedGuest();
+    await take(room);
+    host = {};
+    await take(room);
+    await pass(500);
+    expect(offered(room)).toEqual([]);
+    expect(room.current.state.earlierTakeBackups).toMatchObject([{ kind: 'camera', notArrived: true }]);
+    await pass(31_000);
+    expect(offered(room)).toEqual(['camera']);
+    expect(room.current.state.earlierTakeBackups).toMatchObject([
+      { kind: 'camera', transferId: room.current.state.backupTransfers[0]!.id },
+    ]);
+    expect(room.current.state.lastTakeBackups.map((f) => f.notArrived)).toEqual([false, false]);
+    expect(room.current.state.drained).toBe(true);
+  });
+
+  it('is not offered when the guest left before the word came', async () => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    await act(() => room.current.leave());
+    await pass(31_000);
+    expect(offered(room)).toEqual([]);
+    expect(room.current.state.backupUnsent).toBe(true);
+  });
+
+  it('is not offered when the host set the guest as not recorded meanwhile', async () => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    await emitSignal('peer-recorded', { peerId: 'p-guest', recorded: false });
+    await pass(31_000);
+    expect(offered(room)).toEqual([]);
+    expect(room.current.state.backupUnsent).toBe(true);
+  });
+
+  it('does not offer a shared screen, which is only known not to be confirmed', async () => {
+    host = { screen: { holds: true } };
+    const room = await joinedGuest(stream(track('screen', 'video')));
+    await take(room);
+    await pass(31_000);
+    expect(offered(room)).toEqual([]);
+    expect(room.current.state.backupUnsent).toBe(true);
+  });
+
+  it('does not offer the WAV a second time when it went with a camera that did not leave this device', async () => {
+    host = { wav: { holds: true } };
+    const room = await joinedGuest();
+    await startTake(room);
+    ends.camera.drop();
+    // The camera's file is given up after 30 seconds. The word on the WAV has gone on until then.
+    setTimeout(() => {
+      ends.wav.holds = false;
+      ends.wav.send(JSON.stringify({ type: 'ack', recordingId: 'take', uptoIdx: 0, uptoOffset: 0 }));
+    }, 20_000);
+    await endTake(room);
+    expect(room.current.state.drained).toBe(false);
+    expect(offered(room)).toEqual(['camera', 'audio']);
+    // Not now: the host answers the offers with files of no bytes.
+    await act(async () => {
+      for (const { id } of room.current.state.backupTransfers) {
+        backupChannels[id]!.deliver(JSON.stringify({ type: 'recording-finalized', recordingId: '', totalBytes: 0, sha256: '' }));
+      }
+    });
+    await pass(31_000);
+    expect(offered(room)).toEqual(['camera', 'audio']);
+  });
+});
+
+describe('a guest’s take that the host confirms', () => {
+  // Nobody ends the host's take here, as when the host still waits for another guest.
+  it('reads as sent within a second, and nothing is offered', async () => {
+    const room = await joinedGuest();
+    await take(room);
+    await pass(1000);
+    expect(saysSent(room)).toBe(true);
+    await pass(31_000);
+    expect(offered(room)).toEqual([]);
+    expect(saysSent(room)).toBe(true);
+  });
+
+  it('is waited for while the word goes on, however slowly it comes', async () => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    ends.camera.holds = false;
+    for (const uptoIdx of [0, 1, 2]) {
+      expect(room.current.state.backupUnsent).toBe(true);
+      await pass(25_000);
+      act(() => ends.camera.send(JSON.stringify({ type: 'ack', recordingId: 'take', uptoIdx, uptoOffset: 0 })));
+    }
+    await pass(200);
+    expect(offered(room)).toEqual([]);
+    expect(saysSent(room)).toBe(true);
+  });
+
+  it('lets go of the only copy, and keeps its link, when the word comes after the take', async () => {
+    noStorage();
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    await pass(500);
+    const before = file(room, 'camera')!;
+    expect(before.notArrived).toBe(true);
+    expect(room.current.state).toMatchObject({ backupUnsent: true, heldInTab: true });
+    act(() => ends.camera.letGo());
+    await pass(200);
+    expect(file(room, 'camera')).toEqual({ ...before, notArrived: false });
+    expect(room.current.state).toMatchObject({ backupUnsent: false, heldInTab: false });
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    expect(saysSent(room)).toBe(true);
+  });
+
+  it('does not hold up Leave when the word does not come', async () => {
+    host = { camera: { holds: true }, wav: { holds: true } };
+    const room = await joinedGuest();
+    await startTake(room);
+    const at = Date.now();
+    let left = 0;
+    act(() => void room.current.leave().then(() => (left = Date.now())));
+    await pass(2000);
+    expect(left - at).toBeGreaterThan(0);
+    expect(left - at).toBeLessThan(1000);
+    expect(room.current.state.phase).toBe('left');
+  });
+});
+
+describe('a guest who leaves during a take', () => {
+  const allThere = () => (['camera', 'wav', 'screen'] as const).map((kind) => receivers[kind].allArrived);
+  /** Presses Leave call; the answer is how long it took. */
+  const leaves = (room: Room) => {
+    const at = Date.now();
+    const took: { ms?: number } = {};
+    act(() => void room.current.leave().then(() => (took.ms = Date.now() - at)));
+    return took;
+  };
+  const presenting = async () => {
+    const room = await joinedGuest(stream(track('screen', 'video')));
+    await startTake(room);
+    return room;
+  };
+
+  it('has the last pieces and the finish messages at the host before the connection is closed', async () => {
+    const room = await presenting();
+    delay = 300;
+    const took = leaves(room);
+    await pass(5000);
+    expect(allThere()).toEqual([true, true, true]);
+    expect(room.current.state.phase).toBe('left');
+    // One clock round, and the way of the last messages.
+    expect(took.ms).toBeLessThan(2500);
+  });
+
+  it('has them also when Leave is pressed while the host’s stop is still being answered', async () => {
+    const room = await presenting();
+    delay = 300;
+    await act(async () => signalHandlers['recording-stop']!.forEach((h) => h({ type: 'recording-stop', from: 'host', recordingId: 'take' })));
+    leaves(room);
+    await pass(5000);
+    expect(allThere()).toEqual([true, true, true]);
+    expect(room.current.state.phase).toBe('left');
+  });
+
+  it('has them also when a backup could not be closed', async () => {
+    const stop = vi.spyOn(BackupRecorder.prototype, 'stop').mockRejectedValue(new Error('storage'));
+    const room = await presenting();
+    delay = 300;
+    leaves(room);
+    await pass(5000);
+    stop.mockRestore();
+    expect(allThere()).toEqual([true, true, true]);
+    expect(room.current.state.phase).toBe('left');
+  });
+
+  it.each(['camera', 'wav', 'screen'] as const)('waits 3 seconds at most for a channel that never reports its end (%s)', async (kind) => {
+    host = { [kind]: { neverCloses: true, holds: true } };
+    const room = await presenting();
+    const took = leaves(room);
+    await pass(2800);
+    expect(took.ms).toBeUndefined();
+    await pass(1200);
+    expect(took.ms).toBeGreaterThanOrEqual(3000);
+    expect(room.current.state.phase).toBe('left');
+  });
+});
+
+describe('the host’s word on a file', () => {
+  it('is given once for a backlog of pieces, and not again for messages that bring nothing', async () => {
+    let tail: Promise<void> = Promise.resolve();
+    const receiver = new ChunkReceiver({
+      recordingId: 'take',
+      // As the folder writes: one after another.
+      writer: { write: () => (tail = tail.then(() => new Promise((r) => setTimeout(r, 1)))) } as never,
+      sendControl: () => {},
+    });
+    const word = vi.spyOn(receiver, 'flushAck');
+    const channel = new End();
+    bindHostChannel(channel as never, receiver);
+    const say = (data: string | ArrayBuffer) => channel.onmessage!({ data });
+    for (let idx = 0; idx < 50; idx += 1) {
+      say(encodeChunkHeader({ idx, offset: idx * 4, size: 4, ts: 1 }));
+      say(new ArrayBuffer(4));
+    }
+    say(JSON.stringify({ type: 'recording-finalized', recordingId: 'g', totalBytes: 0, sha256: '', lastIdx: 49 }));
+    await vi.advanceTimersByTimeAsync(60);
+    expect(receiver.bytesWritten).toBe(200);
+    expect(word).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 100; i += 1) {
+      say(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(word).toHaveBeenCalledTimes(1);
+  });
+});
