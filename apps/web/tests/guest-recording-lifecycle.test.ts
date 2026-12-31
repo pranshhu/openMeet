@@ -1936,7 +1936,7 @@ describe('host backup after a take in useRoom', () => {
     // Only the guest's file was resumed, so the take-level reload line, which
     // is about the host's own track, is not there.
     expect(result.current.state.summary?.warnings.join(' ')).not.toContain(
-      "the host's own track is in two files"
+      "the host's own track is in"
     );
   });
 

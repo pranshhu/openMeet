@@ -184,10 +184,10 @@ const noMedia = () =>
   }) as unknown as MediaStream;
 
 const folder = () => ({
-  getFileHandle: async (name: string) => ({
-    name,
-    createWritable: async () => ({ write: async () => {}, close: async () => {} }),
-  }),
+  getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+    if (!opts?.create) throw Object.assign(new Error('not found'), { name: 'NotFoundError' });
+    return { name, createWritable: async () => ({ write: async () => {}, close: async () => {} }) };
+  },
 });
 
 describe('the host’s own file', () => {

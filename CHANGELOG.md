@@ -941,6 +941,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   connection to the host never worked is named, with the advice to have them open the room link
   again, because their browser may still have a safety copy. So is a guest whose browser can’t
   record MP4. Both are named also when they left during the take.
+- A host whose page reloaded twice in one take, and who pressed **Resume recording** both times,
+  lost their own part between the two reloads: the next part was written over it. Each part now
+  has a file of its own (`_resumed`, `_resumed_2` and so on), also in another folder, and the
+  summary and `sync.json` list each with its start. The same goes for such a take saved from the
+  lobby.
+- The host's files recorded after a reload carry the host's name, as the files before it do:
+  `host-<name>_<id>_resumed.mp4`. Files that are there already keep their names.
 - A guest on a slow connection who pressed **Leave call** during a recording could cut off its last
   moment, or the message that it is complete. Their page now lets what it has sent arrive first,
   for 3 seconds at most. The camera and the microphone are off before that.

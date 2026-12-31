@@ -561,7 +561,7 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
   }
   if (input.resumed) {
     warnings.push(
-      "This recording continued after a browser reload, so the host's own track is in two files. " +
+      "This recording continued after a browser reload, so the host's own track is in more than one file. " +
         "Each one's offset from the start is in hostParts."
     );
   }

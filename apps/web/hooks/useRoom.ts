@@ -2698,6 +2698,7 @@ export function useRoom(slug: string) {
         // the raw mic for the WAV master.
         localStream: withBoardAudio(localStreamRef.current!, boardRef.current),
         micStream: switchableMediaRef.current?.micStream ?? localStreamRef.current ?? undefined,
+        hostName: localNameRef.current,
         onError,
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &

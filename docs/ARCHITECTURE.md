@@ -1868,13 +1868,17 @@ minute (`readingMinutes`).
   zero, and the hash state the commit stored beside its position lets the digest cover the part
   before the resume as well. A screen file already in the folder is never replaced — the resumed host
   probes for a free segment number instead — and screen notes are bounded at 48 while camera and WAV
-  notes are never refused by that bound. A resumed take opens `host_<id>_resumed.mp4`/`.wav` for the
-  host's own tracks; the first part is copied in from the take's backup in the background and
+  notes are never refused by that bound. A resumed take opens `host-<name>_<id>_resumed.mp4`/`.wav` for the
+  host's own tracks, and `_resumed_2` and so on when it is resumed again. The two files share one number
+  (`freeNumber`), past every part in the notes and every one in the folder: the host can pick another folder,
+  and the copies of the earlier parts go into that one. The name is the one in the file names of the notes, or
+  the page's when they have none. Each part's backup is noted with its start (`offsetMs`), so a later resume,
+  or a save from the lobby, lists every part where it belongs; the first part is copied in from the take's backup in the background and
   enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
   header only) once that copy is in the folder. `TakeNotes['backups']` records `audioOnly: true` for
   a mic-only host camera so a resume or save knows no picture was expected; on End & save after a
-  resume, `useRoom` waits up to 10 s for `hostCopies` and sets `missingHostCamera` when the
-  pre-reload host camera copy never landed.
+  resume, `useRoom` waits up to 10 s for `hostCopies` and sets `missingHostCamera` when one of the
+  pre-reload host camera copies never landed.
   `resumeHostRecording` keeps what the folder already holds: after a reload the folder is a few
   seconds ahead of the crash copy (the closing page commits every file), so those bytes are carried
   into the reopened file before the crash copy is replayed over them; a file that cannot be carried
@@ -1896,7 +1900,7 @@ minute (`readingMinutes`).
   for the first guest, `guests[]` per guest slot, `screenSegments[]` with each segment's offset from
   the host start, with `sharer` display name on each entry, `callCopies.files[]`, each call-audio
   copy with its offset from the host start and the guest's name, and `hostParts[]`, each file of the
-  host's own track with its offset from the start — a resumed take's own track is two files, and a
+  host's own track with its offset from the start — a resumed take's own track is more than one file, and a
   file that continued after a reload reads "not verified" when the crash copy kept no hash state, so
   no single digest covers it — plus integrity verdicts,
   a size and a verdict for every file (`verification[]`: complete / unverified / incomplete, from
@@ -2257,7 +2261,7 @@ minute (`readingMinutes`).
    guest's own backup keeps the rest. A take also keeps a crash journal in browser storage: small
    closed parts, an ack meaning the journal already holds those bytes, so the lobby can rebuild a
    take from it after the tab closes. A resumed take continues each guest's file where the journal
-   stopped, while the host's own camera and WAV become a second file (`host_<id>_resumed.*`).
+   stopped, while the host's own camera and WAV become a new file (`host-<name>_<id>_resumed.*`).
    **Full WS reconnect rebuilds the PeerConnection; `startPeer` (`useRoom.ts`) calls
    `rebindGuestRecording` for the guest's connection to the host, which recreates the camera
    (and WAV, if present) recording DataChannels, `ChunkSender.rebind()`s the existing senders onto
@@ -2571,8 +2575,8 @@ minute (`readingMinutes`).
 - **Resume copies each guest file once more.** The folder's bytes are carried into the reopened
   file and the crash copy is replayed over them, so a long take takes a while to resume and needs
   the file's size free on the disk.
-- **A resumed take's own track is two files, and openMeet does not join them.** The pre-crash part
-  is recovered from the take's backup and the rest is written to `host_<id>_resumed.*`; both are
+- **A resumed take's own track is more than one file, and openMeet does not join them.** The pre-crash part
+  is recovered from the take's backup and the rest is written to `host-<name>_<id>_resumed.*`; all are
   listed with their offsets in `hostParts` and `aligned`, and an editor places them itself.
 - **Media board opened mid-take, microphone off:** what a pad plays while the microphone is off
   is not in that take's MP4 or backup, because the track that take records is switched off with
@@ -2585,7 +2589,7 @@ minute (`readingMinutes`).
 - **The media board is empty after a reload.** Pads are held in memory, so a pad that was
   looping stops when the tab reloads and the files have to be added again. A board opened
   after **Resume recording** is opened mid-take: its pads are recorded in
-  `host_<id>_resumed.mp4`, under the limits of the gap above.
+  `host-<name>_<id>_resumed.mp4`, under the limits of the gap above.
 - **A looping pad cannot be stopped from the waiting room.** When everyone else leaves and
   the tab shows "Everyone else left", there is no media board on screen; the pad plays on
   until someone joins and the call is back, or until Leave.
@@ -2659,9 +2663,6 @@ minute (`readingMinutes`).
   (1 : 1.5 : 2). The lobby names the figure as "up to", and its size figures use it, so they
   overstate there. Not measured on macOS, Windows or a hardware encoder; asking for more to make
   up for it would double the files wherever the encoder does use the real frame rate.
-- **After a reload the host's own files of the resumed part carry no name.** They are
-  `host_<id>_resumed.*`; the part before the reload keeps the name it was written under, and both
-  are listed in `hostParts`.
 - **50 and 60 fps were checked with test cameras only.** No take from a real camera running at
   50 or 60 fps has been inspected (`MANUAL-TESTING.md` row 8.19). A camera that stops at 30 fps is
   never offered them.

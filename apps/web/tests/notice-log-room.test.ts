@@ -443,6 +443,8 @@ describe('the record of who was told, after an interrupted take is resumed', () 
       await result.current.resumeRecording();
     });
     expect(result.current.state.phase).toBe('recording');
+    // For the names of the host's own files, when the crash copy holds none.
+    expect(resumeHostRecording).toHaveBeenCalledWith(expect.objectContaining({ hostName: 'Hana' }));
 
     clock = 1_120_000;
     await act(async () => {

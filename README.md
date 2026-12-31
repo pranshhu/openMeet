@@ -754,8 +754,8 @@ against what that guest sent when the crash copy kept the checksum state for it;
 it reads "not verified" and says why, and a file with a known hole reads "Incomplete". A
 screen share that was already running when the host reloaded is recorded again only once
 that person stops sharing and shares again; the host is told whose it is. The host's own
-camera and WAV master become a second file after a resume, `host_<id>_resumed.mp4` and
-`host_<id>_resumed.wav`; the part before the crash is copied into the folder from the take's
+camera and WAV master become a second file after a resume, `host-<name>_<id>_resumed.mp4` and
+`host-<name>_<id>_resumed.wav` (`_resumed_2` after a second one, and so on); the part before the crash is copied into the folder from the take's
 backup in the background and listed in the summary once it is there; it comes from the host's
 own backup, so its camera file can end a few seconds before the reload. If the host presses
 **Save what was recorded** instead, the guests' recording stops and each is pointed to the
