@@ -2,12 +2,14 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { MIC_TEST_MS, recordMicSample } from '@/lib/mic-test';
+import { Icon } from '@/components/Icon';
+import { Button } from '@/components/ui/Button';
 
 type Step = 'idle' | 'recording' | 'playing' | 'done' | 'off' | 'failed';
 
 const NOTE: Record<Step, string> = {
   idle: '',
-  recording: `Recording ${MIC_TEST_MS / 1000} seconds. Say a few words.`,
+  recording: `Recording ${MIC_TEST_MS / 1000} s… then you’ll hear it back`,
   playing: 'Playing it back. This is how your mic sounds.',
   done: 'Test deleted. It never left this browser.',
   off: 'Your microphone is off. Turn it on, then test again.',
@@ -17,7 +19,7 @@ const NOTE: Record<Step, string> = {
 /**
  * Lets a person hear their own microphone before a call: a few seconds are
  * recorded in this tab, played back once and dropped. Memoized because the
- * panel around it renders on every animation frame for its level meter.
+ * page around it renders on every key typed in the name field.
  */
 export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream | null }) {
   const [step, setStep] = useState<Step>('idle');
@@ -68,15 +70,10 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
   if (!track) return null;
 
   return (
-    <div className="mb-2">
-      <button
-        type="button"
-        onClick={() => void start(track)}
-        disabled={step === 'recording'}
-        className="-ml-3 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-[#0b57d0] transition-colors enabled:hover:bg-[#0b57d0]/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b57d0]"
-      >
-        Test your mic
-      </button>
+    <div className="flex flex-col items-start gap-2">
+      <Button kind="secondary" disabled={step === 'recording'} onClick={() => void start(track)}>
+        Test mic
+      </Button>
       {clip && (
         <audio
           src={clip}
@@ -87,15 +84,19 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
             setClip(null);
             setStep('done');
           }}
-          className="mt-1 block h-11 w-full"
+          className="block h-11 w-full"
         />
       )}
-      {/* Inserted on the first press, not rendered empty: a screen reader announces it. */}
-      {NOTE[step] && (
-        <p role="status" className="text-[#5f6368]">
-          {NOTE[step]}
-        </p>
-      )}
+      {/* Room for the longest line, so what is below does not move. */}
+      <div className="min-h-10 sm:min-h-6">
+        {/* Inserted on the first press, not rendered empty: a screen reader announces it. */}
+        {NOTE[step] && (
+          <p role="status" className="flex items-center gap-2 text-sm/5 text-fg-2">
+            {step === 'done' && <Icon name="check_circle" size={20} className="shrink-0 text-ok" />}
+            {NOTE[step]}
+          </p>
+        )}
+      </div>
     </div>
   );
 });

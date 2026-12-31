@@ -128,7 +128,7 @@ metadata are kept, with no end date, and the
   lobby): a guest tests camera, microphone and connection days ahead, on the green room's own
   checks, without joining
 - Green room: mic level, codec, free disk and TURN reachability checked before joining
-- **Test your mic** in the green room: five seconds of your own microphone, played
+- **Test mic** in the green room: five seconds of your own microphone, played
   back to you and then deleted
 - A framing guide in the lobby: a rule-of-thirds grid over your preview, on your own
   screen only and never in a recording (computers)
@@ -580,11 +580,15 @@ to `avc1` by the remux commands below, which is what editors expect.
 The host starts recording for everyone. From the arrow beside Record the host can
 set a guest as not recorded before a take: that guest stays in the call, and their
 camera, microphone, screen and chat messages are left out of every take until the
-host changes it or everyone has left the room — their browser records nothing and
-the host saves no file from them, from the next take on, though a backup of an
-earlier take that they send back, and a file they send from chat, are still offered
-to the host. Everyone in the
-call is told who is not recorded. A recorded participant who listens on speakers,
+host changes it or everyone has left the room with no take running. Their browser
+records nothing and the host saves no file from them, from the next take on,
+though a backup of an earlier take that they send back, and a file they send from
+chat, are still offered to the host. The choice also stays when everybody loses
+the connection during a take. If the host never ends that take, the choice ends
+when the room expires, 30 days after the last join. It is still forgotten when
+everybody's connection drops between two takes, or when the host started a take
+while their own connection was down and everybody else dropped before it was back.
+Everyone in the call is told who is not recorded. A recorded participant who listens on speakers,
 or who shares a screen with its sound or with the call window on it, can still
 pick up that guest's voice or picture. Participants see a pre-join disclosure, a
 three-second countdown before each take, and an on-screen notice and REC pill. Someone
@@ -711,8 +715,8 @@ the screen that follows offers them too.
 ### If the host's browser crashes
 
 Chrome keeps File System Access writes in a temporary file until the file is closed, so
-after a crash the host's files are missing or empty. The lobby then lists the take as
-**Unsaved recording**: **Save to folder** rebuilds the guests' files from this browser's
+after a crash the host's files are missing or empty. The lobby then lists the take under
+**Your last recording wasn’t saved**: **Save to folder** rebuilds the guests' files from this browser's
 crash copy, copies in the host's own camera file and WAV master from its backups, and
 writes `sync_<id>.json` and the chapters beside them. If a file cannot be written in full
 (a full disk, a folder that lost permission), the lobby names it. After **Save to
@@ -751,7 +755,7 @@ the server. Save it soon: the browser can delete it by itself. It can also be de
 lobby of the room it was recorded in, or by clearing the site's data.
 
 A take recorded with nobody else in the room has no guest files to rebuild, so after a
-crash it is not listed as **Unsaved recording**. Look for the host's own camera file and
+crash it is not listed under **Your last recording wasn’t saved**. Look for the host's own camera file and
 WAV master in the lobby, under **Backups on this device**, and download them soon: the
 browser can delete them.
 

@@ -262,10 +262,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `<slug>:<passcode>`; the passcode itself is written to no storage, D1 row or log, and sent to
   no socket), and belongs to the room, not the session, so it stays when everyone has left;
   `passFails` is `{count, since}`, the wrong passcodes counted in the window that began at
-  `since`; `session` also holds the client ids of the guests the host set
-  as not recorded, at most 16, emptied when the session ends, those of the tabs the host
-  removed, kept the same way, whether the host locked the room, and the client ids of the tabs
-  seated in this session that are not a host's, at most 32, emptied with the rest) and reloaded in
+  `since`; `session` also holds `take` (`{id, ended}`: the last take the host announced, and whether
+  the host has ended it), the client ids of the guests the host set as not recorded, at most 16 (a
+  seventeenth pushes out the oldest tab that is not there), emptied together with `take` when the
+  session ends with no take left open or when the room expires, those of the tabs the host removed, kept until the session ends, whether the host locked
+  the room, and the client ids of the tabs seated in this session that are not a host's, at most
+  32, emptied with the rest) and reloaded in
   the constructor via
   `blockConcurrencyWhile`, so a woken instance picks up exactly where the evicted one left off.
   When the stored `hostToken` is not the one in the room row (the rows were deleted by hand and the
@@ -283,7 +285,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `allPeers()` with `WS_CLOSE_EXPIRED_SLUG`/`'expired_slug'` and, if a session is open, ends it
   (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
-  connect-time expiry alone only ever guards the *next* connection.
+  connect-time expiry alone only ever guards the *next* connection. With or without an open
+  session it also empties `notRecorded` and `take`, and saves `session`.
 - `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
   join lazily creates `sessionId`, with `insertSession`. Joins that meet in an empty room share one
   row: the first keeps its write in `sessionStart` (in memory only) and the others await that. Once it
@@ -354,15 +357,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`insertRecording`, capped at 256 rows per session).
   A take announced again under its own id — a host resuming after a reload — keeps the row it
   already has, file name and start time from the first announcement, and spends no second slot.
-  `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
-  **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
+  `recording-stop` is relayed for everyone, and the others wind down when they hear it. Only the
+  host's stop also sets `recording` to false, marks `take` as ended, and saves `session`. `recording-completed`
+  is **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
-  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
-  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
-  guests keep so that the host can resume. A host whose socket was replaced ends nothing. The
-  socket that replaced it does, when it is refused in `join`, closes before it has joined, or joins
-  with `producer: true` and so gives up the host role: the same `peer-left` goes out for it, with
-  `role: 'host'`, although nobody was told that it joined.
+  When the last host's socket closes during a take `recording` goes but `take` stays open, and that
+  `peer-left` carries `recordingEnded: true`. It is never sent as `recording-stop`, which would end
+  the recordings guests keep so that the host can resume. A host whose socket was replaced ends
+  nothing. The socket that replaced it does, when it is refused in `join`, closes before it has
+  joined, or joins with `producer: true` and so gives up the host role: the same `peer-left` goes
+  out for it, with `role: 'host'`, although nobody was told that it joined. Only the host's
+  `recording-stop` marks `take` as ended; the room's expiry, or the same name made again, clears it.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -381,10 +386,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from 1 to `LOGO_MAX_PX` (160). The last check is what keeps a few kilobytes from decoding into
   a picture of a gigabyte in every participant's tab. Nothing is kept, so the host's page sends
   it again to each person who joins.
-- `peer-recorded` is **acted on only from the host**, only while no take is running and only for a
+- `peer-recorded` is **acted on only from the host**, only while `recording` is false (which is
+  also so after the host dropped or reloaded while `take` is still open) and only for a
   joined guest that sent a client id; the DO remembers the guest by that id — until the host
-  changes its mind, or the session ends — and flags it to later joiners and on a reconnect, then
-  sends `peer-recorded` to every joined peer, the host included.
+  changes its mind, the session ends with no take left open, or the room expires — and flags it to
+  later joiners and on a reconnect, then sends `peer-recorded` to every joined peer, the host
+  included.
 - `peer-mute` is **passed on only from the host**, to the one joined peer it names and never back
   to the sender, as `{type:'peer-mute'}`. Nothing is kept, a take changes nothing about it, and
   the Room turns no microphone on or off: the page that receives it does, and can turn it back on.
@@ -449,11 +456,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   seated or was the last to hold the host's place (`wasHost` keeps that for one that then asked to be
   a producer, until it is seated) and `joinedPeers().length===0 && !anyHostPresent()`, runs
   `endEmptySession`. A stranger who is refused, or who closes without a `join`, ends nothing.
-  `endEmptySession` clears all seven
-  session fields (`sessionId`, `recording`, `recordingCount`, `notRecorded`, `removed`, `locked`,
-  `admitted`) and saves them first, so a person who joins meanwhile starts a session of their own and
-  is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
-  clearing without a `sessionId` too: a call has none when
+  `endEmptySession` always clears `sessionId`, `recording`, `recordingCount`, `removed`, `locked`
+  and `admitted`, and clears `notRecorded` and `take` only when no take is open
+  (`take?.ended !== false`). It saves the `session` row before it awaits `endSession`
+  (`host-left`/`guest-left`), so a person who joins meanwhile starts a session of their own and is
+  remembered in it. It does the clearing without a `sessionId` too: a call has none when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not
@@ -643,9 +650,15 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the new one is open (the box is `aria-disabled` meanwhile, so it keeps the focus), and stays down
   with Try again when it cannot be opened. The camera, microphone,
   quality and frame-rate pickers are off for as long as the preview is down, so only Try again and
-  **Microphone only** open a capture then. **Microphone only** is off while a preview is being
-  opened and none has failed (`!stream && !previewError`), and Try again does nothing while
-  `reopeningRef` is set, so neither asks for a capture beside one on its way. A change of camera,
+  **Microphone only** open a capture then (in the host's callout **Use microphone only** and **Use
+  camera**). **Microphone only** is off while a preview is being
+  opened and none has failed (`!stream && !previewError`), and it is `aria-disabled` while another
+  capture is being opened, so it keeps the focus after its own press. Try again does nothing while
+  `reopeningRef` is set and sets it itself (`retryPreview`; the first preview, which nobody
+  pressed for, does not), so neither asks for a capture beside one on its way. The callout stays up,
+  with Try again `aria-disabled` and still focused, until the answer is there; when it is the same
+  refusal again the words do not change, so its title goes through `announce`, as does the line under
+  the preview when a change fails twice in the same words. A change of camera,
   microphone, quality, frame rate or echo cancellation made while another is being opened is not
   taken (`reopeningRef`), so a second capture is never asked for meanwhile. In the host's **Recording
   settings** the focus then goes back to the choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
@@ -660,7 +673,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`shownListening`), so the host's name tag never claims processing the microphone did not get. The
   line under the box also tells a guest that the host sees the answer, ticked or not; a host is not
   told so, because the host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
-  with Try again; a producer's lobby opens no camera or mic and joins with a zero-track stream.
+  as a warn `Callout` with Try again, and in `HostLobby` with **Use microphone only** (or **Use
+  camera** when the microphone alone was asked for) beside it; the words come from `previewProblem`,
+  which says "Microphone is blocked" when only that was asked for. The callout and the tile share one
+  grid cell, so the box is as high as the callout needs, never lower than the tile, and a phone shows
+  every button without scrolling inside it. A producer's lobby opens no camera or mic and joins with a zero-track stream.
   **Microphone only**, a button under the preview, opens the microphone alone
   (`chooseMicOnly` calls `reacquire` with the camera choice `NO_CAMERA`, for which
   `cameraConstraints` returns `false`), so a person with no camera, or with one that is
@@ -668,20 +685,41 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   camera as well. While the preview holds no video track it shows the person's initial, and
   the camera toggle, the framing guide and the camera, quality, bitrate and frame-rate
   pickers are hidden. With no preview at all (the microphone is being opened again) the mode
-  is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed and
-  the placeholder reads "Allow microphone".
+  is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed (on
+  the pages that have it; the host's has none) and the placeholder reads "Allow microphone". `HostLobby` passes `hostLobby` to `PreviewTile`, which
+  then draws the mode on the tile, a chip **Microphone only** with **Use camera** beside it and a line
+  under it, and offers a quiet **Use microphone only** under a working preview. Each of these buttons goes away
+  when it is pressed, so the focus moves to the one that takes its place; after Try again it moves to the
+  preview's microphone button. Where the host's browser cannot record MP4 or has no folder access
+  (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
+  where recording works, with **Copy openMeet address** (its title and first sentence are said once through `announce`, and
+  it is in no live region, which would read it again when the button's words change); **Join without recording** takes the place of
+  **Join now**; **Recording settings**, the "Ready to record" badge and the line about where recordings
+  go are left out. A browser in which only the folder access is missing also reads which Brave flag to
+  turn on, because Brave does not say that it is Brave.
   The strip along the preview's bottom edge says whether the microphone is heard (`MicStatus`, an
   `AnalyserNode` in `PreviewTile`): "Waiting for permission", "Say something to check your mic", then
-  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes, or "No sound
+  "Mic OK" from the first frame that peaks at `MIC_SILENT_PEAK` until the stream changes or 10 s of
+  digital silence have passed (`MIC_DEAD_PEAK` and `MIC_SILENT_AFTER_MS`, the numbers of the watch in a
+  call), which bring "No sound from your mic yet" until the next sound, "Too loud.
+  Turn your microphone down." from a frame above `MIC_CLIP_PEAK` until 3 s have passed without one, or "No sound
   from your mic yet" after 8 s of running analysis without one, and at once while the microphone is
-  switched off, muted or ended. A suspended `AudioContext` and a hidden tab count no silence. The
-  strip is not drawn under a preview error.
-  The lobby's readiness panel (`PreflightPanel`) carries **Test your mic**
+  switched off, muted or ended. A suspended `AudioContext` says nothing and a hidden tab counts no silence. The
+  strip is high enough for the longest of these lines, so a change of the line moves nothing on the
+  page. With large text it grows over the buttons on the picture: it lies above them (`z-1`), so its
+  words stay readable, and lets a press through to them. It is not drawn under a preview error.
+  The lobby's readiness panel (`PreflightPanel`) shows a `Callout` for each check that warns or
+  fails (the MP4 recorder, the WAV master, browser storage, the connection), in a `role="status"` that stays
+  mounted while it is empty; a check that passes is not drawn. With `recording={false}` (a host who
+  cannot save) only the connection is checked. **Copy result** (`CopyCheckResult`) copies every check, the
+  passing ones too, headed by the microphone's line from the preview: each lobby page keeps the
+  `MicStatus` that `PreviewTile` reports and hands it to the panel, which neither draws it nor counts it in
+  `onLevel`. The panel carries **Test mic**
   (`components/MicTest.tsx`, `lib/mic-test.ts`) on every page but `HostLobby`, which has it under the
   device pickers and turns the panel's off (`micTest`). The test is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
-  ends. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
-  microphone menu opens the same test in a modal `Dialog` that `CallStage` mounts beside the
+  ends; a green check then stands beside the line that says so. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
+  microphone menu (**Test your mic**) opens the same test in a modal `Dialog` that `CallStage` mounts beside the
   control bar. The clip plays out of the speakers, where a person being recorded would record it
   again, so it is offered only while nobody is: `blocked` is this page's own take (being saved
   too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
@@ -689,8 +727,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `MicTest` and aborts the recorder.
   Leftover backups are listed in the join panel, beside Join, and a guest whose backup is of this
   room can choose it with **Send to host**; the choice is handed to the hook on join.
-  A host's interrupted takes of this room are listed there as **Unsaved recording**, with Save
-  to folder and Delete; both are disabled while a save runs, and a save that left something out
+  A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
+  ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
+  "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
+  to folder and Delete; both are `aria-disabled` while a save runs, and a save that left something out
   says so in an alert and keeps the row.
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", recording
@@ -1214,7 +1254,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and it sends the boolean itself. The blur is made by the computer before the browser gets the
   frame, so the call, the camera file and the backup all carry it.
   Nothing is stored, sent to anyone or written to a file. The lobby and the check page mount the same
-  component, for a host from a gear on the preview (`cameraGear`, also for a camera that lists no
+  component, for a host from a gear on the preview (`hostLobby`, also for a camera that lists no
   controls) and on the other pages from a button under it, on the previewed video track and keyed by its `id`; that track is the
   one handed to the call, so what is set there is what the call and the recording get.
 - **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`,
@@ -2232,7 +2272,7 @@ minute (`readingMinutes`).
     (`lib/mic-watch.ts`) polls them every 300 ms and reports `'silent'` once no channel has carried a
     sample above -80 dBFS for 10 s while the mic is on in the app (the raw track's `enabled`), reports
     `'clipping'` once three polls have seen a sample above 0.98 on any channel with no clean 10 s between
-    them (0.98 is the level the lobby's `micCheck` uses, `MIC_CLIP_PEAK`), and `null` again when sound returns,
+    them (0.98 is the level the lobby's preview uses for its microphone line, `MIC_CLIP_PEAK`), and `null` again when sound returns,
     the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
@@ -2562,7 +2602,7 @@ minute (`readingMinutes`).
   offer says so before the click, and shows the reading time but not the text. The reading
   time counts words by spaces, so a script in a language written without them reads as about
   a minute.
-- **A take recorded alone is not listed as Unsaved recording after a crash.** The crash
+- **A take recorded alone is not listed under “Your last recording wasn’t saved” after a crash.** The crash
   copy holds guests' bytes and writes its notes only with them, so with no guest its
   directory stays empty and the next lobby removes it. The host's own camera file and WAV
   master are listed there under Backups on this device. After a reload the folder's own
@@ -2570,9 +2610,12 @@ minute (`readingMinutes`).
 - **A guest who joins a take that is already running sees no countdown,** only the notice
   and the REC pill, and is recorded from that moment. The host cannot set that guest as
   not recorded until the take ends.
-- **A host recording alone whose connection to the room drops is, for the Room, a room
-  that emptied.** The session ends there, so the guests the host had set as not recorded
-  are forgotten, as when everyone leaves.
+- **A host recording alone whose connection to the room drops still ends the session,
+  but the guests set as not recorded are kept** because the take is still open. The
+  choice is still forgotten when everybody's connection drops while no take runs (for
+  example between two takes), and when the host starts a take while their own
+  connection is down and everybody else drops before it is back, because the room has
+  not heard of that take.
 - **Continue alone is not remembered.** After a reload the host is in the waiting room
   again, and the call screen is one press away.
 - **The done screen has no Copy invite link.** The summary's main button records the next
@@ -2651,9 +2694,9 @@ minute (`readingMinutes`).
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
-- **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room
-  link until it is deleted or the browser clears it.
+- **A present-only device removed during a take gets a download link only for a screen that is not
+  whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
+  in the lobby of an ordinary room link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2882,8 +2925,8 @@ minute (`readingMinutes`).
   declares 4 GiB past that point, and only ffmpeg reads it to the end.
 - **Microphone only is kept per room, not across rooms or browsers.** The choice is
   stored in this browser under `om_mic_only_<slug>`, so a person with no camera presses it
-  once for each room. While it is pressed the lobby's storage and folder figures still
-  count a camera file, so they overstate what that person's recording needs. A person
+  once for each room. While it is pressed the lobby's storage figure still
+  counts a camera file, so it overstates what that person's recording needs. A person
   whose camera never started gets no Speaker row in the lobby after pressing it; the
   call's microphone menu has one.
 - **A person who joined with the microphone only cannot turn a camera on in that call.**
@@ -2946,7 +2989,7 @@ minute (`readingMinutes`).
   screen backup whose storage was refused or did not answer is lost when the tab closes.
 - **When every guest sends later, a host reload leaves no take to resume.** The crash copy
   writes its notes with the guests' bytes, and none arrived, so the host is offered neither
-  **Unsaved recording** nor **Resume recording**. When the host is back the guests' pages
+  **Your last recording wasn’t saved** nor **Resume recording**. When the host is back the guests' pages
   stop by themselves and offer their backups, and the host's own camera and WAV from before
   the reload are in its lobby under **Backups on this device**. With one streamed guest, or
   a switch turned on during the take, the take resumes as usual.

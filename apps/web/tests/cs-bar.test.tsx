@@ -1334,7 +1334,7 @@ describe('CallStage: test your mic', () => {
     expect(recordMicSample).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
 
-    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test mic' }));
     const [track, , signal] = vi.mocked(recordMicSample).mock.calls[0]!;
     expect(track).toBe(mic);
     expect(signal.aborted).toBe(false);
@@ -1365,7 +1365,7 @@ describe('CallStage: test your mic', () => {
     const { rerender } = render(<CallStage {...guest} />);
     fireEvent.click(chevron());
     fireEvent.click(row());
-    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test mic' }));
     const signal = vi.mocked(recordMicSample).mock.calls[0]![2];
     expect(signal.aborted).toBe(false);
 
@@ -1383,7 +1383,7 @@ describe('CallStage: test your mic', () => {
     const { container, rerender } = render(<CallStage {...guest} />);
     fireEvent.click(chevron());
     fireEvent.click(row());
-    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test your mic' }));
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Test mic' }));
     expect(await screen.findByLabelText('Your microphone test')).toHaveAttribute('src', 'blob:mic-test');
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
 
