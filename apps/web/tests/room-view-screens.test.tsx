@@ -6,7 +6,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { clearHostToken, storeHostToken } from '@/lib/host-token';
 import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
-import { AT_1405, AT_1420, baseProps, guestFile, moreRow, pressMore, remoteMsg } from './helpers/call-stage';
+import { AT_1405, AT_1420, baseProps, guestFile, moreRow, pressMore, remoteMsg, takeEntry } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
 
 /**
@@ -66,7 +66,16 @@ beforeEach(() => {
     chaptersUrl: null,
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
+    backupBytes: null,
+    wavBackupBytes: null,
     takes: [],
+    diskFullTakes: [],
+    sidecarFiles: null,
+    lastTakeBackups: [],
+    earlierTakeBackups: [],
+    backupTransfers: [],
+    backupUnsent: false,
+    recordedHere: false,
   };
 });
 
@@ -75,11 +84,11 @@ describe('left', () => {
     Object.assign(state, { syncReportUrl: 'blob:sync', backupBlobUrl: 'blob:backup', heldInTab: true });
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByRole('heading', { name: 'You left the call' })).toBeInTheDocument();
-    expect(screen.getByText(/Download these before you close this tab/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Download your files before you close this tab' })).toBeInTheDocument();
+    expect(screen.getByText('They exist only here.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'sync.json' })).toHaveAttribute('href', 'blob:sync');
     expect(screen.getByRole('link', { name: 'sync.json' })).toHaveAttribute('download', 'openmeet-abc-defg-hij-sync.json');
-    expect(screen.getByRole('link', { name: 'Backup video' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Download recording' })).toHaveAttribute(
       'download',
       'openmeet-abc-defg-hij-backup-ana.mp4'
     );
@@ -87,19 +96,23 @@ describe('left', () => {
     expect(screen.queryByText(/You can close this tab/)).not.toBeInTheDocument();
   });
 
-  // After a good save the host's own copies are in this browser for a week.
+  // The take is in the folder, so a copy that goes with the tab is only a second one.
   it.each([
-    ['can download them, when they are in the browser too', false, 'You can download these before you leave.'],
-    ['must download them now, when one is only in this tab', true, ONLY_HERE],
-  ])('tells a host that they %s', (_what, tabOnly, words) => {
+    ['in the browser too', false],
+    ['only in this tab', true],
+  ])('tells a host after a good save that it is saved, over the copies, one of them %s', (_what, tabOnly) => {
     Object.assign(state, {
+      takes: [takeEntry({ take: 1 })],
+      sidecarFiles: { sync: 'sync.json', chapters: null },
       backupBlobUrl: 'blob:backup',
+      backupBytes: 4_000_000,
       heldInTab: false,
       lastTakeBackups: [guestFile({ url: 'blob:s1', tabOnly, notArrived: false })],
     });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText(words)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Backup video' })).toHaveAttribute('href', 'blob:backup');
+    expect(screen.getByRole('heading', { name: 'Your recording is saved' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/exist only/);
+    expect(screen.getByRole('link', { name: 'Download recording (4 MB)' })).toHaveAttribute('href', 'blob:backup');
   });
 
   // Rejoin reloads the page, which would drop those in-memory links.
@@ -116,17 +129,20 @@ describe('left', () => {
   });
 
   // A guest's backups are listed in the lobby of the room link for as long as the browser keeps them.
-  it('tells a guest that the browser can delete the backups it keeps, and does not hold the page', () => {
-    Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: false });
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(document.body.textContent).toContain(IN_BROWSER);
-    expect(screen.queryByText(/they exist only here/)).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Backup video' }).className).toMatch(/(^|\s)underline(\s|$)/);
+  it('tells a guest whose recording arrived by the host’s name, once the host is gone, and does not hold the page', () => {
+    const maya = { peerId: 'p-maya', ordinal: 1, role: 'host', name: 'Maya Chen', stream: null };
+    Object.assign(state, inCall, { phase: 'done', remotePeers: [maya], recordedHere: true, backupBlobUrl: 'blob:backup' });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    Object.assign(state, { phase: 'left', remotePeers: [] });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Your recording reached Maya' })).toHaveFocus();
+    expect(document.body.textContent).toContain('A safety copy stays in this browser. You need it only if Maya asks.');
+    expect(screen.getByRole('link', { name: 'Download recording' }).className).toMatch(/(^|\s)underline(\s|$)/);
     expect(unloadAsks()).toBe(false);
   });
 
   it('holds a guest’s page too while its memory-only backup did not all reach the host', () => {
-    Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: true });
+    Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', heldInTab: true, backupUnsent: true, recordedHere: true });
     render(<RoomView slug="abc-defg-hij" />);
     expect(unloadAsks()).toBe(true);
   });
@@ -137,7 +153,7 @@ describe('left', () => {
       chaptersUrl: 'blob:chapters',
       wavBackupBlobUrl: 'blob:wav',
       localName: 'Ana María',
-      takes: [{ take: 1 }, { take: 2 }],
+      takes: [takeEntry({ take: 1 }), takeEntry()],
     });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('link', { name: 'sync.json' })).toHaveAttribute(
@@ -148,7 +164,7 @@ describe('left', () => {
       'download',
       'openmeet-abc-defg-hij-take2-chapters.txt'
     );
-    expect(screen.getByRole('link', { name: 'Backup audio (WAV)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Download studio audio' })).toHaveAttribute(
       'download',
       'openmeet-abc-defg-hij-take2-backup-ana-maría.wav'
     );
@@ -157,7 +173,7 @@ describe('left', () => {
   it('falls back to the role when the name has nothing usable', () => {
     Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', localName: '😀' });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('link', { name: 'Backup video' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Download recording' })).toHaveAttribute(
       'download',
       'openmeet-abc-defg-hij-backup-guest.mp4'
     );
@@ -166,7 +182,7 @@ describe('left', () => {
   it('gives a guest, who is not told the take number, names without one', () => {
     Object.assign(state, { role: 'guest', backupBlobUrl: 'blob:backup', localName: 'Sam Lee' });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('link', { name: 'Backup video' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Download recording' })).toHaveAttribute(
       'download',
       'openmeet-abc-defg-hij-backup-sam-lee.mp4'
     );
@@ -268,7 +284,7 @@ it('offers a host who left the backup of a shared screen, under the number of it
     phase: 'left',
     role: 'host',
     localName: 'Ana',
-    takes: [{ take: 1 }, { take: 2 }],
+    takes: [takeEntry({ take: 1 }), takeEntry()],
     lastTakeBackups: [guestFile({ url: 'blob:s1', tabOnly: false, notArrived: false })],
   });
   render(<RoomView slug="abc-defg-hij" />);
@@ -286,7 +302,10 @@ const downloads = () =>
   ]);
 
 describe('a guest’s other backups after the call', () => {
+  const IN_TAB = 'Your recording is only in this tab. Download it before you close it.';
+  const unsent = { backupUnsent: true, recordedHere: true };
   const files = {
+    ...unsent,
     role: 'guest',
     localName: 'Sam Lee',
     backupBlobUrl: 'blob:backup',
@@ -308,8 +327,8 @@ describe('a guest’s other backups after the call', () => {
     [
       'left',
       [
-        ['Backup video', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
-        ['Backup audio (WAV)', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
+        ['Download recording', 'blob:backup', 'openmeet-abc-defg-hij-backup-sam-lee.mp4'],
+        ['Download studio audio', 'blob:wav', 'openmeet-abc-defg-hij-backup-sam-lee.wav'],
         ['Backup shared screen', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-sam-lee.mp4'],
         ['Backup shared screen (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-sam-lee-2.mp4'],
         ['Backup video of the earlier take', 'blob:ec', 'openmeet-abc-defg-hij-backup-sam-lee-1405.mp4'],
@@ -336,21 +355,27 @@ describe('a guest’s other backups after the call', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it.each(['left', 'removed'])('say on the %s screen that a file is only in this tab, also after it was downloaded', (phase) => {
+  it.each([
+    ['left', IN_TAB],
+    ['removed', ONLY_HERE],
+  ])('say on the %s screen that a file is only in this tab, also after it was downloaded', (phase, words) => {
     hook.markBackupDownloaded = vi.fn();
-    Object.assign(state, { phase, role: 'guest', heldInTab: false, earlierTakeBackups: [guestFile({ kind: 'camera' })] });
+    Object.assign(state, unsent, { phase, role: 'guest', heldInTab: false, earlierTakeBackups: [guestFile({ kind: 'camera' })] });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(document.body.textContent).toContain(ONLY_HERE);
+    expect(document.body.textContent).toContain(words);
     const link = document.querySelector('a[download]')!;
     link.addEventListener('click', (e) => e.preventDefault());
     fireEvent.click(link);
     expect(hook.markBackupDownloaded).toHaveBeenCalledWith('blob:screen');
-    expect(document.body.textContent).toContain(ONLY_HERE);
+    expect(document.body.textContent).toContain(words);
   });
 
-  it.each(['left', 'removed'])('say that this tab’s copy is the only one for a file of the last take too, on the %s screen', (phase) => {
+  it.each([
+    ['left', IN_TAB],
+    ['removed', ONLY_HERE],
+  ])('say that this tab’s copy is the only one for a file of the last take too, on the %s screen', (phase, words) => {
     // The camera is drawn from its own link, so only the list says that it is nowhere else.
-    Object.assign(state, {
+    Object.assign(state, unsent, {
       phase,
       role: 'guest',
       heldInTab: false,
@@ -358,7 +383,7 @@ describe('a guest’s other backups after the call', () => {
       lastTakeBackups: [guestFile({ url: 'blob:backup', kind: 'camera' })],
     });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(document.body.textContent).toContain(ONLY_HERE);
+    expect(document.body.textContent).toContain(words);
   });
 
   it('leave out an earlier one that the host saved, and the warning with it', () => {
@@ -370,8 +395,8 @@ describe('a guest’s other backups after the call', () => {
       backupTransfers: [{ id, kind: 'camera', size: 1, status: 'saved', percent: 100 }],
     });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(downloads().map(([label]) => label)).toEqual(['Backup video']);
-    expect(document.body.textContent).not.toContain(ONLY_HERE);
+    expect(downloads().map(([label]) => label)).toEqual(['Download recording']);
+    expect(document.body.textContent).not.toContain('only in this tab');
   });
 
   it('are drawn once each, also when two of them have the same file name', () => {
@@ -545,7 +570,7 @@ describe('leaving at the door', () => {
     Object.assign(state, { role: null, door: null });
     render(<RoomView slug="abc-defg-hij" />);
     expect(heading()).toBe('You left the call');
-    expect(choices()).toEqual(['primary: Rejoin', 'link: Back to home']);
+    expect(choices()).toEqual(['primary: Back to home', 'ghost: Rejoin']);
     expect(await axe(document.body)).toHaveNoViolations();
   });
 
@@ -556,7 +581,7 @@ describe('leaving at the door', () => {
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(heading()).toBe('You left the call');
     expect(screen.getByText('Your camera and microphone are off. You can close this tab.')).toBeInTheDocument();
-    expect(choices()).toEqual(['primary: Rejoin', 'link: Back to home']);
+    expect(choices()).toEqual(['primary: Back to home', 'ghost: Rejoin']);
     expect(await axe(document.body)).toHaveNoViolations();
   });
 
@@ -565,15 +590,15 @@ describe('leaving at the door', () => {
     ['was recorded before the call connected', ['connecting', 'finalizing', 'done']],
     ['was never seen recording', ['connecting']],
   ])('never offers to join again to a guest whose tab holds a file: one who %s', async (_what, phases) => {
-    Object.assign(state, inCall, { phase: 'connecting', localStream: empty, heldInTab: true });
+    Object.assign(state, inCall, { phase: 'connecting', localStream: empty, heldInTab: true, backupUnsent: true, recordedHere: true });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
     for (const phase of [...phases, 'left']) {
       Object.assign(state, { phase, backupBlobUrl: phase === 'connecting' ? null : 'blob:backup' });
       rerender(<RoomView slug="abc-defg-hij" />);
     }
-    expect(heading()).toBe('You left the call');
-    expect(screen.getByText(ONLY_HERE)).toBeInTheDocument();
-    expect(downloads().map(([label, href]) => [label, href])).toEqual([['Backup video', 'blob:backup']]);
+    expect(heading()).toBe('Part of your recording may not have reached the host');
+    expect(screen.getByText('Your recording is only in this tab. Download it before you close it.')).toBeInTheDocument();
+    expect(downloads().map(([label, href]) => [label, href])).toEqual([['Download recording', 'blob:backup']]);
     expect(screen.queryByRole('button', { name: 'Join again' })).toBeNull();
     expect(await axe(document.body)).toHaveNoViolations();
   });

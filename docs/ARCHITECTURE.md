@@ -587,10 +587,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
   says whether one of them may be only in this tab), `left` ("You left the waiting room" with Join again + Back to
   home for somebody other than a host whose page never reached `in-call`, `recording`, `finalizing` or `done`
-  (`wasInCall`) and holds no file, which Join again, a reload, would drop; everyone else reads "You left the call"
-  with Rejoin + Back to home, plus
-  download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
-  or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
+  (`wasInCall`) and holds no file, which Join again, a reload, would drop; everyone else gets
+  `components/LeftScreen.tsx`, where `leftView` takes the first that fits. A host: a take that is not marked as
+  discarded failed, or lacks something no guest has sent since (`copyAdded`): what is wrong with it and what to do,
+  in red; `heldInTab`: "Download your files before you close this tab"; any take that did not fail: "Your recording is
+  saved" with the folders, where a failed take is in no count. Both the first and the last list "Takes this session".
+  Anybody else: not `reachedHost`: "Part of your recording may not have reached <host>", which turns into "Your
+  recording reached <host>" when the host's word comes later; `recordedHere`: that one; else "You left the call".
+  All have Rejoin + Back to home and the files of `tabFiles`. The tab's own Backup and WAV are large buttons with
+  their sizes (`backupBytes`, `wavBackupBytes`) where the file is needed, the rest are links, and each press is told to
+  `markBackupDownloaded`. The tab's Backup belongs to the last take: for an earlier one the host is sent to the lobby.
+  Closing or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error` ("Can’t reach openMeet" with Try again; with `connectFailed` it reads "We couldn’t connect you to
   the call", with `DoorActions` without a message and a closed Disclosure "Details" that holds `state.error`, which the
   plain one does not draw). The paragraphs of `removed`, `replaced` and the plain `error` are one `role="alert"`,
@@ -3074,8 +3081,8 @@ minute (`readingMinutes`).
   host. On the host their files end at the removal and read incomplete (no finish signal), and
   End & save does not wait for them. A capture that had started but not yet reached the host
   is ended for them instead, and they get the removed screen; its backup is in their browser.
-- **A removed participant who presses Leave call instead of Stop and save reads "You left
-  the call".** The take is saved the same way and that screen offers the backup, but its
+- **A removed participant who presses Leave call instead of Stop and save gets the page of
+  somebody who left.** The take is saved the same way and that page offers the backup, but its
   **Rejoin** is refused: joining again from that tab ends on "The host removed you from
   this call".
 - **A backup a removed participant was sending back stays stalled on the host.** That person
@@ -3330,7 +3337,7 @@ minute (`readingMinutes`).
   open.
 - **A file recorded with no camera sits in the camera file's place.** The health panel
   lists it as "Camera", a returned backup of it is named `…_camera_…`, the page shown after
-  leaving calls its backup "Backup video", and a take saved from the lobby after a crash
+  leaving offers it as "Download recording", and a take saved from the lobby after a crash
   lists it as a camera file. Each is an MP4 that holds sound and no picture.
 - **A guest with no camera whose browser cannot record a WAV master** (Safari) is recorded
   as that MP4 alone, plus the host's call-audio copy. Not tested: recording is
