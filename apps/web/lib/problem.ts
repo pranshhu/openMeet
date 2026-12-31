@@ -38,16 +38,19 @@ export type ProblemReason =
   | 'no-crash-copy' | 'not-reaching-host' | 'no-wav' | 'send-later-refused' | 'cannot-record' | 'own-screen'
   | 'guest-screen-name' | 'guest-part' | 'own-tracks' | 'guest-failed' | 'failed';
 
-/** Hears a recorder's warning. `who` is the person whose part it is about. */
-export type OnWarn = (msg: string, reason?: ProblemReason, who?: string) => void;
+/** Whose part a problem is about: one person, or all of them when it is about files of several. */
+export type ProblemWho = string | readonly string[];
+
+/** Hears a recorder's warning. */
+export type OnWarn = (msg: string, reason?: ProblemReason, who?: ProblemWho) => void;
 
 /** A problem as the room's state holds it. This and `NO_PROBLEM` are the only writers of these four fields. */
 export function problem(
   reason: ProblemReason,
   text: string,
-  who?: string,
+  who?: ProblemWho,
   folder?: string
-): { recordingError: string; recordingReason: ProblemReason; recordingWho: string | null; recordingFolder: string | null } {
+): { recordingError: string; recordingReason: ProblemReason; recordingWho: ProblemWho | null; recordingFolder: string | null } {
   return { recordingError: text, recordingReason: reason, recordingWho: who || null, recordingFolder: folder || null };
 }
 
@@ -61,6 +64,12 @@ export const NO_PROBLEM: { recordingError: null; recordingReason: null; recordin
 /** What a person is called in the middle of a sentence. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
 
+/** What several people are called in one sentence: two of one first name keep their full names. '' stays ''. */
+export function shortNames(names: readonly string[]): string[] {
+  const first = names.map(firstName);
+  return names.map((name, i) => (first.indexOf(first[i]!) === first.lastIndexOf(first[i]!) ? first[i]! : name.trim()));
+}
+
 /**
  * What people read about a problem. `raw` is the sentence of its error: it is shown for a reason without words
  * of its own, and else only tells the causes of one reason apart. `recording`: a take runs, and for a full disk
@@ -71,7 +80,7 @@ export function problemWords(p: {
   raw: string;
   role: Role | null;
   recording: boolean;
-  who: string | null;
+  who: ProblemWho | null;
   hostName: string | null;
   folderName: string | null;
   /** The folder of the take whose save failed: another can be chosen since. */
@@ -81,7 +90,9 @@ export function problemWords(p: {
   const folder = p.folderName || 'your recording folder';
   const guest = p.role === 'guest';
   const host = p.hostName || 'the host';
-  const who = p.who?.trim() || null;
+  const people = [p.who ?? []].flat().flatMap((name) => name.trim() || []);
+  const several = people.length > 1;
+  const who = people[0] ?? null;
   const sam = who ? firstName(who) : 'them';
   const askForCopy = `After the take, ask ${sam} to send the copy from ${who ? `${sam}’s` : 'their'} browser, if it kept one.`;
   const sameNames = `${p.folderName || 'The folder'} has too many files with the same name.`;
@@ -136,6 +147,12 @@ export function problemWords(p: {
     case 'own-tracks':
       return { title: 'Your camera and microphone aren’t being recorded', text: 'The resume couldn’t restart them.' };
     case 'guest-part':
+      if (several) {
+        return {
+          title: `Part of ${new Intl.ListFormat('en-GB').format(people.map((name) => `${name}’s`))} recordings wasn’t saved`,
+          text: 'After the take, ask them to send the copies from their browsers, if they kept one.',
+        };
+      }
       return { title: `Part of ${who ?? 'a guest'}’s recording wasn’t saved`, text: askForCopy };
     case 'guest-screen-name':
       return { title: `${who ?? 'A guest'}’s screen isn’t being saved`, text: `${sameNames} ${askForCopy}` };
@@ -183,7 +200,7 @@ export function unrecordedScreenLine(names: readonly string[]): { title: string;
   if (name === undefined) return null;
   return {
     title: others.length
-      ? `Screens not being recorded: ${names.map((n) => firstName(n) || 'a guest').join(', ')}`
+      ? `Screens not being recorded: ${shortNames(names).map((n) => n || 'a guest').join(', ')}`
       : `${name.trim() || 'A guest'}’s screen isn’t being recorded`,
     text: `Ask ${(!others.length && firstName(name)) || 'them'} to stop sharing, then share again.`,
   };

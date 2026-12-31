@@ -275,6 +275,13 @@ describe('removed', () => {
     expect(await axe(document.body)).toHaveNoViolations();
   });
 
+  it('ends the line about a recording with one full stop', () => {
+    const recordingError = 'Local storage is unavailable — backup lives in memory only.';
+    Object.assign(state, { phase: 'removed', role: 'guest', backupBlobUrl: 'blob:backup', recordingError, recordingReason: 'no-crash-copy' });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText(recordingError)).toBeInTheDocument();
+  });
+
   it('with no backup in this tab, draws no link and says where one would be', async () => {
     Object.assign(state, { phase: 'removed', role: 'guest' });
     render(<RoomView slug="abc-defg-hij" />);

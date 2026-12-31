@@ -232,5 +232,6 @@ describe('the copies that guests send back', () => {
       row: 'Sam’s video cut short · Sam’s copy added',
     });
     expect(takeWords(check, ['Sam Rivera', 'Ana']).line).toBe('Take 4 saved · Sam’s and Ana’s copies added');
+    expect(takeWords(check, ['Sam Rivera', 'Sam Lee']).line).toBe('Take 4 saved · Sam Rivera’s and Sam Lee’s copies added');
   });
 });

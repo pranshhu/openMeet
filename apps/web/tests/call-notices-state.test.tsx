@@ -50,7 +50,7 @@ describe('a take that no crash copy protects', () => {
 describe('what the red notice and the alarm leave out', () => {
   const take = { phase: 'recording' as const, role: 'guest' as const, safeCopy: true, hostName: 'Maya', recordingWho: null };
   it.each(['no-crash-copy', 'no-wav', 'send-later-refused'] as const)('%s', (recordingReason) => {
-    const facts = { ...take, recordingError: 'Something.', recordingReason, recording: true, guestInTake: false, ownCopy: null, who: null, folderName: null };
+    const facts = { ...take, recordingError: 'Something.', recordingReason, recording: true, guestInTake: false, ownCopy: null, who: null, folderName: null, backupUnsent: false, backupTransfers: [] };
     expect(drawnProblem(facts)).toBeNull();
     expect(drawnProblem({ ...facts, recordingReason: 'guest-part' })).not.toBeNull();
   });

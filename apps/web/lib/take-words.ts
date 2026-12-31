@@ -1,6 +1,6 @@
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from './backup-recorder';
-import { firstName } from './problem';
+import { firstName, shortNames } from './problem';
 import { whoOf, type SummaryFile, type SyncReportData } from './sync-report';
 
 export type TakeVerdict = 'checked' | 'saved' | 'attention' | 'failed';
@@ -85,7 +85,7 @@ export function takeWords(t: TakeCheck & { take: number }, added: readonly strin
   if (added.length > 0) {
     // The file that a copy stands in for stays cut, so the panel goes on saying it.
     const { title, row } = takeWords(t, []);
-    const names = [...new Set(added.map((name) => `${firstName(name)}’s`))];
+    const names = shortNames(added).map((name) => `${name}’s`);
     const copy = `${andList(names)} ${names.length > 1 ? 'copies' : 'copy'} added`;
     return { line: `Take ${t.take} saved · ${copy}`, title: `${title} · ${copy}`, row: `${row} · ${copy}` };
   }

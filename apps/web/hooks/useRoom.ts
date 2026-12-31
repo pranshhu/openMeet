@@ -48,6 +48,7 @@ import {
   SCREEN_NOT_SAVED,
   type OnWarn,
   type ProblemReason,
+  type ProblemWho,
 } from '@/lib/problem';
 import { journalSpaceCheck } from '@/lib/preflight';
 import { afterRunningTime } from '@/lib/running-time';
@@ -297,7 +298,7 @@ export interface RoomState {
   /** Why, for code to ask: the sentence is only for people. */
   recordingReason: ProblemReason | null;
   /** The person whose part it is about, when it is about one. */
-  recordingWho: string | null;
+  recordingWho: ProblemWho | null;
   /** The folder of the take whose save failed, when it is about one: `folderName` is the one chosen now. */
   recordingFolder: string | null;
   /** The sharers whose screen a resumed take does not record, until they share again or leave. */
@@ -724,7 +725,7 @@ export function problemOf(e: unknown): ProblemReason {
 
 /** An error as the four fields of the state. */
 const problemFrom = (e: unknown) =>
-  problem(problemOf(e), recordingErrorMessage(e), (e as { who?: string } | null)?.who);
+  problem(problemOf(e), recordingErrorMessage(e), (e as { who?: ProblemWho } | null)?.who);
 
 /** The same for an error on a guest's channel: one that says no more than that it failed is about that guest. */
 const guestProblem = (e: unknown, guest: string | undefined) => {

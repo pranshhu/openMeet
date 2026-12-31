@@ -5,10 +5,10 @@ import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/prot
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy, type CopyState } from '@/hooks/use-copy';
 import { formatHiddenDuration } from '@/hooks/use-take-guard';
-import type { CallPhase, RoomState } from '@/hooks/useRoom';
+import { reachedHost, type CallPhase, type RoomState } from '@/hooks/useRoom';
 import { announce } from '@/lib/announce';
 import { hostMessage } from '@/lib/host-message';
-import { asksToKeepTake, firstName, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
+import { asksToKeepTake, firstName, problemWords, shortNames, unrecordedScreenLine, type ProblemReason, type ProblemWho } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { isPhone } from '@/lib/switchable-media';
 import type { TakeEntry } from '@/lib/take-words';
@@ -34,13 +34,15 @@ export function drawnProblem({
   guestInTake,
   ownCopy,
   onSaveMine,
+  backupUnsent,
+  backupTransfers,
   ...rest
 }: {
   phase: CallPhase;
   resumeOffer?: RoomState['resumeOffer'] | undefined;
   recordingError: string | null;
   recordingReason: ProblemReason | null;
-} & Pick<CallNoticesProps, 'guestInTake' | 'ownCopy' | 'onSaveMine'> &
+} & Pick<CallNoticesProps, 'guestInTake' | 'ownCopy' | 'onSaveMine' | 'backupUnsent' | 'backupTransfers'> &
   Omit<Parameters<typeof problemWords>[0], 'reason' | 'raw'>): { title: string; text?: string | undefined } | null {
   if (!recordingError) return null;
   // Said in amber or quietly: the take goes on, and there is nothing to run for.
@@ -51,6 +53,9 @@ export function drawnProblem({
   if (inTake && over) return null;
   // After End & save there is nothing left to keep.
   if (phase === 'done' && asksToKeepTake(recordingReason)) return null;
+  // The host has saved every copy of it since.
+  const notThere = recordingReason === 'not-reaching-host' || recordingReason === 'send-failed';
+  if (phase === 'done' && notThere && reachedHost({ backupUnsent, backupTransfers })) return null;
   if (recordingReason === 'save-failed' && resumeOffer?.failed) return null;
   if (!recordingReason || (inTake && phase !== 'recording')) return { title: recordingError };
   const recording = recordingReason === 'disk-full' ? rest.recording : phase === 'recording';
@@ -91,9 +96,9 @@ const copyLabel = (state: CopyState, idle: string) =>
 
 /** "Sam, Ana and Leo". */
 export const LIST = new Intl.ListFormat('en-GB');
-/** What people are called in a list: several by their first names. */
+/** What people are called in a list: several by their first names, where those differ. */
 export const called = (names: readonly string[], short = names.length > 1): string[] =>
-  names.map((name, i) => (short ? firstName(name) : name.trim()) || (i > 0 ? 'a guest' : 'A guest'));
+  (short ? shortNames(names) : names).map((name, i) => name.trim() || (i > 0 ? 'a guest' : 'A guest'));
 
 /** Who stands in `raisedNames` for a person without a name. */
 const NAMELESS = 'A guest';
@@ -146,7 +151,7 @@ export interface CallNoticesProps {
   sendLaterOffered: boolean;
   recordingError: string | null;
   recordingReason: ProblemReason | null;
-  recordingWho: string | null;
+  recordingWho: ProblemWho | null;
   recordingFolder?: string | null | undefined;
   /** A take runs, and at least one of its files has not stopped. */
   recording: boolean;
@@ -226,7 +231,10 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
     if (sent !== false) announce(`Asked ${firstName(name)}`);
     setAsked({ peerId, failed: sent === false });
   }
-  const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
+  const unrecordedScreens = props.unrecordedScreens ?? [];
+  const screenLine = unrecordedScreenLine(unrecordedScreens);
+  const screenNames = [...unrecordedScreens, ...shortNames(unrecordedScreens)];
+  const problemNames = [recordingWho ?? []].flat();
   const address = useCopy();
   const host = props.hostName ?? 'the host';
   const Host = props.hostName ?? 'The host';
@@ -267,14 +275,16 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
     label: copyLabel(address.state, 'Copy link'),
     onClick: () => void address.copy(roomLink()),
   };
-  // The error whose details are open: the next one starts closed.
+  // The error whose details are open: the next one starts closed. With the phase the words before them change, and with
+  // them open the whole notice would be read out again.
+  const detailsKey = `${phase} ${recordingError}`;
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
-  const detailsOpen = recordingError !== null && detailsOf === recordingError;
+  const detailsOpen = detailsOf === detailsKey;
   function problemActions(): NoticeActions | undefined {
     const end = { label: 'End & save', onClick: props.onEnd };
     const details = {
       label: detailsOpen ? 'Hide details' : 'Show details',
-      onClick: () => setDetailsOf(detailsOpen ? null : recordingError),
+      onClick: () => setDetailsOf(detailsOpen ? null : detailsKey),
     };
     if (role === 'guest') {
       switch (recordingReason) {
@@ -556,11 +566,11 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       {problemNow && (
         <Notice
           kind="alert"
-          title={isolate(problemNow.title, [recordingWho, props.hostName])}
+          title={isolate(problemNow.title, [...problemNames, props.hostName])}
           text={
             (problemNow.text || detailsOpen) && (
               <>
-                {problemNow.text && isolate(problemNow.text, [recordingWho && firstName(recordingWho), props.hostName])}
+                {problemNow.text && isolate(problemNow.text, [...problemNames.map(firstName), props.hostName])}
                 {detailsOpen && <span className="block"> {recordingError}</span>}
               </>
             )
@@ -645,7 +655,9 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           }
         />
       )}
-      {screenLine && <Notice kind="alert" {...screenLine} />}
+      {screenLine && (
+        <Notice kind="alert" title={isolate(screenLine.title, screenNames)} text={isolate(screenLine.text, screenNames)} />
+      )}
       {props.deviceError && <Notice kind="warn" {...props.deviceError} onDismiss={props.onDismissDeviceError} />}
       {helpAsk && phase !== 'finalizing' && (
         <HelpAsk

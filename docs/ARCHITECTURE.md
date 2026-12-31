@@ -1747,7 +1747,7 @@ that send the host back to Record for a folder (or keep the old folder when a ch
 come from `folderErrorMessage(e, next)`, which only `startRecording` and `chooseFolder` use; every
 other failure reads `recordingErrorMessage`.
 Beside its sentence every problem carries a reason (`recordingReason`, a `ProblemReason` of `lib/problem.ts`) and, when it is
-about one person, their name (`recordingWho`): code asks the reason and never reads the sentence, `problem()` and `NO_PROBLEM`
+about one person or several, their names (`recordingWho`): code asks the reason and never reads the sentence, `problem()` and `NO_PROBLEM`
 are the only writers of the three fields, and `problemOf` reads the reason from an error's own `reason`, then from its name.
 What people read is chosen by that reason in `problemWords` (`lib/problem.ts`), for a guest and for the host, and says that a
 safety copy stays in the browser only with `safeCopy`. Where one reason has several causes the sentence is compared with a whole
@@ -2647,7 +2647,7 @@ minute (`readingMinutes`).
   only thing that closes the file handle. CallStage plays two short beeps and, if the tab is
   hidden and notifications are permitted, shows a system notification so the problem is noticed
   right away. The sentence of `useRoom` is the raw detail. The notice and the alarm both show the words of `drawnProblem`
-  (`CallNotices`, from `problemWords` in `lib/problem.ts`), and the alarm the title alone where the text follows the copy on
+  (`CallNotices`, from `problemWords` in `lib/problem.ts`), and the alarm the title alone where the text follows the phase, the copy on
   disk or who is in the call, because it sounds again at each new sentence. A full disk and a folder that is lost in a take ask for End & save, so they show only while `phase` is `recording`; a resume that
   fails before that shows the raw sentence. `diskFullTakes` keeps the number of every take that met a full disk, for the
   rest of the visit.

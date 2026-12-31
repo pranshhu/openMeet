@@ -1945,12 +1945,13 @@ describe('CallStage: a connection that is lost', () => {
     it.each([
       [['Sam Rivera'], 'Sam Rivera lost connection', 'Sam is picked up automatically if they come back.'],
       [['Sam Rivera', 'Ana Ortiz'], 'Sam and Ana lost connection', 'They are picked up automatically if they come back.'],
+      [['Sam Rivera', 'Sam Lee'], 'Sam Rivera and Sam Lee lost connection', 'They are picked up automatically if they come back.'],
       [['Sam Rivera', 'Leo', ''], 'Sam, Leo and a guest lost connection', 'They are picked up automatically if they come back.'],
       [[''], 'A guest lost connection', 'They are picked up automatically if they come back.'],
     ])('names who dropped: %j', (names, title, back) => {
       render(<CallStage {...host} leftInTake={names.map((n) => dropped(n))} />);
       expect(words('alert')).toEqual([`${title}Your recording keeps running. ${back}`]);
-      expect(Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent)[0]).toBe(names.length > 1 ? 'Sam' : names[0] || 'A guest');
+      expect(notice('alert').querySelector('bdi')!.textContent).toBe(title.split(/,| and | lost/)[0]);
       expect(within(notice('alert')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     });
 

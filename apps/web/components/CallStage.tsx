@@ -55,7 +55,7 @@ import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
-import { asksToKeepTake, SCREEN_NOT_SAVED, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
+import { asksToKeepTake, SCREEN_NOT_SAVED, unrecordedScreenLine, type ProblemReason, type ProblemWho } from '@/lib/problem';
 import type { RemoteScreen } from '@/lib/remote-screens';
 import { shareNote } from '@/lib/share-note';
 
@@ -257,7 +257,7 @@ export function CallStage({
   // Non-fatal: it does not end the call.
   recordingError: string | null;
   recordingReason: ProblemReason | null;
-  recordingWho: string | null;
+  recordingWho: ProblemWho | null;
   /** The folder of the take whose save failed. */
   recordingFolder?: string | null;
   /** The sharers whose screen a resumed take does not record. */
@@ -906,7 +906,9 @@ export function CallStage({
   const lostAt = hostLink?.lostAt ?? null;
   const longLost = useLongerThan(lostAt, LOST_MS);
   const [dismissedLoss, setDismissedLoss] = useState<number | null>(null);
-  const blocked = remotePeers.flatMap((p) => {
+  // Nothing connects again in this tab, so trying again does nothing.
+  const roomClosed = recordingReason === 'disconnected' || recordingReason === 'removed';
+  const blocked = (roomClosed ? [] : remotePeers).flatMap((p) => {
     const cause = links[p.peerId]?.blocked;
     const name = p.name?.trim() || (p.role === 'host' ? 'the host' : 'a guest');
     return cause ? [{ peerId: p.peerId, name, cause, isHost: p.role === 'host' }] : [];
@@ -949,27 +951,32 @@ export function CallStage({
   const stillRecording = phase === 'recording' && !filesStopped;
   const failedSave = resumeOffer?.failed ? offerWords(resumeOffer) : null;
   const guestInTake = isHost && remotePeers.some((p) => p.role === 'guest' && !p.notRecorded);
-  // As long as the bar has its key for it.
+  // A Present-only device records nothing but its share, and has no file until the channel of that share is open.
+  const presentsFile = useSyncExternalStore(health.subscribe, () => !!companion && health.rows().length > 0, () => false);
+  // Also when that share is over: its file is still this take's.
+  const [presentedFile, setPresentedFile] = useState(false);
+  if (presentedFile ? phase !== 'recording' : presentsFile && phase === 'recording') setPresentedFile(!presentedFile);
+  // As long as the bar has its key for it, and there is something to save.
   const onSaveMine =
-    role === 'guest' && phase === 'recording' && (recordingReason === 'disconnected' || recordingReason === 'removed')
-      ? onEnd
-      : undefined;
+    role === 'guest' && phase === 'recording' && roomClosed && (!companion || presentsFile || presentedFile) ? onEnd : undefined;
   const problemNow = drawnProblem({
     phase, resumeOffer, recordingError, recordingReason, role, safeCopy, hostName, guestInTake, onSaveMine, ownCopy: null,
     recording: stillRecording, who: recordingWho, folderName: folderName ?? null, recordingFolder,
+    backupUnsent, backupTransfers: backupTransfers ?? [],
   });
-  // The alarm sounds again at each new sentence. What these say changes with the copy on disk and with who is here.
-  const titleAlone = role === 'guest' || recordingReason === 'own-tracks';
-  const screenLine = unrecordedScreenLine(unrecordedScreens ?? []);
+  // The alarm sounds again at each new sentence. What these say changes with the copy on disk, with who is here and with
+  // the press on End & save. Several people have a sentence each, so that one less is not a new one.
+  const titleAlone =
+    role === 'guest' || recordingReason === 'own-tracks' || recordingReason === 'disconnected' || recordingReason === 'failed';
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing' || failedSave !== null,
     messages: [
       failedSave && `${failedSave.title} ${failedSave.text}`,
       problemNow && [problemNow.title, titleAlone ? undefined : problemNow.text].filter(Boolean).join(' '),
-      screenLine && `${screenLine.title} ${screenLine.text}`,
+      ...(unrecordedScreens ?? []).map((name) => unrecordedScreenLine([name])!).map(({ title, text }) => `${title} ${text}`),
       ...blocked.map((p) => `Can’t connect to ${p.name}`),
       connection?.red ? connection.title : null,
-      dropped.length > 0 ? `${LIST.format(called(droppedNames))} lost connection` : null,
+      ...droppedNames.map((name) => `${called([name])[0]} lost connection`),
       behind && `${behind.name}’s recording isn’t reaching you`,
       everyoneLeft && !aloneOk ? EVERYONE_LEFT : null,
     ].filter((m) => m !== null),
@@ -1094,8 +1101,6 @@ export function CallStage({
   };
   // The take runs without this share. The alert says so, and "If you’re recording, …" beside it would be untrue.
   const shareMissed = ownShare !== undefined && share.recorded && !share.recording && !share.later;
-  // A Present-only device records nothing but its share, and has no file until the channel of that share is open.
-  const presentsFile = useSyncExternalStore(health.subscribe, () => !!companion && health.rows().length > 0, () => false);
   const sendingOver = useSyncExternalStore(
     health.subscribe,
     () => health.rows().some((r) => r.who === undefined && (r.state === 'stopped' || r.state === 'later')),
@@ -1393,7 +1398,7 @@ export function CallStage({
                 hostName={hostName}
                 send={
                   isHost && onSendScript
-                    ? { to: chatRecipients.map((r) => r.name.trim().split(/\s+/)[0]!), onSend: onSendScript }
+                    ? { to: called(chatRecipients.map((r) => r.name), true), onSend: onSendScript }
                     : undefined
                 }
               />

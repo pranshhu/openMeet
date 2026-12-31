@@ -4,8 +4,9 @@ import type { ComponentProps } from 'react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
 import { EARLIER_SCREEN_NOT_SAVED, type ProblemReason } from '@/lib/problem';
+import type { BackupTransfer } from '@/hooks/backup-return';
 import { baseProps, guestFile } from './helpers/call-stage';
-import { laterTick, liveRegion } from './helpers/announce';
+import { laterTick, liveRegion, spoken } from './helpers/announce';
 import { notice, notices } from './helpers/notices';
 import { axe } from './helpers/axe';
 
@@ -100,6 +101,54 @@ describe('a recording that a guest can still save', () => {
   });
 });
 
+describe('a Present-only device that the room let go', () => {
+  const present = { ...guest, companion: true, phase: 'recording' as const, safeCopy: true };
+  const share = () => [{ key: 'own:screen:0', track: 'screen' as const, bytes: 9 }];
+
+  it.each([
+    ['disconnected', 'You were disconnected from the room'],
+    ['removed', 'The host removed you from this call'],
+  ] as const)('is asked to save only what it has: %s', (reason, title) => {
+    const { unmount } = render(<CallStage {...present} {...gone(reason)} />);
+    expect(words()).toEqual([[title]]);
+    expect(actions()).toEqual([]);
+    unmount();
+
+    // A share that is over is still in this device's recording.
+    let rows: ReturnType<typeof share> = share();
+    const page = (over = {}) => <CallStage {...present} readTrackHealth={() => rows} {...over} />;
+    const { rerender } = render(page());
+    rows = [];
+    rerender(page(gone(reason)));
+    expect(words()).toEqual([[title, expect.stringContaining('A safety copy stays in this browser.')]]);
+    expect(actions()).toEqual(['Save my recording']);
+  });
+});
+
+describe('a recording that did not reach the host in the take', () => {
+  const copy = (id: string, status: BackupTransfer['status']): BackupTransfer => ({ id, kind: 'camera', size: 9, percent: 100, status });
+  const after = { ...guest, phase: 'done' as const, safeCopy: true, lastTakeRecorded: true, backupUrl: 'blob:cam' };
+
+  it.each([
+    ['not-reaching-host', 'Your recording isn’t reaching Maya'],
+    ['send-failed', 'Part of your recording may not have reached Maya'],
+  ] as const)('is red until every copy is saved on the host’s computer: %s', (reason, title) => {
+    const page = (transfers: BackupTransfer[], over: Props = {}) => <CallStage {...after} {...gone(reason)} backupTransfers={transfers} {...over} />;
+    const titles = () => words().map(([first]) => first);
+    const { rerender } = render(page([copy('a', 'offered'), copy('b', 'offered')]));
+    expect(titles()).toEqual([title]);
+    rerender(page([copy('a', 'saved'), copy('b', 'active')]));
+    expect(titles()).toEqual([title]);
+    rerender(page([copy('a', 'saved'), copy('b', 'saved')], { backupUnsent: true }));
+    expect(titles()).toEqual([title]);
+    rerender(page([copy('a', 'saved'), copy('b', 'saved')]));
+    expect(notices('alert')).toEqual([]);
+    // In a take a copy of an earlier one says nothing about this recording.
+    rerender(page([copy('a', 'saved')], { phase: 'recording' }));
+    expect(titles()).toEqual([title]);
+  });
+});
+
 describe('what a browser says about an error', () => {
   it('reaches a guest’s clipboard on a press, and never the screen', async () => {
     render(<CallStage {...guest} {...gone('failed')} phase="recording" />);
@@ -122,7 +171,8 @@ describe('what a browser says about an error', () => {
   });
 
   it('is not on a guest’s screen after a send that failed', () => {
-    render(<CallStage {...guest} {...gone('send-failed', 'Sending your recording didn’t finish (EncodingError).')} phase="done" backupUrl="blob:c" />);
+    render(<CallStage {...guest} {...gone('send-failed', 'Sending your recording didn’t finish (EncodingError).')} phase="done" backupUrl="blob:c" backupUnsent />);
+    expect(notices('alert')).toHaveLength(1);
     expect(document.body).not.toHaveTextContent('EncodingError');
   });
 
@@ -294,6 +344,12 @@ describe('a person who cannot be reached', () => {
     }
   });
 
+  it.each(['disconnected', 'removed'] as const)('says nothing of it once the room has closed this tab, where trying again does nothing: %s', (reason) => {
+    render(<CallStage {...guest} {...gone(reason)} phase="recording" links={{ 'p-maya': link('negotiation') }} onRestartConnection={vi.fn()} />);
+    expect(words()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('keeps, for a guest who is recorded, what becomes of the recording, beside no other line about the host', () => {
     const { rerender } = render(<CallStage {...guest} phase="recording" links={{ 'p-maya': link('relay') }} />);
     expect(words()).toEqual([['Can’t connect to Maya Chen', `${NETWORK} ${STAYS}`]]);
@@ -309,7 +365,7 @@ describe('every red notice', () => {
   it.each<[string, Props]>([
     ['a guest who was removed', { ...guest, ...gone('removed'), phase: 'recording' }],
     ['a guest who was disconnected', { ...guest, ...gone('disconnected'), phase: 'recording' }],
-    ['a send that failed', { ...guest, ...gone('send-failed'), phase: 'done', backupUrl: 'blob:c' }],
+    ['a send that failed', { ...guest, ...gone('send-failed'), phase: 'done', backupUrl: 'blob:c', backupUnsent: true }],
     ['a recording that does not reach the host', { ...guest, ...gone('not-reaching-host'), phase: 'recording' }],
     ['a guest’s share', { ...guest, ...gone('own-screen', EARLIER_SCREEN_NOT_SAVED), phase: 'recording' }],
     ['a guest’s error', { ...guest, ...gone('failed'), phase: 'recording' }],
@@ -330,6 +386,86 @@ describe('every red notice', () => {
   it('writes a name in its own direction', () => {
     render(<CallStage {...host} {...gone('guest-part', RAW, 'דנה לוי')} phase="recording" />);
     expect(Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent)).toEqual(['דנה לוי', 'דנה', 'דנה']);
+  });
+
+  it('writes each name of several shares in its own direction, and tells two of one first name apart', () => {
+    const { rerender } = render(<CallStage {...host} unrecordedScreens={['דנה לוי', 'Ana Ortiz']} phase="recording" />);
+    const names = () => Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent);
+    expect(names()).toEqual(['דנה', 'Ana']);
+    rerender(<CallStage {...host} unrecordedScreens={['Sam Rivera', 'Sam Lee']} phase="recording" />);
+    expect(names()).toEqual(['Sam Rivera', 'Sam Lee']);
+    rerender(<CallStage {...host} unrecordedScreens={['Sam Rivera']} phase="recording" />);
+    expect(names()).toEqual(['Sam Rivera', 'Sam']);
+  });
+
+  it('names everybody whose files have a part missing, each in its own direction', () => {
+    render(<CallStage {...host} {...gone('guest-part')} recordingWho={['Sam Rivera', 'Ana Lee']} phase="done" />);
+    expect(words()).toEqual([
+      ['Part of Sam Rivera’s and Ana Lee’s recordings wasn’t saved', 'After the take, ask them to send the copies from their browsers, if they kept one.'],
+    ]);
+    expect(Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent)).toEqual(['Sam Rivera', 'Ana Lee']);
+  });
+
+  it.each([
+    ['failed', false],
+    ['failed', true],
+    ['disconnected', false],
+  ] as const)('is not said again when the press on End & save takes its advice away: %s, details open: %s', async (reason, details) => {
+    const page = (phase: 'recording' | 'finalizing') => (<><Announcer /><CallStage {...host} {...gone(reason)} phase={phase} /></>);
+    const { rerender } = render(page('recording'));
+    if (details) fireEvent.click(button('Show details'));
+    await laterTick();
+    const said = spoken('assertive');
+    rerender(page('finalizing'));
+    await laterTick();
+    expect(said()).toEqual([]);
+  });
+
+  describe('gives the focus to the stage as its button goes', () => {
+    const press = (name: string) => {
+      const key = button(name);
+      key.focus();
+      expect(key).toHaveFocus();
+      fireEvent.click(key);
+    };
+    const stage = () => screen.getByTestId('stage-main');
+
+    it('Save my recording', () => {
+      const page = (phase: 'recording' | 'finalizing') => <CallStage {...guest} {...gone('disconnected')} phase={phase} safeCopy />;
+      const { rerender } = render(page('recording'));
+      press('Save my recording');
+      rerender(page('finalizing'));
+      expect(stage()).toHaveFocus();
+    });
+
+    it('End & save, to the key of the bar that says it is saving, also from beside Show details', () => {
+      const page = (phase: 'recording' | 'finalizing') => <CallStage {...host} {...gone('failed')} phase={phase} />;
+      const { rerender } = render(page('recording'));
+      press('End & save');
+      rerender(page('finalizing'));
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it.each<[string, Props]>([
+      ['a silent microphone', { micWarning: 'silent' }],
+      ['a copy that failed', { backupTransfers: [{ id: 'a', kind: 'camera', size: 9, percent: 0, status: 'failed', from: 'Sam Rivera' }] }],
+      ['a file that failed', { backupTransfers: [{ id: 'a', kind: 'file', size: 9, percent: 0, status: 'failed', from: 'Sam Rivera' }] }],
+      ['a guest who dropped', { phase: 'recording', leftInTake: [{ peerId: 'p-ana', name: 'Ana', recorded: true, lost: true }] }],
+    ])('Dismiss, of %s', (_, props) => {
+      render(<CallStage {...host} {...props} />);
+      press('Dismiss');
+      expect(notices('alert')).toEqual([]);
+      expect(stage()).toHaveFocus();
+    });
+
+    it('and leaves it where it is when it is somewhere else', () => {
+      const { rerender } = render(<CallStage {...host} {...gone('disconnected')} phase="recording" />);
+      const chat = screen.getByRole('button', { name: /^Chat/ });
+      chat.focus();
+      rerender(<CallStage {...host} phase="recording" />);
+      expect(notices('alert')).toEqual([]);
+      expect(chat).toHaveFocus();
+    });
   });
 
   it('is said once, and not again when the page is drawn again', async () => {

@@ -528,9 +528,28 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       render(<CallStage {...baseCallStageProps} {...failed} phase="recording" />);
       fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
       fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
-      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
-        'Something went wrong with your recording Press End & save to keep what was recorded.',
-      ]);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual(['Something went wrong with your recording']);
+    });
+
+    it.each([
+      ['failed', 'Something went wrong with your recording'],
+      ['disconnected', 'You were disconnected from the room'],
+    ] as const)('sounds once for the host, not again at the End & save that the notice asks for: %s', (recordingReason, title) => {
+      FakeNotification.permission = 'granted';
+      const props = { ...baseCallStageProps, recordingError: 'Recording failed: gone', recordingReason };
+      const { rerender } = render(<CallStage {...props} phase="recording" />);
+      rerender(<CallStage {...props} phase="finalizing" />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([title]);
+    });
+
+    it('sounds for one more screen share that is not recorded, not for one less', () => {
+      FakeNotification.permission = 'granted';
+      const line = (name: string) => `${name}’s screen isn’t being recorded Ask ${name} to stop sharing, then share again.`;
+      const props = { ...baseCallStageProps, phase: 'recording' as const };
+      const { rerender } = render(<CallStage {...props} unrecordedScreens={['Sam']} />);
+      rerender(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
+      rerender(<CallStage {...props} unrecordedScreens={['Ana']} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([line('Sam'), `${line('Sam')} ${line('Ana')}`]);
     });
 
     it('sounds once for a guest, also when the copy on disk falls behind and catches up', () => {
@@ -603,6 +622,14 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         const { rerender } = render(<CallStage {...props} />);
         rerender(<CallStage {...props} leftInTake={[{ peerId: 'p-ana', name: 'Ana Ortiz', recorded: true, lost: true }]} />);
         expect(bodies()).toEqual(['Disk is full', 'Disk is full Ana Ortiz lost connection']);
+      });
+
+      it('does not sound again when one of two who dropped is back', () => {
+        const props = { ...baseCallStageProps, phase: 'recording' as const, remotePeers: [sam] };
+        const gone = (name: string) => ({ peerId: name, name, recorded: true, lost: true });
+        const { rerender } = render(<CallStage {...props} leftInTake={[gone('Ana Ortiz'), gone('Leo')]} />);
+        rerender(<CallStage {...props} leftInTake={[gone('Leo')]} />);
+        expect(bodies()).toEqual(['Ana Ortiz lost connection Leo lost connection']);
       });
     });
 

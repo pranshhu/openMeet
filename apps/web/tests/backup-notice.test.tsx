@@ -517,6 +517,8 @@ describe('BackupNotice', () => {
     it.each<[string, BackupTransfer[], string, string]>([
       ['one person, by first name', [lost('a', 'Sam Rivera'), lost('b', 'Sam Rivera')], 'Sam’s safety copy didn’t arrive intact', 'Ask Sam to send it again.'],
       ['several', [lost('a', 'Sam Rivera'), lost('b', 'Ana')], 'Safety copies from Sam and Ana didn’t arrive intact', 'Ask them to send it again.'],
+      ['two people of one first name', [lost('a', 'Sam Rivera'), lost('b', 'Sam Lee')], 'Safety copies from Sam Rivera and Sam Lee didn’t arrive intact', 'Ask them to send it again.'],
+      ['two of one first name and another', [lost('a', 'Sam Rivera'), lost('b', 'Ana Ortiz'), lost('c', 'Sam Lee')], 'Safety copies from Sam Rivera, Ana and Sam Lee didn’t arrive intact', 'Ask them to send it again.'],
       ['nobody known', [lost('a')], 'A guest’s safety copy didn’t arrive intact', 'Ask them to send it again.'],
       ['one known, one not', [lost('a', 'Sam'), lost('b')], 'Safety copies from Sam and a guest didn’t arrive intact', 'Ask them to send it again.'],
       [
@@ -781,6 +783,7 @@ describe('a safety copy and the take it is of', () => {
     ['the files are of two takes', [copy(start), copy(start - 600_000)], 'Sam offers a safety copy (6 MB)'],
     ['one of the files fits none', [copy(start), copy(start + 90_000)], 'Sam offers a safety copy (6 MB)'],
     ['two people send', [copy(start), copy(start + 1, { from: 'Ana' })], 'Sam and Ana offer safety copies (6 MB)'],
+    ['two people of one first name send', [copy(start, { from: 'Sam Rivera' }), copy(start + 1, { from: 'Sam Lee' })], 'Sam Rivera and Sam Lee offer safety copies (6 MB)'],
   ])('is offered without a number when %s', (_when, transfers, title) => {
     show({ transfers, takes });
     expect(screen.getByText(title)).toBeInTheDocument();
