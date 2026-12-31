@@ -2127,7 +2127,9 @@ minute (`readingMinutes`).
    connections: a channel closes behind what it still holds, a connection takes that with it. A guest's stop closes
    no camera or WAV channel, because the host's word still comes on it.
    The camera and the WAV are confirmed the same way: `bindHostChannel` flushes the ack behind the newest message
-   once the finish message is in, so a guest hears it without waiting for the other guests' files.
+   once the finish message is in, so a guest hears it without waiting for the other guests' files. The first word goes
+   out at once and later ones at most once per `CHUNK_TIMESLICE_MS` for each file, whatever number of channels feeds it
+   (`ChunkReceiver.confirm`).
    `endGuestRecording` hands back a promise for each file whose last piece is not confirmed yet (`unconfirmed`)
    and waits for none of them. The page does, screen stretches included, for one second at most
    (`HOST_WORD_WAIT_MS`), so that a take the host confirms goes straight from `finalizing` to "Sent to the host.". A

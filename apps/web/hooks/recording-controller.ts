@@ -13,13 +13,12 @@ import {
   RECORDER_STOP_TIMEOUT_MS,
 } from '@/lib/recorder';
 import { ChunkSender } from '@/lib/chunk-sender';
-import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { ChunkReceiver, oncePerTimeslice } from '@/lib/chunk-receiver';
 import { afterRunningTime } from '@/lib/running-time';
 import { BackupRecorder, deleteBackup, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
-  CHUNK_TIMESLICE_MS,
   DATA_CHANNEL_RECORDING,
   DATA_CHANNEL_RECORDING_AUDIO,
   recordingChannelKind,
@@ -1392,7 +1391,7 @@ export function bindHostChannel(
       // Behind the newest message only: one commit for a backlog, not one per piece.
       if (mine !== taken || !receiver.receivedFinalized || receiver.bytesWritten === confirmedBytes) return;
       confirmedBytes = receiver.bytesWritten;
-      receiver.flushAck();
+      receiver.confirm();
     });
   };
   // A guest asks on its channel's open, which races this bind when the host is
@@ -2808,20 +2807,8 @@ function followScreenChannel(
   h.screenEndedEarlyByFile?.delete(writer.fileName);
   /** Settles once everything taken so far is written. */
   let written: Promise<void> = Promise.resolve();
-  let resting = false;
-  let again = false;
   /** The sharer's page waits for this word on its last piece, which can also come after the finish message. */
-  const confirm = () => {
-    again = resting;
-    if (resting) return;
-    resting = true;
-    void written.then(() => receiver.flushAck());
-    // A timer, not a comparison of times: a clock that is set back must not hold the word back.
-    setTimeout(() => {
-      resting = false;
-      if (again) confirm();
-    }, CHUNK_TIMESLICE_MS);
-  };
+  const confirm = oncePerTimeslice(() => void written.then(() => receiver.flushAck()));
   const take = (data: string | ArrayBuffer) => {
     // The take was saved without the rest of this share, and its sharer's page must not wait for more.
     if (writer.isClosed) {

@@ -11,6 +11,7 @@ import { latestBackupStatuses } from '@/hooks/backup-return';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { DiskFullError } from '@/lib/fs-writer';
+import { openTakeJournal } from '@/lib/take-journal';
 import { fakeChannel, type FakeChannel } from './backup-fakes';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
 
@@ -624,5 +625,85 @@ describe('the host’s word on a file', () => {
       await vi.advanceTimersByTimeAsync(1);
     }
     expect(word).toHaveBeenCalledTimes(1);
+  });
+
+  /** Time passes, and the storage, which no fake timer drives, gets its turns. */
+  const waits = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  /** A host's file with its crash copy, and a guest's page that has sent one byte and the finish message. */
+  async function finishedFile() {
+    const journal = (await openTakeJournal(
+      { room: ROOM, recordingId: 'take', take: 1, hostStartMs: Date.now() },
+      async () => storage as never
+    ))!;
+    const copy = journal.file('guest.mp4');
+    const writer = { isClosed: false, write: async () => {} };
+    /** The last piece of each word. */
+    const words: number[] = [];
+    const receiver = new ChunkReceiver({
+      recordingId: 'take',
+      writer: writer as never,
+      journalFile: copy,
+      sendControl: (json) => {
+        const { type, uptoIdx } = JSON.parse(json);
+        if (type === 'ack') words.push(uptoIdx);
+      },
+    });
+    let channel!: End;
+    const reconnect = () => bindHostChannel((channel = new End()) as never, receiver);
+    reconnect();
+    const say = (data: string | ArrayBuffer) => channel.onmessage!({ data });
+    let idx = 0;
+    const piece = () => {
+      say(encodeChunkHeader({ idx, offset: idx, size: 1, ts: 1 }));
+      say(new ArrayBuffer(1));
+      idx += 1;
+    };
+    piece();
+    say(JSON.stringify({ type: 'recording-finalized', recordingId: 'g', totalBytes: 1, sha256: '', lastIdx: 0 }));
+    await waits(100);
+    return { journal, copy, writer, receiver, words, reconnect, piece };
+  }
+
+  it.each([
+    ['on one channel', false],
+    ['each on a new channel', true],
+  ])('costs a few part files, not one for each piece after the finish message (%s)', async (_how, renews) => {
+    const { copy, words, reconnect, piece } = await finishedFile();
+    for (let i = 0; i < 300; i += 1) {
+      if (renews) reconnect();
+      piece();
+      await waits(10);
+    }
+    await waits(2100);
+    expect((await copy.parts()).length).toBeLessThanOrEqual(5);
+    expect(words.at(-1)).toBe(300);
+  });
+
+  it.each([
+    ['the same channel', false],
+    ['a new channel', true],
+  ])('comes at once behind the finish message, and later for a last piece after it, on %s', async (_which, renews) => {
+    const { words, reconnect, piece } = await finishedFile();
+    expect(words).toEqual([0]);
+    if (renews) reconnect();
+    piece();
+    await waits(2100);
+    expect(words).toEqual([0, 1]);
+  });
+
+  it('is not said any more once the file is closed', async () => {
+    const { journal, writer, receiver, words, piece } = await finishedFile();
+    const word = vi.spyOn(receiver, 'flushAck');
+    piece();
+    await waits(100);
+    writer.isClosed = true;
+    await journal.finish();
+    await waits(5000);
+    expect(word).not.toHaveBeenCalled();
+    expect(words).toEqual([0]);
   });
 });

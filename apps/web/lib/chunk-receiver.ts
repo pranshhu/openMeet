@@ -67,6 +67,23 @@ const GAP_ASKS_BEFORE_GIVING_UP = 5;
 /** How long one commit to the crash copy may take before this file goes on without one. */
 const COMMIT_TIMEOUT_MS = 15_000;
 
+/** Runs `run` at once, then at most once per timeslice, the last time for all calls that came meanwhile. */
+export function oncePerTimeslice(run: () => void): () => void {
+  let resting = false;
+  let again = false;
+  return function call() {
+    again = resting;
+    if (resting) return;
+    resting = true;
+    // A timer, not a comparison of times: a clock that is set back must not hold the call back.
+    setTimeout(() => {
+      resting = false;
+      if (again) call();
+    }, CHUNK_TIMESLICE_MS);
+    run();
+  };
+}
+
 export class ChunkReceiver {
   private readonly recordingId: string;
   private readonly writer: FileWriter;
@@ -507,6 +524,11 @@ export class ChunkReceiver {
     }
     this.emitAck();
   }
+
+  /** The word on a last piece that can come after the finish message. One limit for the file, so a new channel buys no more commits. */
+  readonly confirm = oncePerTimeslice(() => {
+    if (!this.writer.isClosed) this.flushAck();
+  });
 
   // Echo the guest's clock ping with the host receive time so the guest can
   // estimate the host<->guest clock offset (see ClockSync).
