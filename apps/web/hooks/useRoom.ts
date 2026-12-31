@@ -892,6 +892,8 @@ export function useRoom(slug: string) {
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
+  // The takes this page has ended. The room is told again when a stop was dropped with the connection.
+  const endedTakesRef = useRef(new Set<string>());
   // The Room said that the host dropped out of the take this page is still recording.
   const hostLeftTakeRef = useRef(false);
   // A take the host has started and this guest has not, because it is still closing an earlier one.
@@ -1343,7 +1345,7 @@ export function useRoom(slug: string) {
         room: slug,
         onWarn,
         onHostTakeId: (id) => {
-          hostTakeIdRef.current = id;
+          if (thisTake()) hostTakeIdRef.current = id;
         },
       }));
       // Chosen before this take, so none of it is streamed. Only a backup
@@ -1933,6 +1935,46 @@ export function useRoom(slug: string) {
         return peer;
       };
 
+      const deferSenders = (h: RecordingHandles) => {
+        for (const s of [h.sender, h.wavSender, h.screenSender]) s?.defer();
+      };
+      const endByHost = (missed: boolean) => {
+        const h = recordingRef.current;
+        if (!h) return;
+        if (missed) deferSenders(h);
+        void endRecordingRef.current({ from: 'recording-stop' }).catch((e: unknown) =>
+          setState((s) => ({ ...s, phase: 'done', recordingError: recordingErrorMessage(e) }))
+        );
+      };
+      const followTake = (id: string | null, missedStop = false) => {
+        const following = nextTakeRef.current || (recordingRef.current && !recordingRef.current.ending);
+        if (id && hostTakeIdRef.current === id && following) return;
+        if (id) hostTakeIdRef.current = id;
+        // A guest who is left out has no next take; the earlier one still ends.
+        const next = (nextTakeRef.current = notRecordedRef.current ? null : {});
+        void handleGuestRecordingStarted({
+          recordingRef,
+          // Internal: a guest may not end a take on its own, but a new host's
+          // take must end the old one before the guest starts again. When the
+          // old take's stop was missed, it ends as that stop would end it, so
+          // its Backup is offered.
+          endRecording: () => endRecordingRef.current(missedStop ? { from: 'recording-stop' } : { internal: true }),
+          beginGuestRecording: async () => {
+            if (!next || nextTakeRef.current !== next) return;
+            nextTakeRef.current = null;
+            await beginGuestRecording();
+          },
+        }).catch((e: unknown) => {
+          console.error('openMeet: handleGuestRecordingStarted failed', e);
+        });
+      };
+      /** The host is in another take, and this guest missed the stop of `rec`. */
+      const overtake = (rec: RecordingHandles, id: string) => {
+        rec.overtaken = true;
+        deferSenders(rec);
+        followTake(id, true);
+      };
+
       signal.on('role-assigned', (m) => {
         // A take started as host is ended as the host's, so its ending starts before this tab is a guest.
         if (roleRef.current === 'host' && m.role !== 'host') {
@@ -2028,28 +2070,38 @@ export function useRoom(slug: string) {
         // Announced again under its own id the take is the Room's again: a
         // guest already in it ignores the repeat, and the Room keeps the row
         // it has. Not while the take is being saved: the stop has gone out.
+        const roomTake =
+          m.take && typeof m.take === 'object' && typeof m.take.id === 'string' && m.take.id.length <= 64 && typeof m.take.ended === 'boolean'
+            ? m.take
+            : null;
         const mine = recordingRef.current;
-        if (m.role === 'host' && mine && !m.recording && phaseRef.current === 'recording') {
-          signal.send({
-            type: 'recording-started',
-            recordingId: mine.recordingId,
-            kind: 'camera',
-            filename: `host_${mine.recordingId}.mp4`,
-          });
+        // The Room can also still hold the take before this one, when both messages were lost with the connection.
+        const roomHoldsOlder = Boolean(mine && roomTake && !roomTake.ended && roomTake.id && roomTake.id !== mine.recordingId);
+        if (m.role === 'host' && mine && (!m.recording || roomHoldsOlder) && phaseRef.current === 'recording') {
+          signal.send({ type: 'recording-started', recordingId: mine.recordingId, kind: 'camera', filename: `host_${mine.recordingId}.mp4` });
         }
-        // Joined mid-recording (rejoin after a crash, or just arriving late):
-        // the recording-started broadcast went out before this socket existed,
-        // so catch up from the room state instead of sitting there unrecorded.
-        if (
-          m.recording &&
-          shouldFollowHostRecording({
-            from: 'host',
-            role: m.role,
-            producer: asProducer,
-            alreadyRecording: recordingRef.current !== null,
-          })
-        ) {
-          void beginGuestRecording();
+        if (m.role === 'host' && (!mine || mine.ending) && roomTake && !roomTake.ended && endedTakesRef.current.has(roomTake.id)) {
+          signal.send({ type: 'recording-stop', recordingId: roomTake.id });
+          // The Room does not send a host its own stop back.
+          setState((s) => ({ ...s, peerRecording: false }));
+        }
+        if (m.role === 'guest' && !asProducer) {
+          const rec = recordingRef.current;
+          // An empty id (pre-upgrade row or overlong id) or an unknown local id never proves another take runs.
+          const anotherTake = Boolean(rec && roomTake && !roomTake.ended && roomTake.id !== '' && hostTakeIdRef.current !== null && roomTake.id !== hostTakeIdRef.current);
+          if (rec && !rec.ending && (m.notRecorded === true || roomTake?.ended === true)) {
+            endByHost(true);
+          } else if (m.recording && !m.notRecorded && !roomTake?.ended) {
+            if (anotherTake && rec) {
+              setState((s) => ({ ...s, peerRecordingSeq: s.peerRecordingSeq + 1 }));
+              overtake(rec, roomTake!.id);
+            } else if (rec?.ending) {
+              if (roomTake || !nextTakeRef.current) followTake(roomTake?.id || null);
+            } else if (!rec) {
+              hostTakeIdRef.current = roomTake?.id || null;
+              void beginGuestRecording();
+            }
+          }
         }
         // Tell every peer already in the room what THIS browser can capture.
         // A producer or companion publishes no camera/mic media, so it has nothing to report.
@@ -2160,7 +2212,6 @@ export function useRoom(slug: string) {
         // A resumed host announces the same take again. Ending the file here and
         // starting another would split one guest into two files with a gap. One
         // that is ending is no reason to ignore it: the guest starts behind it.
-        const following = nextTakeRef.current || (recordingRef.current && !recordingRef.current.ending);
         const sameId = Boolean(id && hostTakeIdRef.current === id);
         setState((s) => ({
           ...s,
@@ -2168,34 +2219,16 @@ export function useRoom(slug: string) {
           countdownEndsAt: null,
           ...(!sameId && s.peerRecording ? { peerRecordingSeq: s.peerRecordingSeq + 1 } : {}),
         }));
-        if (sameId && following) return;
-        if (id) hostTakeIdRef.current = id;
-        // A guest who is left out has no next take; the earlier one still ends.
-        const next = (nextTakeRef.current = notRecordedRef.current ? null : {});
-        void handleGuestRecordingStarted({
-          recordingRef,
-          // Internal: a guest may not end a take on its own, but a new host's
-          // take must end the old one before the guest starts again.
-          endRecording: () => endRecordingRef.current({ internal: true }),
-          beginGuestRecording: async () => {
-            if (!next || nextTakeRef.current !== next) return;
-            nextTakeRef.current = null;
-            await beginGuestRecording();
-          },
-        }).catch((e: unknown) => {
-          console.error('openMeet: handleGuestRecordingStarted failed', e);
-        });
+        const rec = recordingRef.current;
+        if (rec && !rec.ending && id && !sameId && hostTakeIdRef.current !== null) overtake(rec, id);
+        else followTake(id);
       });
       signal.on('recording-stop', (m) => {
         if (m.from !== 'host') return;
         nextTakeRef.current = null;
         setState((s) => ({ ...s, peerRecording: false }));
         if (roleRef.current !== 'guest' || !recordingRef.current) return;
-        // Unhandled, a failed finalize leaves the guest on 'finalizing' with a
-        // spinner and no explanation, and no button to try again.
-        void endRecordingRef.current({ from: 'recording-stop' }).catch((e: unknown) =>
-          setState((s) => ({ ...s, phase: 'done', recordingError: recordingErrorMessage(e) }))
-        );
+        endByHost(false);
       });
       // A cue for the screen and nothing else: the take starts with
       // recording-started, with or without it. Counted from its arrival, on
@@ -2747,6 +2780,7 @@ export function useRoom(slug: string) {
       // still recording it are told it ended, the way End & save tells them.
       // Everyone in the room hears this stop, so none of them is sent another.
       stoppedPeersRef.current = new Set(peersRef.current.keys());
+      endedTakesRef.current.add(journal.notes.recordingId);
       signalRef.current?.send({ type: 'recording-stop', recordingId: journal.notes.recordingId });
       setState((s) => ({ ...s, resumeOffer: null, takeNotice: line }));
     } catch (e) {
@@ -3571,7 +3605,10 @@ export function useRoom(slug: string) {
           // waits for that, and the wait only overlaps the host's own flush if the
           // signal has already gone out.
           // Not for a take that ended while it was still starting: nobody was told that it began.
-          if (noticeLog) signalRef.current?.send({ type: 'recording-stop', recordingId: h.recordingId });
+          if (noticeLog) {
+            endedTakesRef.current.add(h.recordingId);
+            signalRef.current?.send({ type: 'recording-stop', recordingId: h.recordingId });
+          }
           setState((s) => ({ ...s, peerRecording: false }));
         }
         if (guest) {
@@ -3887,6 +3924,7 @@ export function useRoom(slug: string) {
           }));
         }
       } catch (e) {
+        if (!guest && h.journal) endedTakesRef.current.delete(h.recordingId);
         // Nothing may leave the room on 'finalizing': Leave is off there and the
         // toast keeps promising a save. A full disk does throw here: the writer
         // it errored rejects close(). Commit what still can be, hand over the

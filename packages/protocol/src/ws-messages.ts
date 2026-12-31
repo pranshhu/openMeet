@@ -355,6 +355,8 @@ export type ServerRoleAssigned = {
    * pre-existing behaviour — rather than throwing.
    */
   recording?: boolean;
+  /** Last take the host announced and whether the host ended it. Optional for wire compatibility. */
+  take?: { id: string; ended: boolean };
   /**
    * This connection: the host set this guest as not recorded. It is delivered
    * on a reconnect or a reload too, because the choice is remembered by the

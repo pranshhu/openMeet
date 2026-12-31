@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChunkSender, RESUME_ANSWER_TIMEOUT_MS } from '@/lib/chunk-sender';
-import { encodeChunkHeader, decodeChunkHeader, type ChunkHeader } from '@openmeet/protocol';
+import { DRAIN_NO_PROGRESS_TIMEOUT_MS, encodeChunkHeader, decodeChunkHeader, type ChunkHeader } from '@openmeet/protocol';
 
 class FakeChannel {
   readyState = 'open';
@@ -510,6 +510,61 @@ describe('ChunkSender', () => {
 
       await vi.advanceTimersByTimeAsync(2000);
       expect(ch.sent).toHaveLength(2);
+    });
+
+    /** Two chunks went out into a channel that nobody has answered on, and the hold ran out. */
+    async function heldWithoutAnswer() {
+      const ch = new FakeChannel();
+      const s = new ChunkSender({ recordingId: 'r1', channel: ch as unknown as RTCDataChannel });
+      s.hold();
+      s.sendChunk(chunk(0, 0, 8));
+      s.sendChunk(chunk(1, 8, 8));
+      await vi.advanceTimersByTimeAsync(RESUME_ANSWER_TIMEOUT_MS);
+      expect(ch.sent).toHaveLength(4);
+      return s;
+    }
+    const drained = (s: ChunkSender) => {
+      const seen: { answer?: boolean } = {};
+      void s.drain().then((v) => (seen.answer = v));
+      return seen;
+    };
+
+    it('drain() says false when the hold ran out and nobody acknowledged what went out', async () => {
+      const seen = drained(await heldWithoutAnswer());
+      await vi.advanceTimersByTimeAsync(DRAIN_NO_PROGRESS_TIMEOUT_MS - 1000);
+      expect(seen.answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(seen.answer).toBe(false);
+    });
+
+    it.each([
+      { word: 'acknowledges every chunk', says: (s: ChunkSender) => s.handleControl({ type: 'ack', recordingId: 'r1', uptoIdx: 1, uptoOffset: 16 }) },
+      { word: 'acknowledges a chunk', says: (s: ChunkSender) => s.handleControl({ type: 'ack', recordingId: 'r1', uptoIdx: 0, uptoOffset: 8 }) },
+      { word: 'says where its file stands', says: (s: ChunkSender) => s.resume(1) },
+      { word: 'answers with nothing to replay', says: (s: ChunkSender) => s.release() },
+    ])('drain() says true when the hold ran out and the host then $word', async ({ says }) => {
+      const s = await heldWithoutAnswer();
+      const seen = drained(s);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(seen.answer).toBeUndefined();
+      says(s);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(seen.answer).toBe(true);
+    });
+
+    it('drain() says true at once when the host answered in time, and when nothing was outstanding', async () => {
+      const ch = new FakeChannel();
+      const s = new ChunkSender({ recordingId: 'r1', channel: ch as unknown as RTCDataChannel });
+      s.hold();
+      s.sendChunk(chunk(0, 0, 8));
+      s.resume(-1);
+      s.release();
+      await expect(s.drain()).resolves.toBe(true);
+
+      s.handleControl({ type: 'ack', recordingId: 'r1', uptoIdx: 0, uptoOffset: 8 });
+      s.hold();
+      await vi.advanceTimersByTimeAsync(RESUME_ANSWER_TIMEOUT_MS);
+      await expect(s.drain()).resolves.toBe(true);
     });
   });
 });

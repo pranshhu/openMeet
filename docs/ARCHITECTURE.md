@@ -156,7 +156,9 @@ GUEST browser  ──WebRTC PeerConnection (media tracks + recording and control
   the DO enforces the per-role caps at `join`. "Present only" is never
   offered to a producer: `?producer=1` wins over `?present=1`. `role-assigned` (peers)
   and `peer-joined` echo `companion?: boolean`, `notRecorded?: boolean` (the host set that guest
-  as not recorded; `role-assigned` carries it for the joining connection too) and
+  as not recorded; `role-assigned` carries it for the joining connection too),
+  `take?: { id: string; ended: boolean }` (the last take the host announced and whether the host
+  ended it; optional for wire compatibility) and
   `audioOnly?: boolean` (the Room admitted that seat as microphone only; present only when true,
   never on a producer or a companion, and `role-assigned` has no such field for the joining
   connection itself).
@@ -360,7 +362,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `recording-stop` is relayed for everyone, and the others wind down when they hear it. Only the
   host's stop also sets `recording` to false, marks `take` as ended, and saves `session`. `recording-completed`
   is **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
-  `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
+  `recording: boolean` and `take` (the last take's id and whether the host ended it) and reports
+  both in `role-assigned` so a peer joining mid-recording catches up and a returning peer sees
+  whether the take ended or moved on.
   When the last host's socket closes during a take `recording` goes but `take` stays open, and that
   `peer-left` carries `recordingEnded: true`. It is never sent as `recording-stop`, which would end
   the recordings guests keep so that the host can resume. A host whose socket was replaced ends
@@ -2157,9 +2161,16 @@ minute (`readingMinutes`).
    sends `peer-left` for the sockets it lost — and every connection it lists is rebuilt, because the
    far end closed its side when this tab's socket dropped and waits for a fresh offer; only the
    connections that message opened are negotiated on it. The Room drops its `recording` flag with
-   the host's socket, so a host that gets `role-assigned` with `recording: false` while its own take
+   the host's socket, so a host that gets `role-assigned` with `recording: false` (or an older open
+   `take.id`) while its own take
    runs sends `recording-started` again under the take's id: a guest already in the take ignores it,
-   the Room keeps the row it has, and a guest who joins from then on is started. When sharing screen,
+   the Room keeps the row it has, and a guest who joins from then on is started. A host that is idle
+   or ending a take also resends `recording-stop` from `endedTakesRef` if `role-assigned` still shows
+   that take open. A returning guest whose `role-assigned` reports `take.ended: true` or
+   `notRecorded: true` ends its running take and defers its senders (auto-offering a disk-stored
+   camera/WAV backup unless `notRecorded`); a guest that sees a newer open `take.id` there, or
+   that is still in a take when `recording-started` names another one, marks
+   its old handles `overtaken`, defers its senders, and follows the new take. When sharing screen,
    a reconnect leaves the running share's recorder and its local OPFS backup alone: the
    share's channel is recreated under the share's own key (`recording-screen-<n>#<key>`) and the
    host continues the same file. A host that answers with less than it acknowledged does not hold
@@ -2676,9 +2687,9 @@ minute (`readingMinutes`).
 - **The done screen has no Copy invite link.** The summary's main button records the next
   take whether or not anyone else is in the room; the address in the address bar is the
   invite link.
-- **A guest who joined a running take a moment before the host's connection came back can
-  get two files.** It learns the take's id from the host's first acknowledgement; announced
-  again before that, the take looks new to it, so it ends its file and starts another.
+- **A guest who joined a running take learns its id from `role-assigned.take.id`.** It falls back
+  to the host's first acknowledgement only when `take` is absent or empty; before that fallback
+  arrives, a re-announcement still looks new to it.
 - **While the host's connection to the room is down, a guest who joins is not recorded.**
   The Room has no host to ask; the guest is started when the host is back.
 - **The shortcut keys are fixed and exist only on the call screen.**
@@ -2944,9 +2955,9 @@ minute (`readingMinutes`).
   `_take<n>`. In a tab that lost the host seat during its take, End & save saves that tab's files,
   and another take would record that tab alone. A host who is let in as a guest because its room
   was made again has its running take ended and saved by itself.
-- **A guest whose page did not get the stop keeps recording.** Its connection to the Room was down
-  at that moment: it goes on capturing into its own backup and reads Recording until the next take
-  starts.
+- **A guest whose page missed the stop stops when its connection to the room is back,** and its
+  backup is offered to the host. If everybody had left the room by then, that guest goes on
+  recording into their own backup until the host is back or the next take starts.
 - **The rundown starts over with every take:** the host chooses the
   segment the show had reached in the list beside the button and starts it, which marks
   it in the new take.

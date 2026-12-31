@@ -52,6 +52,8 @@ export class ChunkSender {
   private readonly hash = new StreamingSha256();
   private paused = false;
   private held = false;
+  // The last hold ran out: until the host answers or acknowledges, nobody may be reading this channel.
+  private unanswered = false;
   // The far end is told that this stream stopped, and told again whenever it
   // says where its file stands. Not set by giveUp(), which has nobody to tell.
   private announced = false;
@@ -83,10 +85,15 @@ export class ChunkSender {
   hold(): void {
     this.held = true;
     if (this.holdTimer) clearTimeout(this.holdTimer);
-    this.holdTimer = setTimeout(() => this.release(), RESUME_ANSWER_TIMEOUT_MS);
+    this.holdTimer = setTimeout(() => {
+      this.release();
+      this.unanswered = true;
+    }, RESUME_ANSWER_TIMEOUT_MS);
   }
 
+  /** The host has answered: send what was held. */
   release(): void {
+    this.unanswered = false;
     if (this.holdTimer) clearTimeout(this.holdTimer);
     this.holdTimer = null;
     if (!this.held) return;
@@ -288,6 +295,7 @@ export class ChunkSender {
     if (!Number.isSafeInteger(msg.uptoIdx) || msg.uptoIdx > this._lastSentIdx) return;
     if (msg.uptoIdx > this._lastAckedIdx) {
       this._lastAckedIdx = msg.uptoIdx;
+      this.unanswered = false;
       const held = this.buffer.bytes;
       this.buffer.truncate(msg.uptoIdx);
       this._ackedBytes += held - this.buffer.bytes;
@@ -313,6 +321,7 @@ export class ChunkSender {
       if (this.announced) this.sendAbandonedMessage();
       return;
     }
+    this.unanswered = false;
     const byIdx = new Map<number, Chunk>();
     for (const c of [...this.queue, ...this.buffer.since(lastIdx)]) {
       if (c.header.idx > lastIdx) byIdx.set(c.header.idx, c);
@@ -344,7 +353,8 @@ export class ChunkSender {
           return;
         }
         this.drainQueue();
-        if (this.queue.length === 0 && this.channel.bufferedAmount === 0) {
+        const arrives = !this.unanswered || this._lastAckedIdx >= this._lastSentIdx;
+        if (this.queue.length === 0 && this.channel.bufferedAmount === 0 && arrives) {
           resolve(true);
           return;
         }

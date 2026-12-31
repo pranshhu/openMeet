@@ -147,6 +147,8 @@ export interface RecordingHandles {
   ending?: true;
   /** Every file of the take has been closed: one that finishes opening after this belongs to nothing. */
   filesClosed?: true;
+  /** The host has moved on to another take: nothing of this one may open a channel again. */
+  overtaken?: true;
   hostWriter?: FileWriter;
   guestWriter?: FileWriter;
   hostRecorder?: ChunkRecorder;
@@ -1607,7 +1609,7 @@ export async function rebindGuestRecordingWhenConnected(
   // here would silently stop the guest's stream for the rest of the take.
   await peer.whenConnected(Infinity);
   const h = recordingRef.current;
-  if (!h) return;
+  if (!h || h.overtaken) return;
   rebindGuestRecording(h, peer);
   if (screenStream && screenStream.getVideoTracks().some((t) => t.readyState === 'live')) {
     if (running && h.screenSender === running && h.screenRecorder && h.screenKey && !running.isAbandoned) {
