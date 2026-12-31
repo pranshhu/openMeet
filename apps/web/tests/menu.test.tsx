@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { Menu, menuKeyDown, toolbarKeyDown } from '@/components/ui/Menu';
 import { ReactionMenu } from '@/components/ReactionMenu';
 import { MenuRow, MenuSection } from '@/components/bar/MenuRow';
@@ -268,6 +268,14 @@ describe('Menu', () => {
     fireEvent.click(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('gives the focus of its row back to the trigger when a shortcut presses a button outside', () => {
+    render(<Picker initialOpen />);
+    item('USB Podcast Mic').focus();
+    act(() => screen.getByRole('button', { name: 'Outside' }).click());
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
   });
 
   it('is entered with ArrowDown from the trigger that a pointer opened it with', () => {

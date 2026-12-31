@@ -887,19 +887,22 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   inset-0` wrapper over the page, with the editor or, while it is read, the text in its place
   (`Teleprompter`), and opening it asks nothing of the capture.
   `WaitingRoom` (post-join, alone, connecting, or after the peer left): self-cam (initial avatar when
-  the camera is off) with mic/cam toggles + role-aware copy + host Copy invite link + Leave; a
-  host the Room has sent `room-access` also sees, under those buttons, a `KnockNotice` for
-  each person at the door and the closed row **Room access** (`RoomView` passes them as
-  the optional `extra`, in `waiting`, `connecting` and `peer-left`; a guest gets none);
-  CallStage's status bar keeps the host's Copy invite link during `in-call`, except while a count runs.
-  Beside both an arrow (`components/RoleLinks.tsx`) opens a panel that copies the producer link,
-  the Present-only link, the microphone-only link, the host view link, the stage view link and
+  the camera is off) with mic/cam toggles + role-aware copy + Leave. A host sees `InviteOptions`
+  (`components/Invite.tsx`) in a card there: the plain link, **Copy invite message**, **Copy link
+  only**, **Who can join** (`RoomAccess`, once the Room has sent `room-access`) and **More ways to
+  join**; under it `FolderRow` where this browser can save. A `KnockNotice` for each person at the
+  door is drawn in a row between the header and the page (`notices`). `RoomView` passes all of it
+  in `waiting`, `connecting` and `peer-left`; a guest gets none.
+  In the call `InvitePopover` is the key **Invite** in CallStage's status bar, for a host in every phase,
+  except while a count runs. It opens the same `InviteOptions` in a dialog that is not modal and
+  hangs from the bar's bottom edge. The dialog is never higher than what the window has under the bar,
+  which it measures while it is open, and scrolls inside itself, but it keeps at least 160 px.
+  A press outside is told by `composedPath()`, because some buttons in it are gone by the
+  time the press reaches the window. `MoreWaysToJoin` with `links` copies the producer link, the
+  Present-only link, the microphone-only link, the host view link, the stage view link and
   the record-alone link (the plain link plus `?producer=1`, `?present=1`, `?audio=1`,
   `?view=host`, `?view=stage` or `?solo=1`, the flags `RoomView` reads) and says what each is.
-  The panel is placed from the row it sits in (the
-  caller's `menuClassName`), not from the arrow, so it stays on a phone's screen. In a window
-  too short for it on that side (`fitPanel`, `opensUp`) it opens on the roomier side and
-  scrolls inside what room it has, so no entry is left above the top of the window. The lobby preview and the
+  The lobby preview and the
   local camera tile (WaitingRoom and call) are mirrored via `VideoTile` `mirror` — display only, the
   recordings are not; a rear camera, a screen or a remote tile never is. **Mirror my picture** in
   the call's camera menu turns it off for the own tile in the call, not for the lobby:
@@ -1473,8 +1476,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **The recording keys** (`components/bar/RecordKeys.tsx`) — between takes the host has the **Record**
   pill, and its arrow while there is a guest to choose. The arrow's menu, "Who is recorded", ticks the
   guests, names the folder with **Change** or **Choose folder** (`chooseFolder`), and says that the
-  countdown comes first. The host can also pick the folder in the lobby before joining (`HostLobby`'s
-  `FolderRow`, passed as `LobbyFolder` from `RoomView`); `RecordKeys` keeps the in-call **Change** /
+  countdown comes first. The host can also pick the folder in the lobby before joining, and alone on the
+  waiting screen (`lobby/FolderRow.tsx`, given a `LobbyFolder` by `RoomView`); `RecordKeys` keeps the in-call **Change** /
   **Choose folder** control. The arrow and the folder action are off during a count and a recovery, so the
   folder never moves under a take. In a take the host has **Marker** and the **End & save**
   pill. A Present-only device has **Marker** too; every other recorded guest marks from **More**. **Leave** asks first
@@ -1668,7 +1671,8 @@ looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecor
 `pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder` never throws and opens no picker while another picker (`choosingRef`, cleared in `finally`), a count, a start, a take, a resume or a
 recovery save runs. `join()` clears `recordingError` and keeps the folder, so a lobby refusal never carries
 into the call. The host lobby draws `FolderRow` where the browser can save, and hides "Ready to record"
-while `folder.refused` is true, also when an earlier folder is kept.
+while `folder.refused` is true, also when an earlier folder is kept. That is `state.folderRefused`: true once a pick
+fails, except when the prompt is only closed; false after a good pick, also one for returned backups, and at a join.
 A pick that resolves after a take has started (or while `startHostRecording`
 holds the folder it captured as `dir`) leaves the take's folder untouched and tells the host via
 `sayFolder` (`takeHadStarted`); a pick that resolves during the countdown becomes the folder the
@@ -2905,8 +2909,8 @@ minute (`readingMinutes`).
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
 - **The producer, Present-only, microphone-only, view and record-alone links are offered only to
-  the host, in the waiting room and in the call's top bar before a take.** The lobby and the take
-  summary offer the plain invite link alone, and during a take and after one the top bar has none
+  the host, on the waiting screen and under Invite in the call's top bar.** The lobby
+  offers the plain invite link alone, and during a count the top bar has none
   of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host`,
   `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well. The
   stage view link is also in the host's **More** menu as **Use in OBS**, during a take as well.
@@ -3007,9 +3011,6 @@ minute (`readingMinutes`).
   not heard of that take.
 - **Continue alone is not remembered.** After a reload the host is in the waiting room
   again, and the call screen is one press away.
-- **The done screen has no Copy invite link.** The summary's main button records the next
-  take whether or not anyone else is in the room; the address in the address bar is the
-  invite link.
 - **A guest who joined a running take learns its id from `role-assigned.take.id`.** It falls back
   to the host's first acknowledgement only when `take` is absent or empty; before that fallback
   arrives, a re-announcement still looks new to it.
@@ -3040,9 +3041,7 @@ minute (`readingMinutes`).
   cannot be remembered, and a browser that blocks session storage sends a new id on every load,
   so that tab gets back in by reloading. The list is the session's: when the last person leaves,
   or a host who is alone in the room reloads, it is emptied and the removed tab can join again.
-- **A waiting room is by tab too, and the host sees it only on the call screen.** A host alone in
-  the waiting screen ("Waiting for others to join") sees no row: the row is on the call screen,
-  which **Continue alone** opens. A host in a browser without the room's host token is a guest and
+- **A waiting room is by tab too.** A host in a browser without the room's host token is a guest and
   waits like one; nobody can let it in from there. Anyone with the link can fill the eight
   waiting places with names of their choosing, and others then read "Too many people are waiting";
   the host refuses them or locks the room. A refused person can knock again, and their second

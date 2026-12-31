@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import type { WaitingPerson } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
@@ -83,7 +83,8 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     const { container } = render(<RoomView slug="abc-defg-hij" />);
 
     expect(notice('knock')).toHaveTextContent('Wanda wants to join');
-    // Inline in the waiting screen's column: the tray belongs to the call.
+    // At the top, over the page: the tray belongs to the call.
+    expect(screen.getByRole('main')).not.toContainElement(notice('knock'));
     expect(screen.queryByTestId('notice-tray')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('radio', { name: 'Ask me first' })).toBeChecked();
@@ -107,22 +108,37 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/wants to join/)).toBeNull();
     expect(screen.getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
+    // No empty row between the header and the page.
+    expect(screen.getByRole('banner').nextElementSibling).toBe(screen.getByRole('main'));
+  });
+
+  it('keeps the same picture while somebody knocks and after', () => {
+    state.access = access([]);
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const video = container.querySelector('video');
+    expect(video).not.toBeNull();
+    for (const waiting of [[person()], []]) {
+      state = { ...state, access: access(waiting) };
+      rerender(<RoomView slug="abc-defg-hij" />);
+      expect(screen.queryAllByText(/wants to join/)).toHaveLength(waiting.length);
+      expect(container.querySelector('video')).toBe(video);
+    }
   });
 
   it('shows a guest neither the rows nor the controls', () => {
     Object.assign(state, { role: 'guest', access: access() });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/wants to join/)).toBeNull();
-    expect(screen.queryByText('Room access')).toBeNull();
+    expect(screen.queryByText('Who can join')).toBeNull();
     expect(screen.queryByRole('button', { name: /Let .* in/ })).toBeNull();
   });
 
   it('shows a host the Room has sent no access neither', () => {
     state.access = null;
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy invite message' })).toBeInTheDocument();
     expect(screen.queryByText(/wants to join/)).toBeNull();
-    expect(screen.queryByText('Room access')).toBeNull();
+    expect(screen.queryByText('Who can join')).toBeNull();
   });
 });
 
@@ -134,6 +150,46 @@ describe('a host connecting', () => {
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('button', { name: 'Let Wanda in' })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
+  });
+});
+
+describe('the folder of a host alone', () => {
+  const folderRow = () => screen.queryByRole('group', { name: 'Recordings save to' });
+  afterEach(() => vi.unstubAllGlobals());
+  /** A browser that can record and save. */
+  const canSave = () => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', () => {});
+  };
+
+  it.each(['waiting', 'connecting', 'peer-left'])('is there in phase %s, also before the Room has said its access', (phase) => {
+    canSave();
+    hook.chooseFolder = vi.fn();
+    Object.assign(state, { phase, access: null, folderName: null, folderRefused: false });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(folderRow()).toHaveTextContent('Not chosen yet');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }));
+    expect(hook.chooseFolder).toHaveBeenCalledTimes(1);
+
+    // An alert about something else does not blame the folder.
+    state = { ...state, folderName: 'Podcast', recordingError: 'The connection to the room was lost.' };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(folderRow()).toHaveTextContent('Podcast ready');
+    expect(screen.queryByRole('alert')).toBeNull();
+    state = { ...state, folderRefused: true };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Permission to write to that folder was denied. Still using Podcast.');
+  });
+
+  it('is not there where nothing can be saved, on a present-only device and for a guest', () => {
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    expect(folderRow()).toBeNull();
+    canSave();
+    for (const over of [{ companion: true }, { companion: false, role: 'guest' }]) {
+      state = { ...state, ...over };
+      rerender(<RoomView slug="abc-defg-hij" />);
+      expect(folderRow()).toBeNull();
+    }
   });
 });
 

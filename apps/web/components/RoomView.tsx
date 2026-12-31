@@ -22,7 +22,6 @@ import type { IconName } from './Icon';
 import { WaitingRoom } from './WaitingRoom';
 import { guestBackupLinks } from './guest-backup-links';
 import { KnockNotice, knockLabel } from './KnockNotice';
-import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
 import { Button } from './ui/Button';
@@ -525,6 +524,7 @@ export function RoomView({ slug }: { slug: string }) {
       </StatusScreen>
     );
   }
+  const folder = { name: state.folderName ?? null, refused: state.folderRefused, choose: chooseFolder };
   if (state.phase === 'lobby') {
     return (
       <Lobby
@@ -534,7 +534,7 @@ export function RoomView({ slug }: { slug: string }) {
         checkOnly={check || solo}
         solo={solo}
         audio={audio}
-        folder={{ name: state.folderName ?? null, refused: Boolean(state.recordingError), choose: chooseFolder }}
+        folder={folder}
         onSendBackups={sendBackups}
         onJoin={(stream, name, asCompanion, screenStream, stereo) =>
           void join(stream, name, producer, asCompanion, screenStream, stereo)
@@ -556,21 +556,22 @@ export function RoomView({ slug }: { slug: string }) {
       : undefined;
   // A host in a browser that can record, and not on a present-only device, may
   // go on to the call screen without waiting for anyone: Record is there.
-  const goAlone =
-    record.canRecord && !state.companion ? { onContinueAlone: () => setAlone(true) } : {};
-  // A host who is alone still answers the people at the door and sets the room
-  // controls: they are drawn under the waiting screen's buttons.
-  const hostAccess =
-    state.role === 'host' && state.access
+  const savesHere = record.canRecord && !state.companion;
+  const goAlone = savesHere ? { onContinueAlone: () => setAlone(true) } : {};
+  // A host who is alone still answers the people at the door, says who can join
+  // and picks the folder.
+  const hostAccess = {
+    ...(savesHere ? { folder } : {}),
+    ...(state.role === 'host' && state.access
       ? {
-          extra: (
-            <>
-              <KnockNotice role={state.role} waiting={state.access.waiting} onAdmit={admitPeer} heard={heardKnocks} />
-              <RoomAccess access={state.access} onChange={setRoomAccess} />
-            </>
+          access: state.access,
+          onAccess: setRoomAccess,
+          notices: state.access.waiting.length > 0 && (
+            <KnockNotice role={state.role} waiting={state.access.waiting} onAdmit={admitPeer} heard={heardKnocks} />
           ),
         }
-      : {};
+      : {}),
+  };
   // The room asks for a passcode before it seats anyone: one field, and no
   // spinner, as nothing is connecting yet.
   if (
@@ -631,7 +632,6 @@ export function RoomView({ slug }: { slug: string }) {
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
-        waitingRoom={state.access?.waitingRoom}
         waitingFor={waitingRole === 'host' ? undefined : 'host'}
       />
     );

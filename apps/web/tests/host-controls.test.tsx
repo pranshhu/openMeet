@@ -247,6 +247,19 @@ describe('PeoplePanel: who is in the call', () => {
     expect(rows()[1]).toMatch(/^Ana Lee, Guest 7:/);
   });
 
+  it('says "Not recorded" of everyone where this page can record nobody', () => {
+    const self = { name: 'Maya Chen', micOn: true, camOn: true, recorded: false };
+    const { actions, update } = draw({ self, recording: true });
+    expect(rows().filter((name) => !name!.endsWith(', not recorded'))).toEqual([]);
+    open('Ana Lee');
+    expect(item('Mute')).not.toHaveAccessibleDescription();
+    pressOn(item('Mute'));
+    expect(actions.onMute.mock.calls).toEqual([['p-ana']]);
+    // With no row of your own this page knows nothing about it.
+    update({ self: null });
+    expect(rows()[0]).toMatch(/^Ana Lee.*, recorded in takes$/);
+  });
+
   it('puts your own row first, with no button, and calls you "You" without a name', () => {
     const { update } = draw({ self: { name: 'Maya Chen', micOn: false, camOn: false, recorded: false } });
     expect(rows()[0]).toBe('Maya Chen (you), Host: microphone off, camera off, not recorded');
@@ -364,6 +377,21 @@ describe('PeoplePanel: the menu of a person', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  // A shortcut presses a key of the bar and moves no focus: on the page itself, one letter switches the microphone.
+  it('gives the focus back to its button when a shortcut on the bar closes it', () => {
+    draw();
+    render(
+      <div data-picker-container="">
+        <button type="button">On the bar</button>
+      </div>
+    );
+    open('Ana Lee');
+    act(() => item('Mute').focus());
+    act(() => button('On the bar').click());
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button('More for Ana Lee')).toHaveFocus();
+  });
+
   it('is scrolled into view as it opens, and so is a question', () => {
     const shown: string[] = [];
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
@@ -473,6 +501,20 @@ describe('PeoplePanel: the two questions', () => {
     update({ recording: true });
     expect(question('Mute Ana Lee?')).toBeNull();
     expect(actions.onMute).not.toHaveBeenCalled();
+  });
+
+  it('takes the Mute question away when the person turns their own microphone off, and does not ask again', () => {
+    const { update } = draw({ recording: true });
+    choose('Ana Lee', 'Mute');
+    update({ recording: true, people: [{ ...ana, presence: mic(false) }] });
+    expect(question('Mute Ana Lee?')).toBeNull();
+    expect(button('More for Ana Lee')).toHaveFocus();
+    update({ recording: true });
+    expect(question('Mute Ana Lee?')).toBeNull();
+    // Removing somebody has nothing to do with their microphone.
+    choose('Ana Lee', REMOVE);
+    update({ recording: true, people: [{ ...ana, presence: mic(false) }] });
+    expect(question('Remove Ana Lee?')).toBeInTheDocument();
   });
 
   it('leaves the focus alone when the question that goes does not hold it', () => {
@@ -632,6 +674,16 @@ describe('PeoplePanel: who waits at the door', () => {
     expect(onAdmit.mock.calls).toEqual([['w-1', true], ['d', false]]);
     update({ waiting: [] });
     expect(screen.queryByText(/^Waiting/)).toBeNull();
+  });
+
+  // The next person moves up under the pointer.
+  it('does not answer the next person with the second press of a double-click', () => {
+    const onAdmit = vi.fn();
+    draw({ waiting: [wanda], onAdmit });
+    for (const name of ['Let Ana Ortiz in', 'Refuse Ana Ortiz']) fireEvent.click(button(name), { detail: 2 });
+    expect(onAdmit).not.toHaveBeenCalled();
+    fireEvent.click(button('Let Ana Ortiz in'), { detail: 1 });
+    expect(onAdmit.mock.calls).toEqual([['w-1', true]]);
   });
 
   it('names a producer and a Present-only device as the notice at the door does', () => {

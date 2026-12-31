@@ -1970,6 +1970,8 @@ describe('late folder picks and per-take folder names', () => {
     expect(room.current.state.recordingError).toBe(
       'This take had already started, so it is saved in Recordings. Choose the new folder again after the take.'
     );
+    // Said in the same place, and no refusal of a folder.
+    expect(room.current.state.folderRefused).toBe(false);
 
     // Also during a running take.
     await end(room);
@@ -2090,6 +2092,39 @@ describe('late folder picks and per-take folder names', () => {
     });
     expect(room.current.state.folderName).toBe('Folder C');
     expect(room.current.state.recordingError).toBeNull();
+  });
+
+  it('says that a folder was refused until a good pick, also of the same folder, or the next join', async () => {
+    const { result: room, unmount: gone } = renderHook(() => useRoom(ROOM));
+    unmount = gone;
+    const refused = () => room.current.state.folderRefused;
+    const pick = () => act(async () => void (await room.current.chooseFolder()));
+    const refuse = (name: string) => {
+      vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named(name));
+      return pick();
+    };
+    expect(refused()).toBe(false);
+    await refuse('AbortError');
+    expect(refused()).toBe(false);
+    await refuse('NotAllowedError');
+    expect(refused()).toBe(true);
+    await refuse('AbortError');
+    expect(refused()).toBe(true);
+    await pick();
+    expect(refused()).toBe(false);
+
+    await refuse('NotAllowedError');
+    expect(refused()).toBe(true);
+    // The same folder, so its name on screen does not change.
+    await pick();
+    expect(room.current.state.folderName).toBe('Podcast');
+    expect(refused()).toBe(false);
+
+    await refuse('NotAllowedError');
+    // Its own pick of a folder would clear it as well.
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('AbortError'));
+    await joinAsHost(room);
+    expect(refused()).toBe(false);
   });
 
   it('keeps the take’s folder and tells the host when a picker resolves while the host’s own file opens', async () => {

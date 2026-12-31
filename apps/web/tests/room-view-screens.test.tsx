@@ -720,7 +720,7 @@ describe('guest waiting with an offered backup', () => {
     Object.assign(state, { phase: 'waiting', role: 'host', localStream: empty, backupTransfers: offered });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/Your backup is offered/)).toBeNull();
-    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
+    expect(screen.getByText('They appear here as soon as they join.')).toBeInTheDocument();
   });
 
   it('keeps the note off the connecting screen', () => {
@@ -1371,13 +1371,13 @@ describe('the recording badge across screens', () => {
       window.history.replaceState({}, '', '/');
     });
 
-    it('draws the host’s own connecting screen, with the invite link and no guest badge', async () => {
+    it('draws the host’s own connecting screen, with the invite card and no guest badge', async () => {
       Object.assign(state, connecting);
       const { container } = render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
       expect(await axe(container)).toHaveNoViolations();
       expect(screen.queryByText('The host may record this call')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy invite message' })).toBeInTheDocument();
     });
 
     it.each([
@@ -1388,7 +1388,7 @@ describe('the recording badge across screens', () => {
       Object.assign(state, connecting, over);
       render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByText('The host may record this call')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy invite message' })).toBeNull();
     });
 
     it('keeps a producer link a producer', () => {
@@ -1396,7 +1396,7 @@ describe('the recording badge across screens', () => {
       Object.assign(state, connecting);
       render(<RoomView slug="abc-defg-hij" />);
       expect(screen.queryByText('The host may record this call')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy invite message' })).toBeNull();
     });
 
     it('keeps the badge on a page with no key of its own', () => {
@@ -1428,7 +1428,7 @@ describe('the recording badge across screens', () => {
   it('draws no badge on a host’s own waiting screen, nor after everyone left', () => {
     Object.assign(state, { phase: 'waiting', role: 'host', localStream: empty });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Invite your guests' })).toBeInTheDocument();
     expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     Object.assign(state, { phase: 'peer-left' });
     rerender(<RoomView slug="abc-defg-hij" />);

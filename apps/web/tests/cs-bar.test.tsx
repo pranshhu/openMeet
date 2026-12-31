@@ -795,7 +795,7 @@ describe('CallStage after a take', () => {
     render(
       <CallStage {...doneProps} remoteStream={null} remotePeers={[]} onNewTake={onNewTake} onRecord={onRecord} />
     );
-    expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Record another take' }));

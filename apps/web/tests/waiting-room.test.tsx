@@ -17,11 +17,9 @@ describe('WaitingRoom', () => {
   it('renders host copy for host, on the dark theme, with no badge and no quiet line', async () => {
     const { container } = render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
     expect(container.firstElementChild).toHaveClass('theme-dark');
-    expect(screen.getByText('Waiting for others to join')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Share the invite link\. You’ll connect automatically as people arrive\./i)
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/your guest/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Invite your guests' })).toBeInTheDocument();
+    expect(screen.getByRole('heading').closest('[role="status"]')).toHaveTextContent(/^Invite your guests$/);
+    expect(screen.getByText('They appear here as soon as they join.').closest('.bg-surface')).toHaveClass('border');
     expect(screen.queryByText(/The host (may )?records? this call/)).toBeNull();
     expect(screen.queryByText(QUIET)).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
@@ -103,15 +101,35 @@ describe('WaitingRoom', () => {
       expect(onLeave).toHaveBeenCalledTimes(1);
     });
 
-    it('stays in the host’s row, before what is drawn under it', () => {
+    it('comes last for a host: the heading, the note, the card, the folder, Continue alone, Leave', () => {
+      const choose = vi.fn(async () => {});
       render(
-        <WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} extra={<button type="button">Room controls</button>} />
+        <WaitingRoom
+          role="host"
+          localStream={null}
+          localName="Host"
+          onLeave={vi.fn()}
+          note="A note."
+          folder={{ name: 'Podcast', refused: false, choose }}
+          onContinueAlone={vi.fn()}
+        />
       );
       const leave = screen.getByRole('button', { name: 'Leave' });
       expect(leave).toHaveClass('min-h-12');
-      expect(leave.parentElement).toBe(screen.getByRole('button', { name: 'Copy invite link' }).parentElement);
-      const extra = screen.getByRole('button', { name: 'Room controls' });
-      expect(leave.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const inOrder = [
+        screen.getByRole('heading', { level: 1 }),
+        screen.getByText('A note.'),
+        screen.getByRole('button', { name: 'Copy invite message' }),
+        screen.getByRole('button', { name: 'Change' }),
+        screen.getByRole('button', { name: 'Continue alone' }),
+        leave,
+      ];
+      inOrder.slice(1).forEach((el, i) => {
+        expect(inOrder[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      });
+      expect(screen.getByRole('group', { name: 'Recordings save to' })).toHaveTextContent('Podcast ready');
+      fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+      expect(choose).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -216,41 +234,47 @@ describe('WaitingRoom', () => {
     });
   });
 
-  it('tells a host whose room has a waiting room that guests wait for them', () => {
-    const { rerender } = render(
-      <WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} waitingRoom />
+  it('hands the card what the Room said and what the host chooses, and draws it for no one else', () => {
+    const access = { locked: false, waitingRoom: true, passcode: false, waiting: [] };
+    const onAccess = vi.fn();
+    const page = (role: Role) => (
+      <WaitingRoom role={role} localStream={null} localName="Host" onLeave={vi.fn()} access={access} onAccess={onAccess} />
     );
-    expect(screen.getByText('Share the invite link. Guests wait here until you let them in.')).toBeInTheDocument();
-    expect(screen.queryByText(/You’ll connect automatically/)).toBeNull();
+    const { rerender } = render(page('host'));
+    expect(screen.getByText(/Guests wait until you let them in\.$/, { selector: 'p' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Nobody new' }));
+    expect(onAccess.mock.calls).toEqual([[{ locked: true }]]);
 
-    rerender(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} waitingRoom={false} />);
-    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
-    expect(screen.queryByText(/Guests wait here/)).toBeNull();
-
-    rerender(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} waitingRoom note="A note." />);
-    expect(screen.getByText('A note.')).toBeInTheDocument();
-    expect(screen.queryByText(/Guests wait here/)).toBeNull();
+    for (const role of ['guest', 'producer'] as const) {
+      rerender(page(role));
+      expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toBeInTheDocument();
+      expect(screen.queryByText('Who can join')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();
+    }
   });
 
-  it('keeps the guest’s sentence whatever the waiting room', () => {
-    render(<WaitingRoom role="guest" localStream={null} localName="Guest" onLeave={vi.fn()} waitingRoom />);
-    expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toBeInTheDocument();
-    expect(screen.queryByText(/Guests wait here/)).toBeNull();
+  it('draws the notices in a row of their own between the header and the page', () => {
+    render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} notices={<p>Knock</p>} />);
+    const row = screen.getByText('Knock').parentElement!;
+    expect(row.previousElementSibling).toBe(screen.getByRole('banner'));
+    expect(row.nextElementSibling).toBe(screen.getByRole('main'));
+    expect(row).toHaveClass('items-center');
+    expect(row.className).not.toMatch(/absolute|fixed/);
   });
 
-  it('copyLink copies origin and pathname without query string', async () => {
+  it('copies origin and pathname without query string', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     window.history.pushState({}, '', '/r/xyz-abcd-pqr/?producer=1');
 
     render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
-    const copyBtn = screen.getByRole('button', { name: /copy invite link/i });
+    const copyBtn = screen.getByRole('button', { name: 'Copy link only' });
     await act(async () => {
       fireEvent.click(copyBtn);
     });
 
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/xyz-abcd-pqr/`);
-    expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+    expect(copyBtn).toHaveTextContent('Link copied');
   });
 
   // A plain-http self-host has no clipboard, and a denied permission rejects:
@@ -262,9 +286,10 @@ describe('WaitingRoom', () => {
     Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
     try {
       render(<WaitingRoom role="host" localStream={null} localName="Host" onLeave={vi.fn()} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link only' }));
 
-      expect(await screen.findByRole('button', { name: 'Couldn’t copy — use the address bar' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
+      expect(screen.getByText('Use the address bar.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Link copied' })).toBeNull();
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');

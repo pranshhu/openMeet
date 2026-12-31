@@ -747,7 +747,7 @@ describe('CallStage and the notice', () => {
     const said = spoken();
     fake = { state: { ...hostWaiting, access: at(wanda) }, hook: {} };
     const room = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Invite your guests' })).toBeInTheDocument();
     expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     expect(said()).toEqual(['Wanda wants to join']);
     await laterTick();
@@ -759,7 +759,7 @@ describe('CallStage and the notice', () => {
 
     fake.state = { ...hostInCall, access: at(bo) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByRole('heading', { name: 'Waiting for others to join' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Invite your guests' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refuse Bo' })).toBeInTheDocument();
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
 
@@ -877,10 +877,10 @@ describe('CallStage and the notice', () => {
   it('tells the host on the waiting screen whether guests wait at the door', () => {
     fake = { state: { ...hostWaiting, access: { ...access, waiting: [] } }, hook: {} };
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText('Share the invite link. Guests wait here until you let them in.')).toBeInTheDocument();
+    expect(screen.getByText('They appear here as soon as they join. Guests wait until you let them in.')).toBeInTheDocument();
 
     fake.state = { ...hostWaiting, access: { ...access, waitingRoom: false, waiting: [] } };
     rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
+    expect(screen.getByText('They appear here as soon as they join.')).toBeInTheDocument();
   });
 });

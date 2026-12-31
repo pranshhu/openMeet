@@ -534,10 +534,12 @@ leaves. It also has 2 unrecorded slots, shared by these three:
   mic, sees and hears everyone, and can chat and present. Their camera and voice are never
   recorded, and what they present isn't either; only their name and chat are saved, with the
   take. Their top bar says so while no recording runs, and **People** shows them who is in the
-  call. The host's
-  **Copy invite link** always copies the plain link; the arrow beside it, in the
-  waiting room and in the call, copies this link, the Present-only link, the
-  microphone-only link, the host and stage view links, and the record-alone link.
+  call. The host finds
+  everything about inviting in one card, while alone in the room and behind **Invite** in
+  the call's top bar. **Copy invite message** and **Copy link only** always use the plain
+  link; **More ways to join** copies this link (**Invite someone to watch**), the
+  Present-only link, the microphone-only link, the host view link, the stage view link
+  (**Use in OBS**) and the record-alone link.
 - **Present only.** On a computer, open **More ways to join** and choose **Present only** in the lobby (or open the
   invite link with `?present=1`) to join just to share that device's screen, with no
   camera or mic. That link asks for a name for the device and then has **Join and share
@@ -546,7 +548,7 @@ leaves. It also has 2 unrecorded slots, shared by these three:
   The screen is recorded; it takes no recorded seat. While it shares, that device says whether
   its screen reaches the host and whether it is being recorded, and the host sees **Screen
   recorded** on the picture while the file is being written.
-- **View link.** Copy it from the arrow beside **Copy invite link** (the host's own view
+- **View link.** Copy it from **More ways to join** under **Invite** (the host's own view
   and the stage view) or from **Copy view link** in the menu on a guest's row in **People**; or add
   `?view=host` or `?view=guest&name=<name>` to the invite link
   (`https://<your-site>/r/<room>/?view=guest&name=Ana`) yourself. Use it as an OBS browser
@@ -558,7 +560,7 @@ leaves. It also has 2 unrecorded slots, shared by these three:
 
 For a room of 5 to 8, add `?audio=1` to the invite link: the lobby opens on
 **Microphone only** (with **Use camera** beside it), so nobody's camera comes back on. The host copies this link from
-the same arrow beside **Copy invite link**. A browser also remembers, per room, that a
+**More ways to join** under **Invite**. A browser also remembers, per room, that a
 person joined with the microphone only, and opens that room's lobby that way again.
 
 ### What lands on disk

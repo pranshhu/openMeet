@@ -1,8 +1,7 @@
 {
   "components/CallStage.tsx": [7, 1],
   "components/FramingGuide.tsx": [1, 0],
-  "components/RoleLinks.tsx": [5, 2],
   "components/SendFile.tsx": [3, 0],
   "components/Shortcuts.tsx": [1, 1],
-  "components/WaitingRoom.tsx": [7, 1]
+  "components/WaitingRoom.tsx": [5, 1]
 }

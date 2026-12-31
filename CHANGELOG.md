@@ -385,6 +385,16 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   only** says on its screen whether what it shares is recorded and saved on the host’s computer, and at
   the top whether it reaches the host. It no longer says that it will be captured. On the host’s page
   somebody else’s shared screen carries **Screen recorded** while its file is being written.
+- The host finds everything about inviting in one place. While alone in the room the page is headed
+  "Invite your guests", and in the call the key **Invite** at the top opens the same card, also during
+  a take and after it: the link, **Copy invite message**, **Copy link only**, **Who can join** and
+  **More ways to join** with the links to watch, to present, for OBS and to record alone. It replaces
+  **Copy invite link**, the arrow beside it and, on the waiting page, the row **Room access**. A host
+  who is alone also picks the recordings folder there, and reads who asks to join at the top of the
+  page.
+- In **People**, the second press of a double-click on **Let in** or **Refuse** no longer answers the
+  next person, everyone reads "Not recorded" when the host's browser can't record, and the question
+  about muting somebody goes when they turn their own microphone off.
 - While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
   "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
   place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says
