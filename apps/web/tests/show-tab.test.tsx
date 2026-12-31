@@ -208,6 +208,19 @@ describe('the Show tab: reading on the stage', () => {
     expect(stageText()).not.toHaveClass('mt-auto');
   });
 
+  it('keeps its place when people come and go, until it is closed', () => {
+    const ann = { ...bobPeer, peerId: 'p-ann', name: 'Ann' };
+    const { rerender } = open();
+    expect(stageText()).not.toHaveClass('mt-auto');
+    rerender(<CallStage {...host} remotePeers={[bobPeer, ann]} />);
+    expect(stageText()).not.toHaveClass('mt-auto');
+    fireEvent.click(button('Close'));
+    fireEvent.click(read());
+    expect(stageText()).toHaveClass('mt-auto');
+    rerender(<CallStage {...host} />);
+    expect(stageText()).toHaveClass('mt-auto');
+  });
+
   it('keeps every <video> the same node through reading, moving and a started segment', () => {
     localStorage.setItem(RUNDOWN, 'Intro\nNews');
     const { container } = open({ ...doneProps, onMark, phase: 'recording', summary: null });
@@ -289,6 +302,65 @@ describe('the Show tab: what lies on the stage makes room', () => {
     expect(note).toHaveClass('top-[calc(var(--alerts,0px)+var(--over,0px)+16px)]');
     expect(note).not.toHaveClass('top-3');
     expect(main().style.getPropertyValue('--note-room')).toBe('0px');
+  });
+
+  // jsdom lays nothing out, so the sizes and the observer are stubbed.
+  it('makes the stage high enough for every key and two lines of the text, also when an alert comes', () => {
+    const size: Record<string, number> = { keys: 90, chip: 36 };
+    let top = 8;
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.contains(screen.queryByTestId('rundown-chip')) && this.parentElement?.dataset.testid === 'stage-lines') return size.chip!;
+      return this.previousElementSibling === screen.queryByTestId('prompter-text') ? size.keys! : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.testid === 'stage-lines' ? top : 0;
+    });
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => (run(), 1));
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private changed: () => void) {}
+        observe(el: Element) {
+          watched.set(el, this.changed);
+        }
+        disconnect() {
+          for (const [el, changed] of watched) if (changed === this.changed) watched.delete(el);
+        }
+      }
+    );
+    localStorage.setItem(SCRIPT, 'Hello');
+    localStorage.setItem(RUNDOWN, 'Intro');
+    render(<CallStage {...taking} />);
+    const column = screen.getByTestId('stage-column');
+    const body = column.parentElement!;
+    const least = () => body.style.getPropertyValue('--least');
+    expect(body).toHaveClass('shrink-0', 'basis-[var(--least,0px)]');
+    expect(column).toHaveClass('min-h-[var(--least,0px)]');
+    expect(least()).toBe('0px');
+    pressMore('Teleprompter');
+    fireEvent.click(read());
+    const text = screen.getByTestId('prompter-text');
+    expect(text).toHaveClass('min-h-[calc(2.6em+1.5rem)]');
+    text.style.minHeight = '97px';
+    const lines = screen.getByTestId('stage-lines');
+    act(() => watched.get(lines)!());
+    // From the top 8, the text 97, the keys 90, and 16 for what is round them.
+    expect(least()).toBe('211px');
+    top = 108;
+    act(() => watched.get(lines)!());
+    expect(least()).toBe('311px');
+    size.keys = 140;
+    act(() => watched.get(text.nextElementSibling!)!());
+    expect(least()).toBe('361px');
+    // The chip and the gap over it.
+    fireEvent.click(tool('Rundown'));
+    startSegment();
+    text.style.minHeight = '97px';
+    act(() => watched.get(lines)!());
+    expect(least()).toBe('405px');
+    fireEvent.click(within(stageText()!).getByRole('button', { name: 'Close' }));
+    expect(least()).toBe('0px');
   });
 
   it('sets the marks of a tile below the chip while it shows', () => {
@@ -377,6 +449,19 @@ describe('the Show tab on a phone', () => {
     expect(screen.getByLabelText('Rundown segments')).toHaveFocus();
   });
 
+  it('has keys that a thumb can hit', () => {
+    windowThatIs(true);
+    localStorage.setItem(RUNDOWN, 'Intro');
+    render(<CallStage {...taking} incomingScript="Welcome" />);
+    pressMore('Teleprompter');
+    for (const name of ['Use it', 'Ignore', 'Read on stage', 'Send to guests']) {
+      expect(button(name).parentElement).toHaveClass('max-sm:[&_button]:min-h-[44px]');
+    }
+    expect(tools()!.closest('.px-4')).toHaveClass('max-sm:[&_label]:min-h-[44px]');
+    fireEvent.click(tool('Rundown'));
+    expect(button('Start segment').parentElement).toHaveClass('max-sm:[&_button]:min-h-[44px]');
+  });
+
   it('closes the media board under it, and Sounds closes the sheet', () => {
     windowThatIs(true);
     render(<CallStage {...host} />);
@@ -386,6 +471,51 @@ describe('the Show tab on a phone', () => {
     pressMore('Sounds');
     expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
     expect(sheet('Teleprompter')).toBeNull();
+  });
+});
+
+describe('the Show tab: a take that ends', () => {
+  const takeWith = (narrow: boolean) => {
+    windowThatIs(narrow);
+    localStorage.setItem(RUNDOWN, 'Intro\nNews');
+    const page = render(<CallStage {...doneProps} phase="recording" summary={null} />);
+    pressMore('Rundown');
+    return page;
+  };
+
+  // The focus goes along, never to the page, where a letter switches the microphone.
+  const focusInSummary = (narrow: boolean) =>
+    narrow
+      ? expect(screen.getByRole('dialog', { name: 'Take' })).toHaveFocus()
+      : expect(screen.getByRole('tab', { name: 'Take' })).toHaveFocus();
+  const places = [
+    ['beside the stage', false],
+    ['on a phone', true],
+  ] as const;
+
+  it.each(places)('opens the summary when Start segment had the focus and went, %s', (_where, narrow) => {
+    const { rerender } = takeWith(narrow);
+    act(() => button('Start segment').focus());
+    rerender(<CallStage {...doneProps} />);
+    focusInSummary(narrow);
+  });
+
+  it.each(places)('opens the summary also after a save that takes a while, %s', (_where, narrow) => {
+    const { rerender } = takeWith(narrow);
+    act(() => button('Start segment').focus());
+    rerender(<CallStage {...doneProps} phase="finalizing" summary={null} />);
+    rerender(<CallStage {...doneProps} />);
+    expect(screen.getByTestId('summary-column')).toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('leaves the panel open over which somebody types', () => {
+    const { rerender } = takeWith(false);
+    rerender(<CallStage {...doneProps} phase="finalizing" summary={null} />);
+    act(() => screen.getByLabelText('Rundown segments').focus());
+    rerender(<CallStage {...doneProps} />);
+    expect(screen.queryByTestId('summary-column')).toBeNull();
+    expect(screen.getByLabelText('Rundown segments')).toHaveFocus();
   });
 });
 

@@ -156,7 +156,7 @@ export function VideoTile({
       </span>
       {/* Before the marks, which are painted over it where a narrow tile has no room for both. */}
       {(laneChip || notRecorded) && (
-        <div className="absolute right-1 top-1 max-w-[calc(100%-0.5rem)] @[320px]:right-3 @[320px]:top-3 @[320px]:max-w-[calc(100%-1.5rem)]">
+        <div className="absolute right-1 top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)] max-w-[calc(100%-0.5rem)] @[320px]:right-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:max-w-[calc(100%-1.5rem)]">
           {laneChip || (
             <span
               role="img"
