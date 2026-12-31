@@ -296,7 +296,7 @@ Also not covered automatically. Needs 3 browser profiles.
 | 7.2 | Worker restart | Restart `wrangler dev` mid-call | Client reconnects; chat works again after | ☐ | |
 | 7.3 | Expired / bad room | Open `/r/aaa-bbbb-ccc/` | "Room not found or expired" — not a spinner | ☐ | |
 | 7.4 | Fatal close mid-recording | Record, then stop `wrangler dev` entirely | Call stage **stays**, with a banner. **End & save** still saves | ☐ | |
-| 7.5 | ICE failure | Join from two networks with no TURN configured | A clear "could not connect" message, not an endless spinner | ☐ | |
+| 7.5 | ICE failure | Host waits alone. A guest joins from another network, with no TURN configured (or paste the `RTCPeerConnection` lines from 7.17 into the guest's lobby console first) | The guest's page reads "Connecting to *room*…" with "Joining the call. This usually takes a few seconds."; after about 10 s the line reads "Still trying. This is taking longer than usual."; after about 25 s "We couldn’t connect you to the call", with **Try again**, **Leave** and a closed **Details** that names the firewall or the missing relay. The guest's camera and microphone lights are off; the host's own picture still runs | ☐ | |
 | 7.6 | Host opens a second tab | Not recording, open the room again in a second tab of the host's profile | The first tab shows "You joined from another tab or device" with **Use this tab instead** | ☐ | |
 | 7.7 | Leaving | After a take, host clicks **Leave call** | "You left the call" with **Rejoin**, **Back to home** and download links for sync.json, chapters and backups; closing the tab asks first only while something is held in the tab (a sync.json that did not reach the folder, or a backup that is the only complete copy), and asks nothing after a clean save. A guest who leaves reads that the backup copies are in this browser, which can delete them, over the links to them | ☐ | |
 | 7.8 | Host opens a second tab mid-take | Recording, open the room again in a second tab of the host's profile and press **Join now** | A dialog says another tab is recording this room. **Cancel** leaves the first tab recording; after **End & save** there, **Join now** goes straight in. (**Join here anyway** takes the call over: the first tab shows the End & save banner) | ☐ | |
@@ -316,6 +316,7 @@ Also not covered automatically. Needs 3 browser profiles.
 | 7.22 | Everybody drops during a take with a guest left out | In a room made with **New Room**, with **Waiting room** off: in both lobbies, before joining, run in the DevTools console: `const W = WebSocket; window.WebSocket = class extends W { constructor(u, ...a) { super(window.__down && String(u).includes('/ws/r/') ? 'ws://localhost:1/' : u, ...a); if (String(u).includes('/ws/r/')) window.__ws = this; } };` Host unticks the guest under **Who is recorded**, records 5 s. On both pages run `window.__down = true; __ws.close()` (once host first, once guest first); after 10 s run `window.__down = false` on both. Record 10 s more, **End & save** | After coming back the guest still reads "… set you as not recorded. Your camera, microphone, screen and chat are left out." and the host reads "… is not being recorded." The folder holds 0 files of the guest, and the guest's lobby lists no backup of this take | ☐ | |
 | 7.23 | Guest misses stop (and host misses stop send) while offline | With the same console wrapper from 7.22, record 5 s. Drop the guest's socket (`window.__down = true; __ws.close()`), wait 2 s, press **End & save** on the host, wait 5 s, then bring the guest back (`window.__down = false`). Repeat with the host dropping its socket at **End & save** and reconnecting after 3 s; also repeat with a Present-only device. Once more, pull the guest’s network instead of closing the socket (the room still lists that guest): press **End & save**, set the guest as not recorded, then give the network back | When the guest reconnects, it stops recording immediately (no extra chunks land in the host's live file) and offers its disk backup to the host unless set as not recorded. When the host reconnects, it resends `recording-stop` so guests stop. | ☐ | |
 | 7.24 | The person with the bad connection leaves | Three people in a call on three computers. Turn off Wi-Fi on one guest's computer until the others read "Connection unstable — reconnecting…" or "Connection lost — retrying…", and leave it off | Once that guest's tile is gone, the warning goes too on both other pages, and the two still see and hear each other | ☐ | |
+| 7.25 | A guest who cannot connect during a take | Host and one guest record. A second guest pastes the `RTCPeerConnection` lines from 7.17 into the lobby console and joins. Wait a minute, then **End & save** | The take never stops: the host's clock runs on and the first guest's file is whole. The second guest's page stays on "Connecting to *room*…" with "Still trying. This is taking longer than usual." and the red REC badge, and never reads "We couldn’t connect you to the call". After **End & save** it offers **Download your backup**, which plays | ☐ | |
 
 ## 8 — Extras
 
@@ -589,7 +590,7 @@ Also not covered automatically. Needs 3 browser profiles.
   and the sound of a video they present keep playing.
 - **Nobody else is told why a person left;** a removal looks like any leave. Mute and
   remove are on the call screen only, and a person muted while their page still reads
-  "Connecting…" sees the mic button there as on.
+  "Connecting to *room*…" sees the mic button there as on.
 - **A removed participant can come back in another tab.** The room keeps out the tab
   the host removed until everyone has left. Unless the host has locked the room, turned
   the waiting room on or set a passcode, the invite link is the only credential, so
@@ -813,7 +814,7 @@ Also not covered automatically. Needs 3 browser profiles.
 - **Nobody is told that someone stopped incoming video,** and the choice is not
   remembered after a reload.
 - **The host is not told the answer to a Help ask.** An ask reaching a page that still
-  reads "Connecting…" shows once the call screen does. A restart gives the person a
+  reads "Connecting to *room*…" shows once the call screen does. A restart gives the person a
   fresh id: a separate screen file, and their Volume fader and **To** choice are
   forgotten. A person who joined with the microphone only gets the camera ask, and
   their menu reads "You joined without a camera. To use one, leave and join again."

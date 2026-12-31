@@ -175,12 +175,13 @@ export function WaitingRoom({
         <div className="flex max-w-sm flex-col items-center gap-4 text-center lg:items-start lg:text-left">
           {busy && (
             <span
-              aria-hidden
+              role="img"
+              aria-label="Loading"
               className="h-6 w-6 animate-spin rounded-full border-2 border-white/25 border-t-white motion-reduce:animate-none"
             />
           )}
           <div role="status" className="flex flex-col items-center gap-3 lg:items-start">
-            <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-balance">
+            <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-balance wrap-anywhere">
               {title ??
                 (isHost ? (
                   'Waiting for others to join'

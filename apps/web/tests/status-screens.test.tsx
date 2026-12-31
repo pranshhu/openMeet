@@ -208,11 +208,12 @@ describe('terminal status screens', () => {
       onConnectionStateChange: (cs: string) => void;
     };
     act(() => opts.onConnectionStateChange('disconnected'));
-    expect(screen.getByRole('heading', { name: 'Having trouble connecting' })).toBeInTheDocument();
+    expect(screen.getByText('Still trying. This is taking longer than usual.')).toBeInTheDocument();
 
     emit('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-bo' });
     emit('peer-joined', { type: 'peer-joined', peerId: 'p-bo2', ordinal: 3, role: 'guest', displayName: 'Bo' });
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+    expect(screen.getByText('Joining the call. This usually takes a few seconds.')).toBeInTheDocument();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('connecting to someone already there: the dark room with a heading and Leave, camera kept', async () => {
@@ -220,9 +221,10 @@ describe('terminal status screens', () => {
     await joinRoom();
     roleAssigned([{ peerId: 'p-bo', ordinal: 1, role: 'guest', displayName: 'Bo' }]);
 
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     for (const t of tracks) expect(t.stop).not.toHaveBeenCalled();
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 
   it('left: offers Rejoin and a way home', async () => {
