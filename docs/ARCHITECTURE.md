@@ -2575,6 +2575,9 @@ minute (`readingMinutes`).
 - **A guest can read "Sent to the host." for a file that the host's folder did not keep.** The host
   confirms a piece once it is written, and a file reaches the folder only when it is closed. When that
   close fails, the host reads "Saving didn’t finish" and the guest is not told.
+- **A guest who presses Leave within about half a second after a take has ended can cut off the message
+  that a file is complete.** The host then waits 45 s and calls that camera file incomplete, although it
+  holds every byte. The backup stays with the guest.
 - **A presented video keeps sounding while its presenter waits alone.** When everyone
   else leaves and the tab shows "Everyone else left", there is no **Stop** key on
   screen; on a computer the clip is heard until someone joins and the call is back, or
