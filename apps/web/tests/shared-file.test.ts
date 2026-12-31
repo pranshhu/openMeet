@@ -46,6 +46,23 @@ describe('sharedFileName', () => {
       `shared_${'b'.repeat(32)}_${'a'.repeat(32)}.png`
     );
   });
+
+  it('stays under the 255 bytes a file name may have, with a number added, and cuts no character in two', () => {
+    const letter = '\u{10428}'; // four bytes of UTF-8
+    const name = sharedFileName(`${letter.repeat(32)}.pages`, letter.repeat(32))!;
+    expect(name).toBe(`shared_${letter.repeat(24)}_${letter.repeat(24)}.pages`);
+    expect(Buffer.byteLength(name.replace('.pages', '_99.pages'))).toBeLessThan(255);
+    // No hyphen is left where a cut falls behind one.
+    expect(sharedFileName(`${letter.repeat(23)} 1b ${letter.repeat(5)}.png`, 'Ana')).toBe(
+      `shared_ana_${letter.repeat(23)}-1b.png`
+    );
+  });
+
+  it('leaves a name of 32 letters of three bytes as it is', () => {
+    expect(sharedFileName(`${'名'.repeat(32)}.png`, '前'.repeat(32))).toBe(
+      `shared_${'前'.repeat(32)}_${'名'.repeat(32)}.png`
+    );
+  });
 });
 
 describe('SHARED_FILE_ID', () => {
