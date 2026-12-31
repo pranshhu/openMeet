@@ -1805,7 +1805,8 @@ minute (`readingMinutes`).
   on listing the backup. It is written in two places only: `noteDelivery` (see End-to-end flows) and a
   `BackupSend` that ends `saved` while the backup is still as long as the file that was sent (a take running in
   another tab adds to it). It means that the host confirmed every piece, not that the host's file was
-  closed: a host whose page dies or whose disk is full before that has less than the guest's lobby says. Each screen segment
+  closed: a host whose page dies or whose disk is full before that has less than the guest's lobby says, and so has one whose
+  folder refused a piece in the middle of a take and whose page was reloaded and resumed after it. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
   no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
   While a take runs, its guest files are also kept in a crash journal (`lib/take-journal.ts`): one
@@ -3023,6 +3024,9 @@ minute (`readingMinutes`).
 - **A sender who waits alone is told nothing of a file that is still offered.** Neither
   "Everyone else left" nor the waiting screen has a line for it. The offer is kept and
   reaches the host when the host is back.
+- **A guest's lobby opened in a second tab during a take ticks the copy that is still growing.** After Join there the
+  host is offered its beginning. Nothing is lost and the copy is not marked **Delivered**, but once the host has saved that
+  beginning, the whole copy is refused until the host reloads the page; it can still be downloaded.
 - **A private message is not confirmed as delivered.** The sender's line appears the moment it
   is sent. A line that was not handed to a person, because the connection to them is not up yet
   or has failed, or because their page was loaded before this build, reads "Not delivered…" on

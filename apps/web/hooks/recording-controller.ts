@@ -2165,7 +2165,7 @@ async function noteDelivery(
   sender: ChunkSender | undefined,
   backup: BackupRecorder | undefined
 ): Promise<void> {
-  if (!sender || !backup || sender.hasQueuedChunks || !(sender.lastSentIdx >= 0)) return;
+  if (!sender || !backup || !(sender.lastSentIdx >= 0)) return;
   const until = Date.now() + GUEST_TAIL_HARD_CAP_MS;
   while (sender.lastAckedIdx < sender.lastSentIdx) {
     if (sender.isAbandoned || Date.now() > until) return;

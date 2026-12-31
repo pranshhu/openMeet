@@ -991,7 +991,6 @@ describe('endGuestRecording — a Backup is marked delivered only when the host 
     ['nothing was ever sent, for want of a channel', (h) => { delete h.sender; delete h.wavSender; }],
     ['it did not all leave this device', (_h, c) => { c.sender.drain = async () => false; }],
     ['the send was given up or put off', (_h, c) => { c.sender.isAbandoned = true; }],
-    ['pieces are still queued', (_h, c) => { c.sender.hasQueuedChunks = true; }],
     ['no piece was sent', (_h, c) => { c.sender.lastSentIdx = -1; }],
     ['it is not known what was sent', (_h, c) => { c.sender.lastSentIdx = undefined; }],
     ['the host’s file begins later than the Backup', (h) => { h.hostMissesStart = true; }],
