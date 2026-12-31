@@ -189,7 +189,7 @@ export function Stage({
                     )}
                     {note && <span className="text-base/6 text-fg">{note}</span>}
                     {onStopPresenting && (
-                      <div className="mt-4 shrink-0">
+                      <div className="-mx-4 mt-4 shrink-0">
                         <Button kind="secondary" size="lg" icon="stop_screen_share" onClick={onStopPresenting}>
                           Stop sharing
                         </Button>
