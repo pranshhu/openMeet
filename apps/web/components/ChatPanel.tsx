@@ -1,10 +1,15 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './Icon';
 import { SendFile } from './SendFile';
+import { Chip } from './ui/Chip';
 import { MAX_CHAT_MESSAGE_LENGTH, type ChatMessage } from '@/lib/sync-report';
 
 export type { ChatMessage };
+
+// Hours and minutes in the reader's own format.
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
 export function chatSenderLabel(
   m: Pick<ChatMessage, 'from' | 'fromName' | 'self'>
@@ -26,14 +31,16 @@ export function privateDetail(
  * The mark of a message the Room delivered to one person. It is an element of
  * its own, drawn from the flag this page set when the message arrived or was
  * sent, never from the label's text: a display name is its owner's to choose,
- * and no name can draw this.
+ * and no name can draw this. In the list the whole line is in a box; the
+ * pop-up on the stage has none, so there the mark is filled.
  */
-export function PrivateMark({ detail }: { detail: string }) {
+export function PrivateMark({ detail }: { detail: string }): ReactNode {
   return (
     <span
       data-private-mark=""
-      className="mr-1.5 inline-block rounded bg-[#8ab4f8] px-1.5 text-[11px] font-semibold leading-4 text-[#062e6f]"
+      className="mr-1.5 inline-flex items-center align-bottom gap-1 rounded bg-link px-1.5 text-xs/4 font-semibold text-bg [[role=log]_&]:mb-1 [[role=log]_&]:bg-transparent [[role=log]_&]:px-0 [[role=log]_&]:text-fg-2"
     >
+      <Icon name="lock" size={16} className="shrink-0" />
       {`Private · ${detail}`}
     </span>
   );
@@ -54,6 +61,11 @@ const optionName = (name: string) => {
   const chars = Array.from(name);
   return chars.length > 16 ? `${chars.slice(0, 16).join('')}…` : name;
 };
+
+// For a placeholder, which takes no `<bdi>`: without the characters that turn the reading direction. Empty when nothing is left.
+function firstName(name: string): string {
+  return optionName(name.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').trim().split(/\s+/)[0] ?? '');
+}
 
 /**
  * What this page calls a person, in its own words: the role the Room gave
@@ -149,16 +161,20 @@ export function ChatPanel({
   const labelled = recipientLabels(recipients, known);
   const person = labelled.find((r) => r.peerId === to);
   const gone = to !== '' && !person;
+  // The caller lists a person who gave no name by their role.
+  const first = person && !['Host', 'Producer', 'Guest'].includes(person.name) ? firstName(person.name) : '';
+  const fieldName = person ? `Message ${first || person.tag} privately` : 'Message';
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const showTo = recipients.length > 1 || to !== '';
-  // Asked while rendering: To is gone after it, and a letter typed on the page switches the microphone or the camera.
-  const toFocused = document.activeElement?.id === 'chat-to';
+  // Asked while rendering: what has the focus is gone after it, and a letter typed on the page switches the microphone or the camera.
+  const focused = document.activeElement?.id;
+  const losesFocus = (focused === 'chat-to' && !showTo) || (focused === 'chat-to-everyone' && !person);
   useLayoutEffect(() => {
-    if (showTo || !toFocused) return;
+    if (!losesFocus) return;
     // The sheet takes the focus itself, as a field in it would bring the keyboard up.
     (sheet ? inputRef.current?.closest<HTMLElement>('[role="dialog"]') : inputRef.current)?.focus();
-  }, [showTo]);
+  }, [losesFocus]);
   // Follow new messages only while the reader is at the bottom; scrolling up to
   // read history pins the list until they come back down. Your own send always
   // jumps to the bottom.
@@ -168,59 +184,64 @@ export function ChatPanel({
     if (l && (atBottomRef.current || messages[messages.length - 1]?.self)) l.scrollTop = l.scrollHeight;
   }, [messages.length]);
 
-  // The keyboard makes the sheet's list shorter, which would push the newest message out of view.
+  // The keyboard makes the sheet's list shorter, and choosing a person does in both, which would push the newest message out of view.
   useEffect(() => {
     const l = listRef.current;
-    if (!sheet || !l || typeof ResizeObserver === 'undefined') return;
+    if (!l || typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(() => {
       if (atBottomRef.current) l.scrollTop = l.scrollHeight;
     });
     watch.observe(l);
     return () => watch.disconnect();
-  }, [sheet]);
+  }, []);
 
+  // Smaller only beside a mouse: under 16 px an iPhone or iPad zooms the page to a field.
+  const fieldText = sheet ? 'text-base' : 'text-base pointer-fine:text-sm';
   // In the sheet its first line stays at the top of the block when To has scrolled away; the message box gives up its gaps there for it.
-  const noteBox = sheet ? 'sticky -top-2 bg-float px-4 pt-2' : 'mb-2 px-1';
+  const noteBox = sheet ? 'sticky -top-2 bg-float px-4 pt-2' : 'mb-2';
   const content = (
     <>
       <div
         ref={listRef}
         role="log"
-        aria-label={sheet ? 'Chat messages' : undefined}
+        aria-label="Chat messages"
         data-testid="chat-list"
         onScroll={(e) => {
           const l = e.currentTarget;
           atBottomRef.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
         }}
-        className={`relative flex-1 space-y-3 overflow-y-auto px-4 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin] ${sheet ? 'min-h-12' : ''}`}
+        // Where the drawer is too low for this list and the rest, the drawer scrolls.
+        className={`relative flex-1 space-y-4 overflow-y-auto px-4 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin] ${sheet ? 'min-h-12 py-2' : 'min-h-24 border-b border-hairline py-4'}`}
       >
         {messages.length === 0 && to === '' && (
           <>
-            <p className="mt-4 text-center text-sm text-white/70">
+            <p className="text-center text-sm/5 text-fg-2">
               Messages are visible to everyone in the call.
             </p>
-            <p className="mt-4 text-center text-sm text-white/70">
+            <p className="text-center text-sm/5 text-fg-2">
               They go straight to each person, not through the server.
             </p>
           </>
         )}
         {messages.map((m, i) => {
-          const sender = chatSenderLabel(m);
+          const name = m.self ? 'You' : m.fromName;
           return (
-            // Each bubble hugs its text, and your own sit on the right, so a
-            // message never reads as a second text field.
-            <div key={i} className={`text-sm ${m.self ? 'flex flex-col items-end' : ''}`}>
-              <div className="mb-0.5 text-xs font-medium text-white/70">
-                {m.private ? <PrivateMark detail={privateDetail(m, known)} /> : <PublicMark />}
-                <bdi>{sender}</bdi>
+            <div key={i} className={`text-sm/5 ${m.private ? 'rounded-lg border border-hairline bg-control px-3 py-2' : ''}`}>
+              {m.private ? <PrivateMark detail={privateDetail(m, known)} /> : <PublicMark />}
+              <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                {!m.private && !m.self && (
+                  <Chip kind="role">
+                    {m.fromPeerId ? personTag(m.fromPeerId, m.from, known) : chatSenderLabel({ from: m.from })}
+                  </Chip>
+                )}
+                {name && <bdi className="min-w-0 font-semibold wrap-anywhere">{name}</bdi>}
+                <time dateTime={new Date(m.ts).toISOString()} className="text-xs/4 text-fg-3">
+                  {clock.format(m.ts)}
+                </time>
               </div>
-              <p
-                className={`w-fit max-w-full rounded-2xl bg-[#3c4043] px-3 py-2 text-white/95 wrap-anywhere ${m.self ? 'rounded-tr-sm' : 'rounded-tl-sm'}`}
-              >
-                {m.text}
-              </p>
+              <p className="wrap-anywhere">{m.text}</p>
               {m.self && m.notDeliveredTo ? (
-                <p role="status" className="mt-0.5 text-xs text-[#fdd663]">
+                <p role="status" className="mt-0.5 text-xs text-warn">
                   {m.private || !m.notDeliveredTo.length
                     ? 'Not delivered.'
                     : `Not delivered to ${m.notDeliveredTo.map((r) => personTag(r.peerId, r.role, known)).join(', ')}.`}
@@ -231,8 +252,10 @@ export function ChatPanel({
         })}
       </div>
 
-      {sheet && !notRecorded && to === '' && (
-        <p className="px-4 pb-2 text-sm text-fg-2">Chat is saved with the recording while a take runs.</p>
+      {!notRecorded && to === '' && (
+        <p className={`px-4 text-sm/5 text-fg-2 ${sheet ? 'pb-2' : 'pt-3'}`}>
+          Chat is saved with the recording while a take runs.{!sheet && ' Private messages aren’t saved.'}
+        </p>
       )}
       {onSendFile && <SendFile onSend={onSendFile} />}
       <form
@@ -252,13 +275,13 @@ export function ChatPanel({
         className={
           sheet
             ? 'sticky bottom-0 flex max-h-[100cqh] shrink-0 flex-col-reverse overflow-y-auto bg-float [scrollbar-width:thin]'
-            : 'p-3'
+            : 'px-4 pt-2 pb-4'
         }
       >
         <div>
           {showTo && (
-            <div className={`flex items-center gap-2 ${sheet ? 'px-4 pt-2' : 'mb-2 px-1'}`}>
-              <label htmlFor="chat-to" className="shrink-0 text-sm text-white/70">
+            <div className={`flex items-center gap-2 ${sheet ? 'px-4 pt-2' : 'mb-2'}`}>
+              <label htmlFor="chat-to" className="shrink-0 text-sm/5 text-fg-2">
                 To
               </label>
               <select
@@ -266,7 +289,7 @@ export function ChatPanel({
                 value={to}
                 onChange={(e) => onTo?.(e.target.value)}
                 aria-describedby={to ? 'chat-to-note' : undefined}
-                className="min-h-11 min-w-0 flex-1 truncate rounded-lg bg-[#3c4043] px-2 text-base text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-9 sm:text-sm"
+                className={`min-h-11 min-w-0 flex-1 truncate rounded-lg border border-edge bg-control px-2 text-fg ${sheet ? 'focus-visible:-outline-offset-2' : 'pointer-fine:min-h-10'} ${fieldText}`}
               >
                 <option value="">Everyone</option>
                 {gone && <option value={to}>Not available</option>}
@@ -279,21 +302,50 @@ export function ChatPanel({
             </div>
           )}
           {gone ? (
-            <p key="gone" id="chat-to-note" role="alert" className={`text-xs text-[#fdd663] ${noteBox}`}>
+            <p key="gone" id="chat-to-note" role="alert" className={`text-sm/5 text-warn ${noteBox}`}>
               That person left the call or reconnected. Choose who to send to.
             </p>
           ) : person ? (
-            <p key="note" id="chat-to-note" className={`text-xs text-white/70 ${noteBox}`}>
-              Only {person.tag} (<bdi>{optionName(person.name)}</bdi>) gets it. It is left out of the
-              recorded chat.
+            <p key="note" id="chat-to-note" className={`text-sm/5 text-fg-2 wrap-anywhere ${noteBox}`}>
+              Only {person.tag} (<bdi>{optionName(person.name)}</bdi>) can read this. It isn’t saved with the
+              recording.
             </p>
           ) : null}
-          {/* The panel's input drops its own outline; the pill shows focus instead. */}
+          {/* In the sheet over the line above, as the message box is: in a low block the chip is what stays in view. */}
+          {person && (
+            <div className={sheet ? 'relative bg-float px-4 pt-2' : 'mb-2'}>
+              <div className="flex items-center gap-[8px] rounded-lg bg-primary pl-[12px] text-sm/5 font-semibold text-primary-fg">
+                <Icon name="lock" size={16} className="shrink-0" />
+                <span className="min-w-0 flex-1 py-1.5 wrap-anywhere">
+                  Private to {person.tag}
+                  {first && (
+                    <>
+                      {' · '}
+                      <bdi>{optionName(person.name)}</bdi>
+                    </>
+                  )}
+                </span>
+                <button
+                  id="chat-to-everyone"
+                  type="button"
+                  aria-label="Back to everyone"
+                  onClick={() => {
+                    onTo?.('');
+                    inputRef.current?.focus();
+                  }}
+                  // The ring's blue does not show on white.
+                  className={`flex shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-primary-hover focus-visible:-outline-offset-2 focus-visible:outline-primary-fg ${sheet ? 'size-[44px]' : 'size-[32px]'}`}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
           <div
             className={
               sheet
                 ? 'relative flex gap-2 bg-float px-4 pt-2 pb-1 [@container_(max-height:6.25rem)]:py-0 [@container_(max-height:6.25rem)]:*:-outline-offset-2'
-                : 'flex items-center gap-2 rounded-full bg-[#3c4043] pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-[#8ab4f8]'
+                : 'flex gap-2'
             }
           >
             <input
@@ -304,20 +356,21 @@ export function ChatPanel({
               data-autofocus={!sheet && window.matchMedia?.('(pointer: fine)')?.matches ? '' : undefined}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              // The Enter that pressed "Back to everyone" or opened chat may still be down: its repeats would send what is typed here.
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.repeat) e.preventDefault();
+              }}
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
-              placeholder={sheet && to === '' ? 'Message everyone' : 'Send a message'}
-              aria-label="Message"
-              className={
-                sheet
-                  ? 'min-h-12 min-w-0 flex-1 rounded-lg border border-edge bg-control px-4 text-base text-fg placeholder:text-fg-2'
-                  : 'min-w-0 flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm'
-              }
+              placeholder={person ? fieldName : gone ? 'Send a message' : 'Message everyone'}
+              aria-label={fieldName}
+              aria-describedby={to ? 'chat-to-note' : undefined}
+              className={`${sheet ? 'min-h-12' : 'min-h-10'} min-w-0 flex-1 rounded-lg border border-edge bg-control px-[16px] text-fg placeholder:text-fg-2 ${fieldText}`}
             />
             <button
               type="submit"
               aria-label="Send message"
               title="Send"
-              className={`flex shrink-0 items-center justify-center disabled:opacity-40 ${sheet ? 'h-12 w-12 rounded-lg border border-hairline hover:bg-hover' : 'h-11 w-11 rounded-full text-[#8ab4f8] hover:bg-white/10 sm:h-8 sm:w-8'}`}
+              className={`flex shrink-0 items-center justify-center rounded-lg border border-hairline bg-control text-fg enabled:hover:bg-hover disabled:text-fg-3 ${sheet ? 'min-h-12 w-[48px]' : 'min-h-10 w-[40px]'}`}
               disabled={!text.trim() || gone}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

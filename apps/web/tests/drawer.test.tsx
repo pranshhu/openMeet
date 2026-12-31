@@ -115,6 +115,11 @@ describe('Drawer: the tabs', () => {
 });
 
 describe('Drawer: closing', () => {
+  it('has a close button as large as a sheet’s', () => {
+    show();
+    expect(screen.getByRole('button', { name: 'Close panel' })).toHaveClass('min-h-12');
+  });
+
   it('closes once on Close panel, and on Escape from a tab or from a field', () => {
     const { onClose } = show();
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));

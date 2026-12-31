@@ -205,7 +205,7 @@ describe('CallStage: the panel at the right', () => {
     rerender(<CallStage {...props} messages={[fromPat]} />);
     fireEvent.keyDown(tab('People'), { key: 'ArrowLeft' });
     expect(screen.getByLabelText('To')).toHaveValue('p-pat');
-    expect(screen.getByLabelText('Message')).toHaveValue('half');
+    expect(screen.getByLabelText('Message Pat privately')).toHaveValue('half');
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-bob' } });
     press('People');
     press('Chat');

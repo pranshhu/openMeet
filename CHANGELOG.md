@@ -376,6 +376,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   restart their connection, copy their view link, remove them. During a recording **Mute** asks
   first, because it silences that person's recording. While **People** is open, somebody who asks
   to join is listed there and no longer covers the pictures.
+- Each chat message says who wrote it and when: a chip with the person's number, their name and
+  the time. A private message is in a box with a lock. While a message is for one person, a chip
+  over the field names them, the field reads "Message Sam privately", and **Back to everyone** goes
+  back without touching what is typed. In the panel at the right, chat now says too that it is saved
+  with the recording while a take runs, and that private messages are not.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves

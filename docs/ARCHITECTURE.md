@@ -1019,13 +1019,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
   over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
   `visualViewport`; the sheet sits that far above the bottom, so the message box is above the
-  keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
+  keyboard. **To**, the line under it, the chip that names the person chosen and the message box are one block that stays at the sheet's
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
   other place, as long as it is still shown: the marker's note hides while a panel covers the bar. On a phone the media board is closed while a panel is open, also when a
   wide window with one open turns narrow; the teleprompter's text on the stage stays, and so does the bar under the sheet of the
-  **Show** tab, because somebody who reads a script needs the Mic key. The chat sheet says "Chat is saved
-  with the recording while a take runs." only while **To** is on Everyone, and not to a person the
+  **Show** tab, because somebody who reads a script needs the Mic key. Chat says "Chat is saved
+  with the recording while a take runs.", in the drawer also "Private messages aren’t saved.", only while **To** is on Everyone, and not to a person the
   host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
   an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
@@ -1789,10 +1789,13 @@ minute (`readingMinutes`).
   to, by id and by the Room's role). `PrivateMark` draws the mark in the chat list and in the
   pop-up from that flag, never from the name: "Private · from Host", "from a producer" or "from a
   guest" by the Room's role when the sender's id is not known, "from Guest 1" or "from Producer 2"
-  by the number this page gave that id, or "to Guest 1" on the sender's own line. A line for
+  by the number this page gave that id, or "to Guest 1" on the sender's own line. The mark has a
+  lock; in the list the whole line is in a box that starts with it. A line for
   everyone starts with `PublicMark`, the words "To everyone:" read out and not drawn, in the list
-  and in the pop-up: the mark is told from a name by its box, which a screen reader does not read,
-  so the first words of every line are the page's. The pop-up is not a live region: the effect that
+  and in the pop-up: the mark is told from a name by its lock and its box, which a screen reader does not read,
+  so the first words of every line are the page's. In the list the sender's number (or their role, when
+  their id is not known) follows in a chip, then the name they chose and the time, each an element of its own;
+  your own line reads "You" and the time. The pop-up is not a live region: the effect that
   shows it also calls `announce()` with its words in that order, "To everyone: " or "Private ·
   from Guest 1: ", then the sender, ": " and the text, so a name cannot start what is said.
   `chatSenderLabel` is the name alone. `buildChatLog` leaves the line out of
@@ -1815,9 +1818,13 @@ minute (`readingMinutes`).
   call. A person already chosen is never replaced, and a message for everyone that arrived after it
   changes nothing. When the chosen id is gone from the list (they left, or reconnected under a new
   id) the panel sends nothing until the sender chooses again; it never falls back to everyone.
+  While the person chosen is there, a chip over the message box says "Private to Guest 1 · Sam Rivera" and
+  the box is named "Message Sam privately". The chip's **Back to everyone** and **To** are the only ways
+  from private to everyone, and neither touches the text typed. The box ignores a held Enter: the
+  press that reached **Back to everyone** would go on and send the private text to everyone.
   Text typed while only one other person was there is held the same way once that person is gone,
-  until the sender chooses. When **To** goes away while it has the focus, the message box takes it,
-  or the sheet on a phone.
+  until the sender chooses. When **To** or the chip goes away while it has the focus, the message box takes it,
+  or the sheet on a phone; after a press on **Back to everyone** the box takes it there too.
 
 ### Recording engine (`lib/*`, `hooks/recording-controller.ts`)
 - `recorder.ts` `ChunkRecorder`: `MediaRecorder` @ 2s timeslice; assigns `idx`/`offset`
