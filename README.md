@@ -174,8 +174,7 @@ metadata are kept, with no end date, and the
   name tag in the call carries a bar in it; the host can also add a logo, which sits in
   the top left corner of the call for everyone and is not drawn into any recording
 - Quick reactions (thumbs up, clap, laugh, heart) under **Raise hand** in the same menu:
-  the picture shows on your tile for a few seconds, silently, for everyone (a phone held
-  upright shows them and has none to send)
+  the picture shows on your tile for a few seconds, silently, for everyone
 - Screen kept awake during a take, REC badge when the tab is hidden, and
   warnings if the tab was in the background or the battery is low
 - A notice during a take when this device is struggling to keep up, with a low-power

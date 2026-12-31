@@ -392,6 +392,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   behind a mark beside the clock. A warning stands above the keys, off the other person's face. The note
   about a phone's tab that was in the background says that the phone may stop recording there.
 - The clock of the **Tracks** tab changes together with the one on the recording badge.
+- On a guest's phone **More**, the camera's menu and the microphone's menu open as sheets above the keys,
+  in larger rows and with **Close**, and the pictures and the notices stay in view above them. The four
+  reactions can now be sent from a phone too. **Share** is a second step in **More**, the camera's sheet has
+  **Front camera** and **Back camera** where the browser says which way a camera looks, and the
+  teleprompter shows and scrolls the script in its own sheet; **Top** moves it to the top of the screen.
+- The line under **Send my recording later** reads "Offered to" the host "after the take. Keep this tab
+  open." It said that the recording goes to the host by itself.
 - The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
   beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
   over the pictures and a strip above the bar. A sound that plays says "Playing", also after another

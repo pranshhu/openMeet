@@ -1024,13 +1024,15 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the text, while somebody shares, when it is never under 14rem, or 18rem when you share, so that the shared picture is never squeezed
   away, while the drawer is open, when it is never under 15rem, so that the message field is in view, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
   and the chat sheet may use all the height above the keyboard. `CallStage` draws `<Stage>` in one box at every width. It fills `stage-main`, and
-  over a sheet it ends at the sheet's top edge (`ABOVE_SHEET`, from `NoticeTray`, which ends there too), so both people stay in view beside the chat.
+  over a sheet, of a panel or of a menu (`sheetOpen`), it ends at the sheet's top edge (`ABOVE_SHEET`, from `NoticeTray`, which ends there too), so both people stay in view above it.
   The control bar is `flex-wrap` + safe-area,
   a full-width row under the stage and the panel beside it. A guest who is not a present-only device has five keys in a narrow window (`five`): **Mic**, **Camera** with its
   arrow, **Chat**, **More** and **Leave**, each with its word, in one row that wraps only with large text. The toolbar then has `data-five`, and the keys
   follow it through `group-data-five/bar:` classes. Sharing and the microphone's menu are rows of **More** there, and **Stop and save my recording** has a
-  line of its own above the keys. `five` waits while **More** or the Share menu is open, so turning the phone never takes away the
-  field that a chosen file comes to. When it changes and the key with the focus goes, the focus goes to **More**. That panel is one: `panel` in `CallStage` is `chat`, `people`,
+  line of its own above the keys, before them in the page too: the groups of keys are one keyed list, so `RecordKeys` moves without mounting again.
+  **More**, the camera's and the microphone's menu are a `MenuSheet` each there: a `Menu` in a `Sheet` with `above`, which stands on the toolbar and
+  takes the focus rules of `Menu`. `five` waits only while the rows for a file are in the page (More's **Share** step, the Share menu), so turning the phone never takes away the
+  field that a chosen file comes to; otherwise the change closes every menu. When it changes and the key with the focus goes, the focus goes to **More**. That panel is one: `panel` in `CallStage` is `chat`, `people`,
   `take` or null, and `shown` is null too while the tab of `panel` is not offered. `take` is **Tracks** on the host's page while a take runs,
   and **Take** after it; the start and the end of a take close it, so neither opens in the place of the other by itself.
   The key of both is the host's line in the status bar. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
@@ -1111,7 +1113,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   each, so **Dismiss** takes all three away. A guest's camera or WAV that is `quiet` in `useTrackHealth` gives the host an alert with
   **Ask Sam to restart** (`askPeer`). The alarm gets the titles of the alerts, never a warning and never the seconds.
   Over a sheet (`covered`) they start at the very top and end at its top edge (`ABOVE_SHEET`), as the pictures do,
-  also while the keyboard is up. The tray has
+  also while the keyboard is up; `chatSheet` of `CallNotices` is `sheetOpen`, so a menu's sheet on the five keys counts as well. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).
@@ -1190,7 +1192,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
   and **Mark with a note** come first; a producer has **Share** (the rows of the
   Share menu, `PresentRows`, or **Stop sharing** alone while something is shared), Teleprompter, Volume and Keyboard
-  shortcuts, and no Share key in the bar. With a guest's five-key bar the menu also has **Share** and **Microphone options**, which closes the menu and opens the microphone's own. **Teleprompter**, **Rundown**, **Sounds** and **Volume** open the **Show** tab on that tool and close the panel when
+  shortcuts, and no Share key in the bar. With a guest's five-key bar the menu is a `MenuSheet` without the group titles, in the order Raise hand, the reactions, the marker rows, Teleprompter, Volume, Sounds, Send my recording later, Stop incoming video, Share, Microphone options, Pop out, Keyboard shortcuts. **Share** there is a second step in the same sheet, with the rows of the Share menu, and **Stop sharing** takes its place while something is shared; **Microphone options** closes the menu and opens the microphone's own. **Teleprompter**, **Rundown**, **Sounds** and **Volume** open the **Show** tab on that tool and close the panel when
   the tool is on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
@@ -1272,8 +1274,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **Reactions** (`components/ReactionMenu.tsx`, `components/ReactionBadge.tsx`,
   `lib/reactions.ts`) — a row of four in the More menu, under Raise hand (`REACTIONS` in the
   protocol: thumbs up, clap, laugh, heart). `ReactionMenu` draws the four as items of the
-  menu it sits in, which owns their keys; the caller's `onReact` closes it. The row is hidden
-  below the `sm` width by its own classes, and the menu's keys skip what is hidden.
+  menu it sits in, which owns their keys; the caller's `onReact` closes it. The row is there at
+  every width: four small buttons, and below the `sm` width four that share the row.
   `useRoom().sendReaction` puts the choice in `state.reactions` under `OWN_REACTION` and sends `reaction`; one that arrives is put
   there under its sender's peer id. `takeReaction` is the one gate for both: a code this build
   knows, one a second from one sender, the rest dropped before any state changes. `CallStage` draws
@@ -1287,7 +1289,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
-  `SlideControls` owns the arrows then (except from inside a dialog, and while a phone's chat sheet covers the slides), and it ignores keys from inside a menu. The microphone,
+  `SlideControls` owns the arrows then (except from inside a dialog, and while a phone's sheet covers the slides), and it ignores keys from inside a menu or a sheet. The microphone,
   camera, present, record and More menus are each a `Menu`: the caller keeps the open state, the
   trigger and the `data-picker-container` around both, and its close-the-others rule. While open, a
   `Menu` closes on a click outside every `data-picker-container` (HelpAsk's box is one, so the
@@ -1779,6 +1781,8 @@ over a newer one; `PrompterEditor` is the Prompter tool of the **Show** tab; `Pr
 its first line when **Read on stage** is pressed, by a timer that writes `scrollTop` and draws nothing, and moves between the top and the bottom
 by its classes alone, so it keeps its line. With three or more people's tiles it starts at the bottom. The record-alone page's
 `Teleprompter` is made of the same three.
+On a guest's phone the tool is `PrompterSheet`: the host's offer with its text, then the script, which scrolls in the sheet by the same
+timer (`useScroll`), or `PrompterEditor` behind **Edit** and while there is no script. **Top** is **Read on stage** at the top.
 A host's editor has **Send to guests**, with a line saying who gets a copy and whether it went out. Everyone
 else is offered what arrives: a **1** on the More key and a line under its Teleprompter row while
 the editor is not on screen, and **Use it** / **Ignore** first in it; their own text changes only on **Use
