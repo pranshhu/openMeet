@@ -8114,7 +8114,14 @@ describe('marker labels and positions where they enter', () => {
     expect(chapters).toBe(`0:00 Start\n0:12 ${'n'.repeat(200)}\n0:12 great answer\n`);
   });
 
-  it('answers null to a guest whose socket is closed or whose host is away, and counts nothing', async () => {
+  const hostReloads = () => {
+    act(() => emitSignal('peer-left', { type: 'peer-left', peerId: 'p-host', role: 'host', recordingEnded: true }));
+    act(() =>
+      emitSignal('peer-joined', { type: 'peer-joined', peerId: 'p-host-2', ordinal: 3, role: 'host', displayName: 'Host' })
+    );
+  };
+
+  it('answers null to a guest whose socket is closed, or whose host is away or back without the take, and counts nothing', async () => {
     const result = await joinGuest();
     await hostStartsTake();
     const client = vi.mocked(SignalClient).mock.results.at(-1)!.value as { send: ReturnType<typeof vi.fn> };
@@ -8129,6 +8136,28 @@ describe('marker labels and positions where they enter', () => {
 
     act(() => emitSignal('peer-left', { type: 'peer-left', peerId: 'p-host', role: 'host' }));
     expect(await press()).toBeNull();
+    expect(result.current.state.markers).toHaveLength(1);
+
+    // Back in the room, and Resume recording not pressed: the host's page would drop it.
+    hostReloads();
+    expect(result.current.state.remotePeers.map((p) => p.role)).toEqual(['host']);
+    client.send.mockClear();
+    expect(await press()).toBeNull();
+    expect(client.send).not.toHaveBeenCalled();
+    expect(result.current.state.markers).toHaveLength(1);
+    await stopTake();
+  });
+
+  it('answers a guest its marker again once the host has resumed the take', async () => {
+    const result = await joinGuest();
+    await hostStartsTake();
+    hostReloads();
+    const press = () => act(async () => result.current.addMarker('great answer'));
+    expect(await press()).toBeNull();
+
+    // A resumed host announces the same take again.
+    await hostStartsTake();
+    expect(await press()).toMatchObject({ label: 'great answer', from: 'guest' });
     expect(result.current.state.markers).toHaveLength(1);
     await stopTake();
   });

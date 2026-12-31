@@ -904,6 +904,17 @@ export function CallStage({
     setPeopleOpen(false);
     setBoardOpen(false);
   }
+  // On a phone the field is hidden while chat is open, so opening it closes the sheet. Closed while rendering:
+  // a field that is not displayed cannot take the focus.
+  const [openedNote, setOpenedNote] = useState(note);
+  if (note !== openedNote) {
+    setOpenedNote(note);
+    if (note && narrow) setChatOpen(false);
+  }
+  useEffect(() => {
+    // One that was open under the sheet is not drawn anew, so it does not take the focus itself.
+    if (note) document.querySelector<HTMLElement>('[data-note] input')?.focus();
+  }, [note]);
   // A change of width puts chat in another place, with new fields, and chat may take the focus as it opens there. Asked
   // while rendering: an old field is gone after it.
   const focused = document.activeElement as HTMLElement | null;

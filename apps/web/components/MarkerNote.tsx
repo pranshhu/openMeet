@@ -23,7 +23,8 @@ export function useMarkerNote(recording: boolean): {
     // Typing takes seconds, and the moment is the one the field opened at.
     const openedAt = Date.now();
     // Asked for no marker in particular, a field that is open already stays, with what is typed in it.
-    setNote((open) => (marker || !open ? { marker: marker ?? null, openedAt } : open));
+    // A new object all the same, so CallStage sees the press and brings the field out from under chat.
+    setNote((open) => (marker || !open ? { marker: marker ?? null, openedAt } : { ...open }));
   };
   useEffect(() => {
     if (!recording) {

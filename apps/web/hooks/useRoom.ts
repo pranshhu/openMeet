@@ -2737,7 +2737,8 @@ export function useRoom(slug: string) {
       const label = raw.slice(0, MAX_MARKER_LABEL_LENGTH);
       const role: Role = roleRef.current ?? 'host';
       if (role === 'host') return recordMarker(label, 'host', localNameRef.current || undefined, at);
-      if (!remotePeersRef.current.some((p) => p.role === 'host')) return null;
+      // A host that is back and has not resumed the take has none to put it in.
+      if (hostLeftTakeRef.current || !remotePeersRef.current.some((p) => p.role === 'host')) return null;
       if (!signalRef.current?.send({ type: 'marker', label })) return null;
       // Local count only, so the guest sees its press land the way the host
       // does. The host stamps the real position; this one is never exported.

@@ -715,8 +715,7 @@ Also not covered automatically. Needs 3 browser profiles.
   outputs once. Two tabs do not share a change of speaker.
 - **A guest's marker or note is lost while the host is not recording** (after a reload,
   before Resume) or while the guest's own connection is down. The guest reads that it was
-  not added while the host is away or that connection is down, and "Marker added" while the
-  host is back but has not resumed. A note still being typed when the take ends is dropped. A producer and a guest
+  not added in each of these cases. A note still being typed when the take ends is dropped. A producer and a guest
   whose browser cannot record have no marker controls.
 - **The rundown cannot be changed during a take,** and the lobby and waiting room have
   none. A length written `2 min` stays part of the segment's name; an hour or more is
