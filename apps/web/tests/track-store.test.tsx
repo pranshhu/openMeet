@@ -1,6 +1,6 @@
 import { Profiler, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { LaneChip, RecordingHealth } from '@/components/RecordingHealth';
 import type { TrackReading } from '@/hooks/recording-controller';
@@ -116,10 +116,7 @@ describe('useTrackHealth', () => {
     };
     render(<CallStage {...baseProps} phase="recording" readTrackHealth={read} />);
     tick(TRACK_STALL_MS);
-    const line = within(screen.getByTestId('track-health'));
-    expect(line.getByText('1.0 MB')).toBeInTheDocument();
-    expect(line.getByText('Check your track')).toBeInTheDocument();
-    expect(line.getByText('No data for 15 s')).toBeInTheDocument();
+    expect(screen.getByTestId('track-health')).toHaveTextContent('Check your track');
   });
 
   it.each([
@@ -302,11 +299,16 @@ describe('CallStage: the border and the sizes', () => {
       );
       // The clock of the take and the sampler.
       expect(spy).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByTestId('track-health'));
+      const tab = within(screen.getByRole('tabpanel', { name: 'Tracks' }));
+      // The clock of the tab. It reads nothing itself.
+      expect(spy).toHaveBeenCalledTimes(3);
       const before = drawn.stage;
       commits.mockClear();
       tick(3000);
       expect(sampled).toHaveBeenCalledTimes(4);
       expect(tile('Sam').getByText('20 MB')).toBeInTheDocument();
+      expect(tab.getByText('20 MB')).toBeInTheDocument();
       expect(commits).toHaveBeenCalled();
       expect(drawn.stage).toBe(before);
     } finally {
@@ -336,12 +338,13 @@ describe('CallStage: the border and the sizes', () => {
     expect(screen.queryByText('REC') !== null).toBe(red);
   });
 
-  it('has no accessibility problem with the list open and a chip on the tiles', async () => {
+  it('has no accessibility problem with the files open and a chip on the tiles', async () => {
     vi.useRealTimers();
     const { container } = render(
       <CallStage {...call} phase="recording" roomRecording readTrackHealth={() => [...read(), { key: 'p:p-jo', who: 'Jo', peerId: 'p-jo', track: 'camera', bytes: 0, stopped: true }]} />
     );
-    act(() => void ((screen.getByTestId('track-health') as HTMLDetailsElement).open = true));
+    fireEvent.click(screen.getByTestId('track-health'));
+    expect(screen.getByRole('tabpanel', { name: 'Tracks' })).toBeInTheDocument();
     expect(tile('Sam').getByText('Starting…')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });

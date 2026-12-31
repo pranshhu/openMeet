@@ -1000,12 +1000,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   away, while the drawer is open, when it is never under 15rem, so that the message field is in view, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
   and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   a full-width row under the stage and the panel beside it. That panel is one: `panel` in `CallStage` is `chat`, `people`,
-  `take` (the summary) or null, and `shown` is null too while the tab of `panel` is not offered, so the start of a take
-  closes the summary. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
+  `take` or null, and `shown` is null too while the tab of `panel` is not offered. `take` is **Tracks** on the host's page while a take runs,
+  and the summary after it; the start and the end of a take close it, so neither opens in the place of the other by itself.
+  The key of **Tracks** is the line in the status bar. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
   change the tab, Escape closes it and the focus goes to the key of that tab. A key of the bar moves the focus into the
   panel, to the message field where there is a mouse and to its tab otherwise; a drawer that opens by itself, as at the end of a take, takes none,
   and a take that ends while the host is in chat or has the focus in a panel leaves that panel open. On a phone
-  there is no drawer: chat and People are a sheet each, the summary stands under the stage, and the control bar is hidden while
+  there is no drawer: chat, People and Tracks are a sheet each, the summary stands under the stage, and the control bar is hidden while
   one is open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
   `matchMedia` change events) puts it in the drawer or, as `variant="sheet"`, in
@@ -1897,8 +1898,9 @@ minute (`readingMinutes`).
   camera or WAV in `useTrackHealth` (`hooks/use-track-health.ts`). The own screen does not count, because the recorder that writes its file feeds
   its backup too. No other notice counts.
   That hook, called once in `CallStage`, reads the take's files once a second and holds what it read outside React's state:
-  only the status bar's line with the list behind it (`RecordingHealth`) and the size on each recorded person's tile (`LaneChip`, on the
-  host's page) are drawn again for a sample. On a Present-only device `CallStage` itself draws the line while `readOwnShare` answers null,
+  only the status bar's line (`RecordingHealth`), the files behind it (the host's in `TracksTab`, a guest's own in a `<details>` under the
+  line) and the size on each recorded person's tile (`LaneChip`, on the host's page) are drawn again for a sample. A row and a tile take
+  their words from one function, `word`. On a Present-only device `CallStage` itself draws the line while `readOwnShare` answers null,
   because a screen is judged on what this browser recorded. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
@@ -3295,17 +3297,17 @@ minute (`readingMinutes`).
   already holds.** Up to 16 MiB a channel was handed to the browser before the switch and
   still goes out, and the host writes it.
 - **Send my recording later is the guest's alone and is not remembered.** The host is not
-  asked, and is told only by its track panel ("Stopped. Their backup has the rest."). A
+  asked, and is told only by the **Tracks** tab ("Stopped", "Their browser may have the rest."). A
   reload or a rejoin starts with it off, and a guest who reloads during a take is streamed
   again from there. A present-only device has no such switch, and neither
   has the waiting room: the choice is kept while a guest waits alone and its line is back
   with the call.
 - **A take sent later is still encoded twice.** The recorder that feeds the stream keeps
   running with its output dropped, so the switch spares the connection, not the processor.
-- **The host's track panel can misread a screen share of a take sent later.** The share's
+- **The host's Tracks tab can misread a screen share of a take sent later.** The share's
   stop is said once, as soon as its backup's storage has answered, which can be before
   the host is reading its channel, and is not said again: the row then reads "Not
-  receiving for …" instead of "Stopped. Their backup has the rest." No file is affected.
+  arriving", or "Behind …", instead of "Stopped". No file is affected.
 - **The summary does not say that a guest chose to send later.** That guest's rows read
   "Incomplete. The upload from <name> stopped before the end, so this file ends early. Their
   backup has the rest.", which is true of a stream that fell behind as well as of one kept
