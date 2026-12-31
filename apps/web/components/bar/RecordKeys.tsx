@@ -64,6 +64,10 @@ function PillKey({
       onClick={() => {
         if (!disabled) onClick();
       }}
+      // A key held on the button that was here before must not press this one.
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
       aria-disabled={disabled || undefined}
       aria-label={label}
       aria-keyshortcuts={shortcut}

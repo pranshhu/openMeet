@@ -5243,7 +5243,7 @@ describe('resuming a crashed take from inside the call', () => {
     });
   });
 
-  it('drops the countdown’s take when a resume began while it counted', async () => {
+  it('ends the countdown when a resume begins, sending 0 once before recording-started', async () => {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
     await assignHost();
@@ -5258,17 +5258,124 @@ describe('resuming a crashed take from inside the call', () => {
 
     vi.useFakeTimers();
     try {
+      signalSent.length = 0;
       let counting = Promise.resolve();
       await act(async () => {
         counting = result.current.recordWithCountdown();
         await vi.advanceTimersByTimeAsync(1000);
         await result.current.resumeRecording();
+      });
+      expect(result.current.state.countdownEndsAt).toBeNull();
+      const sentAfterResume = signalSent.length;
+      act(() => {
+        result.current.cancelCountdown();
+      });
+      expect(signalSent).toHaveLength(sentAfterResume);
+      await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
         await counting;
       });
+      const zeros = signalSent
+        .map((m, i) => (m.type === 'recording-countdown' && m.seconds === 0 ? i : -1))
+        .filter((i) => i >= 0);
+      const started = signalSent.findIndex((m) => m.type === 'recording-started');
+      expect(zeros).toHaveLength(1);
+      expect(started).toBeGreaterThan(zeros[0]!);
       expect(result.current.state.phase).toBe('recording');
-      expect(result.current.state.countdownEndsAt).toBeNull();
       expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  it('ends the countdown when a save begins, sending 0 once and letting the next Record count again', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    guestChannel('recording#R1');
+    await vi.waitFor(() => expect(result.current.state.resumeOffer?.canResume).toBe(true));
+    vi.mocked(startHostRecording).mockClear();
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    vi.mocked(saveRecoveredTake).mockResolvedValue({
+      files: [saved('journal')],
+      json: 'sync_rec-1.json',
+      chapters: false,
+    });
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+
+    vi.useFakeTimers();
+    try {
+      signalSent.length = 0;
+      let counting = Promise.resolve();
+      await act(async () => {
+        counting = result.current.recordWithCountdown();
+        await vi.advanceTimersByTimeAsync(1000);
+        await result.current.saveRecordingFromCall();
+      });
+      expect(result.current.state.countdownEndsAt).toBeNull();
+      const sentAfterSave = signalSent.length;
+      act(() => {
+        result.current.cancelCountdown();
+      });
+      expect(signalSent).toHaveLength(sentAfterSave);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+        await counting;
+      });
+      expect(signalSent.filter((m) => m.type === 'recording-countdown' && m.seconds === 0)).toHaveLength(1);
+      expect(vi.mocked(startHostRecording)).not.toHaveBeenCalled();
+
+      await act(async () => {
+        counting = result.current.recordWithCountdown();
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(result.current.state.countdownEndsAt).not.toBeNull();
+      expect(signalSent.filter((m) => m.type === 'recording-countdown' && m.seconds === 3)).toHaveLength(2);
+      await act(async () => {
+        result.current.cancelCountdown();
+        await counting;
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts no countdown while a resume is still running', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    guestChannel('recording#R1');
+    await vi.waitFor(() => expect(result.current.state.resumeOffer?.canResume).toBe(true));
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    let finish: (h: RecordingHandles) => void = () => {};
+    vi.mocked(resumeHostRecording).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+
+    vi.useFakeTimers();
+    try {
+      signalSent.length = 0;
+      let resuming = Promise.resolve();
+      let counting = Promise.resolve();
+      await act(async () => {
+        resuming = result.current.resumeRecording();
+        counting = result.current.recordWithCountdown();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(signalSent.filter((m) => m.type === 'recording-countdown')).toEqual([]);
+      expect(result.current.state.countdownEndsAt).toBeNull();
+      await act(async () => {
+        finish(resumed);
+        await resuming;
+        await vi.advanceTimersByTimeAsync(5000);
+        await counting;
+      });
     } finally {
       vi.useRealTimers();
     }
