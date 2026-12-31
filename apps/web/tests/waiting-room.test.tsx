@@ -56,6 +56,29 @@ describe('WaitingRoom', () => {
       else expect(badge()).toBeNull();
     });
 
+    // The guest's own browser records from the moment the Room answers, before the call screen is up.
+    it('shows a guest REC while a take runs, said once in a live region that was there before it', async () => {
+      const page = (recording: boolean) => (
+        <WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={vi.fn()} afterTake recording={recording} />
+      );
+      const { container, rerender } = render(page(false));
+      const live = badge()!.closest('[aria-live="polite"]');
+      expect(live).not.toBeNull();
+      rerender(page(true));
+      expect(badge()).toBeNull();
+      expect(live).toHaveTextContent(/^RecordingREC$/);
+      expect(container.querySelector('[aria-live="polite"]')).toBe(live);
+      expect(await axe(container)).toHaveNoViolations();
+      rerender(page(false));
+      expect(screen.queryByText('REC')).toBeNull();
+      expect(badge()).toHaveTextContent('The host records this call');
+    });
+
+    it('shows a host no badge while a take runs', () => {
+      render(<WaitingRoom role="host" localStream={null} localName="Bo" onLeave={vi.fn()} recording />);
+      expect(screen.queryByText('REC')).toBeNull();
+    });
+
     it('says the host records this call once a take has run', async () => {
       const { container } = render(
         <WaitingRoom role="guest" localStream={null} localName="Bo" onLeave={vi.fn()} afterTake />

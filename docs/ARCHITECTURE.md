@@ -561,7 +561,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`lib/host-message.ts`: a name and the room link, never a passcode); while it is `'passcode'` or
   `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
   three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
-  waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
+  waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, or the REC badge without a clock while
+  `state.peerRecording` is set (a guest's Backup starts before any connection), in a live region, the role being
   taken from the link until the Room gives one; while it connects, a page that is neither present-only nor
   at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens

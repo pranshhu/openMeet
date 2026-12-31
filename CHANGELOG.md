@@ -490,6 +490,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A guest who joins while a take runs sees the red REC badge from the moment their browser
+  records them, also on the waiting and connecting screens. Before, those screens said only "The
+  host records this call", for as long as the connection took.
 - A host whose connection dropped gets back into their own room when somebody else took the free
   place in the meantime. Before, the host read "This room is full" and was shut out until
   somebody left. Until then the room holds one person more than usual.
