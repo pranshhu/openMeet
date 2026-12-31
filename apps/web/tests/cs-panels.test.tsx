@@ -73,7 +73,10 @@ describe('CallStage: chat on a phone', () => {
         query.dispatchEvent(new Event('change'));
       });
   }
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
   const sheet = () => screen.getByRole('dialog', { name: 'Chat' });
 
   it('is one sheet beside the status bar, and closing it returns focus to the Chat button', async () => {
@@ -163,18 +166,18 @@ describe('CallStage: chat on a phone', () => {
     const turn = windowThatIs(narrow, pointer);
     const onSendChat = vi.fn();
     render(<CallStage {...baseProps} onSendChat={onSendChat} />, { wrapper: StrictMode });
-    pressMore('Teleprompter');
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'not sent yet' } });
-    const script = screen.getByLabelText<HTMLTextAreaElement>('Teleprompter script');
-    act(() => script.focus());
+    fireEvent.keyDown(document.body, { key: 't' });
+    const script = () => screen.getByLabelText<HTMLTextAreaElement>('Script');
+    act(() => script().focus());
 
     turn(!narrow);
     // What Enter does in a field: it submits the form the field is in.
     const { form } = document.activeElement as HTMLInputElement;
     if (form) fireEvent.submit(form);
     expect(onSendChat).not.toHaveBeenCalled();
-    expect(script).toHaveFocus();
+    expect(script()).toHaveFocus();
   });
 
   it.each([
@@ -223,17 +226,19 @@ describe('CallStage: chat on a phone', () => {
     expect(screen.getByLabelText('Message')).toHaveFocus();
   });
 
-  it('closes the media board when a wide window with chat open turns narrow, keeps the teleprompter, and gives the sheet the focus', () => {
+  it('closes the media board when a wide window with chat open turns narrow, keeps the text on the stage, and gives the sheet the focus', () => {
     const turn = windowThatIs(false);
+    localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
     render(<CallStage {...baseProps} />, { wrapper: StrictMode });
     pressMore('Teleprompter');
+    fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
     pressMore('Sounds');
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     act(() => screen.getByLabelText('Close media board').focus());
 
     turn(true);
     expect(screen.queryByLabelText('Close media board')).toBeNull();
-    expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
     expect(sheet()).toHaveFocus();
   });
 
@@ -247,17 +252,19 @@ describe('CallStage: chat on a phone', () => {
     expect(sheet()).toHaveFocus();
   });
 
-  it('closes the media board when chat opens over it, keeps the teleprompter, and closes neither in a wide window', () => {
+  it('closes the media board when chat opens over it, keeps the text on the stage, and closes neither in a wide window', () => {
     const close = 'Close media board';
     for (const narrow of [true, false]) {
       windowThatIs(narrow);
+      localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
       const { unmount } = render(<CallStage {...baseProps} />);
       pressMore('Teleprompter');
+      fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
       pressMore('Sounds');
       expect(screen.getByLabelText(close)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
       expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
-      expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
       unmount();
     }
   });

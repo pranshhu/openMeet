@@ -29,7 +29,8 @@ export function NoticeTray({
       const lowest = alerts.at(-1);
       // The difference is a sideways scrollbar, which a wide toast brings.
       const room = lowest ? lowest.offsetTop + lowest.offsetHeight + el.offsetHeight - el.clientHeight : 0;
-      el.style.setProperty('--alerts', `${room}px`);
+      // On the element the tray sits in, where what lies on the stage starts under the alerts too.
+      ref.current!.parentElement!.style.setProperty('--alerts', `${room}px`);
     };
     measure();
     const came = alerts.find((a) => shown.current.get(a) !== a.textContent);
@@ -43,8 +44,9 @@ export function NoticeTray({
   return (
     <div
       ref={ref}
-      // The top edge of Sheet: its max-height plus the keyboard. The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free.
-      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-16'} sm:peer-data-note:bottom-18 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-0'}`}
+      // The top edge of Sheet: its max-height plus the keyboard. The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free,
+      // unless something on the stage is above it there: `--note-room`. `--dock` is the height of the teleprompter's text at the bottom.
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-[var(--note-room,4rem)]'} sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)] ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-[var(--dock,0px)]'}`}
     >
       <div
         ref={box}
