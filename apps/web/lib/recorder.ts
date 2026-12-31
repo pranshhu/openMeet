@@ -118,6 +118,8 @@ export class ChunkRecorder {
   private idx = 0;
   private _offset = 0;
   private tail: Promise<void> = Promise.resolve();
+  /** An error was reported, so what went to onChunk can be less than what was recorded. */
+  failed = false;
 
   constructor(opts: ChunkRecorderOpts) {
     this.opts = opts;
@@ -162,6 +164,7 @@ export class ChunkRecorder {
       // synchronously, so a failure leaves a recoverable hole rather than
       // shifting everything after it.
       this.tail = work.catch((e: unknown) => {
+        this.failed = true;
         this.opts.onError?.(e);
       });
     };
@@ -172,6 +175,7 @@ export class ChunkRecorder {
 
     mr.onerror = (ev: Event) => {
       const err = (ev as unknown as { error?: unknown }).error ?? new Error('MediaRecorder failed');
+      this.failed = true;
       this.opts.onError?.(err);
     };
 
@@ -201,6 +205,7 @@ export class ChunkRecorder {
       // so without a timer a broken recorder means no file is ever closed and
       // the whole take is lost.
       const cancel = afterRunningTime(RECORDER_STOP_TIMEOUT_MS, () => {
+        this.failed = true;
         this.opts.onError?.(new Error('MediaRecorder did not stop; flushing what we have'));
         resolve();
       });

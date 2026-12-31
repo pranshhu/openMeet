@@ -698,6 +698,22 @@ describe('findBackups and deleteBackup', () => {
     ]);
   });
 
+  // The guest's lobby tells by it which shared screens belong to a take (lastUndelivered).
+  it.each([
+    ['a camera copy', 'mp4', [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])]],
+    ['a camera copy of one piece', 'mp4', [new Uint8Array([1])]],
+    ['a WAV', 'wav', [new Uint8Array(wavHeader({ sampleRate: 48000, channels: 1, bitDepth: 24 }, 0)), new Uint8Array(6), new Uint8Array(6)]],
+    ['a WAV of one piece', 'wav', [new Uint8Array([...new Uint8Array(wavHeader({ sampleRate: 48000, channels: 1, bitDepth: 24 }, 0)), 1, 2, 3])]],
+  ])('findBackups gives %s the time its newest piece was written', async (_what, ext, pieces) => {
+    const root = new FakeDirectoryHandle('root');
+    const dir = await root.getDirectoryHandle(`${BACKUP_PREFIX}-1`, { create: true });
+    pieces.forEach((bytes, i) => dir.entries.set(`00000${i}.part`, new FakeFileHandle(`00000${i}.part`, bytes, 1000 * (i + 1))));
+    // Written long after the take, and no part of the recording.
+    dir.entries.set('delivered', new FakeFileHandle('delivered', new Uint8Array(), 9_000_000));
+    const [file] = await findBackups(async () => root as never);
+    expect([file!.name, file!.lastModified]).toEqual([`${BACKUP_PREFIX}-1.${ext}`, 1000 * pieces.length]);
+  });
+
   it('findBackups returns [] when OPFS is absent', async () => {
     expect(await findBackups(() => Promise.reject(new Error('no OPFS')))).toEqual([]);
   });

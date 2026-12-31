@@ -5,6 +5,7 @@ import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { ChunkSender } from '@/lib/chunk-sender';
 import { fileVerdict } from '@/lib/sync-report';
 import { ChunkRecorder, RECORDER_STOP_TIMEOUT_MS } from '@/lib/recorder';
+import { PcmRecorder } from '@/lib/pcm-recorder';
 import { wavHeader } from '@/lib/wav';
 import { SignalClient } from '@/lib/signal';
 import * as backupRecorder from '@/lib/backup-recorder';
@@ -1047,6 +1048,69 @@ describe('endGuestRecording — a Backup is marked delivered only when the host 
     // The host did answer, up to the piece before the last.
     expect([sender.lastAckedIdx, sender.lastSentIdx]).toEqual([1, 2]);
     expect(marked()).toEqual([]);
+  });
+
+  describe('and only when the recorder that feeds the host gave it everything', () => {
+    /** Ends a take whose every sent piece is confirmed, and tells which copies are marked. */
+    const markedAfter = async (recorders: Pick<RecordingHandles, 'guestRecorder' | 'guestPcm'>) => {
+      const { h, camera, wav } = take();
+      camera.sender.lastAckedIdx = wav.sender.lastAckedIdx = 9;
+      const ended = endGuestRecording(Object.assign(h, recorders));
+      await vi.advanceTimersByTimeAsync(10_000);
+      await ended;
+      return marked().sort();
+    };
+    const CAMERA = 'openmeet-backup-1';
+    const WAV = 'openmeet-backup-audio-1';
+
+    it.each<[string, { fails?: true; unreadable?: true; stopsAfter?: number }, string[]]>([
+      ['works', {}, [CAMERA, WAV]],
+      ['needs 4 seconds to stop', { stopsAfter: 4_000 }, [CAMERA, WAV]],
+      ['reports an error', { fails: true }, [WAV]],
+      ['hands over a piece that cannot be read', { unreadable: true }, [WAV]],
+      ['needs more than 5 seconds to stop', { stopsAfter: 6_000 }, [WAV]],
+    ])('the camera’s, which %s', async (_what, { fails, unreadable, stopsAfter = 0 }, expected) => {
+      const mr = {
+        state: 'recording',
+        start() {},
+        stop: () => void setTimeout(() => mr.onstop?.(), stopsAfter),
+        onstop: undefined as (() => void) | undefined,
+        onerror: undefined as ((ev: unknown) => void) | undefined,
+        ondataavailable: undefined as ((ev: unknown) => void) | undefined,
+      };
+      const guestRecorder = new ChunkRecorder({ stream: {} as MediaStream, mimeType: 'video/mp4', mrFactory: () => mr as never, onChunk: () => {} });
+      guestRecorder.start();
+      mr.ondataavailable!({
+        data: { size: 4, arrayBuffer: async () => { if (unreadable) throw new Error('NotReadableError'); return new ArrayBuffer(4); } },
+      });
+      if (fails) mr.onerror!({ error: new Error('encoder') });
+      expect(await markedAfter({ guestRecorder })).toEqual(expected);
+    });
+
+    it.each<[string, { fails?: true; refuses?: true }, string[]]>([
+      ['works', {}, [CAMERA, WAV]],
+      ['cannot read the microphone any more', { fails: true }, [CAMERA]],
+      ['has a piece refused by the sender', { refuses: true }, [CAMERA]],
+    ])('the WAV’s, which %s', async (_what, { fails, refuses }, expected) => {
+      const frame = { sampleRate: 48000, numberOfChannels: 1, numberOfFrames: 4, allocationSize: () => 16, copyTo: () => {}, close: () => {} };
+      let read = 0;
+      const guestPcm = new PcmRecorder({
+        stream: { getAudioTracks: () => [{}] } as never,
+        frameSource: () =>
+          new ReadableStream({
+            pull(c) {
+              if (read++ === 0) c.enqueue(frame);
+              else if (fails) c.error(new Error('microphone'));
+              else c.close();
+            },
+          }),
+        onChunk: () => { if (refuses) throw new Error('send'); },
+      });
+      guestPcm.start();
+      // It fails while the take runs, not after the stop.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await markedAfter({ guestPcm })).toEqual(expected);
+    });
   });
 });
 

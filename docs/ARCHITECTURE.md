@@ -770,7 +770,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   Leftover backups are listed in the join panel, beside Join: for a host and on the record-alone page under
   **Backups on this device** (`BackupsPanel`, Download and Delete), for a guest in `SafetyCopies`. A guest's
   copies of the newest take of this room that are not marked `delivered` (`lastUndelivered`; never a take
-  recorded alone, and never shared screens by themselves) stand in a warn `Callout`, **Part of your last
+  recorded alone, and never shared screens by themselves; a shared screen only when it began before the last piece
+  of the take's camera or audio copy was written, so not one of a later take that the host has, and not one shared after
+  those copies had stopped early: it stays in the list) stand in a warn `Callout`, **Part of your last
   recording may not have reached the host**, with a box that starts ticked. **Safety copies in this browser**
   opens a dialog with every copy, each **Delivered** or **Not confirmed**. One that is not confirmed and is of
   this room can be chosen there with **Send to host**, eight at most; the choice is handed to the hook on join.
@@ -1804,8 +1806,9 @@ minute (`readingMinutes`).
   the backup's own directory. It deletes nothing, creates no directory and is never sent; `findBackups()` goes
   on listing the backup. It is written in two places only: `noteDelivery` (see End-to-end flows) and a
   `BackupSend` that ends `saved` while the backup is still as long as the file that was sent (a take running in
-  another tab adds to it). It means that the host confirmed every piece, not that the host's file was
-  closed: a host whose page dies or whose disk is full before that has less than the guest's lobby says, and so has one whose
+  another tab adds to it). It means that the host confirmed every piece, and after a take also that the
+  recorder that feeds the host reported no error. It does not mean that the host's file was closed: a host whose page
+  dies or whose disk is full before that has less than the guest's lobby says, and so has one whose
   folder refused a piece in the middle of a take and whose page was reloaded and resumed after it. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
   no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
@@ -2225,7 +2228,9 @@ minute (`readingMinutes`).
    Beside that, `noteDelivery` marks the Backup of the camera and of the WAV `delivered` once the host has confirmed
    the last piece that was sent (`lastAckedIdx >= lastSentIdx`), and the stop does not wait for it. It is asked only when
    the stream drained, its channel is open and the take did not begin over two seconds before the recording channel
-   was there (`RecordingHandles.hostMissesStart`: the Backup then holds a beginning the host never got). It gives up
+   was there (`RecordingHandles.hostMissesStart`: the Backup then holds a beginning the host never got),
+   and not when the recorder that feeds the host reported an error (`failed` on `ChunkRecorder` and `PcmRecorder`: it failed, lost a piece, or the camera's took over
+   five seconds to stop): the Backup has a recorder of its own and can hold more than was sent. It gives up
    when the stream is abandoned or after `GUEST_TAIL_HARD_CAP_MS` (two minutes), and an unmarked copy reads **Not
    confirmed**. A shared screen's Backup is never marked by a take, only when it is sent later and saved.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its

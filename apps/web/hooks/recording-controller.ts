@@ -2222,7 +2222,7 @@ export async function endGuestRecording(
     const sha256 = (await h.sender?.digestHex()) ?? '';
     if (!h.sender?.isAbandoned) {
       finalizeChannel(h.channel, h.recordingId, h.sender?.lastAckedIdx ?? 0, sha256, h.videoFps, h.audioOnly, h.sender);
-      if (drained && !h.hostMissesStart && h.channel?.readyState === 'open') void noteDelivery(h.sender, h.backup);
+      if (drained && !h.hostMissesStart && !h.guestRecorder?.failed && h.channel?.readyState === 'open') void noteDelivery(h.sender, h.backup);
     }
     return drained;
   })();
@@ -2239,7 +2239,7 @@ export async function endGuestRecording(
         undefined,
         h.wavSender
       );
-      if (wavDrained && !h.hostMissesStart && h.wavChannel?.readyState === 'open') void noteDelivery(h.wavSender, h.wavBackup);
+      if (wavDrained && !h.hostMissesStart && !h.guestPcm?.failed && h.wavChannel?.readyState === 'open') void noteDelivery(h.wavSender, h.wavBackup);
     }
     return wavDrained;
   })();

@@ -52,6 +52,34 @@ describe('lastUndelivered', () => {
     expect(names(items(scr(), [cam(), 'delivered']))).toEqual([]);
   });
 
+  describe('goes by when a copy was last written', () => {
+    const DAY = 86_400_000;
+    const written = (name: string, ms: number, delivered = false): BackupItem => ({
+      file: new File(['a'], name, { lastModified: ms }),
+      url: 'blob:x',
+      delivered,
+    });
+
+    it.each([1, 8])('so it leaves out the shared screens of a later take that the host has (%i of them)', (count) => {
+      const later = Array.from({ length: count }, (_, i) => written(scr(T + DAY + 60_000 + i), T + DAY + 3_600_000));
+      const list = [
+        ...later,
+        written(cam(T + DAY), T + DAY + 3_600_000, true),
+        written(scr(T + 3_500_000), T + 3_600_000),
+        written(scr(T + 60_000), T + 120_000),
+        written(wav(T + 500), T + 3_599_000),
+        written(cam(T), T + 3_600_000),
+      ];
+      expect(names(list)).toEqual([cam(T), wav(T + 500), scr(T + 3_500_000), scr(T + 60_000)]);
+      // Also when the later take's own copies are deleted.
+      expect(names(list.filter((b) => !b.delivered))).toEqual([cam(T), wav(T + 500), scr(T + 3_500_000), scr(T + 60_000)]);
+    });
+
+    it('for screens only: the camera’s copy stays when the clock was set back during the take', () => {
+      expect(names([written(cam(T), T - 3_600_000)])).toEqual([cam(T)]);
+    });
+  });
+
   it('is nothing of another room, of the host’s own, of an old name, and of a take recorded alone, however new', () => {
     const others = [cam(T + 9_000, 'abc-defg-hij'), hostCam(T + 9_000), OLD, solo(T + 9_000), soloWav(T + 9_000)];
     expect(names(items(...others))).toEqual([]);

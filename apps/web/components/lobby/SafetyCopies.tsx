@@ -24,8 +24,10 @@ export function lastUndelivered(backups: readonly BackupItem[], slug: string): B
   // Math.max of nothing is -Infinity, which would let every screen through.
   if (base.length === 0) return [];
   const latest = Math.max(...base.map((e) => e.parsed.startedMs));
+  // A later take that the host has leaves its shared screens here: they began after these copies were last written.
+  const end = Math.max(...base.map((e) => e.item.file.lastModified));
   return eligible
-    .filter((e) => e.parsed.startedMs >= latest - 10_000)
+    .filter((e) => e.parsed.startedMs >= latest - 10_000 && (e.parsed.kind !== 'screen' || e.parsed.startedMs <= end))
     .sort((a, b) => KIND_ORDER.indexOf(a.parsed.kind) - KIND_ORDER.indexOf(b.parsed.kind))
     .slice(0, MAX_BACKUP_OFFERS_PER_PEER)
     .map((e) => e.item);
