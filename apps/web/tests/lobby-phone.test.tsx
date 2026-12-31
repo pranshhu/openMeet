@@ -324,7 +324,7 @@ describe('GuestLobby on a phone', () => {
       vi.spyOn(backupMod, 'findBackups').mockResolvedValue([
         new File(['data'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 }),
       ]);
-      const journal: TakeJournal = {
+      const journal = {
         dirName: 'openmeet-take-1759824000000-xyz-abcd-pqr',
         bytes: 2_000_000,
         ended: false,
@@ -338,7 +338,7 @@ describe('GuestLobby on a phone', () => {
           backups: [],
           markers: [],
         },
-      };
+      } as unknown as TakeJournal;
       vi.spyOn(journalMod, 'findTakeJournals').mockResolvedValue([journal]);
       vi.spyOn(journalMod, 'findFinishedTakeJournals').mockResolvedValue([]);
       vi.spyOn(lockMod, 'isTakeLockHeld').mockResolvedValue(false);
