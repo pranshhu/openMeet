@@ -253,6 +253,8 @@ describe('Notice fades', () => {
 });
 
 describe('NoticeTray', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('lets a press through to the stage, except on a notice', () => {
     render(
       <NoticeTray covered={false}>
@@ -277,6 +279,23 @@ describe('NoticeTray', () => {
     expect(tray).toContainElement(screen.getByText('Saved', onScreen));
     expect(tray).not.toContainElement(screen.getByText('Started', onScreen));
     expect(outer).toContainElement(screen.getByText('Started', onScreen));
+  });
+
+  it('ends at the top edge of the chat sheet, which stands on the keyboard', () => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: window.innerHeight - 300, scale: 1 }));
+    const tray = (chatSheet: boolean) => (
+      <NoticeTray covered chatSheet={chatSheet}>
+        <Notice kind="toast" title="Saved" />
+      </NoticeTray>
+    );
+    const { rerender } = render(tray(true));
+    const outer = () => screen.getByTestId('notice-tray').parentElement!;
+    expect(outer().style.getPropertyValue('--kb')).toBe('300px');
+    expect(outer()).toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
+    expect(outer()).not.toHaveClass('bottom-0');
+    rerender(tray(false));
+    expect(outer()).toHaveClass('bottom-0');
+    expect(outer()).not.toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
   });
 
   // jsdom lays nothing out: the room between the warnings and the toasts is what puts the toasts above the bar.

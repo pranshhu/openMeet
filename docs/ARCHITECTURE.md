@@ -992,7 +992,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
   scrolls, so it is never clipped.
   Over the chat sheet (`chatSheet`) they start at the very top; over the summary they start under its
-  header, so its close button stays in reach. The tray has
+  header, so its close button stays in reach. Over the chat sheet they end at its top edge, also while the
+  keyboard is up. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).

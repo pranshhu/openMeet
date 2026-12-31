@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useRef, type ReactNode } from 'react';
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 
 /** No `z-index`: it would hold every Notice on one layer, and an open bar menu goes over some and under others. */
 export function NoticeTray({
@@ -14,8 +17,14 @@ export function NoticeTray({
   last?: ReactNode;
   children: ReactNode;
 }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  useKeyboardInset(ref);
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col pb-2">
+    <div
+      ref={ref}
+      // The top edge of Sheet: its max-height plus the keyboard.
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)]' : 'bottom-0'}`}
+    >
       <div
         data-testid="notice-tray"
         className={`pointer-events-none flex min-h-0 flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'sm:flex-1' : 'flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
