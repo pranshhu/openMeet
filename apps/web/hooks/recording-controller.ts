@@ -293,13 +293,15 @@ export interface RecordingHandles {
   screenSender?: ChunkSender | undefined;
   screenBackup?: BackupRecorder | undefined;
   screenBackups?: BackupRecorder[] | undefined;
+  /** Host: the name in the folder of the file each noted Backup stands for. */
+  backupFiles?: Map<BackupRecorder, string>;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
   /** Channels of this guest's stretches that are sent and wait for the host's word. */
   screenConfirming?: Set<RTCDataChannel>;
   /** The guest pressed Leave: see `closeSentChannels`. */
   leaving?: boolean;
-  /** Guest: the finished backup of every stretch that stopped, once its recorder has handed over the last piece. */
+  /** The finished backup of every stretch that stopped, once its recorder has handed over the last piece. */
   screenStops?: Map<BackupRecorder, Promise<Blob | null>>;
   /** Guest: when this take started on this device. */
   guestStartMs?: number;
@@ -735,12 +737,13 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
 function recordBackup(
   h: RecordingHandles,
   b: BackupRecorder | undefined,
-  kind: 'camera' | 'wav',
+  kind: 'camera' | 'wav' | 'screen',
   file: string | undefined,
   offsetMs?: number
 ): void {
   const { journal } = h;
   if (!journal || !b || !file) return;
+  (h.backupFiles ??= new Map()).set(b, file);
   void b.whenOpen().then(() => {
     journal.note((n) =>
       n.backups.push({
@@ -1323,6 +1326,13 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
   // Whatever name a file carries after `guest`, it counts.
   const screenNotes = notes.files.filter((note) => note.kind === 'screen' && note.file.startsWith('guest'));
   h.guestScreenSegments = Math.max(screenNotes.length, ...screenNotes.map((note) => note.segment ?? 0));
+
+  // The host's own stretches go on after the noted ones, for the same reason: the
+  // host can have picked another folder, and a Save puts those into that one.
+  const ownScreens = notes.backups.filter((b) => b.kind === 'screen');
+  if (ownScreens.length > 0) {
+    h.screenSegment = Math.max(...ownScreens.map((b) => Number(/_(\d+)(?:_take\d+)?\.mp4$/.exec(b.file)?.[1] ?? 1)));
+  }
 
   // The host's own files are not journaled, so these notes hold only the
   // pre-crash backups. Each is a first part of the take's host track once its
@@ -2568,6 +2578,7 @@ export async function startScreenRecording(
       }
       h.screenWriter = writer;
       h.screenRecorder = rec;
+      recordBackup(h, screenBackup, 'screen', writer.fileName, Math.max(0, Date.now() - (h.hostStartMs ?? Date.now())));
     } catch (e) {
       // Its own failure must not hide the reason.
       await screenBackup.stop().catch(() => {});

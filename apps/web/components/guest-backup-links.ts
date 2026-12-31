@@ -20,8 +20,8 @@ const EARLIER_LABELS = {
  * The links beside the last take's camera and WAV: its shared screens, then
  * every backup of an earlier take that the host has not saved, the oldest take
  * first. A guest is never told a take's number, so two earlier takes are told
- * apart by the time they started. A host has only its shared screens here, and
- * knows the number of their take.
+ * apart by the time they started. `take` is the number of a host's last take, so
+ * the files of an earlier one go without it.
  */
 export function guestBackupLinks(o: {
   place: 'call' | 'left';
@@ -37,7 +37,7 @@ export function guestBackupLinks(o: {
   const allEarlier = [...(o.earlierTakeBackups ?? [])].sort((a, b) => a.startedAtMs - b.startedAtMs);
   const earlier = allEarlier.filter((f) => !isBackupSaved(f, latest));
   const showTime = new Set(earlier.map((f) => f.startedAtMs)).size > 1;
-  const names = downloadNamesFor(o);
+  const names = downloadNamesFor({ ...o, take: undefined });
   const lastScreens = (o.lastTakeBackups ?? []).filter((f) => f.kind === 'screen');
   return [
     ...lastScreens.map((f, index) => ({
@@ -54,7 +54,7 @@ export function guestBackupLinks(o: {
         return {
           url,
           tabOnly,
-          name: screenDownloadNameFor({ ...o, index, startedAtMs }),
+          name: screenDownloadNameFor({ ...o, take: undefined, index, startedAtMs }),
           label: screenBackupLabel(o.place, index, { earlier: true, startedAtMs: showTime ? startedAtMs : undefined }),
         };
       }

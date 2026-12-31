@@ -648,6 +648,21 @@ describe('CallStage: the backups a guest is offered after a take', () => {
     ]);
   });
 
+  it('names a host’s file of an earlier take by its time, not by the number of the last take', () => {
+    render(
+      <CallStage
+        {...guestDone}
+        role="host"
+        takes={[takeEntry({ take: 2, verdict: 'failed' })]}
+        earlierTakeBackups={[guestFile({ url: 'blob:c', kind: 'camera' }), guestFile({ url: 'blob:s1' })]}
+      />
+    );
+    expect(links().map(([, , name]) => name)).toEqual([
+      'openmeet-abc-defg-hij-backup-alice-1405.mp4',
+      'openmeet-abc-defg-hij-backup-screen-alice-1405.mp4',
+    ]);
+  });
+
   it('says when each earlier take started once there are two of them, the oldest first', () => {
     render(
       <CallStage

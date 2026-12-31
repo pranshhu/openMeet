@@ -43,7 +43,7 @@ export interface TakeNotes {
   /** The host's recording start on the host clock; every offset in a report is relative to it. */
   hostStartMs: number;
   files: JournalFileNote[];
-  /** This browser's own BackupRecorder directories, one entry per file they hold; `offsetMs` is the start of a part recorded after a resume, from `hostStartMs`. */
+  /** This browser's own BackupRecorder directories, one entry per file they hold; `offsetMs` is the start of a shared screen, or of a part recorded after a resume, from `hostStartMs`. */
   backups: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true; offsetMs?: number }[];
   markers: { atMs: number; label: string; from: Role; name?: string }[];
 }
@@ -124,7 +124,8 @@ const KEY_RE = /^[A-Za-z0-9-]{0,64}$/;
 // The take's id becomes part of file names in the recording folder.
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_NOTES_TEXT = 200;
-const MAX_BACKUPS = 16;
+// Room for every shared screen of a long take: one note that is dropped is a file that no save brings back.
+const MAX_BACKUPS = 256;
 // Removal retries for up to 20 s while the browser holds the directory.
 const FINISH_MAX_RETRIES = 80;
 const FINISH_RETRY_DELAY_MS = 250;
