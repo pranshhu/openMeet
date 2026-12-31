@@ -220,6 +220,53 @@ describe('buildSyncReport: the program file command', () => {
     ]);
   });
 
+  describe('a resumed take saved from the lobby, which passes the first host part as the host file', () => {
+    const AFTER =
+      "the host's camera after the reload: the host's place in the grid keeps the last picture from before it";
+    const BEFORE =
+      "the host's camera before the reload: the host's place in the grid is black until the file after the reload starts";
+    const saved: SyncReportInput = {
+      ...take,
+      resumed: true,
+      hostParts: [
+        { name: 'host_r.mp4', offsetMs: 0, kind: 'camera' },
+        { name: 'host_r.wav', offsetMs: 0, kind: 'wav' },
+        { name: 'host_r_resumed.mp4', offsetMs: 20_000, kind: 'camera' },
+        { name: 'host_r_resumed.wav', offsetMs: 20_000, kind: 'wav' },
+        { name: 'host_r_resumed_2.mp4', offsetMs: 50_000, kind: 'camera' },
+        { name: 'host_r_resumed_2.wav', offsetMs: 50_000, kind: 'wav' },
+      ],
+    };
+
+    it('says of a later camera part that the grid keeps the picture from before it', () => {
+      const program = programOf(withChecks(saved));
+      expect(program?.video).toEqual(['host_r.mp4', 'guest_r.mp4']);
+      expect(program?.cmd).toContain('tpad=start_duration=0.000[v0]');
+      expect(program?.leftOut).toEqual([
+        { file: 'host_r_resumed.mp4', why: AFTER },
+        { file: 'host_r_resumed_2.mp4', why: AFTER },
+      ]);
+    });
+
+    it('shows the next camera part when the first one is not in the folder', () => {
+      const program = programOf(withChecks(saved, { 'host_r.mp4': { bytes: 0, noPicture: true } }));
+      expect(program?.video).toEqual(['host_r_resumed.mp4', 'guest_r.mp4']);
+      expect(program?.cmd).toContain('tpad=start_duration=20.000[v0]');
+      expect(program?.leftOut).toEqual([
+        { file: 'host_r.mp4', why: 'no recording in this file' },
+        { file: 'host_r_resumed_2.mp4', why: AFTER },
+      ]);
+    });
+
+    it('says before of an earlier part and after of a later one when the one between them is shown', () => {
+      const program = programOf(withChecks({ ...saved, hostFile: 'host_r_resumed.mp4' }));
+      expect(program?.leftOut).toEqual([
+        { file: 'host_r.mp4', why: BEFORE },
+        { file: 'host_r_resumed_2.mp4', why: AFTER },
+      ]);
+    });
+  });
+
   it('lists screen segments and call copies as left out, and every file once', () => {
     const input = withChecks({
       ...take,

@@ -80,6 +80,7 @@ import {
   rebindGuestRecordingWhenConnected,
   collectGuestReports,
   guestsMissingFiles,
+  guestsWithoutFile,
   collectScreenSegments,
   collectCallCopies,
   collectFileChecks,
@@ -1168,10 +1169,14 @@ export function useRoom(slug: string) {
 
   // While a take runs, everyone the room holds gets a line in that record,
   // from the render that first lists them. A line is written once, so a pass
-  // over people it already has changes nothing.
+  // over people it already has changes nothing. What their browsers can record
+  // is known only while they are here; phase, for those who said it before the take.
   useEffect(() => {
-    for (const p of state.remotePeers) noticeLogRef.current?.listed(p, Date.now());
-  }, [state.remotePeers]);
+    noticeLogRef.current?.room(
+      state.remotePeers.map((p) => ({ ...p, cannotRecord: state.capabilities[p.peerId]?.mp4 === false })),
+      Date.now()
+    );
+  }, [state.remotePeers, state.capabilities, state.phase]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2694,6 +2699,7 @@ export function useRoom(slug: string) {
         // the raw mic for the WAV master.
         localStream: withBoardAudio(localStreamRef.current!, boardRef.current),
         micStream: switchableMediaRef.current?.micStream ?? localStreamRef.current ?? undefined,
+        hostName: localNameRef.current,
         onError,
         onWarn: (msg) => {
           // A commit to the crash copy can give up some seconds after End &
@@ -3850,7 +3856,8 @@ export function useRoom(slug: string) {
           const hostFileEmpty = [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0);
           if (!takeTroubleRef.current && !hostFileEmpty) {
             void h.backup?.markFinalized();
-            void h.wavBackup?.markFinalized();
+            // Without a WAV file its backup is the only copy; it stays for the lobby too.
+            if (h.hostWavWriter) void h.wavBackup?.markFinalized();
             for (const sb of h.screenBackups ?? []) {
               void sb.markFinalized();
             }
@@ -3878,6 +3885,7 @@ export function useRoom(slug: string) {
             ...(h.hostWriter?.fileName ? { hostFile: h.hostWriter.fileName } : {}),
             guests: guestReports,
             missingFor: guestsMissingFiles(h, (peerId) => peerNameMap.get(peerId)),
+            withoutFile: guestsWithoutFile(h, noticeLog?.toBeRecorded() ?? [], noticeLog?.persons()),
             shareLost: [...(h.shareLost ?? [])],
             checks,
             hostStartMs: h.hostStartMs ?? Date.now(),

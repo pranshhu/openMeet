@@ -16,8 +16,9 @@ import {
 } from '@/hooks/recording-controller';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { presetById, DEFAULT_BITRATE_ID, chooseBitrate } from '@/lib/quality';
+import { buildSyncReport } from '@/lib/sync-report';
 import type { RecoveredFile } from '@/lib/take-recovery';
-import { findTakeJournals, type TakeJournal, type TakeNotes } from '@/lib/take-journal';
+import { findTakeJournals, openTakeJournal, type TakeJournal, type TakeNotes } from '@/lib/take-journal';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
 
 /**
@@ -84,15 +85,19 @@ async function bindFirstGuest(handles: RecordingHandles) {
   return ch;
 }
 
+/** An empty folder that keeps nothing. */
 function fakeDir() {
   return {
-    getFileHandle: async (name: string) => ({
-      name,
-      createWritable: async () => ({
-        write: async () => {},
-        close: async () => {},
-      }),
-    }),
+    getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+      if (!opts?.create) throw Object.assign(new Error('not found'), { name: 'NotFoundError' });
+      return {
+        name,
+        createWritable: async () => ({
+          write: async () => {},
+          close: async () => {},
+        }),
+      };
+    },
   };
 }
 
@@ -741,6 +746,23 @@ describe('host backup recording', () => {
     }
   });
 
+  it('reads the start of a later host part back from the notes, and only as a number', async () => {
+    const root = new FakeDirectoryHandle();
+    const journal = (await openTakeJournal(
+      { room: 'abc-defg-hij', recordingId: 'rec', take: 1, hostStartMs: 1_759_824_000_000 },
+      async () => root as never
+    ))!;
+    const dir = 'openmeet-backup-host-1759824000000-abc-defg-hij';
+    const starts = [90_000, '90000', -1, null];
+    journal.note((n) => {
+      n.backups = starts.map((offsetMs, i) => ({ dir, file: `host_${i}.mp4`, kind: 'camera', offsetMs }) as never);
+    });
+    await journal.markEnded();
+
+    const [found] = await findTakeJournals(async () => root as never);
+    expect(found?.notes.backups.map((b) => b.offsetMs)).toEqual([90_000, undefined, undefined, undefined]);
+  });
+
   it("records the host's own track into a second file after a resume", async () => {
     const entry = { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' as const };
     const opened: string[] = [];
@@ -767,6 +789,129 @@ describe('host backup recording', () => {
     expect(cameraParts[1]!.offsetMs).toBeGreaterThanOrEqual(90_000);
     expect(cameraParts[1]!.offsetMs).toBeLessThan(91_000);
     await endHostRecording(handles);
+  });
+
+  describe('a take that is resumed again', () => {
+    const cam = { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' as const };
+    const wav = { dir: 'openmeet-backup-host-audio-1-abc-defg-hij', file: 'host_rec.wav', kind: 'wav' as const };
+    let spies: { mockRestore(): void }[] = [];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor = class {
+        readable = new ReadableStream({ start: (c) => c.close() });
+      };
+      spies = [
+        vi.spyOn(BackupRecorder.prototype, 'whenOpen').mockResolvedValue(undefined),
+        vi.spyOn(BackupRecorder.prototype, 'dirName', 'get').mockReturnValue('openmeet-backup-host-2-abc-defg-hij'),
+      ];
+      recovery.copy = async (...args) => ({ name: (args[2] as { file: string }).file, bytes: 500, source: 'backup' });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
+      for (const s of spies) s.mockRestore();
+    });
+
+    const avStream = () => {
+      const video = { getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
+      const audio = {};
+      return {
+        getTracks: () => [video, audio],
+        getVideoTracks: () => [video],
+        getAudioTracks: () => [audio],
+      } as unknown as MediaStream;
+    };
+    const resume = async (journal: TakeJournal, dir: unknown, hostName?: string) => {
+      const h = await resumeHostRecording({
+        journal,
+        dir: dir as never,
+        localStream: avStream(),
+        channels: [],
+        ...(hostName ? { hostName } : {}),
+      });
+      await h.hostCopies;
+      return h;
+    };
+    /** The page is gone: its recorders stop and nothing is saved. */
+    const reload = async (h: RecordingHandles) => {
+      await endHostRecording(h);
+      vi.setSystemTime(Date.now() + 60_000);
+    };
+
+    it('opens files of its own, and lists every part with its own offset', async () => {
+      const opened: string[] = [];
+      const folder = trackingDir(opened, []);
+      const { journal } = resumeJournal([cam, wav]);
+
+      await reload(await resume(journal, folder));
+      const second = await resume(journal, folder);
+
+      expect(opened).toEqual([
+        'host_rec_resumed.mp4',
+        'host_rec_resumed.wav',
+        'host_rec_resumed_2.mp4',
+        'host_rec_resumed_2.wav',
+      ]);
+      expect(second.hostParts?.map((p) => [p.name, Math.round(p.offsetMs / 1000), p.kind])).toEqual([
+        ['host_rec.mp4', 0, 'camera'],
+        ['host_rec.wav', 0, 'wav'],
+        ['host_rec_resumed.mp4', 90, 'camera'],
+        ['host_rec_resumed.wav', 90, 'wav'],
+        ['host_rec_resumed_2.mp4', 150, 'camera'],
+        ['host_rec_resumed_2.wav', 150, 'wav'],
+      ]);
+      await endHostRecording(second);
+    });
+
+    it('does not record into the name of an earlier part when the host picks another folder', async () => {
+      const { journal } = resumeJournal([cam, wav]);
+      await reload(await resume(journal, trackingDir([], [])));
+      const opened: string[] = [];
+      const second = await resume(journal, trackingDir(opened, []));
+      expect(opened).toEqual(['host_rec_resumed_2.mp4', 'host_rec_resumed_2.wav']);
+      await endHostRecording(second);
+    });
+
+    it.each(['mp4', 'wav'])('gives both files the next number when the folder holds only the %s', async (ext) => {
+      const opened: string[] = [];
+      const { journal } = resumeJournal();
+      const h = await resume(journal, trackingDir(opened, [], [`host_rec_resumed.${ext}`]));
+      expect(opened).toEqual(['host_rec_resumed_2.mp4', 'host_rec_resumed_2.wav']);
+      await endHostRecording(h);
+    });
+
+    it('says that a camera part is missing when only a later one could not be copied', async () => {
+      const { journal } = resumeJournal([cam, wav]);
+      await reload(await resume(journal, trackingDir([], [])));
+      const copy = recovery.copy!;
+      recovery.copy = async (...args) =>
+        (args[2] as { file: string }).file === 'host_rec_resumed.mp4'
+          ? { name: 'host_rec_resumed.mp4', bytes: 0, source: 'failed', reason: 'backup unavailable' }
+          : copy(...args);
+      const second = await resume(journal, trackingDir([], []));
+      expect(second.hostCameraMissing).toBe(true);
+      await endHostRecording(second);
+    });
+
+    it.each([
+      ['the crash notes, whatever the page says', 'host-ana_rec.mp4', 'Zed', 'host-ana_rec_resumed'],
+      ['the page when the notes have none', 'host_rec.mp4', 'Ana María', 'host-ana-maría_rec_resumed'],
+      ['nobody when neither has one', 'host_rec.mp4', undefined, 'host_rec_resumed'],
+    ])('takes the name in its files from %s', async (_from, file, hostName, base) => {
+      const opened: string[] = [];
+      const { journal } = resumeJournal([{ ...cam, file }]);
+      const h = await resume(journal, trackingDir(opened, []), hostName);
+      expect(opened).toEqual([`${base}.mp4`, `${base}.wav`]);
+
+      // A screen the host shares after the resume is a file of the same person.
+      opened.length = 0;
+      const track = { readyState: 'live', getSettings: () => ({ width: 2560, height: 1440 }) };
+      const screen = { getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [] };
+      await startScreenRecording(h, screen as unknown as MediaStream, 'host', null);
+      expect(opened).toEqual([`${base.replace('_rec_resumed', '_screen_rec')}.mp4`]);
+      await endHostRecording(h);
+    });
   });
 
   it('copies the pre-crash host part into the folder in the background', async () => {
@@ -879,6 +1024,192 @@ describe('host backup recording', () => {
     } finally {
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
     }
+  });
+
+  describe('a resume in which one of the host recorders does not start', () => {
+    const CAMERA_FAILED =
+      'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.';
+    const lost = (what: string) => `Your recording continues after the resume, but ${what} could not be started.`;
+    let tracks = 0;
+    /** The page's nth capture of the uncompressed audio throws; the WAV file asks first, its backup second. */
+    let failsAt: number[] = [];
+    let finalized: { mockRestore(): void; mock: { calls: unknown[] } };
+
+    beforeEach(() => {
+      tracks = 0;
+      failsAt = [];
+      (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor = class {
+        readable = new ReadableStream({ start: (c) => c.close() });
+        constructor() {
+          tracks += 1;
+          if (failsAt.includes(tracks)) throw new Error('no capture');
+        }
+      };
+      finalized = vi.spyOn(BackupRecorder.prototype, 'markFinalized');
+    });
+    afterEach(() => {
+      delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
+      FakeMediaRecorder.prototype.start = start;
+      finalized.mockRestore();
+    });
+    const start = FakeMediaRecorder.prototype.start;
+
+    /** A folder with real bytes; `locked` is a name whose file cannot be opened for writing. */
+    function folder(locked?: string) {
+      const files = new Map<string, number>();
+      const dir = {
+        getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+          if (!files.has(name)) {
+            if (!opts?.create) throw Object.assign(new Error('not found'), { name: 'NotFoundError' });
+            files.set(name, 0);
+          }
+          return {
+            name,
+            getFile: async () => ({ size: files.get(name)! }),
+            createWritable: async () => {
+              if (name === locked) throw new Error('locked');
+              return {
+                write: async (w: { position: number; data: Blob | ArrayBuffer }) => {
+                  const bytes = w.data instanceof Blob ? w.data.size : w.data.byteLength;
+                  files.set(name, w.position + bytes);
+                },
+                close: async () => {},
+                abort: async () => {},
+              };
+            },
+          };
+        },
+        removeEntry: async (name: string) => void files.delete(name),
+      };
+      return { files, dir };
+    }
+
+    async function resume(dir: unknown, backups: TakeNotes['backups'] = []) {
+      const warn = vi.fn();
+      const video = { getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
+      const audio = {};
+      const h = await resumeHostRecording({
+        journal: resumeJournal(backups).journal,
+        dir: dir as never,
+        localStream: {
+          getTracks: () => [video, audio],
+          getVideoTracks: () => [video],
+          getAudioTracks: () => [audio],
+        } as unknown as MediaStream,
+        channels: [],
+        onWarn: warn,
+      });
+      // There is no browser storage here, which the backups that do start say on their own.
+      const warnings = warn.mock.calls.map(([msg]) => msg as string).filter((msg) => !msg.startsWith('Local storage'));
+      return { h, warnings };
+    }
+
+    /** The camera's chunks reach the folder, and nothing is there or listed for the WAV. */
+    async function cameraOnly(h: RecordingHandles, files: Map<string, number>) {
+      FakeMediaRecorder.instances[0]!.emit(64);
+      await vi.waitFor(() => expect([...files]).toEqual([['host_rec_resumed.mp4', 64]]));
+      expect(h.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4']);
+      expect(h.hostWavWriter).toBeUndefined();
+      expect(h.hostPcm).toBeUndefined();
+    }
+
+    it('records the camera and names both the audio file and the backup copy when neither starts', async () => {
+      failsAt = [1, 2];
+      const { files, dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the uncompressed audio file and the backup copy')]);
+      await cameraOnly(h, files);
+      expect(h.backup).toBeDefined();
+      expect(h.wavBackup).toBeUndefined();
+      // Its storage was opened for nothing, so the lobby must not offer it.
+      await vi.waitFor(() => expect(finalized.mock.calls).toHaveLength(1));
+      await endHostRecording(h);
+    });
+
+    it('names only the audio file when its backup copy starts', async () => {
+      failsAt = [1];
+      const { files, dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the uncompressed audio file')]);
+      await cameraOnly(h, files);
+      expect(h.wavBackup).toBeDefined();
+      await endHostRecording(h);
+    });
+
+    it('still records the camera when the audio file cannot be opened', async () => {
+      const { files, dir } = folder('host_rec_resumed.wav');
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the uncompressed audio file')]);
+      await cameraOnly(h, files);
+      await endHostRecording(h);
+    });
+
+    it('names only the backup copy when both files are being recorded', async () => {
+      failsAt = [2];
+      const { dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([lost('the backup copy')]);
+      // No file in the folder is missing, so the summary has nothing to say.
+      expect(h.shareLost).toBeUndefined();
+      expect(h.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4', 'host_rec_resumed.wav']);
+      await endHostRecording(h);
+    });
+
+    it('says that the camera failed, and leaves no empty file, when its recorder does not start', async () => {
+      FakeMediaRecorder.prototype.start = () => {
+        throw new Error('no encoder');
+      };
+      const { files, dir } = folder();
+      const { h, warnings } = await resume(dir);
+      expect(warnings).toEqual([CAMERA_FAILED]);
+      expect(files.size).toBe(0);
+      expect(h.hostParts).toEqual([]);
+      expect(h.hostWriter).toBeUndefined();
+      expect(h.hostRecorder).toBeUndefined();
+      await endHostRecording(h);
+    });
+
+    describe('what the summary says then', () => {
+      const NO_CAMERA = 'The host’s own camera and microphone could not be recorded after the resume.';
+      const NO_WAV = 'The host’s uncompressed audio could not be recorded after the resume.';
+
+      /** The verdict over a resumed take whose earlier part is copied whole, built as End & save builds it. */
+      async function verdict(dir: unknown) {
+        recovery.copy = async () => ({ name: 'host_rec.mp4', bytes: 500, source: 'backup' });
+        const { h } = await resume(dir, [
+          { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec.mp4', kind: 'camera' },
+        ]);
+        await h.hostCopies;
+        FakeMediaRecorder.instances[0]?.emit(64);
+        await endHostRecording(h);
+        return buildSyncReport({
+          recordingId: 'rec',
+          ...(h.hostWriter ? { hostFile: h.hostWriter.fileName } : {}),
+          guests: [],
+          shareLost: [...(h.shareLost ?? [])],
+          checks: await collectFileChecks(h),
+          hostStartMs: h.hostStartMs!,
+          resumed: true,
+          hostParts: h.hostParts,
+        }).data.integrity;
+      }
+
+      it('names a camera whose recorder did not start', async () => {
+        FakeMediaRecorder.prototype.start = () => {
+          throw new Error('no encoder');
+        };
+        expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_CAMERA });
+      });
+
+      it('names a camera whose file the folder refused', async () => {
+        expect(await verdict(folder('host_rec_resumed.mp4').dir)).toEqual({ ok: false, text: NO_CAMERA });
+      });
+
+      it('names the uncompressed audio when only that did not start', async () => {
+        failsAt = [1];
+        expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_WAV });
+      });
+    });
   });
 
   it("a host setup that fails costs only the host's part of the resume", async () => {

@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
-import { endHostRecording, resumeHostRecording } from '@/hooks/recording-controller';
+import {
+  bindHostGuestChannel,
+  endHostRecording,
+  resumeHostRecording,
+  startHostRecording,
+} from '@/hooks/recording-controller';
 import { PeerConnection } from '@/lib/peer';
 import { buildSyncReport } from '@/lib/sync-report';
 import { findTakeJournals, type TakeJournal } from '@/lib/take-journal';
@@ -163,6 +169,7 @@ function channelFrom(peerId: string, label: string) {
       .find((options) => options.remotePeerId === peerId)!
       .onDataChannel!(channel as unknown as RTCDataChannel);
   });
+  return channel as typeof channel & { onmessage?: (ev: { data: unknown }) => void };
 }
 
 /** The recordingNotice section of the last sync file the hook built. */
@@ -436,6 +443,8 @@ describe('the record of who was told, after an interrupted take is resumed', () 
       await result.current.resumeRecording();
     });
     expect(result.current.state.phase).toBe('recording');
+    // For the names of the host's own files, when the crash copy holds none.
+    expect(resumeHostRecording).toHaveBeenCalledWith(expect.objectContaining({ hostName: 'Hana' }));
 
     clock = 1_120_000;
     await act(async () => {
@@ -473,5 +482,188 @@ describe('the record of who was told, after an interrupted take is resumed', () 
     });
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.take).toBe(3);
+  });
+});
+
+describe('whom the summary names because no recording of them arrived', () => {
+  beforeEach(async () => {
+    signalHandlers = {};
+    vi.stubGlobal('MediaStream', FakeStream);
+    globalThis.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    globalThis.URL.revokeObjectURL = vi.fn();
+    // Guests' files are really opened, in a folder that takes everything.
+    const actual = await vi.importActual<typeof import('@/hooks/recording-controller')>('@/hooks/recording-controller');
+    vi.mocked(bindHostGuestChannel).mockImplementation(actual.bindHostGuestChannel);
+    const stream = { write: async () => {}, close: async () => {} };
+    const dir = { getFileHandle: async (name: string) => ({ name, createWritable: async () => stream }) };
+    vi.mocked(startHostRecording).mockImplementationOnce(
+      async () => ({ recordingId: 'rec-host', hostStartMs: Date.now(), dir }) as never
+    );
+  });
+
+  afterEach(() => {
+    vi.mocked(bindHostGuestChannel).mockResolvedValue(undefined);
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  const COMPLETE = 'Every file is complete.';
+  const NO_MP4 = 'Finn was not recorded: their browser can’t record MP4.';
+  const notArrived = (name: string) =>
+    `No recording from ${name} arrived. Their browser may still have a safety copy: ask them to open the room link again.`;
+  const guest = (peerId: string, displayName: string, more: object = {}) =>
+    ({ peerId, ordinal: 2, role: 'guest', displayName, ...more }) as (typeof ROOM)[number];
+
+  /** What the summary and sync.json say of a take with these people in the room; `before` and `during` run around Record. */
+  async function take(peers: typeof ROOM, during: () => Promise<void> | void = () => {}, before: () => void = () => {}) {
+    const result = await hostIn(peers);
+    await act(async () => before());
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    expect(result.current.state.phase).toBe('recording');
+    // Not in an act of its own: that would hold back every render until all of it is over.
+    await during();
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('done');
+    const text = result.current.state.summary!.integrity.text;
+    const report = vi.mocked(buildSyncReport).mock.results.at(-1)!.value as { json: string };
+    expect(JSON.parse(report.json).integrity).toBe(text);
+    return text;
+  }
+
+  /** A guest whose whole camera file arrives. */
+  async function sendsAll(peerId: string, key: string) {
+    const channel = channelFrom(peerId, `recording#${key}`);
+    await vi.waitFor(() => expect(channel.onmessage).toBeTypeOf('function'));
+    const sha256 = createHash('sha256').update(new Uint8Array(4)).digest('hex');
+    channel.onmessage!({ data: JSON.stringify({ idx: 0, offset: 0, size: 4, ts: 0 }) });
+    channel.onmessage!({ data: new ArrayBuffer(4) });
+    channel.onmessage!({ data: JSON.stringify({ type: 'recording-finalized', recordingId: key, totalBytes: 4, sha256 }) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  const leaves = (peerId: string) => act(async () => emit('peer-left', { peerId, role: 'guest' }));
+  const joins = (peerId: string, displayName: string) =>
+    act(async () => emit('peer-joined', { peerId, ordinal: 7, role: 'guest', displayName, userAgent: 'x' }));
+  const cannotRecord = (fromPeerId: string) => emit('recording-capability', { fromPeerId, mp4: false, wav: false });
+
+  it('names a guest whose recording channel never reached the host', async () => {
+    const text = await take([guest('p-bob', 'Bob'), guest('p-ana', 'Ana')], () => sendsAll('p-ana', 'K1'));
+    expect(text).toBe(notArrived('Bob'));
+  });
+
+  it('names one who left during the take without ever being connected', async () => {
+    const text = await take([guest('p-bob', 'Bob'), guest('p-ana', 'Ana')], async () => {
+      await sendsAll('p-ana', 'K1');
+      await leaves('p-bob');
+    });
+    expect(text).toBe(notArrived('Bob'));
+  });
+
+  it('names a guest whose browser cannot record MP4', async () => {
+    const text = await take(
+      [guest('p-fox', 'Finn'), guest('p-ana', 'Ana')],
+      () => sendsAll('p-ana', 'K1'),
+      () => cannotRecord('p-fox')
+    );
+    expect(text).toBe(NO_MP4);
+  });
+
+  it('still knows that browser when the guest left during the take', async () => {
+    expect(await take([guest('p-fox', 'Finn')], () => leaves('p-fox'), () => cannotRecord('p-fox'))).toBe(NO_MP4);
+  });
+
+  it('learns it also of a guest who joined during the take', async () => {
+    const text = await take([], async () => {
+      await joins('p-fox', 'Finn');
+      await act(async () => cannotRecord('p-fox'));
+      await leaves('p-fox');
+    });
+    expect(text).toBe(NO_MP4);
+  });
+
+  it('names one of two guests with the same name who are in the room together', async () => {
+    const text = await take([guest('p-1', 'Sam'), guest('p-2', 'Sam')], () => sendsAll('p-1', 'K1'));
+    expect(text).toBe(notArrived('Sam'));
+  });
+
+  it('names one of two guests with the same name also when that one left before End & save', async () => {
+    const text = await take([guest('p-1', 'Sam'), guest('p-2', 'Sam')], async () => {
+      await sendsAll('p-1', 'K1');
+      await leaves('p-2');
+    });
+    expect(text).toBe(notArrived('Sam'));
+  });
+
+  it('still names that one when the recorded one came back later and went on with the same file', async () => {
+    const text = await take([guest('p-1', 'Sam'), guest('p-2', 'Sam')], async () => {
+      channelFrom('p-1', 'recording#K1');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await leaves('p-2');
+      await leaves('p-1');
+      await joins('p-3', 'Sam');
+      await sendsAll('p-3', 'K1');
+    });
+    expect(text).toBe(notArrived('Sam'));
+  });
+
+  it('does not name a guest whose old connection is still listed for a moment after the new one came', async () => {
+    const text = await take([guest('p-old', 'Bob')], async () => {
+      await sendsAll('p-old', 'K1');
+      await joins('p-new', 'Bob');
+      await leaves('p-old');
+    });
+    expect(text).toBe(COMPLETE);
+  });
+
+  it.each([
+    ['only the new connection', ['p-new']],
+    ['the old connection as well, for a moment', ['p-old', 'p-new']],
+  ])('does not name a guest who came back while the host was away, when the list then has %s', async (_what, ids) => {
+    const text = await take([guest('p-old', 'Bob')], async () => {
+      await sendsAll('p-old', 'K1');
+      await act(async () => {
+        const peers = ids.map((id) => guest(id, 'Bob'));
+        emit('role-assigned', { role: 'host', peerId: 'p-host-2', ordinal: 1, peers, recording: false });
+      });
+      await leaves('p-old');
+    });
+    expect(text).toBe(COMPLETE);
+  });
+
+  it('says that every file is complete after a normal take of two', async () => {
+    expect(await take([guest('p-bob', 'Bob')], () => sendsAll('p-bob', 'K1'))).toBe(COMPLETE);
+  });
+
+  it('does not name a guest who came back on a new connection and was recorded on one of them', async () => {
+    const text = await take([guest('p-old', 'Bob')], async () => {
+      await leaves('p-old');
+      await joins('p-new', 'Bob');
+      await sendsAll('p-new', 'K1');
+      await leaves('p-new');
+      await joins('p-newest', 'Bob');
+    });
+    expect(text).toBe(COMPLETE);
+  });
+
+  it.each([
+    ['a producer', { role: 'producer' }],
+    ['a present-only device', { companion: true }],
+    ['a guest set as not recorded', { notRecorded: true }],
+  ])('does not name %s', async (_who, more) => {
+    const text = await take([guest('p-bob', 'Bob'), guest('p-x', 'Xan', more)], () => sendsAll('p-bob', 'K1'));
+    expect(text).toBe(COMPLETE);
+  });
+
+  it('leaves a guest who sends their recording later to the verdict of their file', async () => {
+    // Such a guest opens the channel as every guest does and streams nothing on it.
+    const text = await take([guest('p-bob', 'Bob')], async () => {
+      channelFrom('p-bob', 'recording#K1');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(text).toBe("Not every file is complete and verified (1 of 1). Each file's verdict says why.");
   });
 });

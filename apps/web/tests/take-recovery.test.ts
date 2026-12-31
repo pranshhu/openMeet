@@ -2221,6 +2221,82 @@ describe('which host camera file reaches further, the one in the folder or the b
   });
 });
 
+describe('saveRecoveredTake: a take that had been resumed', () => {
+  const LATER_CAM = 'openmeet-backup-host-1700000090000-abc-defg-hij';
+  const LATER_WAV = 'openmeet-backup-host-audio-1700000090000-abc-defg-hij';
+  /** The report of a take with two host parts; `gone` are the backups the browser no longer has. */
+  async function saved(gone: string[] = []) {
+    const notes = notesWith({
+      backups: [
+        { dir: HOST_CAM, file: 'host_r.mp4', kind: 'camera' },
+        { dir: HOST_WAV, file: 'host_r.wav', kind: 'wav' },
+        { dir: LATER_CAM, file: 'host_r_resumed.mp4', kind: 'camera', offsetMs: 90_000 },
+        { dir: LATER_WAV, file: 'host_r_resumed.wav', kind: 'wav', offsetMs: 90_000 },
+      ],
+    });
+    const root = new FakeDir('root');
+    for (const { dir } of notes.backups) {
+      if (!gone.includes(dir)) root.entries.set(dir, backupDir(dir, [new Uint8Array(100)]));
+    }
+    const { journal } = fakeJournal(notes, {}, root);
+    const folder = new DiskFolder();
+    const result = await saveRecoveredTake(journal, folder as unknown as FsDirectoryHandle);
+    return JSON.parse(new TextDecoder().decode(folder.files.get(result.json!)!)) as {
+      files: { host: string };
+      audioMasters: { host: string | null };
+      combine: { host?: string };
+      hostParts: { file: string; offsetMs: number; kind: string }[];
+      warnings: string[];
+      verification: { file: string; status: string; detail: string }[];
+    };
+  }
+
+  it('lists every part of the host with its own offset', async () => {
+    const report = await saved();
+    expect(report.files.host).toBe('host_r.mp4');
+    expect(report.hostParts).toEqual([
+      { file: 'host_r.mp4', offsetMs: 0, kind: 'camera' },
+      { file: 'host_r.wav', offsetMs: 0, kind: 'wav' },
+      { file: 'host_r_resumed.mp4', offsetMs: 90_000, kind: 'camera' },
+      { file: 'host_r_resumed.wav', offsetMs: 90_000, kind: 'wav' },
+    ]);
+    expect(report.verification.map((v) => [v.file, v.status])).toEqual([
+      ['host_r.mp4', 'complete'],
+      ['host_r.wav', 'complete'],
+      ['host_r_resumed.mp4', 'complete'],
+      ['host_r_resumed.wav', 'complete'],
+    ]);
+    expect(report.warnings).toContain(
+      "This recording continued after a browser reload, so the host's own track is in more than one file. " +
+        "Each one's offset from the start is in hostParts."
+    );
+  });
+
+  it('pairs the camera file with the audio of the same part', async () => {
+    const report = await saved();
+    expect(report.audioMasters.host).toBe('host_r.wav');
+    expect(report.combine.host).toContain('-i "host_r.mp4" -i "host_r.wav"');
+  });
+
+  it('does not pair the camera file with the audio of a later part when its own is gone', async () => {
+    const report = await saved([HOST_WAV]);
+    expect(report.combine.host).toBeUndefined();
+    expect(report.audioMasters.host).toBeNull();
+    // That later audio is still listed, with its own start.
+    expect(report.hostParts).toContainEqual({ file: 'host_r_resumed.wav', offsetMs: 90_000, kind: 'wav' });
+    expect(report.verification.map((v) => v.file)).toContain('host_r_resumed.wav');
+  });
+
+  it('says that a later camera part is not there, and lists no audio file that is not', async () => {
+    const report = await saved([LATER_CAM, LATER_WAV]);
+    expect(report.verification.map((v) => [v.file, v.status])).toEqual([
+      ['host_r.mp4', 'complete'],
+      ['host_r.wav', 'complete'],
+      ['host_r_resumed.mp4', 'incomplete'],
+    ]);
+  });
+});
+
 describe('the record of who was told, in a take saved from its crash copy', () => {
   it('lists each guest whose camera channel had been bound, and no times', async () => {
     const notes = notesWith({
