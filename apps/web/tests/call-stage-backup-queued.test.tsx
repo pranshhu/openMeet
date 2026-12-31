@@ -230,11 +230,11 @@ describe('CallStage: the notices after a guest’s take', () => {
   it('leaves the word to the lines about the copy while there are any', () => {
     const { rerender } = render(<CallStage {...recording} />);
     rerender(<CallStage {...guest} backupTransfers={sending('offered')} />);
-    expect(told()).toEqual([expect.stringMatching(/^Waiting for the host to accept your backup/)]);
+    expect(told()).toEqual([expect.stringMatching(/^Waiting for Hana to accept your safety copy\./)]);
     // The host saved it: its own line says so, and the toast does not say it again.
     const saved = sending('saved');
     rerender(<CallStage {...guest} backupTransfers={saved} />);
-    expect(told()).toEqual([expect.stringMatching(/^The host saved your backup and verified it\./)]);
+    expect(told()).toEqual([expect.stringMatching(/^Hana saved your safety copy and checked it\./)]);
     expect(line()).toBe(GOOD);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(told()).toEqual([]);
@@ -242,6 +242,27 @@ describe('CallStage: the notices after a guest’s take', () => {
     rerender(<CallStage {...recording} backupTransfers={saved} />);
     rerender(<CallStage {...guest} backupTransfers={saved} />);
     expect(told()).toEqual([expect.stringContaining(TOAST)]);
+  });
+
+  it.each<[string, BackupTransfer['status'], Partial<BackupTransfer>, boolean]>([
+    ['until the host answers', 'offered', {}, true],
+    ['while it is sent', 'active', { percent: 40 }, true],
+    ['not once the host saved it', 'saved', {}, false],
+    ['not once the host turned it down', 'failed', { declined: true }, false],
+  ])('says that the copy offered after the take holds all of it: %s', async (_when, status, over, there) => {
+    const words = 'Your safety copy holds the whole take and was offered to Hana.';
+    const has = () => told().includes(`${words}Dismiss`);
+    const { container, rerender } = render(<CallStage {...guest} backupQueued backupTransfers={sending(status, over)} />);
+    expect(has()).toBe(there);
+    expect(bar().queryByText(words)).toBeNull();
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
+    if (!there) return;
+    rerender(<CallStage {...guest} backupTransfers={sending(status, over)} />);
+    expect(has()).toBe(false);
+    rerender(<CallStage {...guest} backupQueued backupTransfers={sending(status, over)} />);
+    fireEvent.click(within(notices('toast').find((n) => n.textContent?.startsWith(words))!).getByRole('button', { name: 'Dismiss' }));
+    expect(has()).toBe(false);
   });
 
   it('warns once the line about a copy that was put off is sent away', () => {

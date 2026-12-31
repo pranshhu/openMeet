@@ -18,11 +18,10 @@ export const MIC_CLIP_CLEAR_MS = 10_000;
 // Slow enough to cost nothing beside the encoder; shorter than the window, so no gap at 48 kHz.
 export const MIC_POLL_MS = 300;
 
-// What the participant is told when their own mic is in trouble. `silent` is the title of a notice with more to say.
+// The title of the notice a person gets when their own mic is in trouble.
 export const MIC_WARNING_TEXT: Record<MicWarning, string> = {
   silent: `Your microphone has been silent for ${MIC_SILENT_AFTER_MS / 1000} seconds`,
-  clipping:
-    'Your microphone is clipping. Lower the input gain or move back from it — the distortion goes into the recording.',
+  clipping: 'Your microphone is too loud',
 };
 
 // Window size in samples (341 ms at 48 kHz), ensuring consecutive polls overlap.

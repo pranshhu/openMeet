@@ -578,7 +578,7 @@ describe('CallStage status bar: the recording badge', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('says the saving copy, the script offer and the raised hands from the bar, out of sight', async () => {
+  it('says the saving copy and the script offer from the bar, out of sight, and leaves a raised hand to its notice', async () => {
     const raised = { ...bobPeer, presence: { micOn: true, camOn: true, screenSharing: false, handRaised: true } };
     const { container } = render(
       <CallStage {...guest} phase="finalizing" incomingScript="Hello" remotePeers={[raised]} />
@@ -586,10 +586,10 @@ describe('CallStage status bar: the recording badge', () => {
     for (const said of [
       'Saving your files. Keep this tab open.',
       'The host sent a script. Use it or ignore it in the teleprompter.',
-      'Hand raised: Bob',
     ]) {
       expect(bar().getByText(said)).toHaveClass('sr-only');
     }
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent('Bob');
     expect(screen.getByTestId('status-bar')).toHaveAttribute('aria-live', 'polite');
     expect(await axe(container)).toHaveNoViolations();
   });

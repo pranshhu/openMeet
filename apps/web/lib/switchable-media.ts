@@ -3,6 +3,9 @@ import { DEFAULT_QUALITY_ID, presetForTrack } from './quality';
 import { cameraConstraints, micConstraints, recordedChannels } from './media';
 import { watchMic, type MicWarning } from './mic-watch';
 
+/** The error of a switch that this browser can make only between takes, and the menus' word for it. */
+export const SWITCH_AFTER_TAKE = 'Switch after this take';
+
 export interface SwitchableMediaOptions {
   qualityId?: string;
   isRecording?: () => boolean;
@@ -289,7 +292,7 @@ export class SwitchableMedia {
     if (this.isFallback) {
       if (this.options.isRecording?.()) {
         // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take camera switch would break MediaRecorder; switching waits for the take to end.
-        throw new Error('Switch after this take');
+        throw new Error(SWITCH_AFTER_TAKE);
       }
       if (oldTrack) oldTrack.stop?.();
 
@@ -372,7 +375,7 @@ export class SwitchableMedia {
     if (this.isFallback) {
       if (this.options.isRecording?.()) {
         // Known limit: iOS Safari has no MediaStreamTrackGenerator, so a mid-take mic switch would break MediaRecorder; switching waits for the take to end.
-        throw new Error('Switch after this take');
+        throw new Error(SWITCH_AFTER_TAKE);
       }
       const oldTrack = this._currentMicTrack;
       const constraints = micConstraints(deviceId, this.echoCancellation);

@@ -13,7 +13,7 @@ export function SendFile({ onSend }: { onSend: (file: File) => void }) {
     <div className="px-3">
       {/* A label around the input, as for the photo a person presents: the
           input stays reachable by keyboard and the label shows its focus. */}
-      <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-full text-sm font-medium text-[#8ab4f8] hover:bg-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]">
+      <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-full text-sm font-medium text-link hover:bg-hover focus-within:ring-2 focus-within:ring-ring">
         <span>Send a file to the host</span>
         <input
           type="file"
@@ -31,7 +31,7 @@ export function SendFile({ onSend }: { onSend: (file: File) => void }) {
         />
       </label>
       {refused && (
-        <p role="alert" className="pb-1 text-center text-xs text-[#f6aea9]">
+        <p role="alert" className="pb-1 text-center text-xs text-rec">
           {refused}
         </p>
       )}

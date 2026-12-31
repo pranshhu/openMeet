@@ -755,8 +755,7 @@ const MAX_BYTES_BEHIND = 16 * 1024 * 1024;
 const NOT_PRESENTING = { screenSharing: false, presentingRearCamera: false, localScreenStream: null, slides: null };
 
 /** Why a take could not be deferred: only a backup on disk can be sent after it. */
-const SEND_LATER_REFUSED =
-  'This browser can’t keep your recording on disk, so it is sent to the host while it records.';
+const SEND_LATER_REFUSED = 'This browser can’t send later. It sends your recording while it records.';
 
 // Turn a recording failure into something the user can act on. Anything not
 // recognised still surfaces its message rather than being swallowed.
@@ -1338,11 +1337,13 @@ export function useRoom(slug: string) {
     if (
       (error && error !== folderAlertRef.current?.text) ||
       state.connectionWarning ||
-      state.unrecordedScreens.length > 0
+      state.unrecordedScreens.length > 0 ||
+      // A take without a crash copy from its start raises no error, and its Backups are then the only other copy.
+      state.unprotectedRecording
     ) {
       takeTroubleRef.current = true;
     }
-  }, [state.recordingError, state.connectionWarning, state.unrecordedScreens, state.phase]);
+  }, [state.recordingError, state.connectionWarning, state.unrecordedScreens, state.unprotectedRecording, state.phase]);
 
   // Read on a timer: a Backup says nothing when a piece reaches the disk.
   useEffect(() => {
@@ -1474,14 +1475,23 @@ export function useRoom(slug: string) {
     // The host set this guest as not recorded. Every way a guest's capture can
     // start comes through here, so this is the one place that decides.
     if (notRecordedRef.current) return;
-    const onWarn: OnWarn = (msg, reason = 'failed', who) => setState((s) => ({ ...s, ...problem(reason, msg, who) }));
+    let mine: RecordingHandles | undefined;
+    const onWarn: OnWarn = (msg, reason = 'failed', who) => {
+      // Storage of the last take can answer late, and this take must not be marked by it.
+      if (mine && recordingRef.current && recordingRef.current !== mine) return;
+      setState((s) => ({
+        ...s,
+        ...problem(reason, msg, who),
+        ...(reason === 'no-crash-copy' ? { unprotectedRecording: true } : {}),
+      }));
+    };
     if (companionRef.current) {
       if (!peerRef.current || recordingRef.current) return;
       const recordingId = crypto.randomUUID();
       takeTroubleRef.current = false;
       fatalCloseRef.current = false;
-      setState((s) => ({ ...s, ...NO_PROBLEM, markers: [] }));
-      const handles: RecordingHandles = { recordingId, room: slug, onWarn, guestStartMs: Date.now() };
+      setState((s) => ({ ...s, ...NO_PROBLEM, unprotectedRecording: false, markers: [] }));
+      const handles: RecordingHandles = (mine = { recordingId, room: slug, onWarn, guestStartMs: Date.now() });
       recordingRef.current = handles;
       const activeScreen = screenStreamRef.current;
       if (activeScreen && peerRef.current) {
@@ -1515,7 +1525,7 @@ export function useRoom(slug: string) {
     const recordingId = crypto.randomUUID();
     takeTroubleRef.current = false;
     fatalCloseRef.current = false;
-    setState((s) => ({ ...s, ...NO_PROBLEM, markers: [] }));
+    setState((s) => ({ ...s, ...NO_PROBLEM, unprotectedRecording: false, markers: [] }));
 
     const mimeType = pickRecordingMime();
     // RoomView's own alert already says that this browser can't record MP4.
@@ -1536,12 +1546,12 @@ export function useRoom(slug: string) {
     }
     // One object from here to the end of the take: what startGuestRecording
     // makes is added to it, so whoever holds it sees `ending`.
-    const handles: RecordingHandles = {
+    const handles: RecordingHandles = (mine = {
       recordingId,
       guestStartMs: Date.now(),
       backup,
       ...(wavBackup ? { wavBackup } : {}),
-    };
+    });
     recordingRef.current = handles;
     // The local Backup may be the take's only copy until End & save.
     setState((s) => ({
@@ -2989,7 +2999,7 @@ export function useRoom(slug: string) {
     // Cleared here and not after the call: what the resume reports while it
     // runs is about the take that follows, and has to stay on screen.
     unrecordedScreensRef.current.clear();
-    setState((s) => ({ ...s, ...NO_PROBLEM, unrecordedScreens: [], takeNotice: null, recoveryBusy: true }));
+    setState((s) => ({ ...s, ...NO_PROBLEM, unprotectedRecording: false, unrecordedScreens: [], takeNotice: null, recoveryBusy: true }));
     const onError = (e: unknown) => setState((s) => withProblem(s, problemFrom(e)));
     // Set as not recorded since the reload: its waiting channels are closed,
     // never bound, so the resumed take writes nothing more from that guest.
@@ -3183,6 +3193,8 @@ export function useRoom(slug: string) {
       setState((s) => ({ ...s, recoveryBusy: false }));
     }
   }, [cancelCountdown]);
+
+  const dismissTakeNotice = useCallback(() => setState((s) => ({ ...s, takeNotice: null })), []);
 
   /** The crash copy stays in this browser, where the lobby lists it. */
   const leaveRecordingForLater = useCallback(() => {
@@ -3779,7 +3791,7 @@ export function useRoom(slug: string) {
     };
     takeTroubleRef.current = false;
     unrecordedScreensRef.current.clear();
-    setState((s) => ({ ...s, ...NO_PROBLEM, unrecordedScreens: [], resumeOffer: null, takeNotice: null }));
+    setState((s) => ({ ...s, ...NO_PROBLEM, unprotectedRecording: false, unrecordedScreens: [], resumeOffer: null, takeNotice: null }));
     resumeJournalRef.current = null;
     // Every failure below used to vanish: RoomView called this as
     // `void startRecording()`, so an unsupported codec, a rejected file picker
@@ -3888,7 +3900,8 @@ export function useRoom(slug: string) {
       takeStartedAt: hostStartRef.current ?? Date.now(),
       peerRecording: true,
       take: takeRef.current,
-      unprotectedRecording: recordingRef.current?.unprotected === true,
+      // A crash copy can also have been lost while the take started.
+      unprotectedRecording: s.unprotectedRecording || recordingRef.current?.unprotected === true,
     }));
     } catch (e) {
       // Leave ended this take and saved it: there is no start left to undo.
@@ -4764,6 +4777,7 @@ export function useRoom(slug: string) {
     resumeRecording,
     saveRecordingFromCall,
     leaveRecordingForLater,
+    dismissTakeNotice,
     endRecording,
     acceptBackups,
     declineBackups,

@@ -956,9 +956,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the sheet: on the page itself one letter switches the microphone.
   `components/HelpAsk.tsx` is the question on the asked person's own screen, a `Notice` (below) in
   `CallStage`'s tray unless the take is being finished, with **Restart** and
-  **Not now**, and "Your recording goes on." during their own capture. It takes no focus, and is
+  **Not now**, titled "Maya asks you to restart your connection" (`hostName`, or "The host"), and
+  "Your recording goes on." during their own capture. It takes no focus, and is
   spoken politely, once. For
-  `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
+  `microphone` and `camera` its title is "Maya asks you to switch microphone" or "…camera"
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
   the open panel, which hides the control bar on a phone, opens the asked person's own menu for that device (the
   other menus closed), and moves focus to its arrow button, or to the first row of the microphone's menu in a five-key bar (below), which has no arrow for it. The box is a `data-picker-container`,
@@ -1115,7 +1116,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   a toast of its own, 16 px too, for as long as that is true.
   `components/BackupNotice.tsx` shows returned backups as notices in that tray: the
   host's Save to folder / Not now on an offer, the percent and a Stop while bytes move, a stalled
-  transfer's own line with Dismiss, and the saved or failed verdict on both sides, with offers
+  transfer's own amber line with its **×**, and the saved or failed verdict on both sides, with offers
   held back while a take records or saves. A saved verdict goes by itself when a take starts or
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen. A guest reads that the backup may be
@@ -1144,15 +1145,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `heardKnocks`): a guest still at the door is not spoken again when the call replaces the screen.
   Without a set given, a notice keeps one of its own.
   `components/FileNotice.tsx` does the same for a file a participant picked to send the host
-  (`kind: 'file'`), in words of its own: the host's question names the senders, each file as
-  it will be called in the folder and the total size, and its Save to folder and Not now
-  answer only the files that notice shows; the sender's notices say waiting, sending, paused while
-  its own take records, saved or not saved. For a file that was not saved the host reads whose it is, that nothing of it was
+  (`kind: 'file'`), in words of its own: the host's question names the senders (one sender with
+  their initials), and under it each file as
+  it will be called in the folder and the total size. Its **Save to <folder>** (`saveTo` in
+  `BackupNotice.tsx`: a long folder name is cut on screen and whole in the button's name) and **Not now**
+  answer only the files that notice shows. The sender's notices say waiting, with a spinner in the icon's
+  place (`Notice`'s `waiting`) and that a running take comes first, sending, paused while
+  its own take records, saved, or, in amber, not saved. For a file that was not saved the host reads whose it is, that nothing of it was
   kept or that the disk is full, and whom to ask again. `BackupNotice` skips those items.
   `components/SendFile.tsx` is **Send a file to the host**, above the message box in
   `ChatPanel` on every page but the host's: it picks one file and refuses, with the reason
   under the button, a type that is not on the list, an empty file and one over 100 MB
-  (`sharedFileProblem` in `lib/shared-file.ts`). The host's page makes the same checks again
+  (`sharedFileProblem` in `lib/shared-file.ts`), in a `role="alert"` line. The host's page makes the same checks again
   when the offer arrives.
 - **Speaker** (`lib/speaker.ts`, `hooks/use-speaker.ts`): one output device per browser plays
   the call, kept in `localStorage` as `om_speaker`; `''` is the system default. The call's
@@ -1205,8 +1209,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   reconnect, so a late joiner sees a hand that is already up. `PresenceBadge` draws the
   mark at the top left of that person's tile, a white pill, and `useStageFeeds` gives the
   person's own tile the same mark. It also names a camera that is off and a shared screen, for a
-  screen reader only. The names of the people who have a tile and a raised
-  hand are put in the status bar's live region for screen readers ("Hand raised: …").
+  screen reader only. `CallNotices` gets the names of the people who have a tile and a raised hand
+  (`raisedNames`, never this person's own) and shows each a toast, "Ana raised a hand", for 8 seconds or until the
+  hand goes down. The toast speaks it; the status bar's live region does not. Two people of one name are told apart by
+  counting.
   Nothing of it reaches a recorder, a file or the crash copy.
 - **Name tag title** — the text from the lobby's title field. `Lobby` hands it to
   `chooseTitle` (`lib/name-tag.ts`, held in a module value like `lib/listening.ts` and typed
@@ -1413,7 +1419,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   people on camera, and none while incoming video is stopped; once the stream that floats is
   not among them (that person left, or a connection was rebuilt) the window is closed and is
   not opened again without a click. A window that did not open, because the browser refused
-  it or no first frame came within 3 s (`FIRST_FRAME_MS`), shows as the `deviceError` line.
+  it or no first frame came within 3 s (`FIRST_FRAME_MS`), shows as the `deviceError` notice: a title and
+  what to do, in amber, as for a device that did not switch and a file that cannot be presented. The browser's own words are not shown.
   The items are not offered on a phone (`isPhone()`: the lens is beside the picture there),
   where `document.pictureInPictureEnabled` is false, while incoming video is stopped, or for
   a person whose stream has not arrived, nor to a producer or a present-only device.
@@ -2217,7 +2224,10 @@ minute (`readingMinutes`).
   when the take's warning callback hears a warning with the reason `no-crash-copy` (one file's
   crash copy can stop on a commit that never answers while the journal lives, and the host's own files are in
   no journal: their Backup is the crash copy, and it can fall back to memory) or finds the journal dead, so the take's own status line outlives the shared notice; a warning for a take
-  that has ended is ignored. In the call, Resume and Save of an interrupted take share one
+  that has ended is ignored. A guest's take sets it on that warning too, and every start of a take clears it. `CallNotices` draws
+  the amber "This take isn’t protected if the browser crashes" from it while the take runs or is saved, and its **×** leaves the
+  status line. `no-crash-copy`, `no-wav` (amber) and `send-later-refused` (a toast) stay in `recordingError` but are neither
+  the red notice nor the alarm (`drawnProblem`). `takeTroubleRef` reads the flag as well as `recordingError`. In the call, Resume and Save of an interrupted take share one
   in-flight flag (`recoveryBusy`: neither runs twice or beside the other, Record waits, and the tab
   holds the take lock from the click). The channels waiting for a resume are one camera and one
   audio entry per connection, never a producer's or a present-only device's, and no screen channel.
@@ -2672,7 +2682,7 @@ minute (`readingMinutes`).
     `'clipping'` once three polls have seen a sample above 0.98 on any channel with no clean 10 s between
     them (0.98 is the level the lobby's preview uses for its microphone line, `MIC_CLIP_PEAK`), and `null` again when sound returns,
     the clipping clears or the mic is turned off (a silent microphone is a red notice that sounds no alarm: `MIC_WARNING_TEXT.silent` is
-    its title); and the tap reads the microphone as it arrives, before the
+    its title; the clipping one is amber, "Your microphone is too loud", with what to do under it); and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
   - Camera changes run one at a time and so do microphone changes; the two do not wait for each

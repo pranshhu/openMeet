@@ -42,6 +42,8 @@ export function drawnProblem({
 } & Pick<CallNoticesProps, 'guestInTake' | 'ownCopy' | 'onSaveMine'> &
   Omit<Parameters<typeof problemWords>[0], 'reason' | 'raw'>): { title: string; text?: string | undefined } | null {
   if (!recordingError) return null;
+  // Said in amber or quietly: the take goes on, and there is nothing to run for.
+  if (recordingReason === 'no-crash-copy' || recordingReason === 'no-wav' || recordingReason === 'send-later-refused') return null;
   const over = phase === 'finalizing' || phase === 'done';
   // Both ask for End & save, which only a running take has. Before one they say why it did not go on.
   const inTake = recordingReason === 'disk-full' || recordingReason === 'folder-lost';
@@ -87,6 +89,9 @@ export const LIST = new Intl.ListFormat('en-GB');
 export const called = (names: readonly string[], short = names.length > 1): string[] =>
   names.map((name, i) => (short ? firstName(name) : name.trim()) || (i > 0 ? 'a guest' : 'A guest'));
 
+/** Who stands in `raisedNames` for a person without a name. */
+const NAMELESS = 'A guest';
+
 export interface CallNoticesProps {
   /** On a phone an open panel hides the bar. */
   covered: boolean;
@@ -107,19 +112,23 @@ export interface CallNoticesProps {
   hostName: string | null;
   folderName?: string | null | undefined;
   hostMuted: boolean;
+  onUnmute: () => void;
   helpAsk: HelpAskCode | null;
   onRestartConnection?: (() => void) | undefined;
   onChooseDevice: (device: 'microphone' | 'camera') => void;
   onDismissHelpAsk?: (() => void) | undefined;
-  backgroundNote: string | null;
+  hiddenMs: number | null;
   onDismissBackgroundNote: () => void;
-  batteryNote: string | null;
+  batteryPercent: number | null;
+  /** A crash of this browser would lose the take, or a part of it. */
+  unprotectedRecording: boolean;
   resumeOffer?: RoomState['resumeOffer'] | undefined;
   recoveryBusy: boolean;
   onResumeRecording?: (() => void) | undefined;
   onSaveRecording?: (() => void) | undefined;
   onLeaveForLater?: (() => void) | undefined;
   takeNotice?: RoomState['takeNotice'] | undefined;
+  onDismissTakeNotice?: (() => void) | undefined;
   micNote: MicWarning | null;
   onDismissMicNote: () => void;
   overloaded: boolean;
@@ -148,10 +157,15 @@ export interface CallNoticesProps {
   /** The failed file itself, when this tab holds it. */
   copyOf: (id: string) => { url: string; name: string } | null;
   unrecordedScreens?: readonly string[] | undefined;
-  deviceError: string | null;
+  deviceError: { title: string; text: string } | null;
+  onDismissDeviceError: () => void;
+  /** Everybody else whose hand is up, by the name on their tile. */
+  raisedNames: readonly string[];
   finalizingCopy: string;
   backupTransfers: BackupTransfer[];
   backupUnsent: boolean;
+  /** Guest: the take did not all arrive, and its copy was offered to the host. */
+  backupQueued: boolean;
   tabOnlyIds?: readonly string[] | undefined;
   /** This tab records or saves a take; `roomRecording` alone does not count. */
   isTakeActive: boolean;
@@ -209,6 +223,31 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
   const host = props.hostName ?? 'the host';
+  const Host = props.hostName ?? 'The host';
+  const { hiddenMs, batteryPercent } = props;
+  // This person is in the recording of a take, now or in the next one.
+  const recorded = role === 'host' ? props.canRecord : role === 'guest' && !props.notRecorded && !props.recordBlocked;
+  // Names only: two people of one name are told apart by counting.
+  const hands = props.raisedNames.map((name, i) => ({ name, key: `hand:${props.raisedNames.slice(0, i).filter((n) => n === name).length} ${name}` }));
+  // What stands while its cause does, and can be sent away. A key goes with its cause, so the next time shows again.
+  const standing = new Set([
+    ...(batteryPercent !== null ? ['battery'] : []),
+    ...(overloaded ? ['struggling'] : []),
+    ...(props.hostMuted ? ['muted'] : []),
+    ...(props.unprotectedRecording && props.isTakeActive ? ['unprotected'] : []),
+    ...(recordingReason === 'no-wav' && props.isTakeActive ? ['no-wav'] : []),
+    ...(recordingReason === 'send-later-refused' ? ['send-later-refused'] : []),
+    ...(props.backupQueued &&
+    props.backupTransfers.some((t) => t.kind !== 'file' && (t.status === 'offered' || t.status === 'active' || t.status === 'stalled'))
+      ? ['backupQueued']
+      : []),
+    ...hands.map((h) => h.key),
+  ]);
+  const [sentAway, setSentAway] = useState<ReadonlySet<string>>(new Set());
+  if ([...sentAway].some((key) => !standing.has(key))) setSentAway(new Set([...sentAway].filter((key) => standing.has(key))));
+  const stands = (key: string) => standing.has(key) && !sentAway.has(key);
+  const sendAway = (key: string) => () => setSentAway((keys) => new Set(keys).add(key));
+  const struggles = stands('struggling');
   // Kept until the next take: what was said of the last one, and how many copies the host had saved when it ended.
   const savedCopies = props.backupTransfers.filter((t) => t.kind !== 'file' && t.status === 'saved').length;
   const [ended, setEnded] = useState({ savedCopies, told: false, warned: false });
@@ -334,14 +373,13 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           title={`${notRecordedNames.join(', ')} ${notRecordedNames.length === 1 ? 'is' : 'are'} not being recorded.`}
         />
       )}
-      {props.hostMuted && (
+      {stands('muted') && (
         <Notice
           kind="warn"
-          title={
-            phase === 'recording'
-              ? 'The host muted your microphone. Your recording has no sound until you turn it back on.'
-              : 'The host muted your microphone. Turn it back on when you want to speak.'
-          }
+          title={isolate(`${Host} muted your microphone`, [props.hostName])}
+          text={phase === 'recording' ? 'Your recording is silent until you unmute.' : 'Unmute when you want to speak.'}
+          actions={[{ label: 'Unmute', onClick: props.onUnmute }]}
+          onDismiss={sendAway('muted')}
         />
       )}
       {!props.canRecord &&
@@ -370,10 +408,43 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
             />
           )
         ))}
-      {props.backgroundNote && (
-        <Notice kind="warn" title={props.backgroundNote} onDismiss={props.onDismissBackgroundNote} />
+      {hiddenMs !== null && (
+        <Notice
+          kind="warn"
+          title={`This tab was in the background for ${formatHiddenDuration(hiddenMs)}`}
+          text="Keep it in front while recording."
+          onDismiss={props.onDismissBackgroundNote}
+        />
       )}
-      {props.batteryNote && <Notice kind="warn" title={props.batteryNote} />}
+      {stands('battery') && (
+        <Notice
+          kind="warn"
+          title={`Battery at ${batteryPercent}% and not charging`}
+          text={role === 'host' ? 'Plug in, or end the take soon.' : 'Plug in soon.'}
+          onDismiss={sendAway('battery')}
+        />
+      )}
+      {stands('unprotected') && (
+        <Notice
+          kind="warn"
+          title="This take isn’t protected if the browser crashes"
+          text={role === 'host' ? 'Keep this tab open until the take ends.' : isolate(`Keep this tab open until ${host} has your recording.`, [props.hostName])}
+          onDismiss={sendAway('unprotected')}
+        />
+      )}
+      {stands('no-wav') && (
+        <Notice
+          kind="warn"
+          // The words for a guest are untrue on the host's own page, which has its own sentence for it.
+          {...(role === 'guest'
+            ? {
+                title: isolate(`Studio audio isn’t reaching ${host}`, [props.hostName]),
+                text: 'Your video is still recording, without the separate studio audio file.',
+              }
+            : { title: recordingError })}
+          onDismiss={sendAway('no-wav')}
+        />
+      )}
       {resumeOffer && (
         <Notice
           kind="alert"
@@ -381,7 +452,8 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           {...((partOfOffer && partWords) ?? offerWords(resumeOffer))}
           textId={OFFER_TEXT_ID}
           actions={
-            resumeOffer.failed
+            // The next take lets go of what is only in this tab, so that cannot be left for later.
+            resumeOffer.failed && !resumeOffer.tabOnly
               ? [
                   saveRecording,
                   {
@@ -409,6 +481,8 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           kind="toast"
           tone="ok"
           title={`Saved ${takeNotice.saved} file${takeNotice.saved === 1 ? '' : 's'} to your folder.`}
+          fadeMs={NOTICE_MS}
+          onDismiss={props.onDismissTakeNotice}
         />
       )}
       {props.micNote === 'silent' && (
@@ -424,38 +498,53 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         />
       )}
       {props.micNote === 'clipping' && (
-        <Notice kind="warn" title={MIC_WARNING_TEXT.clipping} onDismiss={props.onDismissMicNote} />
-      )}
-      {(overloaded || lowPower) && (
         <Notice
-          kind={overloaded ? 'warn' : 'toast'}
+          kind="warn"
+          title={MIC_WARNING_TEXT.clipping}
+          text="Move back from it or turn its volume down."
+          onDismiss={props.onDismissMicNote}
+        />
+      )}
+      {/* One notice for all three, so the focus stays on its button when the mode is switched. */}
+      {(struggles || lowPower) && (
+        <Notice
+          kind={struggles ? 'warn' : 'toast'}
           title={
-            !lowPower
-              ? 'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
-              : overloaded
-                ? 'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
-                : 'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+            !struggles
+              ? 'Low-power mode is on. Others see you in lower quality.'
+              : `This device is ${lowPower ? 'still ' : ''}struggling`
+          }
+          text={
+            struggles &&
+            (lowPower
+              ? 'Turn your camera off to protect the audio. Choose a lower quality before you join next time.'
+              : 'The recording may skip. Close other apps and tabs.')
           }
           actions={[
             {
-              label: lowPower ? 'Turn off low-power mode' : 'Turn on low-power mode',
+              label: struggles ? `Turn ${lowPower ? 'off' : 'on'} low-power mode` : 'Turn off',
+              name: struggles ? undefined : 'Turn off low-power mode',
               onClick: () => props.onSetLowPower?.(!lowPower),
             },
           ]}
+          onDismiss={struggles ? sendAway('struggling') : undefined}
         />
       )}
       {props.incomingVideoOff && (
         <Notice
           kind="toast"
-          title="Incoming video is off. You still hear everyone, and the recording is not affected."
+          title={`Incoming video is off. ${recorded ? 'Your recording isn’t affected.' : 'You still hear everyone.'}`}
           actions={[{ label: 'Show video', onClick: () => props.onSetIncomingVideoOff?.(false) }]}
         />
       )}
       {props.sendLater && props.sendLaterOffered && (
         <Notice
           kind="toast"
-          title="Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes."
+          title={isolate(`Send later is on. Your recording is offered to ${host} after the take. Keep this tab open.`, [props.hostName])}
         />
+      )}
+      {stands('send-later-refused') && (
+        <Notice kind="toast" title={recordingError} onDismiss={sendAway('send-later-refused')} />
       )}
       {problemNow && (
         <Notice
@@ -550,10 +639,11 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         />
       )}
       {screenLine && <Notice kind="alert" {...screenLine} />}
-      {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
+      {props.deviceError && <Notice kind="warn" {...props.deviceError} onDismiss={props.onDismissDeviceError} />}
       {helpAsk && phase !== 'finalizing' && (
         <HelpAsk
           ask={helpAsk}
+          hostName={props.hostName}
           recording={phase === 'recording'}
           onRestart={() => props.onRestartConnection?.()}
           onChoose={() => props.onChooseDevice(helpAsk === 'camera' ? 'camera' : 'microphone')}
@@ -607,9 +697,17 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           onDismiss={() => setEnded((e) => ({ ...e, told: true }))}
         />
       )}
+      {stands('backupQueued') && (
+        <Notice
+          kind="toast"
+          title={isolate(`Your safety copy holds the whole take and was offered to ${host}.`, [props.hostName])}
+          onDismiss={sendAway('backupQueued')}
+        />
+      )}
       <FileNotice
         role={role}
         hostName={props.hostName}
+        folderName={props.folderName ?? null}
         transfers={props.backupTransfers}
         takeActive={props.isTakeActive}
         onAccept={props.onAcceptFiles}
@@ -624,6 +722,20 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         heard={props.heardKnocks}
         listed={props.knocksListed}
       />
+      {hands
+        .filter((h) => stands(h.key))
+        .map(({ key, name }) => {
+          const who = called([name], name !== NAMELESS)[0]!;
+          return (
+            <Notice
+              key={key}
+              kind="toast"
+              title={isolate(`${who} raised a hand`, [who])}
+              fadeMs={NOTICE_MS}
+              onDismiss={sendAway(key)}
+            />
+          );
+        })}
       {marked && (
         <Notice
           key={marked.seq}

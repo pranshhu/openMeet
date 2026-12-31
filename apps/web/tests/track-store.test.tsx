@@ -342,7 +342,7 @@ describe('CallStage: the border and the sizes', () => {
   const sam = { peerId: 'p-sam', name: 'Sam', stream: null, role: 'guest' as const };
   const jo = { ...sam, peerId: 'p-jo', name: 'Jo', notRecorded: true };
   const call = { ...baseProps, remoteStream: stream('sam'), remotePeers: [sam, jo] };
-  const tile = (name: string) => within(within(screen.getByTestId('stage-main')).getByText(name).parentElement!);
+  const tile = (name: string) => within(within(screen.getByTestId('stage-main')).getByText(name, { ignore: '[data-kind] *' }).parentElement!);
   let n = 0;
   const read = (): TrackReading[] => {
     n += 1;

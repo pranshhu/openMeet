@@ -3,7 +3,7 @@ import { renderHook, act } from '@testing-library/react';
 import {
   useTakeGuard,
   formatHiddenDuration,
-  batteryNoteFor,
+  lowBatteryPercent,
 } from '@/hooks/use-take-guard';
 
 describe('formatHiddenDuration', () => {
@@ -20,27 +20,23 @@ describe('formatHiddenDuration', () => {
   });
 });
 
-describe('batteryNoteFor', () => {
-  it('returns a warning when battery is exactly 10% and not charging', () => {
-    expect(batteryNoteFor({ charging: false, level: 0.1 })).toBe(
-      'Battery at 10% and not charging. Plug in, or end the take soon.'
-    );
+describe('lowBatteryPercent', () => {
+  it('returns the percent when battery is exactly 10% and not charging', () => {
+    expect(lowBatteryPercent({ charging: false, level: 0.1 })).toBe(10);
   });
 
-  it('returns a warning when battery is below 10% and not charging', () => {
-    expect(batteryNoteFor({ charging: false, level: 0.08 })).toBe(
-      'Battery at 8% and not charging. Plug in, or end the take soon.'
-    );
+  it('returns the percent when battery is below 10% and not charging', () => {
+    expect(lowBatteryPercent({ charging: false, level: 0.08 })).toBe(8);
   });
 
   it('returns null when charging even if level is 10% or below', () => {
-    expect(batteryNoteFor({ charging: true, level: 0.1 })).toBeNull();
-    expect(batteryNoteFor({ charging: true, level: 0.05 })).toBeNull();
+    expect(lowBatteryPercent({ charging: true, level: 0.1 })).toBeNull();
+    expect(lowBatteryPercent({ charging: true, level: 0.05 })).toBeNull();
   });
 
   it('returns null when battery level is above 10%', () => {
-    expect(batteryNoteFor({ charging: false, level: 0.11 })).toBeNull();
-    expect(batteryNoteFor({ charging: false, level: 0.8 })).toBeNull();
+    expect(lowBatteryPercent({ charging: false, level: 0.11 })).toBeNull();
+    expect(lowBatteryPercent({ charging: false, level: 0.8 })).toBeNull();
   });
 });
 
@@ -210,7 +206,7 @@ describe('useTakeGuard background hidden time', () => {
       setTabHidden(false);
     });
 
-    expect(result.current.backgroundNote).toBeNull();
+    expect(result.current.hiddenMs).toBeNull();
   });
 
   it('shows note when hidden for 5 seconds or more', () => {
@@ -222,9 +218,7 @@ describe('useTakeGuard background hidden time', () => {
       setTabHidden(false);
     });
 
-    expect(result.current.backgroundNote).toBe(
-      'This tab was in the background for 5 s during the take. Keep it in front while recording.'
-    );
+    expect(result.current.hiddenMs).toBe(5_000);
   });
 
   it('accumulates repeated hides within the same take', () => {
@@ -236,7 +230,7 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(3000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBeNull();
+    expect(result.current.hiddenMs).toBeNull();
 
     // Second hide: 3s (total 6s >= 5s)
     act(() => {
@@ -244,9 +238,7 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(3000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBe(
-      'This tab was in the background for 6 s during the take. Keep it in front while recording.'
-    );
+    expect(result.current.hiddenMs).toBe(6_000);
 
     // Third hide without dismiss adds to the note: 6s + 6s = 12s
     act(() => {
@@ -254,9 +246,7 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(6000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBe(
-      'This tab was in the background for 12 s during the take. Keep it in front while recording.'
-    );
+    expect(result.current.hiddenMs).toBe(12_000);
   });
 
   it('dismisses note and resets accumulation until dismissed', () => {
@@ -267,12 +257,12 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(6000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).not.toBeNull();
+    expect(result.current.hiddenMs).not.toBeNull();
 
     act(() => {
       result.current.dismissBackgroundNote();
     });
-    expect(result.current.backgroundNote).toBeNull();
+    expect(result.current.hiddenMs).toBeNull();
 
     // After dismiss, accumulation starts fresh
     act(() => {
@@ -280,16 +270,14 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(2000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBeNull();
+    expect(result.current.hiddenMs).toBeNull();
 
     act(() => {
       setTabHidden(true);
       vi.advanceTimersByTime(3000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBe(
-      'This tab was in the background for 5 s during the take. Keep it in front while recording.'
-    );
+    expect(result.current.hiddenMs).toBe(5_000);
   });
 
   it('resets when a new take starts (active false to true)', () => {
@@ -303,20 +291,16 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(7000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBe(
-      'This tab was in the background for 7 s during the take. Keep it in front while recording.'
-    );
+    expect(result.current.hiddenMs).toBe(7_000);
 
     // Take ends
     rerender({ active: false });
     // Note remains until new take starts
-    expect(result.current.backgroundNote).toBe(
-      'This tab was in the background for 7 s during the take. Keep it in front while recording.'
-    );
+    expect(result.current.hiddenMs).toBe(7_000);
 
     // New take starts
     rerender({ active: true });
-    expect(result.current.backgroundNote).toBeNull();
+    expect(result.current.hiddenMs).toBeNull();
 
     // Accumulation was also reset
     act(() => {
@@ -324,7 +308,7 @@ describe('useTakeGuard background hidden time', () => {
       vi.advanceTimersByTime(3000);
       setTabHidden(false);
     });
-    expect(result.current.backgroundNote).toBeNull();
+    expect(result.current.hiddenMs).toBeNull();
   });
 });
 
@@ -359,41 +343,35 @@ describe('useTakeGuard battery note', () => {
     const { result } = renderHook(() => useTakeGuard(true));
     await act(async () => {});
 
-    expect(result.current.batteryNote).toBe(
-      'Battery at 8% and not charging. Plug in, or end the take soon.'
-    );
+    expect(result.current.batteryPercent).toBe(8);
 
     // Charging starts -> clears
     await act(async () => {
       fakeBattery.charging = true;
       fakeBattery.dispatchEvent(new Event('chargingchange'));
     });
-    expect(result.current.batteryNote).toBeNull();
+    expect(result.current.batteryPercent).toBeNull();
 
     // Charging stops -> reappears
     await act(async () => {
       fakeBattery.charging = false;
       fakeBattery.dispatchEvent(new Event('chargingchange'));
     });
-    expect(result.current.batteryNote).toBe(
-      'Battery at 8% and not charging. Plug in, or end the take soon.'
-    );
+    expect(result.current.batteryPercent).toBe(8);
 
     // Level rises above 10% -> clears
     await act(async () => {
       fakeBattery.level = 0.15;
       fakeBattery.dispatchEvent(new Event('levelchange'));
     });
-    expect(result.current.batteryNote).toBeNull();
+    expect(result.current.batteryPercent).toBeNull();
 
     // Level drops to 10% -> reappears
     await act(async () => {
       fakeBattery.level = 0.10;
       fakeBattery.dispatchEvent(new Event('levelchange'));
     });
-    expect(result.current.batteryNote).toBe(
-      'Battery at 10% and not charging. Plug in, or end the take soon.'
-    );
+    expect(result.current.batteryPercent).toBe(10);
   });
 
   it('removes listeners and clears note on cleanup or inactive', async () => {
@@ -403,17 +381,17 @@ describe('useTakeGuard battery note', () => {
       { initialProps: { active: true } }
     );
     await act(async () => {});
-    expect(result.current.batteryNote).not.toBeNull();
+    expect(result.current.batteryPercent).not.toBeNull();
 
     rerender({ active: false });
     await act(async () => {});
-    expect(result.current.batteryNote).toBeNull();
+    expect(result.current.batteryPercent).toBeNull();
     expect(removeSpy).toHaveBeenCalledWith('levelchange', expect.any(Function));
     expect(removeSpy).toHaveBeenCalledWith('chargingchange', expect.any(Function));
 
     rerender({ active: true });
     await act(async () => {});
-    expect(result.current.batteryNote).not.toBeNull();
+    expect(result.current.batteryPercent).not.toBeNull();
 
     unmount();
     await act(async () => {});

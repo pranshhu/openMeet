@@ -1,6 +1,7 @@
 'use client';
 
 import type { HelpAsk as Ask } from '@openmeet/protocol';
+import { isolate } from './isolate';
 import { Notice } from './ui/Notice';
 
 /**
@@ -12,6 +13,7 @@ import { Notice } from './ui/Notice';
  */
 export function HelpAsk({
   ask,
+  hostName,
   recording,
   onRestart,
   onChoose,
@@ -19,6 +21,8 @@ export function HelpAsk({
 }: {
   /** What the host asked for. */
   ask: Ask;
+  /** The host's first name, or null. */
+  hostName: string | null;
   /** This page's own capture is running. */
   recording: boolean;
   onRestart: () => void;
@@ -27,14 +31,16 @@ export function HelpAsk({
   onDismiss: () => void;
 }) {
   const device = ask === 'microphone' || ask === 'camera' ? ask : null;
-  const sentence = device
-    ? `The host asks you to switch ${device}.`
-    : `The host asks you to restart your connection. The call drops for a few seconds.${recording ? ' Your recording goes on.' : ''}`;
   return (
     <Notice
       kind="warn"
       pickerContainer
-      title={sentence}
+      title={isolate(`${hostName ?? 'The host'} asks you to ${device ? `switch ${device}` : 'restart your connection'}`, [hostName])}
+      text={
+        device
+          ? 'Pick the one you want to use.'
+          : `The call drops for a few seconds.${recording ? ' Your recording goes on.' : ''}`
+      }
       actions={[
         { label: device ? `Choose ${device}` : 'Restart', onClick: device ? onChoose : onRestart },
         { label: 'Not now', onClick: onDismiss },

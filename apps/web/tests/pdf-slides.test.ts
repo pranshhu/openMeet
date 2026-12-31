@@ -140,7 +140,7 @@ describe('openPdf', () => {
   it('rejects a document that cannot be loaded and ends the worker', async () => {
     const task = { promise: Promise.reject(new Error('password')), destroy: vi.fn(async () => {}) };
     h.getDocument.mockReturnValue(task);
-    await expect(openPdf(pdfFile())).rejects.toThrow('Could not open this PDF.');
+    await expect(openPdf(pdfFile())).rejects.toThrow('It couldn’t be opened.');
     expect(FakeWorker.made[0]!.terminate).toHaveBeenCalledTimes(1);
   });
 
@@ -407,32 +407,32 @@ describe('openPdf: what the presenter reads when it rejects', () => {
   it('says a file over the size limit is too big', async () => {
     const file = pdfFile();
     Object.defineProperty(file, 'size', { value: MAX_PDF_BYTES + 1 });
-    await expect(openPdf(file)).rejects.toThrow(new Error('This PDF is over 100 MB.'));
+    await expect(openPdf(file)).rejects.toThrow(new Error('It’s over 100 MB.'));
   });
 
   it('says a PDF with a password cannot be presented, and what to do', async () => {
     await expect(opening({ name: 'PasswordException' })).rejects.toThrow(
-      new Error('This PDF has a password. Save a copy without one and present that.')
+      new Error('It has a password. Save a copy without one and present that.')
     );
   });
 
   it('says any other failure to open is a file that does not open', async () => {
-    await expect(opening(new Error('Invalid PDF structure'))).rejects.toThrow(new Error('Could not open this PDF.'));
+    await expect(opening(new Error('Invalid PDF structure'))).rejects.toThrow(new Error('It couldn’t be opened.'));
   });
 
   it('says a PDF with no page does not open', async () => {
     h.getDocument.mockReturnValue(fakeTask(0));
-    await expect(openPdf(pdfFile())).rejects.toThrow(new Error('Could not open this PDF.'));
+    await expect(openPdf(pdfFile())).rejects.toThrow(new Error('It couldn’t be opened.'));
   });
 
-  it('says a PDF that takes 15 seconds to open does not open', async () => {
+  it('says a PDF that takes 15 seconds to open took too long', async () => {
     vi.useFakeTimers();
     try {
       h.getDocument.mockReturnValue({ promise: new Promise(() => {}), destroy: vi.fn(async () => {}) });
       const outcome = openPdf(pdfFile()).catch((e: Error) => e.message);
       await flush();
       await vi.advanceTimersByTimeAsync(15_000);
-      await expect(outcome).resolves.toBe('Could not open this PDF.');
+      await expect(outcome).resolves.toBe('It took too long to open.');
     } finally {
       vi.useRealTimers();
     }
@@ -442,7 +442,7 @@ describe('openPdf: what the presenter reads when it rejects', () => {
 // PDF.js is a chunk fetched on first use: the tab can have outlived a deploy, or
 // the network can be down, and then the import itself fails or never answers.
 describe('openPdf: when PDF.js cannot be fetched', () => {
-  const WONT_OPEN = 'Could not open this PDF.';
+  const WONT_OPEN = 'It couldn’t be opened.';
 
   beforeEach(() => {
     FakeWorker.made = [];
@@ -465,7 +465,7 @@ describe('openPdf: when PDF.js cannot be fetched', () => {
     expect(FakeWorker.made).toHaveLength(0);
   });
 
-  it('says the file does not open when the import has not answered after 15 seconds', async () => {
+  it('says it took too long when the import has not answered after 15 seconds', async () => {
     vi.doMock('pdfjs-dist', () => new Promise(() => {}));
     const { openPdf: open } = await import('@/lib/pdf-slides');
     vi.useFakeTimers();
@@ -477,7 +477,7 @@ describe('openPdf: when PDF.js cannot be fetched', () => {
     await vi.advanceTimersByTimeAsync(14_999);
     await expect(Promise.race([outcome, Promise.resolve('waiting')])).resolves.toBe('waiting');
     await vi.advanceTimersByTimeAsync(1);
-    await expect(outcome).resolves.toBe(WONT_OPEN);
+    await expect(outcome).resolves.toBe('It took too long to open.');
   });
 
   it('says the file does not open when the worker cannot be made', async () => {
@@ -503,7 +503,7 @@ describe('openPdf: when PDF.js cannot be fetched', () => {
     const outcome = open(pdfFile()).catch((e: Error) => e.message);
     await flush();
     await vi.advanceTimersByTimeAsync(15_000);
-    await expect(outcome).resolves.toBe(WONT_OPEN);
+    await expect(outcome).resolves.toBe('It took too long to open.');
     arrive({ getDocument: h.getDocument, PDFWorker: h.PDFWorker });
     await flush();
     expect(FakeWorker.made).toHaveLength(0);
@@ -520,7 +520,7 @@ describe('openPdf: when PDF.js cannot be fetched', () => {
     const outcome = open(file).catch((e: Error) => e.message);
     await flush();
     await vi.advanceTimersByTimeAsync(15_000);
-    await expect(outcome).resolves.toBe(WONT_OPEN);
+    await expect(outcome).resolves.toBe('It took too long to open.');
     read(new Uint8Array([1]).buffer);
     await flush();
     expect(h.getDocument).not.toHaveBeenCalled();

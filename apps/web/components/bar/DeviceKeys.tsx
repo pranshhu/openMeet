@@ -3,6 +3,8 @@
 import { useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { PresentSource } from '@/hooks/useRoom';
+import { WRONG_CHOICE } from '@/lib/slides';
+import { SWITCH_AFTER_TAKE } from '@/lib/switchable-media';
 import { ControlButton, KeyChevron, SPLIT_KEY, type ControlVariant } from '../ControlButton';
 import { SpeakerRow } from '../SpeakerRow';
 import { Menu } from '../ui/Menu';
@@ -23,7 +25,7 @@ export interface MirrorSlot {
 export interface DeviceKeysProps {
   role: Role | null;
   companion: boolean | undefined;
-  onDeviceError: (message: string | null) => void;
+  onDeviceError: (error: { title: string; text: string } | null) => void;
   mic: {
     micOn: boolean;
     setMicOn: Dispatch<SetStateAction<boolean>>;
@@ -119,7 +121,9 @@ export function PresentRows({
           onDone();
           setDeviceError(null);
           void Promise.resolve(onToggleScreen(files)).then((reason) => {
-            if (typeof reason === 'string') setDeviceError(reason);
+            if (typeof reason === 'string') {
+              setDeviceError({ title: reason === WRONG_CHOICE ? 'Can’t present this' : 'Can’t present this PDF', text: reason });
+            }
           });
         }}
       />
@@ -204,7 +208,7 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
             >
               <MenuSection title="Microphone">
                 {mic.showFallbackNotice ? (
-                  <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
+                  <div className={`${MENU_NOTE} text-warn`}>{SWITCH_AFTER_TAKE}</div>
                 ) : audioInputs.length === 0 ? (
                   <div className={`${MENU_NOTE} text-fg-2`}>No microphones found</div>
                 ) : (
@@ -278,7 +282,7 @@ export function DeviceKeys({ role, companion, onDeviceError: setDeviceError, mic
                     No camera in this call
                   </MenuRow>
                 ) : camera.showFallbackNotice ? (
-                  <div className={`${MENU_NOTE} text-warn`}>Switch after this take</div>
+                  <div className={`${MENU_NOTE} text-warn`}>{SWITCH_AFTER_TAKE}</div>
                 ) : (
                   <>
                     {hasFacingMode && (
