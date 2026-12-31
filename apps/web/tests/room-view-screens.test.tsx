@@ -827,13 +827,13 @@ describe('recording', () => {
       });
       expect(
         screen.getByText(
-          'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+          'This device is struggling'
         )
       ).toBeInTheDocument();
       rerender(<RoomView slug="abc-defg-hij" />);
       expect(
         screen.getByText(
-          'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+          'This device is struggling'
         )
       ).toBeInTheDocument();
     } finally {
@@ -1824,9 +1824,7 @@ describe('picked files', () => {
     Object.assign(state, inCall, { role: 'host', backupTransfers: offered });
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(
-      screen.getByText('Asha wants to send you a file (1 MB): shared_asha_headshot.jpg.')
-    ).toBeInTheDocument();
+    expect(notice('offer')).toHaveTextContent('Asha wants to send you a fileshared_asha_headshot.jpg · 1 MB');
     fireEvent.click(screen.getByRole('button', { name: 'Save to folder' }));
     expect(acceptBackups.mock.calls).toEqual([[offered]]);
   });

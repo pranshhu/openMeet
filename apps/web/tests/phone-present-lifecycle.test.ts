@@ -1042,14 +1042,14 @@ describe('present presentation lifecycle with useRoom', () => {
     it('resolves with the reason and presents nothing', async () => {
       const { result } = await setupConnectedRoom();
       const peer = mockPeers[0];
-      vi.mocked(presentSlides).mockRejectedValueOnce(new Error('Could not open this PDF.'));
+      vi.mocked(presentSlides).mockRejectedValueOnce(new Error('It couldn’t be opened.'));
 
       let reason: string | null = null;
       await act(async () => {
         reason = await result.current.toggleScreenShare([new File(['%PDF'], 'deck.pdf', { type: 'application/pdf' })]);
       });
 
-      expect(reason).toBe('Could not open this PDF.');
+      expect(reason).toBe('It couldn’t be opened.');
       expect(result.current.state.screenSharing).toBe(false);
       expect(result.current.state.slides).toBeNull();
       expect(peer.addTrack).not.toHaveBeenCalled();

@@ -4,7 +4,8 @@ import { CallStage } from '@/components/CallStage';
 import { setMirror } from '@/lib/mirror';
 import { setSpeaker } from '@/lib/speaker';
 import { axe } from './helpers/axe';
-import { notice } from './helpers/notices';
+import { SWITCH_AFTER_TAKE } from '@/lib/switchable-media';
+import { notice, notices } from './helpers/notices';
 
 const baseProps = {
   role: 'host' as const,
@@ -191,7 +192,7 @@ describe('CallStage device pickers', () => {
     expect(onSwitchCamera).toHaveBeenCalledWith(expect.stringMatching(/user|environment/));
   });
 
-  it('shows an alert when a device switch fails and keeps call stage intact', async () => {
+  it('warns in its own words when a device switch fails, and the note can be sent away', async () => {
     const onSwitchCamera = vi.fn().mockRejectedValue(new Error('Camera is busy'));
 
     const { container } = render(
@@ -211,9 +212,22 @@ describe('CallStage device pickers', () => {
     fireEvent.click(screen.getByText('Logitech 4K Pro'));
 
     await waitFor(() => {
-      expect(notice('alert')).toHaveTextContent('Camera is busy');
+      expect(notice('warn').textContent).toBe('Couldn’t switch cameraCheck it’s plugged in, or pick another one.Dismiss');
     });
+    expect(screen.queryByText(/Camera is busy/)).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notices('warn')).toEqual([]);
+  });
+
+  it.each([
+    ['a microphone that cannot be opened', new Error('Requested device not found'), 'Couldn’t switch microphoneCheck it’s plugged in, or pick another one.'],
+    ['a browser that switches only between takes', new Error(SWITCH_AFTER_TAKE), 'Can’t switch devices during a takeSwitch your microphone or camera after the take.'],
+  ])('says what to do about %s', async (_what, reason, words) => {
+    render(<CallStage {...baseProps} onSwitchMic={vi.fn().mockRejectedValue(reason)} />);
+    fireEvent.click(screen.getByLabelText('Mic options'));
+    fireEvent.click((await screen.findAllByRole('menuitemradio')).at(-1)!);
+    await waitFor(() => expect(notice('warn').textContent).toBe(`${words}Dismiss`));
   });
 
   it('shows "Switch after this take" in fallback mode during a take', async () => {

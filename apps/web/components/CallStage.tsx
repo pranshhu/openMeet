@@ -41,7 +41,7 @@ import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { useNarrow } from '@/hooks/use-narrow';
 import { singleKeysOn, useSingleKeys } from '@/hooks/use-single-keys';
 import type { BackupTransfer } from '@/hooks/backup-return';
-import { InvitePopover } from './Invite';import { isPhone } from '@/lib/switchable-media';
+import { InvitePopover } from './Invite';import { isPhone, SWITCH_AFTER_TAKE } from '@/lib/switchable-media';
 import { cameraControls } from '@/lib/camera-controls';
 import { mirrorOn, onMirrorChange, setMirror } from '@/lib/mirror';
 import { useLongerThan, useProblemAlert, requestProblemNotifications } from '@/hooks/use-problem-alert';
@@ -170,9 +170,10 @@ export function CallStage({
   onSetHandRaised,
   reactions,
   onReact,
-  unprotectedRecording,
+  unprotectedRecording = false,
   backupTransfers,
   backupUnsent = false,
+  backupQueued = false,
   onAcceptBackups,
   onDeclineBackups,
   onDismissBackup,
@@ -186,6 +187,7 @@ export function CallStage({
   onLeaveForLater,
   safeCopy = false,
   takeNotice,
+  onDismissTakeNotice,
   recoveryBusy = false,
   notRecorded,
   onSetPeerRecorded,
@@ -348,6 +350,8 @@ export function CallStage({
   backupTransfers?: BackupTransfer[];
   /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
   backupUnsent?: boolean;
+  /** Guest: the last take did not all arrive, and its copy was offered to the host. */
+  backupQueued?: boolean;
   onAcceptBackups?: () => void;
   onDeclineBackups?: () => void;
   /** The host gave up on a dead returned backup. */
@@ -369,6 +373,7 @@ export function CallStage({
   safeCopy?: boolean;
   /** One line after an interrupted take was saved from inside the call. */
   takeNotice?: RoomState['takeNotice'];
+  onDismissTakeNotice?: () => void;
   /** A Resume or a Save of the interrupted take is running, so neither can be pressed, nor Record. */
   recoveryBusy?: boolean;
   /** The host set this viewer as not recorded. */
@@ -451,7 +456,7 @@ export function CallStage({
   const recordMenu = menuState(recordMenuOpen, setRecordMenuOpen);
   const moreMenu = menuState(moreMenuOpen, setMoreMenuOpen);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [deviceError, setDeviceError] = useState<{ title: string; text: string } | null>(null);
   // A mic that gates to silence makes this note wrong for a setup that is
   // fine, so each kind can be sent away.
   const [micDismissed, setMicDismissed] = useState<MicWarning[]>([]);
@@ -475,7 +480,7 @@ export function CallStage({
   const copiesRef = useRef<HTMLUListElement>(null);
   // A guest who is not recorded has nothing of its own to hold back.
   const sendLaterOffered = role === 'guest' && !notRecorded && !recordBlocked;
-  const { backgroundNote, dismissBackgroundNote, batteryNote } = useTakeGuard(isTakeActive);
+  const { hiddenMs, dismissBackgroundNote, batteryPercent } = useTakeGuard(isTakeActive);
   const overloaded = useOverloadWatch(phase === 'recording', readLoad, lowPower);
   useEffect(() => {
     if (overloaded) onTakeTrouble?.();
@@ -514,6 +519,14 @@ export function CallStage({
   // Asked of the camera only while the menu is open, not on every render.
   const offersCameraSettings = camMenuOpen && !noCamera && !!cameraTrack && cameraControls(cameraTrack).length > 0;
 
+  // What a browser says about a device it cannot open helps nobody in a call.
+  const switchFailed = (device: 'microphone' | 'camera', err: unknown) =>
+    setDeviceError(
+      err instanceof Error && err.message === SWITCH_AFTER_TAKE
+        ? { title: 'Can’t switch devices during a take', text: 'Switch your microphone or camera after the take.' }
+        : { title: `Couldn’t switch ${device}`, text: 'Check it’s plugged in, or pick another one.' }
+    );
+
   async function handleSwitchMic(deviceId: string) {
     if (!onSwitchMic) return;
     try {
@@ -521,7 +534,7 @@ export function CallStage({
       await onSwitchMic(deviceId);
       setMicMenuOpen(false);
     } catch (err) {
-      setDeviceError(err instanceof Error ? err.message : 'Could not switch microphone.');
+      switchFailed('microphone', err);
     }
   }
 
@@ -532,7 +545,7 @@ export function CallStage({
       await onSwitchCamera(deviceIdOrFacing);
       setCamMenuOpen(false);
     } catch (err) {
-      setDeviceError(err instanceof Error ? err.message : 'Could not switch camera.');
+      switchFailed('camera', err);
     }
   }
 
@@ -1103,7 +1116,7 @@ export function CallStage({
   const [popped, setPopped] = usePopOut(
     // With incoming video stopped there is no picture to float.
     incomingVideoOff ? [] : stagePeers.map((p) => p.stream),
-    () => setDeviceError('Could not open the pop-out window. Try again once you can see them.')
+    () => setDeviceError({ title: 'Couldn’t open the pop-out window', text: 'Try again once you can see the others.' })
   );
 
   // A take that recorded nothing here has no verdict: only what the visit still owes is said.
@@ -1613,8 +1626,6 @@ export function CallStage({
           ...(phase === 'finalizing' ? [finalizingCopy] : []),
           // A present-only device has no teleprompter to take it into.
           ...(incomingScript !== null && !companion ? ['The host sent a script. Use it or ignore it in the teleprompter.'] : []),
-          // A mark on a tile is silent, so the names are said here.
-          ...(raisedNames.length > 0 ? [`Hand raised: ${raisedNames.join(', ')}`] : []),
         ]}
         invite={
           isHost && countdownEndsAt === null && <InvitePopover access={roomAccess ?? null} onAccess={onRoomAccess} />
@@ -1686,19 +1697,25 @@ export function CallStage({
               hostName={hostName}
               folderName={folderName}
               hostMuted={hostMuted}
+              onUnmute={() => {
+                setMicOn(true);
+                onToggleMic(true);
+              }}
               helpAsk={helpAsk}
               onRestartConnection={onRestartConnection}
               onChooseDevice={chooseDevice}
               onDismissHelpAsk={onDismissHelpAsk}
-              backgroundNote={backgroundNote}
+              hiddenMs={hiddenMs}
               onDismissBackgroundNote={dismissBackgroundNote}
-              batteryNote={batteryNote}
+              batteryPercent={batteryPercent}
+              unprotectedRecording={unprotectedRecording}
               resumeOffer={resumeOffer}
               recoveryBusy={recoveryBusy}
               onResumeRecording={onResumeRecording}
               onSaveRecording={onSaveRecording}
               onLeaveForLater={onLeaveForLater}
               takeNotice={takeNotice}
+              onDismissTakeNotice={onDismissTakeNotice}
               micNote={micNote}
               onDismissMicNote={() => setMicDismissed((d) => (micNote ? [...d, micNote] : d))}
               overloaded={overloaded}
@@ -1722,9 +1739,12 @@ export function CallStage({
               copyOf={copyOf}
               unrecordedScreens={unrecordedScreens}
               deviceError={deviceError}
+              onDismissDeviceError={() => setDeviceError(null)}
+              raisedNames={raisedNames}
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
               backupUnsent={backupUnsent}
+              backupQueued={backupQueued}
               tabOnlyIds={tabOnlyIds}
               isTakeActive={isTakeActive}
               onAcceptBackups={onAcceptBackups}

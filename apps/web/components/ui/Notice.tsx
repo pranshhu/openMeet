@@ -57,6 +57,7 @@ export function Notice({
   busy,
   pickerContainer,
   hidden,
+  waiting,
 }: {
   kind: NoticeKind;
   title: ReactNode;
@@ -74,6 +75,8 @@ export function Notice({
   pickerContainer?: boolean | undefined;
   /** Drawn only: a screen reader is told elsewhere. */
   hidden?: boolean | undefined;
+  /** Somebody else has to answer: a spinner in the icon's place. */
+  waiting?: boolean | undefined;
 }): ReactNode {
   const words = useRef<HTMLDivElement>(null);
   const said = useRef('');
@@ -112,7 +115,12 @@ export function Notice({
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
       className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
-      {avatar !== undefined ? (
+      {waiting ? (
+        <span
+          aria-hidden="true"
+          className="size-8 shrink-0 animate-spin rounded-full border-[3px] border-hairline border-t-fg motion-reduce:animate-none"
+        />
+      ) : avatar !== undefined ? (
         <Avatar name={avatar} />
       ) : (
         icon && (

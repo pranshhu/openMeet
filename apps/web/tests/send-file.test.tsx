@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { SendFile } from '@/components/SendFile';
 import { ChatPanel } from '@/components/ChatPanel';
+import { axe } from './helpers/axe';
 import { MAX_SHARED_FILE_BYTES, SHARED_FILE_ACCEPT, sharedFileProblem } from '@/lib/shared-file';
 
 const WRONG_TYPE = 'Only photos, documents, slides, audio and video can be sent.';
@@ -46,12 +47,15 @@ describe('SendFile', () => {
     { name: 'page.html', size: 10, why: WRONG_TYPE },
     { name: 'bio.txt', size: 0, why: EMPTY },
     { name: 'talk.mp4', size: MAX_SHARED_FILE_BYTES + 1, why: TOO_BIG },
-  ])('keeps $name on this device and says why', ({ name, size, why }) => {
+  ])('keeps $name on this device and says why', async ({ name, size, why }) => {
     const onSend = vi.fn();
-    render(<SendFile onSend={onSend} />);
+    const { container } = render(<SendFile onSend={onSend} />);
     pick(fileOf(name, size));
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toBe(why);
+    // The house colours, which are light enough on this panel; a hex of its own was not checked.
+    expect(container.innerHTML).not.toMatch(/#[0-9a-f]{6}/i);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('drops the reason when the next file can go, and asks the picker for the listed types', () => {

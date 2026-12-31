@@ -18,23 +18,21 @@ export function formatHiddenDuration(ms: number): string {
   return `${minutes} min`;
 }
 
-/**
- * Warn when the battery is low (<= 10%) and not charging.
- */
-export function batteryNoteFor(b: { charging: boolean; level: number }): string | null {
+/** The percent of a battery that is low (10 % or less) and not charging. */
+export function lowBatteryPercent(b: { charging: boolean; level: number }): number | null {
   if (b.charging) return null;
   const percent = Math.round(b.level * 100);
-  if (percent > 10) return null;
-  return `Battery at ${percent}% and not charging. Plug in, or end the take soon.`;
+  return percent > 10 ? null : percent;
 }
 
 export function useTakeGuard(active: boolean): {
-  backgroundNote: string | null;
+  /** How long the tab was hidden during the take, once that is 5 seconds or more. */
+  hiddenMs: number | null;
   dismissBackgroundNote: () => void;
-  batteryNote: string | null;
+  batteryPercent: number | null;
 } {
-  const [backgroundNote, setBackgroundNote] = useState<string | null>(null);
-  const [batteryNote, setBatteryNote] = useState<string | null>(null);
+  const [hiddenMs, setHiddenMs] = useState<number | null>(null);
+  const [batteryPercent, setBatteryPercent] = useState<number | null>(null);
 
   const accumulatedMsRef = useRef<number>(0);
   const hiddenStartRef = useRef<number | null>(null);
@@ -47,7 +45,7 @@ export function useTakeGuard(active: boolean): {
     if (active && !prevActiveRef.current) {
       accumulatedMsRef.current = 0;
       hiddenStartRef.current = document.hidden ? Date.now() : null;
-      setBackgroundNote(null);
+      setHiddenMs(null);
     } else if (!active && prevActiveRef.current) {
       hiddenStartRef.current = null;
     }
@@ -68,10 +66,7 @@ export function useTakeGuard(active: boolean): {
           if (activeRef.current) {
             accumulatedMsRef.current += elapsed;
             if (accumulatedMsRef.current >= 5000) {
-              const formatted = formatHiddenDuration(accumulatedMsRef.current);
-              setBackgroundNote(
-                `This tab was in the background for ${formatted} during the take. Keep it in front while recording.`
-              );
+              setHiddenMs(accumulatedMsRef.current);
             }
           }
         }
@@ -130,7 +125,7 @@ export function useTakeGuard(active: boolean): {
   // Battery status: monitor while active, clear and remove listeners on inactive or unmount.
   useEffect(() => {
     if (!active) {
-      setBatteryNote(null);
+      setBatteryPercent(null);
       return;
     }
     type BatteryManagerLike = EventTarget & {
@@ -156,7 +151,7 @@ export function useTakeGuard(active: boolean): {
         if (cancelled) return;
         batteryInstance = battery;
         onUpdate = () => {
-          setBatteryNote(batteryNoteFor(battery));
+          setBatteryPercent(lowBatteryPercent(battery));
         };
         onUpdate();
         battery.addEventListener('levelchange', onUpdate);
@@ -172,19 +167,19 @@ export function useTakeGuard(active: boolean): {
         batteryInstance.removeEventListener('levelchange', onUpdate);
         batteryInstance.removeEventListener('chargingchange', onUpdate);
       }
-      setBatteryNote(null);
+      setBatteryPercent(null);
     };
   }, [active]);
 
   const dismissBackgroundNote = useCallback(() => {
-    setBackgroundNote(null);
+    setHiddenMs(null);
     accumulatedMsRef.current = 0;
     hiddenStartRef.current = null;
   }, []);
 
   return {
-    backgroundNote,
+    hiddenMs,
     dismissBackgroundNote,
-    batteryNote,
+    batteryPercent,
   };
 }

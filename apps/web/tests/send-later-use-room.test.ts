@@ -143,7 +143,7 @@ vi.mock('@/hooks/recording-controller', async () => {
 
 const ROOM = 'abc-defg-hij';
 const ON_DISK = 'openmeet-backup-1700000000000-abc-defg-hij';
-const REFUSED = 'This browser can’t keep your recording on disk, so it is sent to the host while it records.';
+const REFUSED = 'This browser can’t send later. It sends your recording while it records.';
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 

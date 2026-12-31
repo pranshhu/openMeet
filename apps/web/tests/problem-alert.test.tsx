@@ -459,6 +459,12 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(FakeNotification.instances[0]?.options?.body).toBe('Disk is full');
     });
 
+    it.each(['no-crash-copy', 'no-wav', 'send-later-refused'] as const)('is silent about %s: the take goes on', (recordingReason) => {
+      FakeNotification.permission = 'granted';
+      render(<CallStage {...baseCallStageProps} phase="recording" recordingError="Something." recordingReason={recordingReason} unprotectedRecording />);
+      expect(FakeNotification.instances).toHaveLength(0);
+    });
+
     it('alerts once when everyone else left the take, and names another problem first', () => {
       FakeNotification.permission = 'granted';
       const left = { phase: 'recording' as const, leftInTake: [{ peerId: 'p1', name: 'Sam', recorded: true, lost: true }] };

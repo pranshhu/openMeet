@@ -175,6 +175,15 @@ describe('Notice draws', () => {
     expect(boxOf('Saved').querySelector('svg')).toBeNull();
   });
 
+  it('a spinner in place of the icon while something waits, still for a person who wants less motion', async () => {
+    const { container } = render(notice({ waiting: true }));
+    const drawn = boxOf('Saved').querySelectorAll('[aria-hidden="true"]');
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toHaveClass('animate-spin', 'motion-reduce:animate-none');
+    expect(boxOf('Saved').querySelector('svg')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('a knock with the first action filled and the second plain', () => {
     render(notice({ kind: 'knock', actions: [action('Let in'), action('Refuse')] }));
     expect(screen.getByRole('button', { name: 'Let in' })).toHaveClass('bg-primary');

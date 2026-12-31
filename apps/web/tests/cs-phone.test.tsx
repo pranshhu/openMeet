@@ -152,12 +152,12 @@ describe('a guest’s bar on a phone', () => {
   });
 
   it('says in the call why files cannot be presented', async () => {
-    guest.onToggleScreen.mockResolvedValueOnce('Could not open this PDF.');
+    guest.onToggleScreen.mockResolvedValueOnce('It couldn’t be opened.');
     await draw();
     pressMore('Share');
     const slides = document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!;
     fireEvent.change(slides, { target: { files: [new File(['x'], 'deck.pdf', { type: 'application/pdf' })] } });
-    expect((await screen.findAllByText('Could not open this PDF.')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('It couldn’t be opened.')).length).toBeGreaterThan(0);
   });
 
   // The only way to close a recording when the room is gone.

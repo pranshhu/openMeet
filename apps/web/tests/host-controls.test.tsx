@@ -129,11 +129,11 @@ describe('a person the host muted', () => {
     Object.assign(state, { role: 'guest', localStream: stream, hostMuted: false });
     const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('button', { name: 'Mic, turn off microphone' })).toBeInTheDocument();
-    expect(screen.queryByText(/The host muted your microphone/)).toBeNull();
+    expect(screen.queryByText(/muted your microphone/)).toBeNull();
 
     state = { ...state, hostMuted: true };
     rerender(<RoomView slug="abc-defg-hij" />);
-    expect(notice('warn').textContent).toBe('The host muted your microphone. Turn it back on when you want to speak.');
+    expect(notice('warn').textContent).toBe('The host muted your microphoneUnmute when you want to speak.UnmuteDismiss');
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(screen.getByRole('button', { name: 'Muted, turn on microphone' }));
     expect(hook.setMic).toHaveBeenCalledWith(true);
@@ -142,10 +142,8 @@ describe('a person the host muted', () => {
   it('is told during their own capture that the recording has no sound', () => {
     Object.assign(state, { role: 'guest', phase: 'recording', peerRecording: true, hostMuted: true });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(
-      screen.getByText('The host muted your microphone. Your recording has no sound until you turn it back on.')
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Turn it back on when you want to speak/)).toBeNull();
+    expect(notice('warn')).toHaveTextContent('The host muted your microphoneYour recording is silent until you unmute.');
+    expect(screen.queryByText(/when you want to speak/)).toBeNull();
   });
 });
 
@@ -894,7 +892,8 @@ describe('the People panel in the call: the focus and the actions', () => {
 });
 
 describe('the person asked to restart their connection', () => {
-  const question = 'The host asks you to restart your connection. The call drops for a few seconds.';
+  const title = 'The host asks you to restart your connection';
+  const question = `${title} The call drops for a few seconds.`;
 
   beforeEach(() => {
     Object.assign(state, { role: 'guest', helpAsk: 'reconnect' });
@@ -913,8 +912,7 @@ describe('the person asked to restart their connection', () => {
     const { container } = render(page());
     expect(await axe(container)).toHaveNoViolations();
 
-    expect(screen.getByText(question, onScreen)).toBeInTheDocument();
-    const box = screen.getByText(question, onScreen).closest('[data-picker-container]')!;
+    const box = screen.getByText(title, onScreen).closest('[data-picker-container]')!;
     expect(box).not.toHaveAttribute('role');
     expect(screen.getByTestId('notice-tray').contains(box)).toBe(true);
     expect(within(box as HTMLElement).queryByRole('button', { name: 'Dismiss' })).toBeNull();
@@ -942,7 +940,7 @@ describe('the person asked to restart their connection', () => {
   it('says during a take that the recording goes on', () => {
     Object.assign(state, { phase: 'recording' });
     render(page());
-    expect(screen.getByText(`${question} Your recording goes on.`, onScreen)).toBeInTheDocument();
+    expect(screen.getByText('The call drops for a few seconds. Your recording goes on.', onScreen)).toBeInTheDocument();
     expect(liveRegion().textContent).toBe(`${question} Your recording goes on.`);
   });
 
@@ -963,7 +961,7 @@ describe('the person asked to restart their connection', () => {
 
     Object.assign(state, { helpAsk: null });
     rerender(page());
-    expect(screen.queryByText(question, onScreen)).toBeNull();
+    expect(screen.queryByText(title, onScreen)).toBeNull();
     Object.assign(state, { helpAsk: 'reconnect' });
     rerender(page());
     expect(liveRegion().textContent).toBe(`${question}${NBSP}`);
@@ -972,13 +970,13 @@ describe('the person asked to restart their connection', () => {
   it('is not drawn while the take is being finished, nor when nothing was asked, and says nothing', () => {
     Object.assign(state, { phase: 'finalizing' });
     const { unmount } = render(page());
-    expect(screen.queryByText(question, onScreen)).toBeNull();
+    expect(screen.queryByText(title, onScreen)).toBeNull();
     expect(liveRegion()).toBeEmptyDOMElement();
     unmount();
 
     Object.assign(state, { phase: 'in-call', helpAsk: null });
     render(page());
-    expect(screen.queryByText(question, onScreen)).toBeNull();
+    expect(screen.queryByText(title, onScreen)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
     expect(liveRegion()).toBeEmptyDOMElement();
   });
@@ -1080,8 +1078,8 @@ describe('the person asked to switch microphone or camera', () => {
       const { onDismissHelpAsk, onSwitchMic, onSwitchCamera } = draw(ask);
       await act(async () => {});
 
-      expect(screen.getByText(`The host asks you to switch ${ask}.`, onScreen)).toBeInTheDocument();
-      expect(liveRegion().textContent).toBe(`The host asks you to switch ${ask}.`);
+      expect(screen.getByText(`The host asks you to switch ${ask}`, onScreen)).toBeInTheDocument();
+      expect(liveRegion().textContent).toBe(`The host asks you to switch ${ask} Pick the one you want to use.`);
       const choice = screen.getByRole('button', { name: choose });
       const notNow = screen.getByRole('button', { name: 'Not now' });
       expect(choice.compareDocumentPosition(notNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

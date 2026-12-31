@@ -108,6 +108,8 @@ describe('a microphone the host mutes', () => {
   it('is turned off by this page, said to the room, and turned back on by its own switch', async () => {
     const { result, audio } = await joinAs('guest');
     sent = [];
+    const track = () => result.current.state.localStream!.getAudioTracks()[0];
+    const recorded = track();
 
     emit('peer-mute', { type: 'peer-mute' });
     expect(audio.enabled).toBe(false);
@@ -117,6 +119,9 @@ describe('a microphone the host mutes', () => {
     act(() => result.current.setMic(true));
     expect(audio.enabled).toBe(true);
     expect(result.current.state.hostMuted).toBe(false);
+    // The same track plays on: a recorder on it is not restarted.
+    expect(track()).toBe(recorded);
+    expect(audio.stop).not.toHaveBeenCalled();
   });
 
   it('leaves a microphone that is already off as it is, with no note and nothing sent', async () => {

@@ -376,6 +376,16 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   focus ring. On the screen where you wait for the others, a crossed icon says that the microphone or the camera
   is off, as in the lobby, and no longer a red key. The preview of a new chat message, the **Framing guide** button
   and the **?** button follow.
+- The amber and the quiet notices in a call are short, use the host's first name and have what to do beside them:
+  **Unmute** when the host muted you, **Turn off** for low-power mode. Those about the battery, a device that struggles,
+  a take a browser crash would lose and a device that did not switch can now be sent away with **×**, and come back when
+  it happens again; a browser's own error text is no longer shown. A crash copy that is missing, and a studio audio file that
+  is, no longer sound the alarm, and a guest now reads about the first in the status bar too. When somebody raises a
+  hand, everybody else reads who for 8 seconds; "Saved 4 files to your folder." goes away by itself.
+- A guest who sends the host a file sees that it waits, with its name and size, and that a running take comes
+  first. The host is asked with the guest's initials, and a file that was not saved is an amber note instead of a red one.
+- While some of the host's interrupted recording is only in the open tab, the call offers **Save what was recorded** and no
+  longer **Leave it for later**, which would have lost it.
 - A red notice in the call says what happened to a recording, whose it is, and gives the one thing to do as a button:
   **Save my recording** or **End & save** after being disconnected or removed, **Download my copy** when a part may not
   have reached the host, **Choose microphone** for a microphone that has been silent, **Try again** for each person who
