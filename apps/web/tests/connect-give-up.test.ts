@@ -4,6 +4,7 @@ import { CONNECT_GIVE_UP_MS, useRoom, waitsForFirstConnection, type RoomPhase, t
 import { endGuestRecording } from '@/hooks/recording-controller';
 import { getTurnCred } from '@/lib/api';
 import { getHostToken } from '@/lib/host-token';
+import { SignalClient } from '@/lib/signal';
 
 // A guest's first connection may be given up, and nothing else may. The real PeerConnection and the real
 // media classes, over a fake RTCPeerConnection and fake tracks.
@@ -238,6 +239,26 @@ describe('a guest whose first connection never comes up', () => {
     expect(result.current.state.phase).toBe('connecting');
     await wait(1);
     expect(result.current.state.connectFailed).toBe(true);
+  });
+
+  it.each(['waiting', 'passcode'])('does not count while a reconnect holds them at the door (%s), and counts anew once let in', async (door) => {
+    const { result, live } = await joined();
+    const socket = vi.mocked(SignalClient).mock.results.at(-1)!.value;
+    roleAssigned([HOST]);
+    await wait(12_000);
+    act(() => emit('door', { state: door }));
+    await wait(60_000);
+    expect(result.current.state).toMatchObject({ phase: 'connecting', connectFailed: false, door });
+    expect(live()).toEqual(LIVE);
+    expect(socket.close).not.toHaveBeenCalled();
+
+    roleAssigned([HOST]);
+    await wait(CONNECT_GIVE_UP_MS - 1);
+    expect(result.current.state).toMatchObject({ phase: 'connecting', connectFailed: false, door: null });
+    expect(live()).toEqual(LIVE);
+    await wait(1);
+    expect(result.current.state).toMatchObject({ phase: 'error', connectFailed: true });
+    expect(live()).toEqual(ENDED);
   });
 
   it('stays gone when they leave before that', async () => {

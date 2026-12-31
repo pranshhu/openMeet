@@ -933,7 +933,7 @@ export function useRoom(slug: string) {
   const phaseRef = useRef<RoomPhase>('checking');
   /** Somebody was connected to this page since it joined. */
   const everConnectedRef = useRef(false);
-  /** When the wait for a first connection began; null outside `connecting`. */
+  /** When the wait for a first connection began; null outside `connecting` and at the door. */
   const connectSinceRef = useRef<number | null>(null);
   /** Why two networks cannot meet, in words: a firewall, or a server with no relay. */
   const cannotConnectRef = useRef('');
@@ -1177,8 +1177,8 @@ export function useRoom(slug: string) {
 
   useEffect(() => {
     phaseRef.current = state.phase;
-    if (state.phase !== 'connecting') connectSinceRef.current = null;
-  }, [state.phase]);
+    if (state.phase !== 'connecting' || state.door) connectSinceRef.current = null;
+  }, [state.phase, state.door]);
 
   // phase is a dep so a warning already showing when a take starts counts too.
   useEffect(() => {
@@ -4267,7 +4267,8 @@ export function useRoom(slug: string) {
     if (FINAL_PHASES.includes(state.phase) && !recordingRef.current) release();
   }, [state.phase, release]);
 
-  const waitsForFirst = waitsForFirstConnection(state);
+  // A reconnect can hold a guest at the door again, with the phase and the people they had.
+  const waitsForFirst = !state.door && waitsForFirstConnection(state);
   useEffect(() => {
     if (!waitsForFirst) return;
     const giveUp = () => {

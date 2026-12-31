@@ -1392,7 +1392,8 @@ only then changes phase, so a take that starts in between makes no recorder. It 
 to the page, nor while the page has a recorder: a guest who joins during a take is recorded into their own browser while
 the page still connects, and stays in `connecting` until the take ends. A take that is about to begin, a running count
 included, is asked about again every 5 s, since a count can be cancelled. The wait is kept in a ref, so a reconnect does
-not start it again. A host, a producer and a view link go on trying. `RoomState` also holds
+not start it again. Waiting at the door does not count: a guest whom a reconnect holds there (`state.door`) is not given
+up, and the 25 s begin anew once they are let in. A host, a producer and a view link go on trying. `RoomState` also holds
 `localName`, `remotePeers` (per peer: name from `peer-joined`, stream, presence, role,
 `notRecorded`, `audioOnly`: true only when the Room's field is exactly `true`), `notRecorded`
 (this peer: the host set it as not recorded, so its capture never

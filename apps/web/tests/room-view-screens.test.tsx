@@ -443,10 +443,11 @@ describe('present-only device', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('connecting: confirms its screen is being presented while nothing is wrong', () => {
+  it('connecting: confirms its screen is being presented while nothing is wrong', async () => {
     Object.assign(state, { phase: 'connecting', role: 'guest', companion: true, screenSharing: true, localStream: empty });
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText(/You’re presenting from this device/)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
