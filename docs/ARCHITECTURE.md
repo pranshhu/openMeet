@@ -640,7 +640,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   into local storage (`lib/host-token.ts`). `HostLobby` and `GuestLobby` are
   `theme-dark` and share `LobbyHeader`; `CheckLobby`, `SoloLobby`,
   `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
-  `DevicePickers`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
+  `DevicePickers`, `TroubleRow`, `BrowserNote`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
   (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
@@ -656,8 +656,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the new one is open (the box is `aria-disabled` meanwhile, so it keeps the focus), and stays down
   with Try again when it cannot be opened. The camera, microphone,
   quality and frame-rate pickers are off for as long as the preview is down, so only Try again and
-  **Microphone only** open a capture then (in the host's callout **Use microphone only** and **Use
-  camera**). **Microphone only** is off while a preview is being
+  **Use microphone only** open a capture then (in the preview callout **Use microphone only** and **Use
+  camera**). **Use microphone only** is off while a preview is being
   opened and none has failed (`!stream && !previewError`), and it is `aria-disabled` while another
   capture is being opened, so it keeps the focus after its own press. Try again does nothing while
   `reopeningRef` is set and sets it itself (`retryPreview`; the first preview, which nobody
@@ -666,41 +666,47 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   refusal again the words do not change, so its title goes through `announce`, as does the line under
   the preview when a change fails twice in the same words. A change of camera,
   microphone, quality, frame rate or echo cancellation made while another is being opened is not
-  taken (`reopeningRef`), so a second capture is never asked for meanwhile. In the host's **Recording
-  settings** the focus then goes back to the choice in force once the camera is open (`ui/Segmented`). Under the quality picker a
-  **Picture shape** picker (`om_portrait` in `localStorage`, `'1'` for portrait and anything else
-  landscape) opens the camera again like a change of quality and is passed to every capture the lobby
-  opens. The host's page has it as **Shape**, under **Frame rate** in **Recording settings**.
-  It is not on a phone, which ignores a stored `'1'`, and it is hidden with the quality picker
-  for Microphone only. While portrait is chosen the Framing guide is not drawn, and a line says so
-  when the camera's track is not taller than wide. When the microphone does not report the echo
+  taken (`reopeningRef`), so a second capture is never asked for meanwhile. In **Recording
+  settings** and **Trouble with camera or mic?** the focus then goes back to the choice in force once
+  the camera is open (`ui/Segmented`). Under **Frame rate**, **Shape** (`om_portrait` in `localStorage`,
+  `'1'` for portrait and anything else landscape) opens the camera again like a change of quality and
+  is passed to every capture the lobby opens. It is not on a phone, which ignores a stored `'1'`, and
+  it is absent while Microphone only is on. While portrait is chosen the Framing guide is not drawn,
+  and a line says so when the camera's track is not taller than wide. When the microphone does not report the echo
   cancellation it was asked for (`getSettings().echoCancellation` `false` or missing), the box stays
   ticked, its hint says the microphone will pick up the others, and the answer sent is `speakers`
   (`shownListening`), so the host's name tag never claims processing the microphone did not get. The
   line under the box also tells a guest that the host sees the answer, ticked or not; a host is not
   told so, because the host's own answer is shown to nobody. A blocked/missing/busy camera or mic shows in the preview
-  as a warn `Callout` with Try again, and in `HostLobby` with **Use microphone only** (or **Use
-  camera** when the microphone alone was asked for) beside it; the words come from `previewProblem`,
+  as a warn `Callout` with Try again and **Use microphone only** (or **Use camera** when the
+  microphone alone was asked for) on every lobby page; the words come from `previewProblem`,
   which says "Microphone is blocked" when only that was asked for. The callout and the tile share one
   grid cell, so the box is as high as the callout needs, never lower than the tile, and a phone shows
   every button without scrolling inside it. A producer's lobby opens no camera or mic and joins with a zero-track stream.
-  **Microphone only**, a button under the preview, opens the microphone alone
+  **Use microphone only** opens the microphone alone
   (`chooseMicOnly` calls `reacquire` with the camera choice `NO_CAMERA`, for which
   `cameraConstraints` returns `false`), so a person with no camera, or with one that is
-  blocked or busy, joins as a recorded participant; pressed again it opens the first listed
+  blocked or busy, joins as a recorded participant; **Use camera** on the tile opens the first listed
   camera as well. While the preview holds no video track it shows the person's initial, and
-  the camera toggle, the framing guide and the camera, quality, bitrate and frame-rate
-  pickers are hidden. With no preview at all (the microphone is being opened again) the mode
-  is the choice, `camId === NO_CAMERA`: the pickers stay hidden, the button stays pressed (on
-  the pages that have it; the host's has none) and the placeholder reads "Allow microphone". On
-  the Guest lobby and the Guest check page (`!isHost && !solo`), the permission overlay reads
+  the camera toggle, the framing guide and the camera, quality, bitrate, shape and frame-rate
+  controls are absent. With no preview at all (the microphone is being opened again) the mode
+  is the choice, `camId === NO_CAMERA`: the controls stay hidden and the placeholder reads "Allow
+  microphone". On the Guest lobby and the Guest check page (`!isHost && !solo`), the permission overlay reads
   "Allow camera and microphone" (or "Allow microphone") and explains why access is asked, ending
   "Nothing is sent to the host before you join.", while Host and Solo keep "Allow camera and mic" /
-  "Allow microphone" and "Choose Allow if your browser asks." `HostLobby` passes `hostLobby` to `PreviewTile`, which
-  then draws the mode on the tile, a chip **Microphone only** with **Use camera** beside it and a line
-  under it, and offers a quiet **Use microphone only** under a working preview. Each of these buttons goes away
-  when it is pressed, so the focus moves to the one that takes its place; after Try again it moves to the
-  preview's microphone button. Where the host's browser cannot record MP4 or has no folder access
+  "Allow microphone" and "Choose Allow if your browser asks." Every lobby `PreviewTile` draws the
+  **Microphone only** chip with **Use camera** beside it and the mode sentence under the tile while
+  `micOnly && stream`, and moves focus after `micOnly` or `previewError` transitions when focus fell
+  back to `document.body` (to **Use camera**, to the host's quiet **Use microphone only** or the
+  guest/check/solo camera toggle button via `camButtonRef`, or to the mic toggle after **Try again**).
+  `HostLobby` also passes `hostLobby` to `PreviewTile` for its gear and quiet **Use microphone only**
+  under a working preview. `BrowserNote` (`components/lobby/BrowserNote.tsx`), backed by
+  `guestGuidance(canRecord, customUa?, customTouchPoints?)` in `lib/browser-guidance.ts`, replaces
+  `guestRecordingGuidance` and `PreviewTile`'s old `recordingNotice`: `GuestLobby` renders it right
+  after `RecordingDisclosure` (with **Copy link to open in Chrome** when the browser cannot record or is desktop
+  Safari, copying `location.href`, and no button on phones that can record), and `CheckLobby` renders it below the
+  intro link (giving hosts the Chromium/Brave warning when `!isRecordingSupported() || !isFsAccessSupported()`).
+  Where the host's browser cannot record MP4 or has no folder access
   (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
   where recording works, with **Copy openMeet address** (its title and first sentence are said once through `announce`, and
   it is in no live region, which would read it again when the button's words change); **Join without recording** takes the place of
@@ -721,12 +727,20 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   The lobby's readiness panel (`PreflightPanel`) shows a `Callout` for each check that warns or
   fails (the MP4 recorder, the WAV master, browser storage, the connection), in a `role="status"` that stays
   mounted while it is empty; a check that passes is not drawn. With `recording={false}` (a host who
-  cannot save) only the connection is checked. **Copy result** (`CopyCheckResult`) copies every check, the
+  cannot save, or a guest whose browser cannot record) only the connection is checked on screen, while
+  a failing MP4 check is still appended to **Copy result**. **Copy result** (`CopyCheckResult`) copies every check, the
   passing ones too, headed by the microphone's line from the preview: each lobby page keeps the
   `MicStatus` that `PreviewTile` reports and hands it to the panel, which neither draws it nor counts it in
-  `onLevel`. The panel carries **Test mic**
-  (`components/MicTest.tsx`, `lib/mic-test.ts`) on every page but `HostLobby`, which has it under the
-  device pickers and turns the panel's off (`micTest`). The test is an audio-only `MediaRecorder` on the previewed
+  `onLevel`. `PreflightPanel` no longer renders **Test mic** or **Wear headphones.**: `HostLobby`,
+  `CheckLobby` and `SoloLobby` render **Wear headphones.** under the panel inside `{stream && (...)}`,
+  while `GuestLobby` already shows it in **Before you join**. `DevicePickers` holds only Camera,
+  Microphone, Speaker and the optional `micTest` slot; on `GuestLobby`, `CheckLobby` and `SoloLobby`,
+  `TroubleRow` (`components/lobby/TroubleRow.tsx`) folds `DevicePickers`, **Test mic** (gated on an
+  audio track, with its 2-line hint), **Camera settings** (when the camera offers controls, returning
+  focus on close), **Use microphone only** (with its 2-line hint) and `RecordingControls` into one
+  closed **Trouble with camera or mic?** row. On `GuestLobby`, **Present only** sits inside the
+  closed **More ways to join** row after the host-browser hint. **Test mic**
+  (`components/MicTest.tsx`, `lib/mic-test.ts`) is an audio-only `MediaRecorder` on the previewed
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends; a green check then stands beside the line that says so. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
   microphone menu (**Test your mic**) opens the same test in a modal `Dialog` that `CallStage` mounts beside the
@@ -746,8 +760,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
   "and a red REC badge shows while recording.").
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** inside
-  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, pickers and readiness
-  panel, with the join form hidden and the backup and unsaved-recording lists left out, so a
+  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, `BrowserNote`, closed `TroubleRow`, readiness
+  panel and **Wear headphones.**, with the join form hidden and the backup and unsaved-recording lists left out, so a
   guest can test a device ahead of the call. It never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
   is handed to the lobby as `audio`: the first preview opens the microphone alone, as it does
@@ -785,8 +799,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `true`) is left out, and so is a screen they present. With no cell it reads "Waiting for someone
   to join".
   `?solo=1` (`isSoloLink`) renders `Lobby` with `checkOnly` and `solo`, which draws `SoloLobby`, so a guest
-  records themselves alone: the heading reads "Record on your own", the lobby draws no
-  `RecordingDisclosure`, no recording notice and no **Audio channels** picker, and nothing joins
+  records themselves alone: the heading reads "Record on your own", the lobby draws closed
+  `TroubleRow` (`solo`), **Wear headphones.** below `PreflightPanel`, no `RecordingDisclosure`, no
+  recording notice and no **Audio** picker, and nothing joins
   the room and no socket opens beyond the room lookup. `SoloTake`, drawn in the join panel, owns
   Record: a `RECORD_COUNTDOWN_S` count (`RecordingCountdown`, **Cancel** to stop it), then two
   `BackupRecorder`s on the preview stream, a camera one in the directory
@@ -798,7 +813,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   guards a running take and any take that was not kept. `useTakeGuard` holds the wake lock while
   a take runs. From the Record press until the stop has answered, `Lobby` takes no capture
   change: `onLive` writes a ref that `reacquire` checks first, and the camera, microphone,
-  quality, picture shape, bitrate and frame-rate pickers and **Microphone only** are disabled.
+  quality, shape, bitrate and frame-rate controls, **Use microphone only** and **Use camera** are disabled.
   The browser that holds the room's host token is told to use the room, and a browser that
   cannot record is told so, in both cases with no Record button. The take reaches the host
   from the room's ordinary lobby: it is listed under **Backups on this device** as "Recorded
@@ -1297,7 +1312,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   In the host's lobby, **Recording settings** (`components/lobby/RecordingSettings.tsx`, built on
   `ui/Disclosure` and `ui/Segmented`) folds Quality, Frame rate, Shape, Audio and a flat **Advanced**
   row (Recording bitrate) behind one closed row whose summary reflects the delivered rate and size
-  per hour; `DevicePickers` receives `recordingSelects={false}` there. `HostLobby`'s **Title or
+  per hour; `DevicePickers` holds only Camera, Microphone, Speaker and its `micTest` slot. `HostLobby`'s **Title or
   company** field also sits inside **Room options** and stays tied to the join form (`form="join"`).
   It has no `required`: a browser hides the message for a field in a closed row. **Present only**
   and **Copy check link** sit inside the closed **More ways to join** row (`components/MoreWaysToJoin.tsx`).

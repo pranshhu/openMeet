@@ -92,8 +92,8 @@ metadata are kept, with no end date, and the
 - Host-driven: the host presses Record once and everyone in the room is captured,
   except anyone the host has set as not recorded
 - A three-second countdown on everyone's screen before each take, which the host can cancel
-- No camera needed: **Microphone only** in the lobby joins a person with their
-  microphone alone
+- No camera needed: **Use microphone only** in the lobby (inside **Trouble with camera or mic?**
+  for guests, under the preview for hosts) joins a person with their microphone alone
 - Record alone: a host with nobody else in the room presses **Continue alone** and
   records from the call screen; anyone who joins during the take is recorded from then on
 - Record alone as a guest: open the room link with `?solo=1`, press **Record** and record
@@ -131,7 +131,7 @@ metadata are kept, with no end date, and the
   lobby): a guest tests camera, microphone and connection days ahead, on the green room's own
   checks, without joining
 - Green room: mic level, codec, free disk and TURN reachability checked before joining
-- **Test mic** in the green room: five seconds of your own microphone, played
+- **Test mic** in the green room (inside **Trouble with camera or mic?** for guests): five seconds of your own microphone, played
   back to you and then deleted
 - A framing guide in the lobby: a rule-of-thirds grid over your preview, on your own
   screen only and never in a recording (computers)
@@ -184,8 +184,9 @@ metadata are kept, with no end date, and the
   camera you are on. It lists only what your camera offers the browser (zoom, pan and tilt
   only where the browser lists them without a further permission), and the change is in the
   call and in your recording. **Background blur** is there too, where your computer offers it
-  to the browser (Linux has none), and it is in your recording as well. The lobby and the
-  check page have it too, under the preview
+  to the browser (Linux has none), and it is in your recording as well. In the lobby, the
+  host has it on the gear on the preview; guests and the check page have it in the closed
+  **Trouble with camera or mic?** row
 - A live track panel during a take: every camera, WAV and screen file with its size
   growing, and a warning when one stops getting data
 
@@ -525,7 +526,7 @@ only**) plus 2 unrecorded slots, and the unrecorded slots are shared by these th
   **Copy invite link** always copies the plain link; the arrow beside it, in the
   waiting room and in the call, copies this link, the Present-only link, the
   microphone-only link, the host and stage view links, and the record-alone link.
-- **Present only.** On a computer, choose **Present only** in the lobby (or open the
+- **Present only.** On a computer, open **More ways to join** and choose **Present only** in the lobby (or open the
   invite link with `?present=1`) to join just to share that device's screen, with no
   camera or mic. It's for a phone-plus-laptop setup: the phone carries your face and
   voice, the laptop the screen. The screen is recorded; it takes no recorded seat.
@@ -540,7 +541,7 @@ only**) plus 2 unrecorded slots, and the unrecorded slots are shared by these th
   everyone's sound, and leaves out a guest you set as not recorded.
 
 For a room of 5 to 8, add `?audio=1` to the invite link: the lobby opens on
-**Microphone only**, so nobody's camera comes back on. The host copies this link from
+**Microphone only** (with **Use camera** beside it), so nobody's camera comes back on. The host copies this link from
 the same arrow beside **Copy invite link**. A browser also remembers, per room, that a
 person joined with the microphone only, and opens that room's lobby that way again.
 

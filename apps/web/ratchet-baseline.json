@@ -23,9 +23,9 @@
   "components/Teleprompter.tsx": [5, 0],
   "components/WaitingRoom.tsx": [7, 1],
   "components/lobby/BackupsPanel.tsx": [15, 0],
-  "components/lobby/CheckLobby.tsx": [14, 0],
+  "components/lobby/CheckLobby.tsx": [9, 0],
   "components/lobby/PresentLobby.tsx": [4, 0],
   "components/lobby/ProducerLobby.tsx": [2, 0],
-  "components/lobby/SoloLobby.tsx": [14, 0],
-  "components/lobby/classes.ts": [6, 2]
+  "components/lobby/SoloLobby.tsx": [9, 0],
+  "components/lobby/classes.ts": [6, 1]
 }

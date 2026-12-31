@@ -60,6 +60,9 @@ describe('Lobby speaker picker', () => {
 
   it('offers the speakers between the microphone and the recording settings, on the system default', async () => {
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const summary = screen.getByText('Trouble with camera or mic?').closest('summary')!;
+    expect(summary.closest('details')!.open).toBe(false);
+    fireEvent.click(summary);
     const select = (await speakerSelect()) as HTMLSelectElement;
 
     expect(Array.from(select.options).map((o) => [o.value, o.text])).toEqual([
@@ -73,7 +76,7 @@ describe('Lobby speaker picker', () => {
     expect(select.className).not.toMatch(/outline-(none|hidden)/);
     const after = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
     expect(after(screen.getByLabelText('Microphone'), select)).toBeTruthy();
-    expect(after(select, screen.getByLabelText('Recording quality'))).toBeTruthy();
+    expect(after(select, screen.getByRole('radiogroup', { name: 'Quality' }))).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
   });
 

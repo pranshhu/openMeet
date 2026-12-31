@@ -245,12 +245,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
             single column reaches Join without scrolling past the checklist; on
             desktop the grid puts it back under the preview. */}
         <div className="w-full max-w-180 lg:col-start-1 lg:row-start-2">
-          <DevicePickers
-            solo={false}
-            capture={capture}
-            recordingSelects={false}
-            micTest={<MicTest stream={stream} />}
-          />
+          <DevicePickers capture={capture} micTest={<MicTest stream={stream} />} />
           {stream && (
             <div className="mt-3">
               <PreflightPanel
@@ -261,10 +256,12 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                 frameRate={deliveredFps}
                 isHost={isHost}
                 onLevel={setCheckLevel}
-                micTest={false}
                 recording={canSave}
                 micStatus={micStatus}
               />
+              <p className="mt-3 text-sm/5 text-fg-2">
+                <strong className="font-semibold text-fg">Wear headphones.</strong> Speakers leak into your mic and your recording.
+              </p>
             </div>
           )}
         </div>

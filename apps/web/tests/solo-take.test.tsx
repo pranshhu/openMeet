@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
 import { cameraVideoBps, chooseBitrate, DEFAULT_BITRATE_ID } from '@/lib/quality';
@@ -239,7 +239,7 @@ describe('the record-alone link', () => {
     expect(screen.queryByRole('textbox', { name: 'Your name' })).toBeNull();
     expect(screen.queryByText(/The host (can|may) record this call/i)).toBeNull();
     expect(screen.getByLabelText('Microphone')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Audio channels')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Audio' })).toBeNull();
     expect(join).not.toHaveBeenCalled();
   });
 
@@ -468,8 +468,10 @@ describe('recording alone', () => {
     stubBrowser({ stream: fakeStream(false) });
     await openSolo();
     await settle();
+    expect(screen.getByText('Your audio is recorded, with no video.')).toBeInTheDocument();
     await startTake();
     await until(() => expect(dirNames()).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Use camera' })).toHaveAttribute('aria-disabled', 'true');
     press('Stop');
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Download audio (MP4)' })).toHaveAttribute(
@@ -673,16 +675,28 @@ describe('while a take records', () => {
   it('keeps the capture as it is: no new camera, and the pickers are off', async () => {
     await openSolo();
     await settle();
+    const trouble = screen.getByText('Trouble with camera or mic?').closest('details')!;
+    expect(trouble.open).toBe(false);
+    fireEvent.click(trouble.querySelector('summary')!);
+    const adv = screen.getByText('Advanced').closest('details')!;
+    fireEvent.click(adv.querySelector('summary')!);
     const camera = screen.getByLabelText('Camera') as HTMLSelectElement;
     expect(camera).toBeEnabled();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
+    const pickers = () => [
+      screen.getByLabelText('Camera'),
+      screen.getByLabelText('Microphone'),
+      screen.getByLabelText('Recording bitrate'),
+      ...['Quality', 'Shape', 'Frame rate'].flatMap((name) =>
+        within(screen.getByRole('radiogroup', { name })).getAllByRole('radio')
+      ),
+    ];
+
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     press('Record');
-    for (const label of ['Camera', 'Microphone', 'Recording quality', 'Picture shape', 'Recording bitrate', 'Frame rate']) {
-      expect(screen.getByLabelText(label)).toBeDisabled();
-    }
-    expect(screen.getByRole('button', { name: 'Microphone only' })).toBeDisabled();
+    for (const p of pickers()) expect(p).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Use microphone only' })).toHaveAttribute('aria-disabled', 'true');
     // Counted from the press: a change made during the count is refused too.
     fireEvent.change(camera, { target: { value: 'cam2' } });
     await act(async () => {
@@ -700,10 +714,8 @@ describe('while a take records', () => {
 
     press('Stop');
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
-    for (const label of ['Camera', 'Microphone', 'Recording quality', 'Picture shape', 'Recording bitrate', 'Frame rate']) {
-      expect(screen.getByLabelText(label)).toBeEnabled();
-    }
-    expect(screen.getByRole('button', { name: 'Microphone only' })).toBeEnabled();
+    for (const p of pickers()) expect(p).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use microphone only' })).not.toHaveAttribute('aria-disabled');
     fireEvent.change(camera, { target: { value: 'cam2' } });
     await until(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
   });
@@ -711,12 +723,13 @@ describe('while a take records', () => {
   it('releases the lock when Cancel is pressed during the count', async () => {
     await openSolo();
     await settle();
+    fireEvent.click(screen.getByText('Trouble with camera or mic?').closest('summary')!);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     press('Record');
     expect(screen.getByLabelText('Camera')).toBeDisabled();
     press('Cancel');
     expect(screen.getByLabelText('Camera')).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Microphone only' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use microphone only' })).not.toHaveAttribute('aria-disabled');
   });
 });
 

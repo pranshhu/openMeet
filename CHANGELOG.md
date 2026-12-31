@@ -358,6 +358,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- On the guest, check, and record-alone lobbies, the device pickers, **Test mic**,
+  **Camera settings**, **Use microphone only**, recording settings, and capture notes are
+  folded into one closed **Trouble with camera or mic?** row. Every lobby preview keeps the
+  **Microphone only** chip, **Use camera**, and **Use microphone only** on a blocked preview
+  so the way back is never hidden. Guests get **Present only** inside **More ways to join**
+  and one browser warning callout (**Copy link to open in Chrome** when the browser cannot record
+  or is desktop Safari; absent on phones that can record). The readiness panel no longer draws **Test mic** or
+  a duplicate **Wear headphones.** line, and the unused `formatPerHour` and
+  `guestRecordingGuidance` helpers are removed.
 - The guest's lobby is dark, like the host's. Above **Your name** it says what a recording
   saves and where, and what is missing when this browser can't record, beside a sample of the
   red REC badge. The check page says the same, and the **Present only** page says it for the

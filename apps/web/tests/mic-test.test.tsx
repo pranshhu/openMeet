@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { MicTest } from '@/components/MicTest';
-import { PreflightPanel } from '@/components/PreflightPanel';
 import { MIC_TEST_MS, recordMicSample } from '@/lib/mic-test';
 import { axe } from './helpers/axe';
 
@@ -220,16 +219,5 @@ describe('MicTest', () => {
     const renders = getAudioTracks.mock.calls.length;
     rerender(<MicTest stream={stream} />);
     expect(getAudioTracks.mock.calls.length).toBe(renders);
-  });
-});
-
-describe('PreflightPanel', () => {
-  it('offers the microphone test for the stream it checks', () => {
-    const stream = streamOf(mic());
-    render(
-      <PreflightPanel slug="xyz-abcd-pqr" stream={stream} qualityId="720p" bitrateId="standard" isHost={false} micStatus="waiting" />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Test mic' }));
-    expect(FakeRecorder.made[0]!.stream.getAudioTracks()).toEqual(stream.getAudioTracks());
   });
 });

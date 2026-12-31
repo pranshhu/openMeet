@@ -11,9 +11,7 @@ import {
 } from '@/lib/preflight';
 import { atBitrate, presetAt, presetById } from '@/lib/quality';
 import { getHostToken } from '@/lib/host-token';
-import { guestRecordingGuidance } from '@/lib/browser-guidance';
 import type { MicStatus } from './lobby/types';
-import { MicTest } from './MicTest';
 import { CopyCheckResult } from './CopyCheckResult';
 import { Callout } from './ui/Callout';
 
@@ -43,7 +41,6 @@ export function PreflightPanel({
   frameRate,
   isHost,
   onLevel,
-  micTest = true,
   recording = true,
   micStatus,
 }: {
@@ -57,9 +54,7 @@ export function PreflightPanel({
   isHost?: boolean;
   /** The worst level across the checks, whenever it changes. */
   onLevel?: (level: CheckLevel) => void;
-  /** Off where the page has the mic test elsewhere. */
-  micTest?: boolean | undefined;
-  /** Off where this browser cannot save a recording and the page says so: only the connection is checked. */
+  /** Off where this browser cannot save a recording and the page says so: only the connection is checked on screen; a missing MP4 recorder is still named in the copied result. */
   recording?: boolean | undefined;
   micStatus: MicStatus;
 }) {
@@ -95,6 +90,12 @@ export function PreflightPanel({
     ...(disk ? [disk] : []),
     ...(conn ? [conn] : []),
   ];
+  const codec = recording ? null : codecCheck(pickRecordingMime());
+  const resultChecks: Check[] = [
+    micResultCheck(micStatus),
+    ...(codec?.level === 'fail' ? [codec] : []),
+    ...checks,
+  ];
   const worst = overallLevel(checks);
   useEffect(() => {
     onLevel?.(worst);
@@ -117,11 +118,7 @@ export function PreflightPanel({
             )
         )}
       </div>
-      {micTest && <MicTest stream={stream} />}
-      <p>
-        <strong>Wear headphones.</strong> Speakers leak into your mic and your recording.
-      </p>
-      <CopyCheckResult checks={[micResultCheck(micStatus), ...checks]} stream={stream} />
+      <CopyCheckResult checks={resultChecks} stream={stream} />
     </div>
   );
 }

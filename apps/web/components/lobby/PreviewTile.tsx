@@ -1,9 +1,7 @@
 'use client';
 
-import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { cameraControls } from '@/lib/camera-controls';
+import { useEffect, useEffectEvent, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { isRecordingSupported } from '@/lib/recorder';
-import { guestRecordingGuidance } from '@/lib/browser-guidance';
 import { MIC_SILENT_PEAK } from '@/lib/preflight';
 import { MIC_CLIP_PEAK, MIC_DEAD_PEAK, MIC_SILENT_AFTER_MS } from '@/lib/mic-watch';
 import { VideoTile } from '@/components/VideoTile';
@@ -125,7 +123,7 @@ export function PreviewTile({
   isHost: boolean;
   name: string;
   capture: LobbyCapture;
-  /** The host's own lobby: the camera's settings open from a gear on the tile, and the microphone-only mode is shown on it. */
+  /** The host's own lobby: the camera's settings open from a gear on the tile, and Use microphone only sits under it. */
   hostLobby?: { canSave: boolean } | undefined;
   onMicStatus?: ((status: MicStatus) => void) | undefined;
 }): ReactNode {
@@ -151,6 +149,7 @@ export function PreviewTile({
   const gear = useRef<HTMLButtonElement>(null);
   const meter = useRef<HTMLDivElement>(null);
   const micButtonRef = useRef<HTMLButtonElement>(null);
+  const camButtonRef = useRef<HTMLButtonElement>(null);
   const useCamRef = useRef<HTMLSpanElement>(null);
   const useMicOnlyRef = useRef<HTMLSpanElement>(null);
   const micStatus = useMicStatus(stream, micOn, meter);
@@ -165,22 +164,25 @@ export function PreviewTile({
     before.current = { micOnly, previewError };
     if (!was || document.activeElement !== document.body) return;
     // First, because Use microphone only in the callout changes both at once.
-    if (hostLobby && was.micOnly !== micOnly)
-      (micOnly ? useCamRef : useMicOnlyRef).current?.querySelector('button')?.focus();
-    else if (was.previewError && !previewError) micButtonRef.current?.focus();
-  }, [micOnly, previewError]);
+    if (was.micOnly !== micOnly) {
+      if (micOnly) useCamRef.current?.querySelector('button')?.focus();
+      else if (hostLobby) useMicOnlyRef.current?.querySelector('button')?.focus();
+      else camButtonRef.current?.focus();
+    } else if (was.previewError !== null && previewError === null) {
+      micButtonRef.current?.focus();
+    }
+  }, [micOnly, previewError, hostLobby]);
   // The record-alone page's script panel: its text is the call's, per room, and opening it
   // asks nothing of the capture.
   const [prompterOpen, setPrompterOpen] = useState(false);
   const previewTrack = stream?.getVideoTracks()[0];
-  // Asked of the camera once per track, not on every key typed in the name field.
-  const hasCameraControls = useMemo(() => !!previewTrack && cameraControls(previewTrack).length > 0, [previewTrack]);
-  const guestGuidance = !isHost ? guestRecordingGuidance() : null;
-  const recordingNotice = !isRecordingSupported()
-    ? isHost
-      ? 'Recording needs a Chromium browser (Chrome, Edge; Brave works as host only after enabling brave://flags/#file-system-access-api). The live call still works — switch browser to record.'
-      : 'This browser can’t record you — join from Chrome or Edge to be recorded. The live call still works here.'
-    : guestGuidance;
+  const micOnlyLine = solo
+    ? !isHost && isRecordingSupported()
+      ? 'Your audio is recorded, with no video.'
+      : null
+    : isRecordingSupported()
+      ? 'You’ll join with sound only: your audio (and any screen you share) can be recorded, with no camera picture.'
+      : 'You’ll join with your microphone only.';
 
   return (
     <div className={`w-full lg:col-start-1 lg:row-start-1 ${hostLobby ? 'max-w-180' : 'max-w-2xl'}`}>
@@ -213,6 +215,7 @@ export function PreviewTile({
               <Icon name={micOn ? 'mic' : 'mic_off'} size={22} />
             </button>
             <button
+              ref={camButtonRef}
               type="button"
               hidden={micOnly}
               onClick={toggleCam}
@@ -240,11 +243,9 @@ export function PreviewTile({
                       <Button kind="secondary" disabled={reopening} onClick={retryPreview}>
                         Try again
                       </Button>
-                      {hostLobby && (
-                        <Button kind="ghost" disabled={reopening} onClick={() => void chooseMicOnly(!micOnly)}>
-                          {micOnly ? 'Use camera' : 'Use microphone only'}
-                        </Button>
-                      )}
+                      <Button kind="ghost" disabled={reopening} onClick={() => void chooseMicOnly(!micOnly)}>
+                        {micOnly ? 'Use camera' : 'Use microphone only'}
+                      </Button>
                     </>
                   }
                 >
@@ -285,7 +286,7 @@ export function PreviewTile({
             </p>
           </div>
         )}
-        {hostLobby && micOnly && stream && (
+        {micOnly && stream && (
           <div className="theme-dark absolute top-3 left-3 flex flex-wrap items-center gap-3">
             <span className="inline-flex h-6 items-center gap-1.5 rounded-lg bg-scrim px-2 text-xs/4 font-semibold whitespace-nowrap text-(--text-1)">
               <Icon name="mic" size={16} />
@@ -328,25 +329,6 @@ export function PreviewTile({
         )}
       </div>
       <div className="mt-3 flex flex-col items-center gap-1">
-        {!hostLobby && previewTrack && hasCameraControls && (
-          <>
-            <button
-              type="button"
-              aria-expanded={cameraSettingsOpen}
-              onClick={() => setCameraSettingsOpen((open) => !open)}
-              className={quiet}
-            >
-              Camera settings
-            </button>
-            {cameraSettingsOpen && (
-              <CameraSettings
-                key={previewTrack.id}
-                track={previewTrack}
-                onClose={() => setCameraSettingsOpen(false)}
-              />
-            )}
-          </>
-        )}
         {hostLobby && !micOnly && !previewError && (
           <>
             <span ref={useMicOnlyRef}>
@@ -372,61 +354,36 @@ export function PreviewTile({
               : 'You’ll join with your microphone only.'}
           </p>
         )}
-        {!hostLobby && (
-          <>
-            <div className="flex flex-wrap justify-center gap-2">
-              <button
-                type="button"
-                aria-pressed={micOnly}
-                aria-describedby="mic-only-hint"
-                // Off while a preview is being opened and none has failed: a press
-                // then would ask for a second capture beside it, and whichever of
-                // the two the preview did not keep would stay open.
-                disabled={(!stream && !previewError) || live}
-                // Not disabled: this button's own press opens a capture, and it keeps the focus meanwhile.
-                aria-disabled={reopening || undefined}
-                onClick={() => void chooseMicOnly(!micOnly)}
-                className={`${quiet} ${micOnly ? 'bg-hover' : ''}`}
-              >
-                Microphone only
-              </button>
-              {solo && !isHost && isRecordingSupported() && (
-                <>
-                  <button
-                    type="button"
-                    aria-pressed={prompterOpen}
-                    onClick={() => setPrompterOpen((open) => !open)}
-                    className={`${quiet} ${prompterOpen ? 'bg-hover' : ''}`}
-                  >
-                    Teleprompter
-                  </button>
-                  {/* The panel is placed against its containing block, and a drag stores
-                      viewport coordinates: the wrapper starts at the viewport's top left,
-                      as the call's stage does. */}
-                  {prompterOpen && (
-                    <div className="pointer-events-none fixed inset-0 z-40">
-                      <Teleprompter slug={slug} onClose={() => setPrompterOpen(false)} />
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-            <span id="mic-only-hint" className="text-center text-xs text-fg-2">
-              {micOnly
-                ? 'You’ll join with sound only: your audio (and any screen you share) can be recorded, with no camera picture. Press again to use your camera.'
-                : 'No camera, or a slow computer? Join with sound only.'}
-            </span>
-          </>
+        {!hostLobby && micOnly && stream && micOnlyLine && (
+          <p className="flex items-center gap-2 text-sm/5 text-fg-2">
+            <Icon name="mic" size={16} className="shrink-0" />
+            {micOnlyLine}
+          </p>
+        )}
+        {!hostLobby && solo && !isHost && isRecordingSupported() && (
+          <div className="flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              aria-pressed={prompterOpen}
+              onClick={() => setPrompterOpen((open) => !open)}
+              className={`${quiet} ${prompterOpen ? 'bg-hover' : ''}`}
+            >
+              Teleprompter
+            </button>
+            {/* The panel is placed against its containing block, and a drag stores
+                viewport coordinates: the wrapper starts at the viewport's top left,
+                as the call's stage does. */}
+            {prompterOpen && (
+              <div className="pointer-events-none fixed inset-0 z-40">
+                <Teleprompter slug={slug} onClose={() => setPrompterOpen(false)} />
+              </div>
+            )}
+          </div>
         )}
       </div>
       {error && (
         <p role="alert" className="mt-4 text-center text-sm text-rec">
           {error}
-        </p>
-      )}
-      {!solo && !hostLobby && recordingNotice && (
-        <p className="mt-4 rounded-2xl bg-warn-tint px-4 py-3 text-left text-sm leading-relaxed text-warn">
-          {recordingNotice}
         </p>
       )}
     </div>

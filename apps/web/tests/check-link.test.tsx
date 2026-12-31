@@ -80,6 +80,7 @@ describe('check link', () => {
 
     expect(await screen.findByLabelText('Microphone')).toBeInTheDocument();
     expect(screen.getByLabelText('Camera')).toBeInTheDocument();
+    expect(screen.getByText('Trouble with camera or mic?').closest('details')!.open).toBe(false);
     expect(screen.getByRole('button', { name: 'Turn off microphone' })).toBeInTheDocument();
     expect(screen.getByText(/Wear headphones/)).toBeInTheDocument();
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
@@ -107,7 +108,10 @@ describe('check link', () => {
     expect(screen.getByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Your name' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Join now' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Present only' })).toBeInTheDocument();
+    const more = screen.getByText('More ways to join').closest('details')!;
+    expect(more.open).toBe(false);
+    fireEvent.click(more.querySelector('summary')!);
+    expect(screen.getByRole('button', { name: 'Present only' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Go to the room' })).toBeNull();
     expect(screen.queryByText(/You’re not in the room\./)).toBeNull();
   });

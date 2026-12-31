@@ -1,10 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { MAX_TITLE_LENGTH, WAV_SAMPLE_RATE } from '@openmeet/protocol';
+import { MAX_TITLE_LENGTH } from '@openmeet/protocol';
 import { NO_CAMERA } from '@/lib/media';
-import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
-import { isHighFrameRate } from '@/lib/quality';
 import { isScreenShareSupported } from '@/lib/screen';
 import type { CheckLevel } from '@/lib/preflight';
 import { recallName, rememberName } from '@/lib/join-name';
@@ -18,7 +16,7 @@ import { NameField } from './NameField';
 import { InviteLinks } from './InviteLinks';
 import { ListeningField } from './ListeningField';
 import { PreviewTile } from './PreviewTile';
-import { DevicePickers } from './DevicePickers';
+import { TroubleRow } from './TroubleRow';
 import { BackupsPanel } from './BackupsPanel';
 
 export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresentOnly }: LobbyBodyProps): ReactNode {
@@ -27,15 +25,9 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
     reopening,
     pendingCam,
     camId,
-    actual,
     shownQuality,
     shownBitrate,
-    shownFrameRate,
     deliveredFps,
-    otherFps,
-    wideForPortrait,
-    channels,
-    echoOn,
   } = capture;
   const canShareScreen = isScreenShareSupported();
   // Kept for this tab, so a reload from a status screen does not ask again.
@@ -165,36 +157,7 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
             single column reaches Join without scrolling past the checklist; on
             desktop the grid puts it back under the preview. */}
         <div className="w-full max-w-2xl lg:col-start-1 lg:row-start-2">
-          <DevicePickers solo capture={capture} />
-          {actual && (
-            <p className="mt-2 text-center text-xs text-[#5f6368]">
-              Capturing {actual} · audio{' '}
-              {/* Only the WAV master is uncompressed; without it audio is the MP4's. */}
-              {isPcmCaptureSupported()
-                ? `${WAV_SAMPLE_RATE / 1000}kHz/24-bit ${channels === 2 ? 'stereo' : 'mono'} uncompressed`
-                : '(compressed)'}
-              {echoOn && ' · echo cancellation on'}
-            </p>
-          )}
-          {wideForPortrait && (
-            <p role="status" className="mt-1 text-center text-xs text-[#7a4f01]">
-              This camera gave a wide picture, not a portrait one.
-            </p>
-          )}
-          {otherFps !== null && (
-            <p role="status" className="mt-1 text-center text-xs text-[#7a4f01]">
-              This camera gives {otherFps} fps at this quality, not {shownFrameRate}.
-            </p>
-          )}
-          {isHighFrameRate(deliveredFps) && (
-            <p
-              role="status"
-              className="mt-2 rounded-2xl bg-[#fef7e0] px-4 py-3 text-left text-sm leading-relaxed text-[#7a4f01]"
-            >
-              50 and 60 fps need a faster computer and make the video files larger. If the picture
-              stutters, pick a lower frame rate.
-            </p>
-          )}
+          <TroubleRow capture={capture} solo />
           {stream && (
             <div className="mt-3">
               <PreflightPanel
@@ -207,6 +170,9 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                 onLevel={setCheckLevel}
                 micStatus={micStatus}
               />
+              <p className="mt-3 text-sm/5 text-fg-2">
+                <strong className="font-semibold text-fg">Wear headphones.</strong> Speakers leak into your mic and your recording.
+              </p>
             </div>
           )}
         </div>

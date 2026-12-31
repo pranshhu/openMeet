@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 
 let state: Record<string, unknown>;
@@ -83,7 +83,10 @@ describe('lobby', () => {
     try {
       render(<RoomView slug="abc-defg-hij" />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      fireEvent.change(await screen.findByLabelText('Audio channels'), { target: { value: 'stereo' } });
+      fireEvent.click(screen.getByText('Trouble with camera or mic?').closest('summary')!);
+      fireEvent.click(
+        within(await screen.findByRole('radiogroup', { name: 'Audio' })).getByRole('radio', { name: 'Stereo' })
+      );
       const join = screen.getByRole('button', { name: /join now/i });
       await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(join);
@@ -129,9 +132,8 @@ describe('lobby, on the microphone-only link', () => {
     Object.assign(state, { phase: 'lobby' });
     render(<RoomView slug="abc-defg-hij" />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Microphone only' })).toHaveAttribute('aria-pressed', 'true')
-    );
+    await waitFor(() => expect(screen.getByText('Microphone only')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Use camera' })).toBeInTheDocument();
     expect(getUserMedia.mock.calls[0]![0].video).toBe(false);
   });
 

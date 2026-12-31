@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Lobby } from '@/components/Lobby';
 import { axe } from './helpers/axe';
 
@@ -60,15 +60,26 @@ const askedSize = (getUserMedia: ReturnType<typeof stubMedia>, call: number) => 
   return [ideal(v.width), ideal(v.height)];
 };
 
-/** The shape picker, once the preview is up and it can be used. */
-async function ready(): Promise<HTMLSelectElement> {
-  const select = (await screen.findByLabelText('Picture shape')) as HTMLSelectElement;
-  await waitFor(() => expect(select).not.toBeDisabled());
-  return select;
+function openTrouble() {
+  const summary = screen.getByText('Trouble with camera or mic?').closest('summary')!;
+  const details = summary.closest('details')!;
+  if (!details.open) fireEvent.click(summary);
+  return details;
 }
 
-const choose = (select: HTMLSelectElement, value: 'portrait' | 'landscape') =>
-  fireEvent.change(select, { target: { value } });
+const radio = (group: string, name: string) =>
+  within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name }) as HTMLInputElement;
+
+/** The shape radio group, opened inside the trouble row once the preview is up. */
+async function ready(): Promise<HTMLElement> {
+  openTrouble();
+  const group = await screen.findByRole('radiogroup', { name: 'Shape' });
+  await waitFor(() => expect(within(group).getByRole('radio', { name: 'Landscape' })).not.toBeDisabled());
+  return group;
+}
+
+const choose = (value: 'portrait' | 'landscape') =>
+  fireEvent.click(radio('Shape', value === 'portrait' ? 'Portrait' : 'Landscape'));
 
 describe('Lobby: the picture shape', () => {
   afterEach(() => {
@@ -80,23 +91,23 @@ describe('Lobby: the picture shape', () => {
   it('opens the camera again as a portrait picture, and remembers it', async () => {
     const getUserMedia = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      'Shape: Landscape · 16:9',
-      'Shape: Portrait · 9:16 vertical',
+    const group = await ready();
+    expect(within(group).getAllByRole('radio').map((r) => r.parentElement!.textContent)).toEqual([
+      'Landscape',
+      'Portrait',
     ]);
-    expect(select).toHaveValue('landscape');
+    expect(radio('Shape', 'Landscape')).toBeChecked();
     expect(askedSize(getUserMedia, 0)).toEqual([1920, 1080]);
 
-    choose(select, 'portrait');
-    await waitFor(() => expect(select).toHaveValue('portrait'));
+    choose('portrait');
+    await waitFor(() => expect(radio('Shape', 'Portrait')).toBeChecked());
     expect(getUserMedia).toHaveBeenCalledTimes(2);
     expect(askedSize(getUserMedia, 1)).toEqual([608, 1080]);
     expect(localStorage.getItem('om_portrait')).toBe('1');
     await screen.findByText(/Capturing 608x1080/);
 
-    choose(select, 'landscape');
-    await waitFor(() => expect(select).toHaveValue('landscape'));
+    choose('landscape');
+    await waitFor(() => expect(radio('Shape', 'Landscape')).toBeChecked());
     expect(askedSize(getUserMedia, 2)).toEqual([1920, 1080]);
     expect(localStorage.getItem('om_portrait')).not.toBe('1');
   });
@@ -105,7 +116,8 @@ describe('Lobby: the picture shape', () => {
     localStorage.setItem('om_portrait', '1');
     const getUserMedia = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    expect(await ready()).toHaveValue('portrait');
+    await ready();
+    expect(radio('Shape', 'Portrait')).toBeChecked();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(askedSize(getUserMedia, 0)).toEqual([608, 1080]);
   });
@@ -114,21 +126,23 @@ describe('Lobby: the picture shape', () => {
     localStorage.setItem('om_portrait', 'true');
     const getUserMedia = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    expect(await ready()).toHaveValue('landscape');
+    await ready();
+    expect(radio('Shape', 'Landscape')).toBeChecked();
     expect(askedSize(getUserMedia, 0)).toEqual([1920, 1080]);
   });
 
   it('keeps the shape when another picker opens the camera again', async () => {
     const getUserMedia = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    choose(await ready(), 'portrait');
+    await ready();
+    choose('portrait');
     await screen.findByText(/Capturing 608x1080/);
 
-    fireEvent.change(screen.getByLabelText('Recording quality'), { target: { value: '720p' } });
+    fireEvent.click(radio('Quality', '720p'));
     await screen.findByText(/Capturing 406x720/);
     expect(askedSize(getUserMedia, 2)).toEqual([406, 720]);
 
-    fireEvent.change(screen.getByLabelText('Frame rate'), { target: { value: '25' } });
+    fireEvent.click(radio('Frame rate', '25 fps'));
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(4));
     expect(askedSize(getUserMedia, 3)).toEqual([406, 720]);
   });
@@ -139,73 +153,77 @@ describe('Lobby: the picture shape', () => {
     getUserMedia.mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-    expect(await ready()).toHaveValue('portrait');
+    await ready();
+    expect(radio('Shape', 'Portrait')).toBeChecked();
     expect(askedSize(getUserMedia, 1)).toEqual([608, 1080]);
   });
 
   it('keeps the old shape and stores nothing when the camera cannot be opened again', async () => {
     const getUserMedia = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
+    await ready();
     getUserMedia.mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
-    choose(select, 'portrait');
+    choose('portrait');
     await screen.findByText('busy');
-    expect(select).toHaveValue('landscape');
+    expect(radio('Shape', 'Landscape')).toBeChecked();
     expect(localStorage.getItem('om_portrait')).toBeNull();
   });
 
   it('is turned off with no preview and takes no change beside a capture on its way', async () => {
     const getUserMedia = stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
+    await ready();
 
     let open!: (s: MediaStream) => void;
     getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (open = resolve)));
-    fireEvent.change(screen.getByLabelText('Recording quality'), { target: { value: '720p' } });
-    choose(select, 'portrait');
+    fireEvent.click(radio('Quality', '720p'));
+    choose('portrait');
     expect(getUserMedia).toHaveBeenCalledTimes(2);
 
     open(streamAt({ width: 1280, height: 720 }));
     await screen.findByText(/Capturing 1280x720/);
-    expect(select).toHaveValue('landscape');
+    expect(radio('Shape', 'Landscape')).toBeChecked();
     expect(localStorage.getItem('om_portrait')).not.toBe('1');
   });
 
   it('is turned off while there is no preview', async () => {
     const getUserMedia = stubMedia();
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
+    await ready();
     // Echo cancellation lets the microphone go first, which takes the preview down.
     getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>(() => {}));
     fireEvent.click(screen.getByRole('checkbox', { name: 'I’m on speakers (reduce echo)' }));
-    expect(select).toBeDisabled();
+    expect(radio('Shape', 'Landscape')).toBeDisabled();
+    expect(radio('Shape', 'Portrait')).toBeDisabled();
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows a line when the camera gives a wide picture to a portrait ask', async () => {
     stubMedia({ deliver: () => ({ width: 1920, height: 1080 }) });
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
+    await ready();
     await screen.findByText(/Capturing 1920x1080/);
     expect(screen.queryByText('This camera gave a wide picture, not a portrait one.')).toBeNull();
 
-    choose(select, 'portrait');
-    await waitFor(() => expect(select).toHaveValue('portrait'));
+    choose('portrait');
+    await waitFor(() => expect(radio('Shape', 'Portrait')).toBeChecked());
     const line = await screen.findByText('This camera gave a wide picture, not a portrait one.');
-    expect(line).toHaveAttribute('role', 'status');
+    expect(line.closest('[role="status"]')).not.toBeNull();
   });
 
   it('counts a square picture as not a portrait one', async () => {
     stubMedia({ deliver: () => ({ width: 1080, height: 1080 }) });
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    choose(await ready(), 'portrait');
+    await ready();
+    choose('portrait');
     expect(await screen.findByText('This camera gave a wide picture, not a portrait one.')).toBeInTheDocument();
   });
 
   it('shows no such line when the picture is tall', async () => {
     stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    choose(await ready(), 'portrait');
+    await ready();
+    choose('portrait');
     await screen.findByText(/Capturing 608x1080/);
     expect(screen.queryByText('This camera gave a wide picture, not a portrait one.')).toBeNull();
   });
@@ -214,32 +232,33 @@ describe('Lobby: the picture shape', () => {
     localStorage.setItem('om_portrait', '1');
     const getUserMedia = stubMedia({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' });
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    openTrouble();
     await screen.findByText(/Capturing 1920x1080/);
-    expect(screen.getByLabelText('Recording quality')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Picture shape')).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull();
     expect(askedSize(getUserMedia, 0)).toEqual([1920, 1080]);
   });
 
   it('is hidden while only the microphone is open', async () => {
     stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
-    expect(select.closest('label')).not.toHaveAttribute('hidden');
-    fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
-    await waitFor(() => expect(select.closest('label')).toHaveAttribute('hidden'));
+    await ready();
+    expect(screen.getByRole('radiogroup', { name: 'Shape' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone only' }));
+    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull());
   });
 
   it('has no framing guide while portrait is chosen, and has it back with landscape', async () => {
     stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const select = await ready();
+    await ready();
     expect(screen.getByRole('button', { name: 'Framing guide' })).toBeInTheDocument();
 
-    choose(select, 'portrait');
+    choose('portrait');
     await screen.findByText(/Capturing 608x1080/);
     expect(screen.queryByRole('button', { name: 'Framing guide' })).toBeNull();
 
-    choose(select, 'landscape');
+    choose('landscape');
     await screen.findByText(/Capturing 1920x1080/);
     expect(screen.getByRole('button', { name: 'Framing guide' })).toBeInTheDocument();
   });
@@ -247,10 +266,10 @@ describe('Lobby: the picture shape', () => {
   it('is not offered to a producer or a presenter, who open no camera', () => {
     const getUserMedia = stubMedia();
     const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
-    expect(screen.queryByLabelText('Picture shape')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull();
     unmount();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
-    expect(screen.queryByLabelText('Picture shape')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull();
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 });
