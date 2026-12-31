@@ -2815,7 +2815,7 @@ minute (`readingMinutes`).
 - **A resumed take's own track is more than one file, and openMeet does not join them.** The pre-crash part
   is recovered from the take's backup and the rest is written to `host-<name>_<id>_resumed.*`; all are
   listed with their offsets in `hostParts` and `aligned`, and an editor places them itself.
-- **Media board opened mid-take, microphone off:** what a pad plays while the microphone is off
+- **Sounds first chosen mid-take, microphone off:** what a pad plays while the microphone is off
   is not in that take's MP4 or backup, because the track that take records is switched off with
   the microphone: a pad fired then, and the stretch of a looping pad that was already playing.
   A host's mute is the same switch and does the same.
@@ -2824,8 +2824,8 @@ minute (`readingMinutes`).
   was chosen at join; and where there is no stable stream (`isFallback`) that take has no pad
   audio at all. The WAV master is mic-only by design.
 - **The media board is empty after a reload.** Pads are held in memory, so a pad that was
-  looping stops when the tab reloads and the files have to be added again. A board opened
-  after **Resume recording** is opened mid-take: its pads are recorded in
+  looping stops when the tab reloads and the files have to be added again. **Sounds**
+  first chosen after **Resume recording** is chosen mid-take: its pads are recorded in
   `host-<name>_<id>_resumed.mp4`, under the limits of the gap above.
 - **A looping pad cannot be stopped from the waiting room.** When everyone else leaves and
   the tab shows "Everyone else left", there is no media board on screen; the pad plays on
@@ -2848,7 +2848,9 @@ minute (`readingMinutes`).
 - **A ready sound added twice.** A shipped recording is downloaded when its button is
   clicked. If another tool or tab is chosen and **Sounds** again before the download ends, the
   button is offered again and the new pad is not shown until something is pressed there or **Sounds** is
-  chosen once more; a click on the button in between adds the sound a second time.
+  chosen once more; a click on the button in between adds the sound a second time. A person's own
+  file that is still being read then behaves alike: its pad is not shown until the next press, and
+  an error about it is not shown at all.
 - **A guest's offset is null when none of its clock-sync pings was answered before its
   recording ended:** the host never recorded while that guest did, or no answer came back
   within 1.5 s (`perPingTimeoutMs`) on a slow link. `sync.json` then says to align by

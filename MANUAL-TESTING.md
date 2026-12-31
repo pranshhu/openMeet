@@ -586,12 +586,12 @@ Also not covered automatically. Needs 3 browser profiles.
   part is only in that guest's backup. After its End & save the old tab still offers
   **Record another take**, which would record that tab alone: press **Leave call**.
 - **A pad played with the microphone off isn't recorded in a take that was already
-  running when the media board was first opened.** It is heard and drops its marker;
+  running when Sounds was first chosen.** It is heard and drops its marker;
   the next take records it either way. On Safari and iPhone that take records no pads.
-- **A take started with the media board open has two audio channels in its camera MP4,**
+- **A take started after Sounds was chosen has two audio channels in its camera MP4,**
   also when the lobby says Mono, so stereo pads keep their stereo. The voice is
   the same on both channels, and the WAV master stays mono. A take that was already
-  running when the board was first opened keeps the channels it started with.
+  running when Sounds was first chosen keeps the channels it started with.
 - **Clock sync needs one answer from the host while the guest is recording.** The
   guest keeps asking; with no answer before its recording ends, `sync.json` has no
   offset for it and says to align by waveform.
@@ -719,7 +719,8 @@ Also not covered automatically. Needs 3 browser profiles.
   cannot be stopped from the waiting room; it plays until someone joins or Leave.
 - **A ready sound plays at the level it was made at;** Soft bed is quiet. A shipped
   sound whose button is clicked, then another tool chosen and **Sounds** again before the download
-  ends, is offered again; a second click adds it twice.
+  ends, is offered again; a second click adds it twice. A file of your own that is still
+  being read then shows its pad only after the next press, and an error about it is not shown.
 - **The levels set in Volume are this tab's, by connection.** A level is forgotten when that person
   reconnects and on a reload; a fader only turns down; a shared screen or presented
   video has no fader; the meters move only while **Volume** is on screen, follow what arrives

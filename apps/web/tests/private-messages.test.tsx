@@ -573,6 +573,8 @@ describe('ChatPanel: while the message is for one person', () => {
     rerender(<ChatPanel {...props} recipients={[sam, ana]} to="p-sam" />);
     expect(chip()).toHaveTextContent(/^Private to Guest 1 · Sam Rivera$/);
     expect(chip().querySelector('bdi')?.textContent).toBe('Sam Rivera');
+    // 44 px for a finger, as To above it; the small size is for a mouse.
+    expect(back()).toHaveClass('size-[44px]', 'pointer-fine:size-[32px]');
     rerender(<ChatPanel {...props} recipients={[ana]} to="p-sam" />);
     expect(screen.queryByRole('button', { name: 'Back to everyone' })).toBeNull();
   });
