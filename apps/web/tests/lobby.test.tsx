@@ -2032,6 +2032,8 @@ describe('Lobby', () => {
       expect(title.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       const copy = screen.getByRole('button', { name: 'Copy link to open in Chrome' });
+      // The small Button: the callout is 2 px too narrow for the middle one in a 320 px window.
+      expect(copy).toHaveClass('min-h-8', 'px-3');
       expect(copy.querySelector('svg')).toBeNull();
       fireEvent.click(copy);
       expect(writeText).toHaveBeenLastCalledWith(location.href);
@@ -4689,6 +4691,16 @@ describe('Lobby: the host’s page', () => {
       'sm:bottom-[min(3.75rem,calc(100%-44px))]',
     );
     expect(mic.parentElement).not.toHaveClass('bottom-17', 'sm:bottom-15');
+  });
+
+  it('lets the folder row be narrower than its status box, and a long folder name break, with large text', async () => {
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: false, choose: vi.fn() }} />);
+    await ready();
+
+    const name = screen.getByText('Podcast');
+    expect(name).toHaveClass('truncate', 'max-[20rem]:whitespace-normal', 'max-[20rem]:wrap-anywhere');
+    expect(name.closest('[role="status"]')).toHaveClass('min-w-[min(11rem,100%)]');
+    expect(name.closest('[role="status"]')).not.toHaveClass('min-w-44');
   });
 });
 

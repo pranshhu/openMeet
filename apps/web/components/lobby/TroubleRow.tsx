@@ -88,7 +88,8 @@ export function TroubleRow({
           </div>
         )}
         {!micOnly && (
-          <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+          // With large text on a phone the row is hardly wider than "microphone": the icon stands above the words.
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-2 max-[20rem]:[&>button]:flex-wrap max-[20rem]:[&>button]:px-0.5">
             <Button
               kind="secondary"
               icon="videocam_off"

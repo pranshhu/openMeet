@@ -696,7 +696,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   "Nothing is sent to the host before you join.", while Host and Solo keep "Allow camera and mic" /
   "Allow microphone" and "Choose Allow if your browser asks." Every lobby `PreviewTile` draws the
   **Microphone only** chip with **Use camera** beside it and the mode sentence under the tile while
-  `micOnly && stream`, and moves focus after `micOnly` or `previewError` transitions when focus fell
+  `micOnly && stream` (below `20rem`, a phone with large text, the chip and **Use camera** stand under the
+  tile in a grid row of their own, as **Framing guide** does with the camera on), and moves focus after `micOnly` or `previewError` transitions when focus fell
   back to `document.body` (to **Use camera**, to the host's quiet **Use microphone only** or the
   guest/check/solo camera toggle button via `camButtonRef`, or to the mic toggle after **Try again**).
   `HostLobby` also passes `hostLobby` to `PreviewTile` for its gear and quiet **Use microphone only**

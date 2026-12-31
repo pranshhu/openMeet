@@ -14,7 +14,7 @@ function CopyPageLink(): ReactNode {
   });
   return (
     <>
-      <Button kind="secondary" onClick={() => void copy(location.href)}>
+      <Button kind="secondary" size="sm" onClick={() => void copy(location.href)}>
         {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy link to open in Chrome'}
       </Button>
       {/* Outside the button (which never wraps) and not a live region: `say` reads it out. */}

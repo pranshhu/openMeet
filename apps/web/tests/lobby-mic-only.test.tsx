@@ -181,6 +181,53 @@ describe('Lobby: microphone only', () => {
     expect(screen.getByRole('button', { name: /turn off camera/i })).toBeInTheDocument();
     expect(container.querySelector('video')).toHaveClass('opacity-100');
   });
+
+  // jsdom lays nothing out, so these read the classes; 20rem is twice as wide when the letters are twice as large.
+  describe('with large text on a phone', () => {
+    const open = async () => {
+      stubMedia(
+        vi.fn().mockImplementation(async (c: MediaStreamConstraints) =>
+          c.video === false ? streamOf(micTrack()) : streamOf(micTrack(), camTrack())
+        )
+      );
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      await screen.findByLabelText('Camera');
+    };
+    // What lies over the picture stays over it when something stands under the tile.
+    const overPicture = () => {
+      expect(screen.getByRole('button', { name: /turn off microphone/i }).parentElement).toHaveClass('row-[1/2]');
+      expect(screen.getByText('Say something to check your mic').parentElement).toHaveClass('row-[1/2]');
+    };
+
+    it('puts Framing guide under the tile, and its lines stay on the picture', async () => {
+      await open();
+      const guide = screen.getByRole('button', { name: 'Framing guide' });
+      // Off the dark tile a white focus ring would be lost on the light record-alone page.
+      expect(guide).toHaveClass('absolute', 'max-[20rem]:static', 'max-[20rem]:focus-visible:outline-(--ring)');
+      fireEvent.click(guide);
+      expect(screen.getByTestId('framing-guide')).toHaveClass('row-[1/2]');
+      overPicture();
+    });
+
+    it('puts the Microphone only chip and Use camera under the tile, and the chip wraps', async () => {
+      await open();
+      fireEvent.click(rowMicOnlyButton());
+      await waitFor(() => expect(micOnlyChip()).toBeInTheDocument());
+      expect(micOnlyChip()).toHaveClass('min-h-6', 'max-[20rem]:whitespace-normal');
+      expect(micOnlyChip()).not.toHaveClass('h-6');
+      expect(micOnlyChip()!.parentElement).toHaveClass('absolute', 'max-[20rem]:static');
+      expect(micOnlyChip()!.parentElement).toContainElement(useCameraButton());
+      overPicture();
+    });
+
+    it('lets Use microphone only in the trouble row be as narrow as its longest word', async () => {
+      await open();
+      expect(rowMicOnlyButton().parentElement).toHaveClass(
+        'max-[20rem]:[&>button]:flex-wrap',
+        'max-[20rem]:[&>button]:px-0.5'
+      );
+    });
+  });
 });
 
 describe('Lobby: microphone only, the rest of its behaviour', () => {
