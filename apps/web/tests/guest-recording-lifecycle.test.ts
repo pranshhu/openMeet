@@ -7473,6 +7473,112 @@ describe('the countdown before a take', () => {
     });
     expect(result.current.state.countdownEndsAt).toBeNull();
   });
+
+  it('clears a lobby refusal on a later good pick', async () => {
+    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    await act(async () => {});
+    expect(result.current.state.phase).toBe('lobby');
+
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBeNull();
+    expect(result.current.state.recordingError).not.toBeNull();
+
+    const podcast = { ...fakeDirectory().dir, name: 'Podcast' };
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(podcast as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('Podcast');
+    expect(result.current.state.recordingError).toBeNull();
+  });
+
+  it('keeps the lobby folder and clears the refusal on join, then records into that folder with no second prompt', async () => {
+    const podcast = { ...fakeDirectory().dir, name: 'Podcast' };
+    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    await act(async () => {});
+    expect(result.current.state.phase).toBe('lobby');
+
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(podcast as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('Podcast');
+    expect(result.current.state.recordingError).toBe(
+      'Permission to write to that folder was denied. Still using Podcast.'
+    );
+
+    await act(async () => {
+      await result.current.join(hostStream, 'Host Hana');
+    });
+    expect(result.current.state.recordingError).toBeNull();
+    expect(result.current.state.folderName).toBe('Podcast');
+
+    await act(async () => {
+      emitSignal('role-assigned', {
+        type: 'role-assigned',
+        role: 'host',
+        peerId: 'p-host',
+        ordinal: 1,
+        peers: [{ peerId: 'p-bob', ordinal: 2, role: 'guest', displayName: 'Bob' }],
+        recording: false,
+      });
+    });
+    vi.mocked(pickRecordingDirectory).mockClear();
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 3000);
+    await act(async () => {
+      await done;
+    });
+    expect(vi.mocked(pickRecordingDirectory)).not.toHaveBeenCalled();
+    expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(startHostRecording).mock.calls[0]![0].dir).toBe(podcast);
+
+    vi.useRealTimers();
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  it('opens one picker for overlapping chooseFolder calls, and clears the lock after AbortError', async () => {
+    const { result, folder } = await hostWithFolder();
+    vi.mocked(pickRecordingDirectory).mockClear();
+
+    let rejectFirst!: (err: Error) => void;
+    vi.mocked(pickRecordingDirectory).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectFirst = reject;
+      })
+    );
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => {
+      first = result.current.chooseFolder();
+      second = result.current.chooseFolder();
+    });
+    expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      rejectFirst(named('AbortError'));
+      await Promise.all([first, second]);
+    });
+    expect(result.current.state.folderName).toBe('your folder');
+    expect(result.current.state.recordingError).toBeNull();
+
+    const nextDir = { ...folder, name: 'Podcast2' };
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(nextDir as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(vi.mocked(pickRecordingDirectory)).toHaveBeenCalledTimes(2);
+    expect(result.current.state.folderName).toBe('Podcast2');
+  });
 });
 
 describe('marker labels and positions where they enter', () => {

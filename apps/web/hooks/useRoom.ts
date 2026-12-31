@@ -990,6 +990,8 @@ export function useRoom(slug: string) {
   // A Record click, from its count until its take has started or been
   // dropped: a press while the countdown is up is the same press again.
   const startingRef = useRef(false);
+  // A folder window is open: a second press must not open another.
+  const choosingRef = useRef(false);
   // The countdown's resolver, so cancelling or leaving frees startingRef.
   const countdownSettleRef = useRef<((go: boolean) => void) | null>(null);
   // Ends a guest's countdown when no take follows it: the host's tab may close in the middle of one.
@@ -1058,9 +1060,10 @@ export function useRoom(slug: string) {
     return h !== null && !h.ending && (!companionRef.current || Boolean(h.screenRecorder));
   }, []);
 
-  /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError`. */
+  /** Ask for the recordings folder. Must run inside a click. Never throws: a failure is said in `recordingError` and keeps any prior folder. */
   const chooseFolder = useCallback(async () => {
-    if (startingRef.current || recoveryBusyRef.current || takeRuns()) return;
+    if (choosingRef.current || startingRef.current || recoveryBusyRef.current || takeRuns()) return;
+    choosingRef.current = true;
     try {
       const picked = await pickRecordingDirectory();
       // A take keeps the folder it began in. A count has not taken one yet.
@@ -1076,6 +1079,8 @@ export function useRoom(slug: string) {
       if ((e as { name?: string })?.name === 'AbortError') return;
       const old = dirRef.current;
       sayFolder(folderErrorMessage(e, old ? `Still using ${old.name || 'your folder'}.` : undefined));
+    } finally {
+      choosingRef.current = false;
     }
   }, [clearFolderAlert, sayFolder, setFolder, takeRuns]);
 
@@ -1542,6 +1547,7 @@ export function useRoom(slug: string) {
       setState((s) => ({
         ...s,
         phase: 'connecting',
+        recordingError: null,
         localStream,
         localName: displayName,
         companion: asCompanion,

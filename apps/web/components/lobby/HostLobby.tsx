@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MAX_TITLE_LENGTH } from '@openmeet/protocol';
 import { NO_CAMERA } from '@/lib/media';
 import { isRecordingSupported } from '@/lib/recorder';
@@ -16,13 +16,14 @@ import { CalendarInvite } from '@/components/CalendarInvite';
 import { ShowLook } from '@/components/ShowLook';
 import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { Icon } from '@/components/Icon';
 import { Button, type ButtonKind, type ButtonSize } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Chip } from '@/components/ui/Chip';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Field } from '@/components/ui/Field';
 import { RecBadge } from '@/components/ui/RecBadge';
-import type { LobbyBodyProps, MicStatus } from './types';
+import type { LobbyBodyProps, LobbyFolder, MicStatus } from './types';
 import { NameField } from './NameField';
 import { LobbyHeader } from './LobbyHeader';
 import { SingleKeysSwitch } from './SingleKeysSwitch';
@@ -73,7 +74,67 @@ function CopyButton({
   );
 }
 
-export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresentOnly }: LobbyBodyProps): ReactNode {
+function FolderRow({ folder }: { folder: LobbyFolder }): ReactNode {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const statusId = `${id}-status`;
+  const noteId = `${id}-note`;
+  const chosen = folder.name !== null;
+  const showHint = !chosen && !folder.refused;
+  const describedBy = [statusId, showHint || folder.refused ? noteId : null].filter(Boolean).join(' ');
+
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex w-full flex-col gap-2 text-left">
+      <span id={labelId} className="text-sm/5 font-semibold text-fg">
+        Recordings save to
+      </span>
+      <div
+        className={`flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-control py-1.5 pr-2 pl-4 ${folder.refused ? 'border-rec' : 'border-hairline'}`}
+      >
+        <div id={statusId} role="status" className="flex min-w-44 flex-1 flex-wrap items-center gap-2 text-sm/5">
+          <Icon name="folder" size={20} className="shrink-0 text-fg-2" />
+          {chosen ? (
+            <>
+              <span className="min-w-0 truncate font-semibold text-fg">{folder.name}</span>{' '}
+              <span className="inline-flex shrink-0 items-center gap-1 font-normal text-ok">
+                <Icon name="check" size={16} />
+                <span>ready</span>
+              </span>
+            </>
+          ) : (
+            <span className="font-normal text-fg-2">Not chosen yet</span>
+          )}
+        </div>
+        <Button
+          kind={chosen ? 'ghost' : 'secondary'}
+          size="sm"
+          aria-describedby={describedBy}
+          onClick={() => void folder.choose()}
+        >
+          {chosen ? 'Change' : 'Choose folder'}
+        </Button>
+      </div>
+      {showHint && (
+        <p id={noteId} className="text-sm/5 text-fg-2">
+          Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.
+        </p>
+      )}
+      {/* Separate from the hint, with its own key, so a refusal mounts a fresh alert that screen readers announce. */}
+      {folder.refused && (
+        <p key="refused" id={noteId} role="alert" className="flex items-start gap-2 text-sm/5 text-rec">
+          <Icon name="error" size={16} className="mt-0.5 shrink-0" />
+          <span>
+            {chosen
+              ? `Permission to write to that folder was denied. Still using ${folder.name}.`
+              : 'openMeet can’t save into that folder. Make a new folder, for example Podcast, and choose that one.'}
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function HostLobby({ slug, isHost, capture, kept, folder, onSubmitJoin, onPresentOnly }: LobbyBodyProps): ReactNode {
   const {
     stream,
     previewError,
@@ -113,8 +174,8 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
 
   return (
     <main className="theme-dark min-h-dvh bg-bg text-fg">
-      {/* It says "Ready to record", so it is not shown where a recording could not start. */}
-      <LobbyHeader slug={slug} badge={canSave && !previewError ? <RecBadge state="idle" /> : undefined} />
+      {/* It says "Ready to record", so it is not shown where a recording could not start or a folder was refused. */}
+      <LobbyHeader slug={slug} badge={canSave && !previewError && !folder?.refused ? <RecBadge state="idle" /> : undefined} />
 
       <div className="mx-auto flex max-w-302 flex-col items-center gap-10 px-4 pt-2 pb-12 sm:px-6 lg:grid lg:grid-cols-[minmax(0,45rem)_25rem] lg:grid-rows-[auto_1fr] lg:items-start lg:justify-center lg:gap-y-0 lg:pt-4">
         <PreviewTile
@@ -206,6 +267,7 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
               Copy link only
             </CopyButton>
           </div>
+          {canSave && folder && <FolderRow folder={folder} />}
           {canSave && <RecordingSettings capture={capture} />}
           <Disclosure title="Room options" summary="Name tag, logo, calendar">
             <h2 className="text-xs/4 font-semibold tracking-wider text-fg-2 uppercase">Name tag</h2>

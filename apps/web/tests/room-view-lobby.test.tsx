@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
 
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
@@ -154,5 +155,41 @@ describe('lobby, on the microphone-only link', () => {
 
     expect(screen.getByRole('heading', { name: /join as a producer/i })).toBeInTheDocument();
     expect(getUserMedia).not.toHaveBeenCalled();
+  });
+});
+
+describe('lobby, host folder row', () => {
+  afterEach(() => {
+    localStorage.removeItem('om_host_abc-defg-hij');
+    vi.unstubAllGlobals();
+  });
+
+  it('wires Choose folder and refusal state from useRoom into the host lobby', async () => {
+    localStorage.setItem('om_host_abc-defg-hij', 'host-tok');
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    vi.stubGlobal('navigator', {
+      userAgent: 'test',
+      mediaDevices: {
+        getUserMedia: vi.fn().mockResolvedValue(empty),
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+      },
+    });
+    const chooseFolder = vi.fn(async () => {});
+    hook.chooseFolder = chooseFolder;
+    Object.assign(state, { phase: 'lobby', folderName: null, recordingError: null });
+
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const choose = await screen.findByRole('button', { name: 'Choose folder' });
+    fireEvent.click(choose);
+    expect(chooseFolder).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
+
+    Object.assign(state, { recordingError: 'Permission to write to that folder was denied.' });
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'openMeet can’t save into that folder. Make a new folder, for example Podcast, and choose that one.'
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

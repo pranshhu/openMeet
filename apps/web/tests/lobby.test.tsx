@@ -4543,6 +4543,113 @@ describe('Lobby: the host’s page', () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
   });
+
+  describe('folder row', () => {
+    const HINT =
+      'Make a new folder, for example Podcast. Chrome won’t save into Desktop, Documents or Downloads themselves.';
+    const Q10 =
+      'openMeet can’t save into that folder. Make a new folder, for example Podcast, and choose that one.';
+    const rowGroup = () => screen.getByRole('group', { name: 'Recordings save to' });
+
+    it('shows the hint and Choose folder before a folder is picked, and hides it when the browser cannot save', async () => {
+      const choose = vi.fn(async () => {});
+      const { container, unmount } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: false, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      expect(within(group).getByRole('status')).toHaveTextContent('Not chosen yet');
+      expect(within(group).getByText(HINT)).toBeInTheDocument();
+      const btn = within(group).getByRole('button', { name: 'Choose folder' });
+      expect(badge()).toBeInTheDocument();
+      // Right after the invite row and before Recording settings.
+      const invite = screen.getByRole('button', { name: 'Copy link only' });
+      const settings = screen.getByText('Recording settings');
+      expect(invite.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(group.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(btn);
+      expect(choose).toHaveBeenCalledTimes(1);
+      expect(await axe(container)).toHaveNoViolations();
+      unmount();
+
+      delete (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+      render(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: false, choose }} />);
+      await ready();
+      expect(screen.queryByRole('group', { name: 'Recordings save to' })).toBeNull();
+    });
+
+    it('shows the chosen folder with ready and Change, and hides the hint', async () => {
+      const choose = vi.fn(async () => {});
+      const { container } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: false, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      const status = within(group).getByRole('status');
+      expect(within(status).getByText('Podcast')).toBeInTheDocument();
+      expect(within(status).getByText('ready')).toBeInTheDocument();
+      expect(status.textContent).not.toContain('·');
+      expect(within(group).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+      expect(screen.queryByText(HINT)).toBeNull();
+      expect(badge()).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('shows the refusal alert without a folder and hides Ready to record', async () => {
+      const choose = vi.fn(async () => {});
+      const { container } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: true, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      expect(within(group).getByRole('status')).toHaveTextContent('Not chosen yet');
+      expect(within(group).getByRole('alert')).toHaveTextContent(Q10);
+      expect(screen.queryByText(HINT)).toBeNull();
+      expect(badge()).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps the previous folder and Change after a refusal while hiding Ready to record', async () => {
+      const choose = vi.fn(async () => {});
+      const { container } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: true, choose }} />
+      );
+      await ready();
+      const group = rowGroup();
+      const status = within(group).getByRole('status');
+      expect(within(status).getByText('Podcast')).toBeInTheDocument();
+      expect(within(status).getByText('ready')).toBeInTheDocument();
+      expect(within(group).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+      expect(within(group).getByRole('alert')).toHaveTextContent(
+        'Permission to write to that folder was denied. Still using Podcast.'
+      );
+      expect(badge()).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps the same button element and focus across Choose folder, Change, and refused states', async () => {
+      const choose = vi.fn(async () => {});
+      const { rerender } = render(
+        <Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: null, refused: false, choose }} />
+      );
+      await ready();
+      const btn = within(rowGroup()).getByRole('button', { name: 'Choose folder' });
+      btn.focus();
+      expect(btn).toHaveFocus();
+
+      rerender(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: false, choose }} />);
+      expect(within(rowGroup()).getByRole('button', { name: 'Change' })).toBe(btn);
+      expect(btn).toHaveFocus();
+
+      rerender(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast', refused: true, choose }} />);
+      expect(within(rowGroup()).getByRole('button', { name: 'Change' })).toBe(btn);
+      expect(btn).toHaveFocus();
+
+      rerender(<Lobby slug={SLUG} onJoin={vi.fn()} folder={{ name: 'Podcast2', refused: false, choose }} />);
+      expect(within(rowGroup()).getByRole('button', { name: 'Change' })).toBe(btn);
+      expect(btn).toHaveFocus();
+    });
+  });
 });
 
 describe('PreviewTile: the line about the microphone', () => {
