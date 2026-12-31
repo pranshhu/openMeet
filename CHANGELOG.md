@@ -375,6 +375,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
   top bar is one row: the openMeet mark, the recording badge and the number of people. Two people
   on a phone fill the screen, one over the other, and stay in view side by side above an open chat.
+- The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
+  beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
+  over the pictures and a strip above the bar. A sound that plays says "Playing", also after another
+  tool was chosen or the panel closed. Opening the tab changes nothing about a recording: the sound
+  board is made only when **Sounds** is chosen.
 - While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
   "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
   place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says

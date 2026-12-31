@@ -2,6 +2,7 @@ import { Profiler, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { baseProps, bobPeer, doneProps, LOGO, moreKey, moreRow, patPeer, pressMore } from './helpers/call-stage';
 
@@ -54,12 +55,17 @@ afterEach(() => {
 });
 
 describe('the Show tab: who has which tools', () => {
-  it('stands after People, with no key in the bar, and holds Prompter and Rundown for a host', async () => {
+  it('stands after People, with no key in the bar, and holds the four tools of a host', async () => {
     const { container } = render(<CallStage {...host} />);
     pressMore('Teleprompter');
     expect(names()).toEqual(['Chat', 'People', 'Show']);
     expect(show()).toContainElement(tools());
-    expect(within(tools()!).getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(['prompter', 'rundown']);
+    expect(within(tools()!).getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual([
+      'prompter',
+      'rundown',
+      'sounds',
+      'volume',
+    ]);
     expect(script()).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(tool('Rundown'));
@@ -71,14 +77,14 @@ describe('the Show tab: who has which tools', () => {
   });
 
   it.each([
-    ['a host who cannot record', { ...host, canRecord: false }],
-    ['a guest', guest],
-    ['a producer', { ...guest, role: 'producer' as const }],
-  ])('is the prompter alone for %s, with no choice of one', (_who, props) => {
+    ['a host who cannot record', { ...host, canRecord: false }, ['Prompter', 'Sounds', 'Volume']],
+    ['a guest', guest, ['Prompter', 'Sounds', 'Volume']],
+    ['a producer', { ...guest, role: 'producer' as const }, ['Prompter', 'Volume']],
+  ])('holds no rundown for %s, and sounds only for who is recorded', (_who, props, labels) => {
     render(<CallStage {...props} />);
     pressMore('Teleprompter');
     expect(names()).toContain('Show');
-    expect(tools()).toBeNull();
+    expect(within(tools()!).getAllByRole('radio').map((r) => r.parentElement!.textContent)).toEqual(labels);
     expect(script()).toBeInTheDocument();
   });
 
@@ -121,6 +127,106 @@ describe('the Show tab: ways in', () => {
     expect(moreRow('Rundown')).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getByRole('tab', { name: 'Show' }));
     expect(tool('Rundown')).toBeChecked();
+  });
+});
+
+// Making the board puts another audio track on every connection and gives the next take two channels.
+describe('the Show tab: when the sound board is made', () => {
+  const withBoard = (props: Partial<Props> = {}) => {
+    const board = fakeBoard();
+    const onOpenMediaBoard = vi.fn(() => board);
+    const page = render(<CallStage {...host} onOpenMediaBoard={onOpenMediaBoard} {...props} />);
+    return { board, onOpenMediaBoard, ...page };
+  };
+  const press = (key: string) => fireEvent.keyDown(document.body, { key });
+  const MIC_ONLY = 'This take keeps your mic only. Sounds are recorded from the next take.';
+
+  it('is not made by opening the tab or by another tool, from More, T, the tab or Show tools', () => {
+    const { onOpenMediaBoard } = withBoard();
+    for (const row of ['Teleprompter', 'Rundown', 'Volume']) {
+      pressMore(row);
+      fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Show' }));
+    }
+    press('t');
+    expect(tool('Prompter')).toBeChecked();
+    for (const name of ['Rundown', 'Volume', 'Prompter']) fireEvent.click(tool(name));
+    press('t');
+    press('t');
+    expect(onOpenMediaBoard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its row in More', () => pressMore('Sounds')],
+    ['Show tools', () => (pressMore('Volume'), fireEvent.click(tool('Sounds')))],
+  ])('is made once, when Sounds is chosen with %s', async (_way, choose) => {
+    const { container, onOpenMediaBoard } = withBoard();
+    choose();
+    expect(onOpenMediaBoard).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('group', { name: 'Ready sounds' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    for (const name of ['Volume', 'Sounds']) fireEvent.click(tool(name));
+    fireEvent.click(button('Close panel'));
+    pressMore('Sounds');
+    expect(onOpenMediaBoard).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a sound still plays after another tool and a closed drawer, and marks once for the press, without a toast', async () => {
+    const { container, board } = withBoard({ phase: 'recording' });
+    pressMore('Sounds');
+    await act(async () => void fireEvent.click(button('Add Chime')));
+    fireEvent.click(screen.getByTitle('Chime'));
+    expect(screen.getByTitle('Chime')).toHaveTextContent('Playing');
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(tool('Volume'));
+    expect(screen.queryByTitle('Chime')).toBeNull();
+    expect(board.listeners.size).toBe(0);
+    fireEvent.click(tool('Sounds'));
+    expect(screen.getByTitle('Chime')).toHaveTextContent('Playing');
+    fireEvent.click(button('Close panel'));
+    pressMore('Sounds');
+    expect(screen.getByTitle('Chime')).toHaveTextContent('Playing');
+    expect(board.isPlaying(board.pads[0]!.id)).toBe(true);
+    expect(onMark.mock.calls).toEqual([['Chime']]);
+    expect(screen.queryByText(/^Marker (at|added|not added)/)).toBeNull();
+  });
+
+  it('says a take has the microphone only when the board was made in that take, and not in the next', () => {
+    const { board, onOpenMediaBoard, rerender } = withBoard({ phase: 'recording' });
+    const at = (phase: Props['phase']) => rerender(<CallStage {...host} onOpenMediaBoard={onOpenMediaBoard} phase={phase} />);
+    pressMore('Volume');
+    fireEvent.click(tool('Sounds'));
+    expect(screen.getByText(MIC_ONLY)).toBeInTheDocument();
+    at('finalizing');
+    expect(screen.queryByText(MIC_ONLY)).toBeNull();
+    at('recording');
+    fireEvent.click(tool('Volume'));
+    fireEvent.click(tool('Sounds'));
+    expect(screen.queryByText(MIC_ONLY)).toBeNull();
+    expect(board.listeners.size).toBe(1);
+  });
+
+  it('keeps the same file input while the call is drawn again, as the system’s picker needs', () => {
+    const { container, onOpenMediaBoard, rerender } = withBoard();
+    pressMore('Sounds');
+    const input = container.querySelector('input[type="file"]');
+    expect(input).not.toBeNull();
+    rerender(<CallStage {...taking} onOpenMediaBoard={onOpenMediaBoard} messages={[{ from: 'guest', text: 'Hi', ts: 1, fromName: 'Bob' }]} />);
+    expect(container.querySelector('input[type="file"]')).toBe(input);
+  });
+
+  it('says that there are no sounds where no board can be made, and tells a left-out guest nothing about markers', () => {
+    const page = withBoard({ onOpenMediaBoard: () => null });
+    pressMore('Sounds');
+    expect(screen.getByText('Sounds aren’t available in this call.')).toBeInTheDocument();
+    page.unmount();
+
+    const board = fakeBoard();
+    const { rerender } = render(<CallStage {...guest} board={board} />);
+    pressMore('Sounds');
+    expect(screen.getByText('Each sound you play adds a marker during a take.')).toBeInTheDocument();
+    rerender(<CallStage {...guest} board={board} notRecorded />);
+    expect(screen.queryByText('Each sound you play adds a marker during a take.')).toBeNull();
   });
 });
 
@@ -394,6 +500,8 @@ describe('the Show tab on a phone', () => {
   it.each([
     ['Teleprompter', 'Rundown'],
     ['Rundown', 'Teleprompter'],
+    ['Sounds', 'Volume'],
+    ['Volume', 'Sounds'],
   ])('is a sheet titled %s, with the bar in view and the notices above it', async (name, other) => {
     windowThatIs(true);
     const { container } = render(<CallStage {...host} />);
@@ -405,7 +513,7 @@ describe('the Show tab on a phone', () => {
     expect(bar().parentElement).not.toHaveClass('hidden');
     expect(screen.getByTestId('notice-tray').parentElement).toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
     expect(await axe(container)).toHaveNoViolations();
-    fireEvent.click(tool(name === 'Rundown' ? 'Prompter' : 'Rundown'));
+    fireEvent.click(tool(other === 'Teleprompter' ? 'Prompter' : other));
     expect(sheet(other)).toBeInTheDocument();
     fireEvent.click(within(sheet(other)!).getByRole('button', { name: 'Close' }));
     expect(sheet(other)).toBeNull();
@@ -462,15 +570,18 @@ describe('the Show tab on a phone', () => {
     expect(button('Start segment').parentElement).toHaveClass('max-sm:[&_button]:min-h-[44px]');
   });
 
-  it('closes the media board under it, and Sounds closes the sheet', () => {
+  it('shows one tool at a time, and closes on the row of the one that is on screen', () => {
     windowThatIs(true);
     render(<CallStage {...host} />);
     pressMore('Sounds');
     pressMore('Teleprompter');
-    expect(screen.queryByLabelText('Close media board')).toBeNull();
+    expect(sheet('Sounds')).toBeNull();
     pressMore('Sounds');
-    expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
+    expect(sheet('Sounds')).toBeInTheDocument();
     expect(sheet('Teleprompter')).toBeNull();
+    pressMore('Sounds');
+    expect(sheet('Sounds')).toBeNull();
+    expect(moreKey()).toHaveFocus();
   });
 });
 

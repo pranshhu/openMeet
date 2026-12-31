@@ -2,9 +2,13 @@ import { StrictMode } from 'react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
 import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore, takeLine } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
+
+/** The Sounds tool, with a board or without one. */
+const sounds = () => screen.queryByText(/^Sounds (mix into your video|aren’t available)/);
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -226,18 +230,16 @@ describe('CallStage: chat on a phone', () => {
     expect(screen.getByLabelText('Message')).toHaveFocus();
   });
 
-  it('closes the media board when a wide window with chat open turns narrow, keeps the text on the stage, and gives the sheet the focus', () => {
+  it('keeps the text on the stage when a wide window with chat open turns narrow, and gives the sheet the focus', () => {
     const turn = windowThatIs(false);
     localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
     render(<CallStage {...baseProps} />, { wrapper: StrictMode });
     pressMore('Teleprompter');
     fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
-    pressMore('Sounds');
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-    act(() => screen.getByLabelText('Close media board').focus());
+    act(() => screen.getByRole('button', { name: 'Close panel' }).focus());
 
     turn(true);
-    expect(screen.queryByLabelText('Close media board')).toBeNull();
     expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
     expect(sheet()).toHaveFocus();
   });
@@ -252,8 +254,7 @@ describe('CallStage: chat on a phone', () => {
     expect(sheet()).toHaveFocus();
   });
 
-  it('closes the media board when chat opens over it, keeps the text on the stage, and closes neither in a wide window', () => {
-    const close = 'Close media board';
+  it('takes the place of the sounds when chat opens, and keeps the text on the stage, on a phone and in a wide window', () => {
     for (const narrow of [true, false]) {
       windowThatIs(narrow);
       localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
@@ -261,24 +262,24 @@ describe('CallStage: chat on a phone', () => {
       pressMore('Teleprompter');
       fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
       pressMore('Sounds');
-      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      expect(sounds()).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
+      expect(sounds()).toBeNull();
       expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
       unmount();
     }
   });
 
-  it('closes the media board under the Take sheet, and not in a wide window', () => {
-    const close = 'Close media board';
+  it('gives the place of the sounds to the summary when a take ends', () => {
     for (const narrow of [true, false]) {
       windowThatIs(narrow);
       const { rerender, unmount } = render(<CallStage {...doneProps} phase="recording" />);
       pressMore('Sounds');
-      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      expect(sounds()).toBeInTheDocument();
+      act(() => (document.activeElement as HTMLElement).blur());
       rerender(<CallStage {...doneProps} />);
       expect(screen.getByTestId('summary-column')).toBeInTheDocument();
-      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
+      expect(sounds()).toBeNull();
       unmount();
     }
   });
@@ -414,20 +415,24 @@ describe('CallStage after a take', () => {
 });
 
 describe('CallStage media board', () => {
-  // Only the take running when the board is first opened misses the pads.
-  it('says the pads miss this take only when the board is first opened mid-take', () => {
-    const { rerender } = render(<CallStage {...baseProps} phase="recording" />);
+  // Only the take running when the board is made misses its sounds.
+  it('says the sounds miss this take only when the board is made mid-take', () => {
+    const board = fakeBoard();
+    const { rerender } = render(<CallStage {...baseProps} onOpenMediaBoard={() => board} phase="recording" />);
     pressMore('Sounds');
     expect(screen.getByText(/This take keeps your mic only/)).toBeInTheDocument();
 
     rerender(<CallStage {...baseProps} phase="finalizing" />);
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
+    rerender(<CallStage {...baseProps} phase="recording" />);
+    expect(sounds()).toBeInTheDocument();
+    expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });
 
-  it('says nothing about it when opened between takes', () => {
-    render(<CallStage {...baseProps} phase="in-call" />);
+  it('says nothing about it when made between takes', () => {
+    render(<CallStage {...baseProps} onOpenMediaBoard={() => fakeBoard()} phase="in-call" />);
     pressMore('Sounds');
-    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(sounds()).toBeInTheDocument();
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });
 });

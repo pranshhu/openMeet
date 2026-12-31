@@ -11,6 +11,7 @@ import { ShowTab, type ShowTool } from './ShowTab';
 import { PrompterEditor, PrompterStage, usePrompter } from './Teleprompter';
 import { RundownChip, RundownPanel, useRundown } from './Rundown';
 import { TakePanel } from './TakePanel';
+import { LevelsPanel } from './LevelsPanel';
 import { MediaBoardPanel } from './MediaBoardPanel';
 import { PeoplePanel } from './PeoplePanel';
 import { RoomAccess } from './RoomAccess';
@@ -719,8 +720,17 @@ export function CallStage({
   const [chosenTool, setShowTool] = useState<ShowTool>(companion ? 'rundown' : 'prompter');
   const showTool = chosenTool === 'rundown' && !hasRundown ? 'prompter' : chosenTool;
   const onScreen = (tool: ShowTool) => shown === 'show' && showTool === tool;
-  function openShow(tool: ShowTool) {
+  // The one place where a tool is chosen. Making the board puts another audio track on every connection and gives the next
+  // take two channels, so only this makes it, for Sounds alone: never an effect, a mount or the Show tab as it opens.
+  function chooseTool(tool: ShowTool) {
+    if (tool === 'sounds' && !board) {
+      setBoard(onOpenMediaBoard());
+      setBoardMidTake(phase === 'recording');
+    }
     setShowTool(tool);
+  }
+  function openShow(tool: ShowTool) {
+    chooseTool(tool);
     openPanel('show');
     // With the tab open already too: the key that was pressed may be gone.
     pressed.current = true;
@@ -748,7 +758,6 @@ export function CallStage({
   const [ownBoard, setOwnBoard] = useState<MediaBoard | null>(null);
   const board = roomBoard ?? ownBoard;
   const setBoard = onBoard ?? setOwnBoard;
-  const [boardOpen, setBoardOpen] = useState(false);
   // Made mid-take: that take's recorder keeps the track it has (a running
   // MediaRecorder can't swap tracks). Its pads reach the file only where the
   // board could mix them into that track, and only while the mic is on. Only
@@ -1082,7 +1091,6 @@ export function CallStage({
           ? 'Your recording is safe in this browser. Keep this tab open.'
           : 'Your recording is safe in this browser. Keep this tab open: sending goes on when you’re back.';
   const connectionText = connection?.red && hostLink && (hostLink.blocked || !blocked) ? ownRecording : undefined;
-  const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
   const [popped, setPopped] = usePopOut(
@@ -1206,9 +1214,6 @@ export function CallStage({
   const chatSheet = narrow && shown !== null;
   // The bar stays under the Show sheet: somebody who reads a script needs the Mic key.
   const covered = chatSheet && shown !== 'show';
-  // Above a sheet nothing of the media board would show. The text on the stage stays: somebody reads it.
-  // Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
-  if (chatSheet && boardOpen) setBoardOpen(false);
   // On a phone a panel hides the note field, or leaves it no room beside the keyboard, so opening it closes the panel.
   // Closed while rendering: a field that is not displayed cannot take the focus.
   const [openedNote, setOpenedNote] = useState(note);
@@ -1333,8 +1338,34 @@ export function CallStage({
           },
         ]
       : []),
+    ...(companion || role === 'producer'
+      ? []
+      : [
+          {
+            value: 'sounds' as const,
+            label: 'Sounds',
+            panel: (
+              <MediaBoardPanel
+                board={board}
+                midTake={boardMidTake && !board?.recordsInRunningTake}
+                micOffInTake={boardMidTake && !!board?.recordsInRunningTake && !micOn}
+                marks={!notRecorded}
+                onFire={(name) => onMark(name)}
+              />
+            ),
+          },
+        ]),
+    ...(companion
+      ? []
+      : [
+          {
+            value: 'volume' as const,
+            label: 'Volume',
+            panel: <LevelsPanel peers={stagePeers} volumes={volumes} onVolume={onVolume} />,
+          },
+        ]),
   ];
-  const showPanel = <ShowTab tools={showTools} tool={showTool} onTool={setShowTool} />;
+  const showPanel = <ShowTab tools={showTools} tool={showTool} onTool={chooseTool} />;
   const summaryPanel = summary && (
     <TakePanel
       summary={summary}
@@ -1738,15 +1769,6 @@ export function CallStage({
                 )}
               </div>
             )}
-            {boardOpen && (
-              <MediaBoardPanel
-                board={board}
-                midTake={boardMidTake && !board?.recordsInRunningTake}
-                micOffInTake={boardMidTake && !!board?.recordsInRunningTake && !micOn}
-                onFire={(name) => onMark(name)}
-                onClose={() => setBoardOpen(false)}
-              />
-            )}
             <CountdownOverlay
               endsAt={countdownEndsAt}
               host={role === 'host'}
@@ -1784,7 +1806,11 @@ export function CallStage({
           {chatSheet && (
             <Sheet
               key={shown}
-              title={shown !== 'show' ? panelWord(shown) : showTool === 'rundown' ? 'Rundown' : 'Teleprompter'}
+              title={
+                shown !== 'show'
+                  ? panelWord(shown)
+                  : { prompter: 'Teleprompter', rundown: 'Rundown', sounds: 'Sounds', volume: 'Volume' }[showTool]
+              }
               onClose={closePanel}
             >
               {chatOpen ? (
@@ -1806,7 +1832,6 @@ export function CallStage({
         covered={covered}
         five={five}
         strips={{
-          levels: levelsOpen ? { peers: stagePeers, volumes, onVolume } : null,
           cameraSettings:
             cameraSettingsOpen && cameraTrack
               ? { track: cameraTrack, key: currentCamId, onClose: () => setCameraSettingsOpen(false) }
@@ -1858,20 +1883,9 @@ export function CallStage({
           role,
           companion,
           hostName,
-          levels: { open: levelsOpen, turnedDown, onToggle: () => setLevelsOpen((o) => !o) },
+          levels: { open: onScreen('volume'), turnedDown, onToggle: () => toggleShow('volume') },
           prompter: { open: onScreen('prompter'), scriptWaiting, onToggle: () => toggleShow('prompter') },
-          board: {
-            open: boardOpen,
-            onToggle: () => {
-              if (!boardOpen && !board) {
-                setBoard(onOpenMediaBoard());
-                setBoardMidTake(phase === 'recording');
-              }
-              setBoardOpen((o) => !o);
-              // The Show sheet of a phone would lie over it.
-              if (narrow) setPanel(null);
-            },
-          },
+          board: { open: onScreen('sounds'), onToggle: () => toggleShow('sounds') },
           rundown: hasRundown ? { open: onScreen('rundown'), onToggle: () => toggleShow('rundown') } : null,
           markers:
             role === 'guest' && phase === 'recording' ? { onMark: () => mark(''), onNote: () => openNote() } : null,
