@@ -211,7 +211,7 @@ export function HostLobby({ slug, isHost, capture, kept, folder, onSubmitJoin, o
               {isRecordingSupported() && ' In Brave, turn on brave://flags/#file-system-access-api.'}
             </Callout>
           )}
-          <p className="flex items-center gap-2 text-sm/5 text-fg-2">
+          <p className="flex flex-wrap items-center gap-2 text-sm/5 text-fg-2">
             <Chip kind="role">You’re hosting</Chip> in this browser only
           </p>
           <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em]">

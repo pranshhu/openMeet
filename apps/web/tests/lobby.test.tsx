@@ -4657,6 +4657,39 @@ describe('Lobby: the host’s page', () => {
       expect(btn).toHaveFocus();
     });
   });
+
+  it('lets the hosting line wrap and relies on Button wrapping for long labels', async () => {
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await ready();
+
+    expect(screen.getByText('You’re hosting').closest('p')).toHaveClass('flex-wrap');
+    expect(screen.getByRole('button', { name: 'Copy invite message' })).toHaveClass(
+      'max-[20rem]:whitespace-normal',
+      'max-[20rem]:py-1.5',
+    );
+    expect(screen.getByRole('button', { name: 'Use microphone only' })).toHaveClass(
+      'max-[20rem]:whitespace-normal',
+      'max-[20rem]:py-1.5',
+    );
+  });
+
+  it('keeps preview controls inside the tile and at 44px so they clear the gear button', async () => {
+    render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
+    await ready();
+
+    const mic = screen.getByRole('button', { name: 'Turn off microphone' });
+    const cam = screen.getByRole('button', { name: 'Turn off camera' });
+    const gear = screen.getByRole('button', { name: 'Camera settings' });
+    for (const button of [mic, cam, gear]) {
+      expect(button).toHaveClass('size-[44px]');
+      expect(button).not.toHaveClass('size-11');
+    }
+    expect(mic.parentElement).toHaveClass(
+      'bottom-[min(4.25rem,calc(100%-44px))]',
+      'sm:bottom-[min(3.75rem,calc(100%-44px))]',
+    );
+    expect(mic.parentElement).not.toHaveClass('bottom-17', 'sm:bottom-15');
+  });
 });
 
 describe('PreviewTile: the line about the microphone', () => {

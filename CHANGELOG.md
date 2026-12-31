@@ -494,6 +494,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - With the browser's text at double size, the home page fits a small phone: the links at the top
   and the words in a button wrap instead of running off the screen. When a room cannot be made,
   the message about it scrolls into view.
+- With the browser's text at double size, the host's lobby and the recording badge wrap to fit a
+  small phone, and the preview's microphone, camera and settings buttons stay on the preview and
+  clear of one another.
 - When the **To** dropdown in chat disappears while focused (for example when a third person
   leaves or you switch back to **Everyone**), focus now moves straight to the message box (or to
   the chat sheet on a phone), so typing `a` or `v` no longer toggles your microphone or camera.

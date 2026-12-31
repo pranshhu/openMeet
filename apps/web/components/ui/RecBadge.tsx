@@ -41,7 +41,7 @@ export function RecBadge({
   ) : null;
   return (
     <span
-      className={`inline-flex h-8 shrink-0 items-center gap-2 rounded-full border pr-4 pl-3 text-sm/5 font-semibold whitespace-nowrap ${LOOK[state]}`}
+      className={`inline-flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-full border pr-4 pl-3 text-sm/5 font-semibold ${LOOK[state]}`}
     >
       {state === 'idle' && (
         <>

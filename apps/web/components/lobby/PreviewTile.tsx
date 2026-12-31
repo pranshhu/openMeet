@@ -15,7 +15,7 @@ import type { LobbyCapture, MicStatus } from './types';
 
 // The tile is dark on a light page too, so what is drawn over it reads the palette and not the page's tokens.
 const round =
-  'pointer-events-auto inline-flex size-11 items-center justify-center rounded-full transition-colors focus-visible:outline-white';
+  'pointer-events-auto inline-flex size-[44px] items-center justify-center rounded-full transition-colors focus-visible:outline-white';
 const roundOn = 'bg-scrim text-white hover:bg-scrim-strong';
 const roundOff = 'bg-(--stage-3) text-white hover:bg-(--stage-2)';
 
@@ -203,7 +203,7 @@ export function PreviewTile({
         {stream && camOn && !micOnly && !portrait && <FramingGuide on={hostLobby ? guideOn : undefined} />}
         {stream ? (
           /* Overlaid mic / cam controls */
-          <div className="pointer-events-none absolute inset-x-3 bottom-17 flex gap-3 sm:bottom-15 sm:justify-center">
+          <div className="pointer-events-none absolute inset-x-3 bottom-[min(4.25rem,calc(100%-44px))] flex gap-3 sm:bottom-[min(3.75rem,calc(100%-44px))] sm:justify-center">
             <button
               ref={micButtonRef}
               type="button"
