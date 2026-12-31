@@ -173,6 +173,8 @@ function folderThatRefuses() {
     gone?: boolean;
     /** Files whose next piece is refused with this error. As in the browser, such a file cannot be closed either. */
     refuseWrites?: { files: RegExp; error: Error } | undefined;
+    /** The same for one piece only: the file takes the next one, and closes. */
+    refuseOne?: { files: RegExp; error: Error } | undefined;
   } = {};
   const dir = {
     ...base,
@@ -190,6 +192,11 @@ function folderThatRefuses() {
           let broken: Error | undefined;
           return {
             write: async (d: Parameters<typeof w.write>[0]) => {
+              if (mode.refuseOne?.files.test(name)) {
+                const { error } = mode.refuseOne;
+                mode.refuseOne = undefined;
+                throw error;
+              }
               if (mode.refuseWrites?.files.test(name)) broken ??= mode.refuseWrites.error;
               if (broken) throw broken;
               await w.write(d);
@@ -2034,7 +2041,7 @@ describe('a folder that takes no more while a take runs', () => {
     await morePieces();
     expect(room.current.state).toMatchObject({ phase: 'recording', recordingReason: 'disk-full', diskFullTakes: [2] });
     await end(room);
-    expect(room.current.state.diskFullTakes).toEqual([2]);
+    expect(room.current.state).toMatchObject({ diskFullTakes: [2], reportTake: 1 });
     act(() => room.current.leaveRecordingForLater());
 
     folder.mode.refuseWrites = undefined;
@@ -2059,6 +2066,37 @@ describe('a folder that takes no more while a take runs', () => {
     closes.mockRestore();
     expect(room.current.state.summary).not.toBeNull();
     expect(ownCopies()).toHaveLength(1);
+    expect(await isFinalized(ownCopies()[0]!)).toBe(false);
+  });
+
+  const CUT = 'Incomplete. The folder stopped taking this file during the take, so part of it is missing. This browser’s safety copy may have the rest.';
+
+  it.each([
+    { what: 'camera', files: OWN, kind: 'video', middle: true },
+    { what: 'camera, at its last piece', files: OWN, kind: 'video', middle: false },
+    { what: 'shared screen', files: SCREEN, kind: 'screen', middle: true },
+  ])('says that the host’s own $what is cut when the folder refused one piece and took the next', async ({ files, kind, middle }) => {
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    const room = await hostWithFolder({ presenting: true });
+    await record(room);
+    await act(flush);
+    folder.mode.refuseOne = { files, error: named('QuotaExceededError') };
+    if (middle) {
+      await morePieces();
+      await morePieces();
+    }
+    await end(room);
+    expect(folder.mode.refuseOne).toBeUndefined();
+
+    const { summary, takes, heldInTab, sidecarFiles } = room.current.state;
+    const wrong = summary!.fileList.filter((f) => f.verdict?.status !== 'complete');
+    expect(wrong.map((f) => [files.test(f.name), f.kind, f.verdict])).toEqual([[true, kind, { status: 'incomplete', text: CUT }]]);
+    expect(summary!.fileList).toHaveLength(2);
+    expect(takes).toMatchObject([{ verdict: 'attention', trouble: [{ own: true, kind }] }]);
+    const sync = JSON.parse(new TextDecoder().decode(folder.files.get(sidecarFiles!.sync)!.bytes));
+    expect(sync.verification.map((v: { status: string }) => v.status).sort()).toEqual(['complete', 'incomplete']);
+    // What the words point to is still there.
+    expect(heldInTab).toBe(true);
     expect(await isFinalized(ownCopies()[0]!)).toBe(false);
   });
 

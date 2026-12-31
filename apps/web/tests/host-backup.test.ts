@@ -1209,6 +1209,36 @@ describe('host backup recording', () => {
         expect(await verdict(folder('host_rec_resumed.mp4').dir)).toEqual({ ok: false, text: NO_CAMERA });
       });
 
+      it('calls the part after the reload cut when the folder refused a piece of it', async () => {
+        const { dir } = folder();
+        const open = dir.getFileHandle;
+        let refusals = 1;
+        dir.getFileHandle = async (name, opts) => {
+          const handle = await open(name, opts);
+          return {
+            ...handle,
+            createWritable: async () => {
+              const w = await handle.createWritable();
+              return {
+                ...w,
+                write: async (d) => {
+                  if (name === 'host_rec_resumed.mp4' && refusals-- > 0) throw new Error('refused');
+                  await w.write(d);
+                },
+              };
+            },
+          };
+        };
+        const { h } = await resume(dir);
+        FakeMediaRecorder.instances[0]!.emit(64);
+        await vi.waitFor(() => expect(refusals).toBe(0));
+        FakeMediaRecorder.instances[0]!.emit(64);
+        await endHostRecording(h);
+        const checks = await collectFileChecks(h);
+        expect(checks.get('host_rec_resumed.mp4')).toMatchObject({ bytes: 128, refused: true });
+        expect(checks.get('host_rec_resumed.wav')).not.toHaveProperty('refused');
+      });
+
       it('names the uncompressed audio when only that did not start', async () => {
         failsAt = [1];
         expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_WAV });

@@ -85,6 +85,8 @@ export interface FileCheck {
   audioOnly?: boolean | undefined;
   /** Set when a pre-reload host camera file was not saved or holds a header only. */
   noPicture?: boolean | undefined;
+  /** The folder refused a write to this file at some time in the take. */
+  refused?: boolean | undefined;
   /** Only for a file that arrived from another participant. */
   received?:
     | {
@@ -464,7 +466,8 @@ const HOST_MISSING_TEXT = 'The host’s recording from before the reload was not
  * had sent everything and the two digests agree; anything short of that says
  * what is missing and where the full copy is. The host's own files never
  * travelled, so there is nothing to compare: they are complete once they
- * hold bytes, unless a camera file from before a reload has no picture.
+ * hold bytes, unless the folder refused a part of one or a camera file from
+ * before a reload has no picture.
  */
 export function fileVerdict(
   c: FileCheck | undefined,
@@ -476,6 +479,13 @@ export function fileVerdict(
   const ask = `Ask ${who} for the backup their browser kept; it is listed in the lobby on their device.`;
   const incomplete = (text: string): FileVerdict => ({ status: 'incomplete', text });
   if (c.noPicture) return incomplete(HOST_MISSING_TEXT);
+  if (c.refused && !r) {
+    return incomplete(
+      `Incomplete. The folder stopped taking this file during the take, so part of it is missing.${
+        kind === 'call' ? '' : ' This browser’s safety copy may have the rest.'
+      }`
+    );
+  }
   if (c.bytes === 0) {
     return incomplete(
       r
@@ -499,12 +509,13 @@ export function fileVerdict(
       `Incomplete. The upload from ${who} stopped before the end, so this file ends early. Their backup has the rest.`
     );
   }
-  if (r.sha256Sent) {
-    return r.sha256Sent === r.sha256Written
-      ? { status: 'complete', text: `Complete. Matches what ${who} sent (SHA-256).` }
-      : incomplete(
-          `Incomplete. Part of this file is missing or damaged: it differs from what ${who} sent (SHA-256). ${ask}`
-        );
+  if (r.sha256Sent && r.sha256Sent === r.sha256Written) {
+    return { status: 'complete', text: `Complete. Matches what ${who} sent (SHA-256).` };
+  }
+  if (r.sha256Sent || (r.finalized && c.refused)) {
+    return incomplete(
+      `Incomplete. Part of this file is missing or damaged: it differs from what ${who} sent${r.sha256Sent ? ' (SHA-256)' : ''}. ${ask}`
+    );
   }
   if (r.finalized) {
     return { status: 'unverified', text: `Complete, not verified. No checksum arrived from ${who} to compare.` };

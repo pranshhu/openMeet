@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { useLayoutEffect, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
@@ -367,6 +367,44 @@ describe('NoticeTray', () => {
     rerender(tray(true, true));
     expect(box).toHaveClass('min-h-0', 'sm:min-h-[min(var(--alerts),15rem)]');
     expect(box).not.toHaveClass('min-h-[min(var(--alerts),15rem)]');
+  });
+
+  it('bears a change of size that is heard between its end and the end of its watch', () => {
+    let changed = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(heard: () => void) {
+          changed = heard;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const errors: unknown[] = [];
+    // It goes with the tray: the elements are gone by then, and the tray's own effect is not cleaned up yet.
+    const Goes = () => {
+      useLayoutEffect(
+        () => () => {
+          try {
+            changed();
+          } catch (e) {
+            errors.push(e);
+          }
+        },
+        []
+      );
+      return null;
+    };
+    const tray = (
+      <NoticeTray covered={false}>
+        <Notice kind="alert" title="Disk full" />
+        <Goes />
+      </NoticeTray>
+    );
+    const { rerender } = render(<main>{tray}</main>);
+    rerender(<main />);
+    expect(errors).toEqual([]);
   });
 
   it('brings a red alert that comes into view, and moves for nothing else', () => {

@@ -1482,6 +1482,44 @@ describe('a take resumed from its journal', () => {
     });
   });
 
+  it('does not call a continued guest file rebuilt when the folder refused a piece of it after the reload', async () => {
+    const j = resumeJournal([r1Note], r1Position, r1Parts);
+    const channel = fakeChannel('recording#R1');
+    const base = fakeDir([], []) as unknown as { getFileHandle: (name: string, opts?: object) => Promise<{ createWritable: () => Promise<{ write: (w: { position: number }) => Promise<void> }> }> };
+    const dir = {
+      ...base,
+      getFileHandle: async (name: string, opts?: object) => {
+        const handle = await base.getFileHandle(name, opts);
+        return {
+          ...handle,
+          createWritable: async () => {
+            const w = await handle.createWritable();
+            return {
+              ...w,
+              write: async (d: { position: number }) => {
+                if (d.position === 200) throw new Error('refused');
+                await w.write(d);
+              },
+            };
+          },
+        };
+      },
+    };
+    const h = await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: j.journal,
+      directoryPicker: async () => dir as never,
+      channels: [{ channel, peerId: 'peer-a' }],
+    });
+    await sendChunk(channel, 2, 200, 100);
+    await sendChunk(channel, 3, 300, 100);
+    await channel.deliver(JSON.stringify({ type: 'recording-finalized', recordingId: 'rec', totalBytes: 400 }));
+    expect(fileVerdict((await collectFileChecks(h)).get('guest_rec.mp4'), 'R1')).toEqual({
+      status: 'incomplete',
+      text: 'Incomplete. Part of this file is missing or damaged: it differs from what R1 sent. Ask R1 for the backup their browser kept; it is listed in the lobby on their device.',
+    });
+  });
+
   it('leaves a channel with no note, and a screen channel, untouched', async () => {
     const opened: string[] = [];
     const written: Written[] = [];

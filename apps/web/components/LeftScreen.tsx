@@ -32,12 +32,12 @@ export function leftView(
 
 /**
  * Where the browser's copy of the host's own part is, when that part or the whole take did not finish saving: `here` in
- * this tab, or in the `lobby`. The tab's links are those of the last take only. A full disk counts too: the report
- * judges the host's own file by its size alone, so it can have been cut without being named.
+ * this tab, or in the `lobby`. The tab's links are those of the last take only. A full disk without a named file counts
+ * too: a report made without checking the files names none.
  */
 function ownCopy(t: TakeEntry, s: RoomState): 'here' | 'lobby' | null {
   const own = t.trouble.filter((f) => f.own);
-  const whole = t.verdict === 'failed' || (own.length === 0 && s.diskFullTakes.includes(t.take));
+  const whole = t.verdict === 'failed' || (!t.trouble.some((f) => f.kind) && s.diskFullTakes.includes(t.take));
   if (!whole && own.length === 0) return null;
   const camera = Boolean(s.backupBlobUrl || s.wavBackupBlobUrl);
   const screens = s.lastTakeBackups.some((f) => f.kind === 'screen');
@@ -242,8 +242,6 @@ export function LeftScreen({
                 </p>
               )
             : onlyHere.length === 0 &&
-              // A full disk can have cut a file that nobody named.
-              !troubled.some((t) => state.diskFullTakes.includes(t.take)) &&
               troubled.some((t) => t.trouble.some((f) => f.kind)) && (
                 <p>
                   Everything else is in <Folders of={kept} />.

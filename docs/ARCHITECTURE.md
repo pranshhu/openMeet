@@ -1950,7 +1950,9 @@ minute (`readingMinutes`).
   prevents interleaved corruption). `QuotaExceededError`→`DiskFullError`; the names in `LOST_FOLDER`→
   `FolderLostError`, which keeps the browser's own words. `failed` turns true at the first refused write and stays
   so, because the browser's stream takes nothing more; `ChunkReceiver.writeFailed` says the same of a guest's
-  file, and `collectTrackHealth` gives both as `stopped`.
+  file, and `collectTrackHealth` gives both as `stopped`. `collectFileChecks` hands it to the report as `refused`: the
+  host's own file then reads incomplete whatever its size, also when a later piece was taken; a guest's file goes by
+  its digest, and reads incomplete when none arrived.
 - `retransmit-buffer.ts`: FIFO keeping every chunk that was not acked; it stores a `cap` and never
   reads it, so no byte cap applies; always keeps ≥1 item; `truncate(idx)`, `since(idx)`.
 - `sha256.ts` `StreamingSha256`: **true incremental FIPS 180-4 SHA-256** (O(1) memory — keeps only
@@ -1985,7 +1987,8 @@ minute (`readingMinutes`).
   seven days after the start time in its name and then deletes its directory; it stays longer when no lobby is
   opened in that browser. The copy of a start that was undone gets an `undone` marker (`markUndone()`) and is deleted
   at once. The host's backups are marked only when the host ended the take, every writer in
-  `allWriters` closed, neither the camera file nor the WAV master is empty, and none of
+  `allWriters` closed, neither the camera file nor the WAV master is empty, no file but a call-audio copy
+  had a piece refused, and none of
   `recordingError`, `connectionWarning` and `unrecordedScreens` was set while this page recorded the take (a share that
   went unrecorded for a while counts after its sharer shared again too); one from
   before a reload does not count. The last other person leaving the host's page while `phase` is `recording` or `finalizing`, a
@@ -2268,7 +2271,8 @@ minute (`readingMinutes`).
   encoder, and its failures are logged, never raised as a recording error. A copy has no backup
   and no crash copy, and a file stream reaches its file only on close, so a running copy is
   committed every `CALL_COPY_CHECKPOINT_MS` (a minute, `FileWriter.checkpoint`: close and reopen
-  with the data kept): a browser that is killed leaves the file as of the last commit, not empty.
+  with the data kept): a browser that is killed leaves the file as of the last commit, not empty. A copy the folder
+  refused a piece of is listed as incomplete with the size it has there (`cutBytes`); one that failed otherwise is not listed.
   Sender↔recorder backpressure cycle broken via `recorderRef` box. `rolePicker` defaults unknown
   role → `host`.
 - `media-board.ts` `MediaBoard`: mic + pads mixed in Web Audio. Once it is made, the mix replaces the

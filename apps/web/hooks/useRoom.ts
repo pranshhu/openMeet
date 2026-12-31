@@ -349,6 +349,8 @@ export interface RoomState {
   sidecarFiles: { sync: string; chapters: string | null } | null;
   markers: ChapterMarker[];
   chaptersUrl: string | null;
+  /** Host: the take these two belong to, which a later one that failed leaves as they are. */
+  reportTake?: number | undefined;
   summary: SyncReportData | null;
   /** Host: the takes of this session that ended, newest last, also one whose save failed. */
   takes: TakeEntry[];
@@ -4275,10 +4277,11 @@ export function useRoom(slug: string) {
               void h.journal.finish();
             }
           }
-          // An empty host file leaves its backup as the only copy of that track, so
-          // the backups stay for the lobby to list.
-          const hostFileEmpty = [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0);
-          if (!takeTroubleRef.current && !hostFileEmpty) {
+          // A host file that is empty or cut leaves its backup as the only whole copy of
+          // that track, so the backups stay for the lobby to list.
+          const fileCut =
+            [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0) || allWriters(h).some((w) => w.failed);
+          if (!takeTroubleRef.current && !fileCut) {
             void h.backup?.markFinalized();
             // Without a WAV file its backup is the only copy; it stays for the lobby too.
             if (h.hostWavWriter) void h.wavBackup?.markFinalized();
@@ -4429,7 +4432,7 @@ export function useRoom(slug: string) {
           const heldInTab =
             !sidecarFiles ||
             guestHeldInTab() ||
-            ((takeTroubleRef.current || hostFileEmpty) &&
+            ((takeTroubleRef.current || fileCut) &&
               Boolean(backupBlobUrl || wavBackupBlobUrl || offered.lastTakeBackups.length));
           unrecordedScreensRef.current.clear();
           setState((s) => ({
@@ -4445,6 +4448,7 @@ export function useRoom(slug: string) {
             ...offered,
             syncReportUrl,
             chaptersUrl,
+            reportTake: h.take ?? 1,
             sidecarFiles,
             heldInTab,
             summary: report.data,

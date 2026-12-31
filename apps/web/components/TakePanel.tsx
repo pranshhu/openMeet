@@ -160,7 +160,9 @@ export function TakePanel({
 
   const troubled = fileList.filter((f) => f.verdict?.status === 'incomplete');
   const others = fileList.filter((f) => f.verdict?.status !== 'incomplete');
-  const guests = [...new Set(troubled.map((f) => ownerOf(summary, f)).filter((o) => !o.own).map((o) => o.who))];
+  // The copy of the live call was made on this computer: its guest has no more of it.
+  const sent = troubled.filter((f) => f.kind !== 'call');
+  const guests = [...new Set(sent.map((f) => ownerOf(summary, f)).filter((o) => !o.own).map((o) => o.who))];
   const sending = (who: string | null) =>
     transfers.some(
       (t) => t.kind !== 'file' && (t.status === 'offered' || t.status === 'active') && t.from === (who ?? 'Guest')

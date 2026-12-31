@@ -147,12 +147,14 @@ export function tabFiles(slug: string, state: RoomState, place: 'left' | 'remove
   const { role, localName } = state;
   const take = state.takes[state.takes.length - 1]?.take;
   const names = downloadNamesFor({ room: slug, take, localName, role });
+  // After a take that failed they are still those of the one before it.
+  const report = downloadNamesFor({ room: slug, take: state.reportTake ?? take, localName, role });
   const links = guestBackupLinks({ ...state, take, place: place === 'left' ? 'left' : 'call', room: slug });
   const files = [
     ...(place === 'left'
       ? [
-          { url: state.syncReportUrl, name: names.sync, label: 'sync.json' },
-          { url: state.chaptersUrl, name: names.chapters, label: 'chapters.txt' },
+          { url: state.syncReportUrl, name: report.sync, label: 'sync.json' },
+          { url: state.chaptersUrl, name: report.chapters, label: 'chapters.txt' },
           { url: state.backupBlobUrl, name: names.backup, label: 'Backup video' },
           { url: state.wavBackupBlobUrl, name: names.wav, label: 'Backup audio (WAV)' },
         ]

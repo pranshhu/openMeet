@@ -1421,6 +1421,36 @@ describe('verification and file sizes', () => {
     expect(fileVerdict(check, 'Priya', kind)).toEqual(expected);
   });
 
+  describe('a file the folder refused a piece of', () => {
+    const STOPPED = 'Incomplete. The folder stopped taking this file during the take, so part of it is missing.';
+    const COPY = ' This browser’s safety copy may have the rest.';
+
+    it.each([
+      ['camera', 'video', 1249, STOPPED + COPY],
+      ['uncompressed audio', 'audio', 10, STOPPED + COPY],
+      ['shared screen', 'screen', 10, STOPPED + COPY],
+      // Nothing of it is there, but something was recorded.
+      ['shared screen, from its first piece on,', 'screen', 0, STOPPED + COPY],
+      ['copy of a live call, of which there is no safety copy,', 'call', 10, STOPPED],
+    ] as const)('is incomplete when it is the host’s own %s', (_what, kind, bytes, text) => {
+      expect(fileVerdict({ bytes, refused: true }, 'Priya', kind)).toEqual({ status: 'incomplete', text });
+    });
+
+    it('is incomplete when a guest sent it without a digest, and claims no digest', () => {
+      expect(fileVerdict({ bytes: 10, refused: true, received: received({}) }, 'Priya')).toEqual({
+        status: 'incomplete',
+        text: 'Incomplete. Part of this file is missing or damaged: it differs from what Priya sent. Ask Priya for the backup their browser kept; it is listed in the lobby on their device.',
+      });
+    });
+
+    it('is judged by its digest when a guest sent one', () => {
+      const verdict = (sha256Written: string) =>
+        fileVerdict({ bytes: 10, refused: true, received: received({ sha256Sent: 'a', sha256Written }) }, 'Priya');
+      expect(verdict('a')).toEqual({ status: 'complete', text: 'Complete. Matches what Priya sent (SHA-256).' });
+      expect(verdict('b').text).toContain('it differs from what Priya sent (SHA-256)');
+    });
+  });
+
   it('reports missingHostCamera when 0 files are flagged and alongside 1 flagged file', () => {
     const hostMissing = 'The host’s recording from before the reload was not saved, or its file has no picture.';
     const input = { recordingId: 'r', hostFile: 'host_r.mp4', hostStartMs: 10_000, guests: [] };
