@@ -364,7 +364,7 @@ describe('Lobby: calendar entry', () => {
   it('does not offer it on the host’s check page, which joins no call', async () => {
     localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
-    await screen.findByRole('heading', { name: 'Check your setup' });
+    await screen.findByText('Check your setup');
     // The host check runs in an effect; let it and the preview settle.
     await act(async () => {});
     expect(screen.queryByLabelText('Session start')).toBeNull();

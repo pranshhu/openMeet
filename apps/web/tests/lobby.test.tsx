@@ -1534,14 +1534,22 @@ describe('Lobby', () => {
     }
   });
 
-  it.each([
-    ['solo recording', { solo: true }],
-    ['the check-your-setup link', { checkOnly: true }],
-  ])('tells the visitor about error reporting on %s too', async (_page, props) => {
+  it('tells the visitor about error reporting on solo recording too', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} solo />);
       expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('tells the visitor about error reporting on the check-your-setup link too', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    try {
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
+      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -3316,8 +3324,7 @@ describe('Lobby: a title under the name', () => {
     present.unmount();
 
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
-    const hidden = screen.getByLabelText('Your title, optional', { selector: 'input' }) as HTMLInputElement;
-    expect(hidden.closest('form')).toHaveAttribute('hidden');
+    expect(screen.queryByLabelText('Your title, optional')).toBeNull();
   });
 
   it('joins with the title typed, and with none when it was left empty', async () => {
@@ -4451,15 +4458,15 @@ describe('Lobby: the host’s page', () => {
   });
 
   it.each([
-    ['a host on the check page', true, { checkOnly: true }],
-    ['a host on the record-alone page', true, { checkOnly: true, solo: true }],
-    ['a guest', false, {}],
-  ])('offers one mic test to %s, and copies what the preview heard', async (_who, host, page) => {
+    ['a host on the check page', true, { checkOnly: true }, 'Copy a summary for the host', 'my microphone is off'],
+    ['a host on the record-alone page', true, { checkOnly: true, solo: true }, 'Copy result', 'Problem: Mic is off.'],
+    ['a guest', false, {}, 'Copy result', 'Problem: Mic is off.'],
+  ])('offers one mic test to %s, and copies what the preview heard', async (_who, host, page, button, text) => {
     if (!host) localStorage.removeItem(`om_host_${SLUG}`);
     render(<Lobby slug={SLUG} onJoin={vi.fn()} {...page} />);
     fireEvent.click(await ready());
-    fireEvent.click(screen.getByRole('button', { name: 'Copy result' }));
-    expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0]).toContain('Problem: Mic is off.');
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.lastCall![0]).toContain(text);
     expect(document.getElementById('preflight')).not.toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Test mic' })).toHaveLength(1);
   });
