@@ -23,14 +23,14 @@ describe('SlideControls', () => {
 
     const previous = screen.getByRole('button', { name: 'Previous' });
     const next = screen.getByRole('button', { name: 'Next' });
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    expect(next).not.toHaveAttribute('aria-disabled');
     expect(screen.getByText('Slide 1 of 3')).toBeInTheDocument();
 
     fireEvent.click(next);
     expect(slides.show).toHaveBeenCalledWith(1);
     expect(screen.getByText('Slide 2 of 3')).toBeInTheDocument();
-    expect(previous).toBeEnabled();
+    expect(previous).not.toHaveAttribute('aria-disabled');
 
     fireEvent.click(previous);
     expect(slides.show).toHaveBeenLastCalledWith(0);
@@ -39,17 +39,17 @@ describe('SlideControls', () => {
 
   it('disables Next on the last slide', () => {
     render(<SlideControls slides={deckAt(0, 2)} />);
-    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next' })).not.toHaveAttribute('aria-disabled');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText('Slide 2 of 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Previous' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('starts from the slide the deck is on', () => {
     render(<SlideControls slides={deckAt(2)} />);
     expect(screen.getByText('Slide 3 of 3')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('is one labelled group with a polite live count and touch-sized buttons', () => {
@@ -60,8 +60,7 @@ describe('SlideControls', () => {
     for (const name of ['Previous', 'Next']) {
       const button = screen.getByRole('button', { name });
       expect(button).toHaveAttribute('type', 'button');
-      expect(button.className).toContain('min-h-11');
-      expect(button.className).toContain('focus-visible:ring-2');
+      expect(button).toHaveClass('min-h-12');
     }
   });
 });

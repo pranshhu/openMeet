@@ -1196,7 +1196,7 @@ describe('two people present', () => {
     });
     render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByText("Cara's screen")).toBeInTheDocument();
+    expect(screen.getByText('Cara’s screen')).toBeInTheDocument();
   });
 });
 

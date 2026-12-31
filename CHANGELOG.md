@@ -362,6 +362,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- While somebody shares a screen, everyone still sees everyone: the people are a column beside
+  the screen on a computer, and one row of small pictures under it on a phone, where only one
+  person was shown before and was heard twice. No picture goes black when a share starts or
+  ends. The screen says who shares it, "Sam is sharing their screen".
+- Whoever shares a screen, slides, a photo, a video or a rear camera reads whether it is being
+  recorded and where it is saved: "Maya is recording. Your slides are saved on Maya’s
+  computer.", or "Your screen isn’t recorded." **Previous** and **Next** stand under the
+  slides. **Stop presenting** is now **Stop sharing**, and a Present-only device is named
+  "Maya’s laptop · Present only".
 - Everyone in a call is shown at the same size, other people first and you last. When somebody
   joins or leaves, the pictures only change size: none goes black, and no sound breaks off. In
   a call of two, the small picture in the corner and the click that swapped it are gone.

@@ -2,10 +2,8 @@
 
 import type { ReactNode } from 'react';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
-import type { PresentedSlides } from '@/lib/slides';
 import { LevelsPanel } from './LevelsPanel';
 import { CameraSettings } from './CameraSettings';
-import { SlideControls } from './SlideControls';
 import { Rundown } from './Rundown';
 import { ControlButton } from './ControlButton';
 import { toolbarKeyDown } from './ui/Menu';
@@ -23,7 +21,8 @@ export interface MenuState {
 export interface BarStrips {
   levels: { peers: RemotePeer[]; volumes: ReadonlyMap<string, number>; onVolume(peerId: string, volume: number): void } | null;
   cameraSettings: { track: MediaStreamTrack; key: string | undefined; onClose(): void } | null;
-  slides: PresentedSlides | null;
+  /** A deck is shown: its strip on the stage has the arrow keys, so the bar leaves them alone. */
+  slides: boolean;
   rundown: { slug: string; open: boolean; recording: boolean; onMark(label: string): void } | null;
 }
 
@@ -84,7 +83,6 @@ export function ControlBar({
           onClose={strips.cameraSettings.onClose}
         />
       )}
-      {strips.slides && <SlideControls key={strips.slides.stream.id} slides={strips.slides} />}
       {/* Mounted while hidden too: its place in the show must survive
           hiding the strip in the middle of a take. */}
       {strips.rundown && (

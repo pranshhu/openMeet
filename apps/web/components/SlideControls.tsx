@@ -2,10 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { PresentedSlides } from '@/lib/slides';
+import { Button } from '@/components/ui/Button';
 import { modalOpen } from '@/components/ui/Dialog';
-
-const BUTTON =
-  'inline-flex min-h-11 items-center justify-center rounded-full bg-[#3c4043] px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#4a4d51] disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]';
 
 const SLIDE_KEYS = new Set(['ArrowRight', 'PageDown', 'ArrowLeft', 'PageUp']);
 
@@ -35,7 +33,7 @@ export function SlideControls({ slides }: { slides: PresentedSlides }) {
       // A held key would race through the deck; Alt+Left is the browser's Back.
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
-      // A phone's bar is hidden while chat is open.
+      // Nobody can see where the deck is while the strip is not drawn.
       if (row.current?.checkVisibility?.() === false) return;
       // The page behind would scroll, also when the button is disabled.
       e.preventDefault();
@@ -45,28 +43,27 @@ export function SlideControls({ slides }: { slides: PresentedSlides }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <div ref={row} role="group" aria-label="Slides" className="mb-2 flex max-w-full items-center justify-center gap-2">
-      <button
-        type="button"
-        className={BUTTON}
+    <div ref={row} role="group" aria-label="Slides" className="flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-hairline py-2">
+      <Button
+        kind="secondary"
+        size="lg"
         aria-keyshortcuts="ArrowLeft PageUp"
         disabled={current <= 0}
         onClick={() => go(current - 1)}
       >
         Previous
-      </button>
-      <span aria-live="polite" className="whitespace-nowrap px-1 text-sm tabular-nums text-white/80">
+      </Button>
+      <span aria-live="polite" className="text-base/6 font-semibold whitespace-nowrap tabular-nums text-fg">
         Slide {current + 1} of {slides.count}
       </span>
-      <button
-        type="button"
-        className={BUTTON}
+      <Button
+        size="lg"
         aria-keyshortcuts="ArrowRight PageDown"
         disabled={current >= slides.count - 1}
         onClick={() => go(current + 1)}
       >
         Next
-      </button>
+      </Button>
     </div>
   );
 }

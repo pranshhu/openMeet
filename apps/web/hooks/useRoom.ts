@@ -625,8 +625,8 @@ const takeHadStarted = (dir: FsDirectoryHandle | null) =>
 const FINAL_PHASES: RoomPhase[] = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'];
 
 /** A share that starts during a take and gets no recording: the take itself goes on. */
-const SCREEN_NOT_SAVED =
-  'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
+export const SCREEN_NOT_SAVED =
+  'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
 
 /** The same for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
 const EARLIER_SCREEN_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';

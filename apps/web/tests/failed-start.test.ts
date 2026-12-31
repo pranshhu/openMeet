@@ -321,7 +321,7 @@ async function expectNextTakeIsTheFirst(room: Room, screens: number) {
   expect([...folder.files.keys()].some((n) => /_take\d/.test(n))).toBe(false);
 }
 
-const NOT_SAVED = 'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
+const NOT_SAVED = 'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
 const GONE = 'That folder is not there any more. Press Record and choose a folder.';
 
 beforeEach(async () => {

@@ -63,7 +63,7 @@ describe('Stage', () => {
         localPresenting={false}
       />
     );
-    expect(screen.getByText("Bob's screen")).toBeTruthy();
+    expect(screen.getByText('Bob’s screen')).toBeTruthy();
     expect(screen.getByText('Alice')).toBeTruthy(); // camera column
   });
 
@@ -76,7 +76,7 @@ describe('Stage', () => {
         localPresenting={true}
       />
     );
-    expect(screen.getByText("Bob's screen")).toBeTruthy();
+    expect(screen.getByText('Bob’s screen')).toBeTruthy();
   });
 
   it('presenting (local sharer with self-preview): shows their own screen', () => {
@@ -103,8 +103,8 @@ describe('Stage', () => {
         localPresenting={true}
       />
     );
-    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
-    expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeTruthy();
+    expect(screen.getByText('You’re sharing your screen')).toBeTruthy();
+    expect(screen.getByText('Everyone in the call can see your screen.')).toBeTruthy();
     expect(screen.queryByText(/the other participant/i)).toBeNull();
   });
 
@@ -118,8 +118,8 @@ describe('Stage', () => {
         localPresenting={true}
       />
     );
-    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
-    expect(screen.queryByText('Everyone in the call can see what you’re sharing.')).toBeNull();
+    expect(screen.getByText('You’re sharing your screen')).toBeTruthy();
+    expect(screen.queryByText('Everyone in the call can see your screen.')).toBeNull();
   });
 
   it('presenting placeholder shows the viewer line when hasViewers is true even without remote', () => {
@@ -133,13 +133,13 @@ describe('Stage', () => {
         hasViewers={true}
       />
     );
-    expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
-    expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeTruthy();
+    expect(screen.getByText('You’re sharing your screen')).toBeTruthy();
+    expect(screen.getByText('Everyone in the call can see your screen.')).toBeTruthy();
   });
 
   // The placeholder was a dead end: the only way out was a control-bar button
   // that looked the same whether you were presenting or not.
-  it('presenting placeholder offers Stop presenting when the caller can stop it', () => {
+  it('presenting placeholder offers Stop sharing when the caller can stop it', () => {
     const onStop = vi.fn();
     const { rerender } = render(
       <Stage
@@ -151,7 +151,7 @@ describe('Stage', () => {
         onStopPresenting={onStop}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Stop presenting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
     expect(onStop).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -163,7 +163,7 @@ describe('Stage', () => {
         localPresenting={true}
       />
     );
-    expect(screen.queryByRole('button', { name: 'Stop presenting' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop sharing' })).toBeNull();
   });
 
   it('presenting camera column lists other people first and you last', () => {
@@ -174,10 +174,11 @@ describe('Stage', () => {
         others={[{ id: 'p-cara', stream: null, name: 'Cara', muted: false, camOff: true }]}
         remoteScreen={fakeStream}
         localPresenting={false}
-        screenLabel="Bob's screen"
+        screenLabel="Bob’s screen"
       />
     );
-    const column = container.querySelector('.md\\:flex')!;
+    const column = screen.getByText('Alice').parentElement!.parentElement!;
+    expect(container.querySelectorAll('video')).toHaveLength(4);
     const names = Array.from(column.querySelectorAll('span[title]')).map((el) => el.textContent);
     expect(names).toEqual(['Bob', 'Cara', 'Alice']);
   });
@@ -191,8 +192,8 @@ describe('Stage', () => {
       remoteScreen: fakeStream,
       localPresenting: false,
     };
-    const { container, rerender } = render(<Stage {...props} />);
-    const column = container.querySelector('.md\\:flex')!;
+    const { rerender } = render(<Stage {...props} />);
+    const column = screen.getByText('Alice').parentElement!.parentElement!;
     const mine = column.lastElementChild;
     rerender(<Stage {...props} others={[{ id: 'p-cara', stream: null, name: 'Cara', muted: false, camOff: true }]} />);
     expect(column.lastElementChild).toBe(mine);
@@ -213,18 +214,18 @@ describe('Stage', () => {
     expect(screenVideo?.muted).toBe(false);
   });
 
-  it('presenting (companion presenter): screen is labelled Name (Presenting)', () => {
+  it('presenting (companion presenter): screen is labelled Name · Present only', () => {
     render(
       <Stage
         local={local}
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        screenLabel="Charlie (Presenting)"
+        screenLabel="Charlie · Present only"
       />
     );
-    expect(screen.getByText('Charlie (Presenting)')).toBeTruthy();
-    expect(screen.queryByText("Charlie (Presenting)'s screen")).toBeNull();
+    expect(screen.getByText('Charlie · Present only')).toBeTruthy();
+    expect(screen.queryByText('Charlie · Present only’s screen')).toBeNull();
   });
 
   it('presenting (companion client): remote screen VideoTile is muted', () => {
@@ -251,13 +252,13 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        screenLabel="Bob's screen"
+        screenLabel="Bob’s screen"
         onShowVideo={onShow}
       />
     );
     expect(screen.getByText('Incoming video is off, so you can’t see it.')).toBeTruthy();
     // The note names the screen; the tile's own tag is under the note.
-    expect(screen.getAllByText("Bob's screen")).toHaveLength(2);
+    expect(screen.getAllByText('Bob’s screen')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Show video' }));
     expect(onShow).toHaveBeenCalledTimes(1);
 
@@ -267,7 +268,7 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        screenLabel="Bob's screen"
+        screenLabel="Bob’s screen"
       />
     );
     expect(screen.queryByText('Incoming video is off, so you can’t see it.')).toBeNull();
@@ -292,7 +293,7 @@ describe('Stage', () => {
   });
 
   it('presenting (remote screen, incoming video off): the note lies over the tile and a long name wraps inside it', () => {
-    const label = `${'Bartholomew'.repeat(6)}'s screen`;
+    const label = `${'Bartholomew'.repeat(6)}’s screen`;
     render(
       <Stage
         local={local}
@@ -434,10 +435,10 @@ describe('Stage: a person keeps their own picture', () => {
       screenLabel="A screen"
     />
   );
-  /** Everyone's <video> by the text of their tag, in page order, without the picture that floats over a screen on a phone. */
+  /** Everyone's <video> by the text of their tag, in page order. */
   const pictures = (container: HTMLElement) =>
     Array.from(container.querySelectorAll('video'))
-      .filter((v) => !v.closest('.md\\:hidden') && v.parentElement!.querySelector('[title]')!.textContent !== 'A screen')
+      .filter((v) => v.parentElement!.querySelector('[title]')!.textContent !== 'A screen')
       .map((v) => [v.parentElement!.querySelector('[title]')!.textContent, v] as const);
 
   it.each([
@@ -494,15 +495,15 @@ describe('Stage: several screens', () => {
       remoteScreen={first}
       {...(otherScreens ? { otherScreens } : {})}
       localPresenting={false}
-      screenLabel="Bob's screen"
+      screenLabel="Bob’s screen"
       onShowVideo={onShowVideo}
     />
   );
 
   it('draws the first screen and every other one, each under its own name', () => {
-    const { container } = render(stage([{ stream: second, label: "Cara's screen" }]));
-    expect(screen.getByText("Bob's screen")).toBeInTheDocument();
-    expect(screen.getByText("Cara's screen")).toBeInTheDocument();
+    const { container } = render(stage([{ stream: second, label: 'Cara’s screen' }]));
+    expect(screen.getByText('Bob’s screen')).toBeInTheDocument();
+    expect(screen.getByText('Cara’s screen')).toBeInTheDocument();
     expect(videoOf(container, first)).toBeTruthy();
     expect(videoOf(container, second).muted).toBe(false);
   });
@@ -517,8 +518,8 @@ describe('Stage: several screens', () => {
     const third = Object.assign(new EventTarget(), { id: 'third' }) as unknown as MediaStream;
     const { container } = render(
       stage([
-        { stream: second, label: "Cara's screen" },
-        { stream: third, label: "Dan's screen" },
+        { stream: second, label: 'Cara’s screen' },
+        { stream: third, label: 'Dan’s screen' },
       ]),
     );
     for (const s of [second, third]) {
@@ -528,16 +529,16 @@ describe('Stage: several screens', () => {
   });
 
   it('stacks the screens below md and puts them side by side from md up', () => {
-    const { container } = render(stage([{ stream: second, label: "Cara's screen" }]));
-    const row = videoOf(container, second).closest('div.flex-col') as HTMLElement;
-    expect(row.className).toContain('md:flex-row');
+    const { container } = render(stage([{ stream: second, label: 'Cara’s screen' }]));
+    const row = videoOf(container, second).parentElement!.parentElement!.parentElement!;
+    expect(row).toHaveClass('flex-col', 'md:flex-row');
     expect(row.contains(videoOf(container, first))).toBe(true);
   });
 
   it('keeps a screen’s tile when the others change order', () => {
     const third = Object.assign(new EventTarget(), { id: 'third' }) as unknown as MediaStream;
-    const a = { stream: second, label: "Cara's screen" };
-    const b = { stream: third, label: "Dan's screen" };
+    const a = { stream: second, label: 'Cara’s screen' };
+    const b = { stream: third, label: 'Dan’s screen' };
     const { container, rerender } = render(stage([a, b]));
     const tile = videoOf(container, third);
     rerender(stage([b, a]));
@@ -545,7 +546,7 @@ describe('Stage: several screens', () => {
   });
 
   it('keeps the note for incoming video off over the first screen only, and still plays the other', () => {
-    const { container } = render(stage([{ stream: second, label: "Cara's screen" }], () => {}));
+    const { container } = render(stage([{ stream: second, label: 'Cara’s screen' }], () => {}));
     expect(screen.getAllByRole('button', { name: 'Show video' })).toHaveLength(1);
     expect(videoOf(container, second)).toBeInTheDocument();
   });
@@ -555,5 +556,114 @@ describe('Stage: several screens', () => {
     const html = alone.container.innerHTML;
     alone.unmount();
     expect(render(stage([])).container.innerHTML).toBe(html);
+  });
+});
+
+describe('Stage: sharing joins the one tree', () => {
+  const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const person = (id: string, name: string): StageFeed => ({ id, stream: streamOf(id), name, muted: false, camOff: false });
+  const me: StageFeed = { ...person('local', 'Alice (you)'), muted: true };
+  const [bob, cara] = [person('p-bob', 'Bob'), person('p-cara', 'Cara')];
+  const [theirs, mine] = [streamOf('theirs'), streamOf('mine')];
+  const base = { local: me, remote: bob!, others: [cara!], remoteScreen: null, localPresenting: false };
+  const strip = <div role="group" aria-label="Slides" />;
+  const videosOf = (container: HTMLElement, s: MediaStream | null) =>
+    Array.from(container.querySelectorAll('video')).filter((v) => v.srcObject === s);
+  const tileOf = (container: HTMLElement, s: MediaStream) => videosOf(container, s)[0]!.parentElement!;
+
+  it('keeps every camera’s one <video> before, during and after each kind of share', () => {
+    const { container, rerender } = render(<Stage {...base} />);
+    const people = [me, bob!, cara!];
+    const before = people.map((f) => videosOf(container, f.stream));
+    expect(before.map((v) => v.length)).toEqual([1, 1, 1]);
+    const box = before[0]![0]!.parentElement!.parentElement;
+
+    for (const share of [
+      { remoteScreen: theirs },
+      { remoteScreen: theirs, otherScreens: [{ stream: mine, label: 'Mine', muted: true, own: true }], localPresenting: true, slideStrip: strip },
+      { localScreen: mine, localPresenting: true, slideStrip: strip },
+      { localPresenting: true },
+      {},
+    ]) {
+      rerender(<Stage {...base} {...share} />);
+      const now = people.map((f) => videosOf(container, f.stream));
+      expect(now).toEqual(before);
+      now.forEach(([v], i) => expect(v === before[i]![0]).toBe(true));
+      expect(now[0]![0]!.parentElement!.parentElement).toBe(box);
+    }
+  });
+
+  it('keeps the <video> of a screen when another share starts before it or beside it', () => {
+    const { container, rerender } = render(<Stage {...base} localPresenting localScreen={mine} slideStrip={strip} />);
+    const [own] = videosOf(container, mine);
+    const both = { localPresenting: true, otherScreens: [{ stream: mine, label: 'Mine', muted: true, own: true }], slideStrip: strip };
+    rerender(<Stage {...base} {...both} remoteScreen={theirs} />);
+    expect(videosOf(container, mine)).toHaveLength(1);
+    expect(videosOf(container, mine)[0] === own).toBe(true);
+
+    const [remote] = videosOf(container, theirs);
+    rerender(<Stage {...base} remoteScreen={theirs} />);
+    expect(videosOf(container, theirs)[0] === remote).toBe(true);
+  });
+
+  it('puts the screen before the people: beside them from md up, over one row of them below', () => {
+    const { container } = render(<Stage {...base} remoteScreen={theirs} />);
+    const people = tileOf(container, me.stream!).parentElement!;
+    expect(people).toHaveClass('h-[96px]', 'w-full', 'shrink-0', 'md:h-full', 'md:w-[345px]', 'gap-[12px]');
+    expect(people.style.getPropertyValue('--tile')).toBe(tileWidth(3));
+    expect(people.parentElement).toHaveClass('flex-col', 'md:flex-row', 'gap-[12px]');
+    expect(people.previousElementSibling!.contains(videosOf(container, theirs)[0]!)).toBe(true);
+    expect(people.nextElementSibling).toBeNull();
+    expect(container.querySelector('.hidden.md\\:flex, .md\\:hidden')).toBeNull();
+  });
+
+  it('leaves the whole place to the screen on a Present-only device that is alone', () => {
+    const { container } = render(<Stage {...base} companion remote={null} others={[]} localPresenting />);
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+  });
+
+  it('says on the first person’s screen that they share it, under the cover too, and on no other', async () => {
+    const other = streamOf('other');
+    const props = { ...base, remoteScreen: theirs, screenLabel: 'Bob’s screen', sharingNote: 'Bob is sharing their screen', otherScreens: [{ stream: other, label: 'Cara’s screen' }] };
+    const { container, rerender } = render(<Stage {...props} />);
+    expect(within(tileOf(container, theirs)).getByText('Bob is sharing their screen')).toBeInTheDocument();
+    expect(screen.getAllByText('Bob is sharing their screen')).toHaveLength(1);
+    const [video] = videosOf(container, theirs);
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<Stage {...props} onShowVideo={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Show video' })).toBeInTheDocument();
+    expect(videosOf(container, theirs)[0] === video).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('puts on the card whether the screen is recorded, with a red dot only while it is', async () => {
+    const props = { ...base, localPresenting: true, onStopPresenting: () => {}, ownNote: 'Whether it is recorded.' };
+    const { container, rerender } = render(<Stage {...props} />);
+    const note = screen.getByText('Whether it is recorded.');
+    expect(note.parentElement!.querySelector('.bg-rec')).toBeNull();
+    rerender(<Stage {...props} ownNoteLive />);
+    expect(screen.getByText('Whether it is recorded.').parentElement!.querySelector('.bg-rec')).not.toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['alone', { localScreen: mine, screenLabel: 'Mine' }],
+    ['beside somebody else’s', { remoteScreen: theirs, sharingNote: 'Bob is sharing their screen', otherScreens: [{ stream: mine, label: 'Mine', muted: true, own: true }] }],
+  ])('puts the note over your own shared picture and the strip under it, %s', async (_, share) => {
+    const { container } = render(
+      <Stage {...base} {...share} localPresenting ownNote="Whether it is recorded." ownNoteLive slideStrip={strip} />
+    );
+    const tile = tileOf(container, mine);
+    const note = within(tile).getByText('Whether it is recorded.');
+    expect(note.parentElement!.querySelector('.bg-rec')).not.toBeNull();
+    expect(screen.getAllByText('Whether it is recorded.')).toHaveLength(1);
+    const strips = screen.getAllByRole('group', { name: 'Slides' });
+    expect(strips).toHaveLength(1);
+    expect(tile.contains(strips[0]!)).toBe(false);
+    expect(tile.parentElement!.contains(strips[0]!)).toBe(true);
+    expect(screen.queryByText('You’re sharing your screen')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

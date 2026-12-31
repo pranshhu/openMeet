@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { SCREEN_NOT_SAVED } from '@/hooks/useRoom';
 import { chooseTitle } from '@/lib/name-tag';
 import { baseProps, LOGO, logoImgs } from './helpers/call-stage';
 import { axe } from './helpers/axe';
@@ -164,8 +165,8 @@ describe('CallStage recording-capability labels', () => {
         localScreenStream={null}
       />
     );
-    expect(screen.getByText(/you’re presenting/i)).toBeInTheDocument();
-    expect(screen.getByText('Everyone in the call can see what you’re sharing.')).toBeInTheDocument();
+    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    expect(screen.getByText('Everyone in the call can see your screen.')).toBeInTheDocument();
   });
 
   it('hides the viewer line on the presenter placeholder when remotePeers is empty', () => {
@@ -178,15 +179,15 @@ describe('CallStage recording-capability labels', () => {
         localScreenStream={null}
       />
     );
-    expect(screen.getByText(/you’re presenting/i)).toBeInTheDocument();
-    expect(screen.queryByText('Everyone in the call can see what you’re sharing.')).toBeNull();
+    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    expect(screen.queryByText('Everyone in the call can see your screen.')).toBeNull();
   });
 
   it('stops presenting from the placeholder with a plain toggle, no source', async () => {
     const onToggleScreen = vi.fn();
     const { container } = render(<CallStage {...baseProps} screenSharing onToggleScreen={onToggleScreen} />);
     expect(screen.getByRole('button', { name: 'Stop, stop sharing' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Stop presenting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
     expect(onToggleScreen).toHaveBeenCalledWith();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -202,7 +203,7 @@ describe('CallStage recording-capability labels', () => {
       />
     );
     expect(screen.getByText('Your rear camera')).toBeInTheDocument();
-    expect(screen.queryByText(/you’re presenting/i)).toBeNull();
+    expect(screen.queryByText('You’re sharing your screen')).toBeNull();
   });
 
   it('renders presenter screen label with presenter name when remote screen is shown', () => {
@@ -214,7 +215,7 @@ describe('CallStage recording-capability labels', () => {
         peerName="Bob"
       />
     );
-    expect(screen.getByText("Bob's screen")).toBeInTheDocument();
+    expect(screen.getByText('Bob’s screen')).toBeInTheDocument();
   });
 
   it('names the screen after the peer who is sharing, not the first peer, in a group call', () => {
@@ -228,7 +229,7 @@ describe('CallStage recording-capability labels', () => {
         ]}
       />
     );
-    expect(screen.getByText("Cara's screen")).toBeInTheDocument();
+    expect(screen.getByText('Cara’s screen')).toBeInTheDocument();
   });
 
   it('shows placeholder instead of video frame when presenting rear camera on mobile device', () => {
@@ -354,7 +355,7 @@ describe('CallStage initial device state from stream', () => {
     expect(screen.queryByText('Colin Companion')).toBeNull();
   });
 
-  it('companion peer sharing screen labels the screen as Name (Presenting)', () => {
+  it('companion peer sharing screen labels the screen as Name · Present only', () => {
     const fakeScreen = Object.assign(new EventTarget(), { id: 'scr-companion' }) as unknown as MediaStream;
     render(
       <CallStage
@@ -373,8 +374,8 @@ describe('CallStage initial device state from stream', () => {
       />
     );
 
-    expect(screen.getByText('Colin (Presenting)')).toBeInTheDocument();
-    expect(screen.queryByText("Colin's screen")).toBeNull();
+    expect(screen.getByText('Colin · Present only')).toBeInTheDocument();
+    expect(screen.queryByText('Colin’s screen')).toBeNull();
   });
 });
 
@@ -466,8 +467,8 @@ describe('CallStage: two people present', () => {
   ];
 
   it("names the screen after the person whose stream comes first, whoever is listed first", () => {
-    const first = new EventTarget() as unknown as MediaStream;
-    const second = new EventTarget() as unknown as MediaStream;
+    const first = Object.assign(new EventTarget(), { id: 'first' }) as unknown as MediaStream;
+    const second = Object.assign(new EventTarget(), { id: 'second' }) as unknown as MediaStream;
     const { container } = render(
       <CallStage
         {...baseProps}
@@ -483,8 +484,8 @@ describe('CallStage: two people present', () => {
       Array.from(container.querySelectorAll('video'))
         .find((v) => (v as unknown as { srcObject?: unknown }).srcObject === s)!
         .parentElement as HTMLElement;
-    expect(within(tileOf(second)).getByText("Cara's screen")).toBeInTheDocument();
-    expect(within(tileOf(first)).getByText("Bob's screen")).toBeInTheDocument();
+    expect(within(tileOf(second)).getByText('Cara’s screen')).toBeInTheDocument();
+    expect(within(tileOf(first)).getByText('Bob’s screen')).toBeInTheDocument();
   });
 
   it('names the screen the usual way when its presenter is not listed', () => {
@@ -497,7 +498,7 @@ describe('CallStage: two people present', () => {
         remotePeers={bothPresenting}
       />
     );
-    expect(screen.getByText("Bob's screen")).toBeInTheDocument();
+    expect(screen.getByText('Bob’s screen')).toBeInTheDocument();
   });
 
   it('names a present-only device as it names one without the list', () => {
@@ -513,7 +514,7 @@ describe('CallStage: two people present', () => {
         ]}
       />
     );
-    expect(screen.getByText('Colin (Presenting)')).toBeInTheDocument();
+    expect(screen.getByText('Colin · Present only')).toBeInTheDocument();
   });
 });
 
@@ -543,8 +544,8 @@ describe('CallStage: every screen is on the stage', () => {
         remotePeers={peers}
       />
     );
-    expect(screen.getByText("Bob's screen")).toBeInTheDocument();
-    expect(screen.getByText("Cara's screen")).toBeInTheDocument();
+    expect(screen.getByText('Bob’s screen')).toBeInTheDocument();
+    expect(screen.getByText('Cara’s screen')).toBeInTheDocument();
     expect(videoOf(container, b).muted).toBe(false);
   });
 
@@ -595,7 +596,7 @@ describe('CallStage: every screen is on the stage', () => {
         remotePeers={peers}
       />
     );
-    expect(screen.getByText("Bob's screen")).toBeInTheDocument();
+    expect(screen.getByText('Bob’s screen')).toBeInTheDocument();
     expect(screen.getByText('What you’re presenting')).toBeInTheDocument();
     expect(videoOf(container, mine).muted).toBe(true);
   });
@@ -756,10 +757,9 @@ describe('CallStage: marks on the tiles', () => {
 describe('CallStage: a person keeps their own picture', () => {
   const stream = () => new EventTarget() as unknown as MediaStream;
   const peers = ['Bob', 'Cara', 'Dan'].map((name) => ({ peerId: `p-${name}`, name, stream: null, role: 'guest' as const }));
-  /** The <video> under a name tag, without the picture that floats over a screen on a phone: that one changes person. */
+  /** The one <video> under a name tag. */
   const pictureOf = (name: string) => {
-    const tags = Array.from(screen.getByTestId('stage-main').querySelectorAll(`[title="${name}"]`));
-    const [tag, ...more] = tags.filter((t) => !t.closest('.md\\:hidden'));
+    const [tag, ...more] = screen.getByTestId('stage-main').querySelectorAll(`[title="${name}"]`);
     expect(more).toHaveLength(0);
     return tag!.parentElement!.querySelector('video');
   };
@@ -822,18 +822,120 @@ describe('CallStage: the host logo', () => {
     expect(box).toHaveClass('@[320px]:top-[var(--om-marks-top,0.75rem)]');
   });
 
-  it('leaves the marks of the picture floating over a screen at their own place', () => {
-    const bob = { peerId: 'p-bob', name: 'Bob', stream: null };
-    render(<CallStage {...baseProps} remoteStream={stream()} remotePeers={[bob]} remoteScreenStream={stream()} look={{ logo: LOGO }} />);
-    const floating = screen.getByTestId('stage-main').querySelector('.md\\:hidden video')!;
-    expect(floating.closest('.md\\:hidden')).toHaveClass('[--om-marks-top:initial]');
-  });
-
   it('puts it top left, 32 px high on a phone and 40 px from sm up, at most 96 px wide, and lets taps through', () => {
     render(<CallStage {...baseProps} look={{ logo: LOGO }} />);
     const cls = logoImgs()[0]!.className.split(' ');
     for (const c of ['absolute', 'top-3', 'left-3', 'h-8', 'sm:h-10', 'max-w-24', 'object-contain', 'pointer-events-none']) {
       expect(cls).toContain(c);
     }
+  });
+});
+
+describe('CallStage: whether what you share is recorded', () => {
+  const stream = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+  const deck = { count: 3, index: 0, show: vi.fn().mockResolvedValue(undefined), stop: vi.fn(), stream: stream('deck') };
+  const guest = { ...baseProps, role: 'guest' as const, canRecord: false, screenSharing: true, remotePeers: [maya, sam] };
+  const host = { ...baseProps, screenSharing: true, remotePeers: [sam] };
+  const recording = { phase: 'recording' as const, roomRecording: true };
+  const IDLE = 'If Maya is recording, your screen is saved on Maya’s computer too.';
+  const dotOf = (note: string) => screen.getByText(note).parentElement!.querySelector('.bg-rec');
+
+  it.each([
+    ['a guest before a take', { ...guest }, IDLE, false],
+    ['a guest in a take', { ...guest, ...recording }, 'Maya is recording. Your screen is saved on Maya’s computer.', true],
+    ['the host before a take', { ...host }, 'If you’re recording, your screen is saved on this computer too.', false],
+    ['the host in a take', { ...host, ...recording }, 'You’re recording. Your screen is saved on this computer.', true],
+    ['a guest who is left out', { ...guest, notRecorded: true, roomRecording: true }, 'Your screen isn’t recorded.', false],
+    ['a browser that cannot record', { ...guest, recordBlocked: true, roomRecording: true }, 'Your screen isn’t recorded.', false],
+    ['a producer', { ...guest, role: 'producer' as const, roomRecording: true }, 'Your screen isn’t recorded.', false],
+    ['a host who cannot record', { ...host, canRecord: false }, 'Your screen isn’t recorded.', false],
+    ['a guest who sends it later', { ...guest, ...recording, sendLater: true }, 'Your screen is offered to Maya after the take.', false],
+    ['a left-out guest who had chosen to send it later', { ...guest, notRecorded: true, sendLater: true }, 'Your screen isn’t recorded.', false],
+    // The take is lost for this share, or the host is gone: "is saved" would be false.
+    ['a guest whose share is not saved', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, IDLE, false],
+    ['a guest with another problem', { ...guest, ...recording, recordingError: 'Something else.' }, 'Maya is recording. Your screen is saved on Maya’s computer.', true],
+    ['a guest whose host is gone', { ...guest, ...recording, remotePeers: [sam] }, 'If the host is recording, your screen is saved on the host’s computer too.', false],
+    ['a guest whose host has no name', { ...guest, ...recording, remotePeers: [{ ...maya, name: null }] }, 'The host is recording. Your screen is saved on the host’s computer.', true],
+  ])('%s', (_, props, note, live) => {
+    render(<CallStage {...props} />);
+    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    expect(dotOf(note) !== null).toBe(live);
+  });
+
+  it('takes the claim back while the alert shows, and gives it back after it', () => {
+    const { rerender } = render(<CallStage {...host} {...recording} />);
+    const live = 'You’re recording. Your screen is saved on this computer.';
+    expect(dotOf(live)).not.toBeNull();
+    rerender(<CallStage {...host} {...recording} recordingError={SCREEN_NOT_SAVED} />);
+    expect(screen.queryByText(live)).toBeNull();
+    expect(dotOf('If you’re recording, your screen is saved on this computer too.')).toBeNull();
+    rerender(<CallStage {...host} {...recording} />);
+    expect(dotOf(live)).not.toBeNull();
+  });
+
+  it('says it of slides, with the strip under them, alone and beside somebody else’s screen', async () => {
+    const theirs = stream('theirs');
+    const props = { ...guest, ...recording, localScreenStream: deck.stream, slides: deck };
+    const note = 'Maya is recording. Your slides are saved on Maya’s computer.';
+    const { container, rerender } = render(<CallStage {...props} />);
+    const check = () => {
+      const box = screen.getByText('What you’re presenting').parentElement!.parentElement!;
+      expect(within(box).getByText(note)).toBeInTheDocument();
+      expect(dotOf(note)).not.toBeNull();
+      expect(within(box).getByRole('group', { name: 'Slides' })).toBeInTheDocument();
+      expect(screen.getAllByRole('group', { name: 'Slides' })).toHaveLength(1);
+    };
+    check();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByText('Slide 2 of 3')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...props} remoteScreenStream={theirs} remoteScreens={[{ peerId: 'p-sam', stream: theirs }]} />);
+    check();
+    expect(screen.getByText('Sam is sharing their screen')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('leaves room for the sentence at large text while you share', () => {
+    const { rerender } = render(<CallStage {...guest} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,52rem_-_832px)]');
+    rerender(<CallStage {...guest} screenSharing={false} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
+  });
+
+  it('says it of a photo, a video and the rear camera, with no strip', () => {
+    render(<CallStage {...guest} notRecorded localScreenStream={stream('photo')} />);
+    expect(dotOf('What you’re presenting isn’t recorded.')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Slides' })).toBeNull();
+  });
+
+  it('says nothing of it to a person who shares nothing', () => {
+    render(<CallStage {...guest} screenSharing={false} remoteScreenStream={stream('theirs')} />);
+    expect(screen.queryByText(/recorded\.|saved on|after the take/)).toBeNull();
+  });
+});
+
+describe('CallStage: who shares a screen', () => {
+  const stream = () => Object.assign(new EventTarget(), { id: 'theirs' }) as unknown as MediaStream;
+  it.each([
+    [{ name: 'Sam Rivera' }, 'Sam is sharing their screen', 'Sam Rivera’s screen'],
+    [{}, 'A guest is sharing their screen', 'Guest’s screen'],
+    [{ name: 'Maya’s laptop', companion: true }, 'Maya’s laptop is sharing a screen', 'Maya’s laptop · Present only'],
+    [{ companion: true }, 'A guest is sharing a screen', 'Guest · Present only'],
+    [{ role: 'host' as const }, 'The host is sharing their screen', 'Guest’s screen'],
+  ])('%o', (person, note, label) => {
+    const shared = stream();
+    const peer = { peerId: 'p1', name: null, stream: null, role: 'guest' as const, ...person };
+    render(<CallStage {...baseProps} remotePeers={[peer]} remoteScreenStream={shared} remoteScreens={[{ peerId: 'p1', stream: shared }]} />);
+    const tile = within(screen.getByText(label).parentElement!);
+    expect(tile.getByText(note)).toBeInTheDocument();
+  });
+
+  it('names the same person as the screen’s tag when nobody is listed', () => {
+    render(<CallStage {...baseProps} role="guest" peerName={null} remoteScreenStream={stream()} />);
+    const tile = within(screen.getByText('Host’s screen').parentElement!);
+    expect(tile.getByText('The host is sharing their screen')).toBeInTheDocument();
   });
 });
