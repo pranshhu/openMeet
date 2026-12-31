@@ -144,9 +144,11 @@ export function LaneChip({ health, peerId }: { health: TrackHealth; peerId?: str
   if (rows.length === 0) return null;
   const { dot, text } = verdict(rows, 'chip');
   return (
-    <span className="flex h-6 max-w-full items-center gap-1 rounded-lg bg-scrim px-1.5 text-xs/4 font-semibold tabular-nums @[320px]:h-7 @[320px]:gap-2 @[320px]:px-3 @[320px]:text-sm/5">
+    <span className="flex h-6 max-w-full items-center gap-1 rounded-lg bg-scrim px-1 text-xs/4 font-semibold tabular-nums @[320px]:h-7 @[320px]:gap-2 @[320px]:px-3 @[320px]:text-sm/5">
       <StatusDot dot={dot} />
-      <span className="truncate">{text}</span>
+      <span className="sr-only">Recording: </span>
+      {/* A narrow tile has no room for the words beside its name and marks. */}
+      <span className="sr-only @[9rem]:not-sr-only @[9rem]:truncate">{text}</span>
     </span>
   );
 }

@@ -3121,7 +3121,7 @@ export function useRoom(slug: string) {
   const readTrackHealth = useCallback((): TrackReading[] => {
     const h = recordingRef.current;
     if (!h) return [];
-    return collectTrackHealth(
+    const rows = collectTrackHealth(
       h,
       remotePeersRef.current.map((p) => ({
         peerId: p.peerId,
@@ -3132,6 +3132,9 @@ export function useRoom(slug: string) {
           p.role === 'guest' && !p.companion && !p.notRecorded && capabilitiesRef.current[p.peerId]?.mp4 !== false,
       }))
     );
+    // A tab the host removed offers nothing after the take.
+    if (removedRef.current) for (const row of rows) delete row.deferred;
+    return rows;
   }, []);
 
   /**

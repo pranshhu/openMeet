@@ -3253,7 +3253,7 @@ export interface TrackReading {
   acked?: number;
   /** The sender gave up streaming this file; the rest is only in its backup. */
   stopped?: boolean;
-  /** Own track on a guest who chose to send this take afterwards: this file is not streamed. */
+  /** Own track on a guest who chose to send this take afterwards: this file is not streamed, and is offered then. */
   deferred?: boolean;
 }
 
@@ -3273,9 +3273,13 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
   const own: TrackReading[] = [];
   // What the host has confirmed of a track this browser streams to it. The
   // host's own tracks go straight to disk and have no sender.
-  const sent = (s: ChunkSender | undefined) =>
+  const sent = (s: ChunkSender | undefined, backup: BackupRecorder | undefined) =>
     s
-      ? { acked: s.ackedBytes, ...(s.isAbandoned ? { stopped: true, ...(h.deferred ? { deferred: true } : {}) } : {}) }
+      ? {
+          acked: s.ackedBytes,
+          // Only a Backup on disk has a name to be offered under after the take.
+          ...(s.isAbandoned ? { stopped: true, ...(h.deferred && backup?.dirName ? { deferred: true } : {}) } : {}),
+        }
       : {};
   const camera = h.hostRecorder ?? h.guestRecorder;
   if (camera) {
@@ -3285,7 +3289,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
       // The recorder counts what it produced, which a refused write never
       // reaches the disk with; the writer counts what did.
       bytes: h.hostWriter ? h.hostWriter.size : camera.totalBytes,
-      ...sent(h.sender),
+      ...sent(h.sender, h.backup),
     });
   }
   const pcm = h.hostPcm ?? h.guestPcm;
@@ -3294,7 +3298,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
       key: 'own:wav',
       track: 'wav',
       bytes: h.hostWavWriter ? h.hostWavWriter.size : pcm.totalBytes,
-      ...sent(h.wavSender),
+      ...sent(h.wavSender, h.wavBackup),
     });
   }
   if (h.screenRecorder) {
@@ -3302,7 +3306,7 @@ export function collectTrackHealth(h: RecordingHandles, peers: HealthPeer[]): Tr
       key: `own:screen:${h.screenSegment ?? 0}`,
       track: 'screen',
       bytes: h.screenWriter ? h.screenWriter.size : h.screenRecorder.totalBytes,
-      ...sent(h.screenSender),
+      ...sent(h.screenSender, h.screenBackup),
     });
   }
 

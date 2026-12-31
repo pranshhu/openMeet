@@ -27,6 +27,7 @@ import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
 import { RecordingHealth } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
+import { StatusLine } from './StatusLine';
 import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
@@ -742,10 +743,12 @@ export function CallStage({
       phase === 'recording' &&
       recordingError !== SCREEN_NOT_SAVED &&
       (ownShare === undefined ? isHost || remotePeers.some((p) => p.role === 'host') : ownShare !== null),
-    later: sendLater && sendLaterOffered && ownShare !== 'saved',
+    later: sendLater && sendLaterOffered && (ownShare === undefined || ownShare === 'later'),
   };
   // The take runs without this share. The alert says so, and "If you’re recording, …" beside it would be untrue.
   const shareMissed = ownShare !== undefined && share.recorded && !share.recording && !share.later;
+  // A Present-only device records nothing but its share, and has no file until the channel of that share is open.
+  const presentsFile = useSyncExternalStore(health.subscribe, () => !!companion && health.rows().length > 0, () => false);
   const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
@@ -904,9 +907,13 @@ export function CallStage({
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
         line={
-          phase === 'recording' && (
+          phase === 'recording' &&
+          (presentsFile && ownShare === null ? (
+            // A screen is judged on what this browser recorded, so its own row cannot say this.
+            <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+          ) : (
             <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} />
-          )
+          ))
         }
         shortcuts={companion && shortcuts}
         spoken={[

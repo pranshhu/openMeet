@@ -874,7 +874,7 @@ describe('CallStage: whether what you share is recorded', () => {
     ['a save, under the alert that denies it', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, 'saved' as const, null, false],
     ['a save now of a guest who sends later', { ...guest, ...recording, sendLater: true }, 'saved' as const, LIVE, true],
     ['a guest who sends later', { ...guest, ...recording, sendLater: true }, 'later' as const, 'Your screen is offered to Maya after the take.', false],
-    ['no save of a guest who sends later', { ...guest, ...recording, sendLater: true }, null, 'If Maya is recording, your screen is offered to Maya after the take.', false],
+    ['no save of a guest who sends later', { ...guest, ...recording, sendLater: true }, null, null, false],
     ['no save on the host’s page', { ...host, ...recording }, null, null, false],
     ['a save on the host’s page', { ...host, ...recording }, 'saved' as const, 'You’re recording. Your screen is saved on this computer.', true],
   ])('goes by the recorder: %s', (_, props, saves, note, live) => {
@@ -882,7 +882,7 @@ describe('CallStage: whether what you share is recorded', () => {
     expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
     if (note) expect(dotOf(note) !== null).toBe(live);
     // Beside the alert every sentence about a save would be untrue.
-    else expect(container).not.toHaveTextContent(/is saved on|after the take|isn’t recorded/);
+    else expect(container).not.toHaveTextContent(/is saved on|is offered to|isn’t recorded/);
   });
 
   it('asks the recorder at once and then every second, only while a share can be in a take', () => {

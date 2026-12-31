@@ -971,7 +971,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
   `laneChip`, which takes that place: on the host's page, while a take runs, the size of a recorded person's camera file, or what is wrong with their files. In a tile under 320 px wide (one of many on a phone, the
   column beside a presentation) a container query leaves out the words of the marks; their accessible
-  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
+  names stay. The `laneChip` keeps its words down to 9rem. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (only yours until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
@@ -1854,7 +1854,8 @@ minute (`readingMinutes`).
   its backup too. No other notice counts.
   That hook, called once in `CallStage`, reads the take's files once a second and holds what it read outside React's state:
   only the status bar's line with the list behind it (`RecordingHealth`) and the size on each recorded person's tile (`LaneChip`, on the
-  host's page) are drawn again for a sample. It is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
+  host's page) are drawn again for a sample. On a Present-only device `CallStage` itself draws the line while `readOwnShare` answers null,
+  because a screen is judged on what this browser recorded. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in

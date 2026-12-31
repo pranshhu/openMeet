@@ -697,6 +697,12 @@ describe('collectTrackHealth', () => {
       { key: 'own:wav', track: 'wav', bytes: 8, acked: 0 },
       { key: 'own:screen:0', track: 'screen', bytes: 8, acked: 0, stopped: true, deferred: true },
     ]);
+
+    // Falling too far behind ends the stream too, but nothing offers this WAV after the take.
+    const { sender: late } = makeSender([16], { backlogCapBytes: 10 });
+    expect(collectTrackHealth({ ...h, wavSender: late }, [])[1]).toEqual({
+      key: 'own:wav', track: 'wav', bytes: 8, acked: 0, stopped: true,
+    });
   });
 
   it("leaves the host's own rows without acknowledgement keys", () => {
