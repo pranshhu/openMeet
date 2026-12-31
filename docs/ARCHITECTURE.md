@@ -856,8 +856,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   storage. Where `isFsAccessSupported()`, **Save to folder** asks for a folder on every press and writes the
   take's blobs there with one `FileWriter` per file; the row then names the folder. A cancelled picker changes
   nothing. Any other error says "Couldn’t save to that folder. Download the files instead." and leaves the row,
-  and `discard` removes the file that was open. Any warning from a recorder shows an alert for the take, and a
-  `beforeunload` prompt guards a running take and any take that is neither kept nor in a folder.
+  and `discard` removes the file that was open only if it is still empty. Any warning from a recorder shows an
+  alert for the take, and a `beforeunload` prompt guards a running take and any take with files that is neither
+  kept nor in a folder.
   `useTakeGuard` holds the wake lock while a take runs. `onPhase` reports `idle`, `counting`, `recording` or
   `saving` with the take number to `SoloLobby`, which draws them in the header's `RecBadge` (no badge for the
   host, in a browser that cannot record, or without a preview) and the red ring on the preview. From the

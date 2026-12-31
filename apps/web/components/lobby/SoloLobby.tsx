@@ -38,7 +38,10 @@ export function SoloLobby({ slug, isHost, capture, kept }: LobbyBodyProps): Reac
     phase === 'counting' ? (
       <RecBadge state="countdown" time={<CountdownLeft endsAt={endsAt} />} />
     ) : phase === 'recording' ? (
-      <RecBadge state="recording" time={<Elapsed />} take={take} />
+      // Wraps here only: with the text at double size its one line is wider than a phone.
+      <span className="contents *:flex-wrap">
+        <RecBadge state="recording" time={<Elapsed />} take={take} />
+      </span>
     ) : phase === 'saving' ? (
       <RecBadge state="saving" take={take} />
     ) : (
@@ -71,7 +74,7 @@ export function SoloLobby({ slug, isHost, capture, kept }: LobbyBodyProps): Reac
           <SoloTake slug={slug} stream={stream} bitrateId={shownBitrate} isHost={isHost} onPhase={onPhase} />
           {phase === 'idle' && (
             <p className="text-center">
-              <Button kind="link" quiet href={`/r/${encodeURIComponent(slug)}/`}>
+              <Button kind="link" quiet size="lg" href={`/r/${encodeURIComponent(slug)}/`}>
                 Join the call instead
               </Button>
             </p>

@@ -206,6 +206,20 @@ async function recordTake(pressedAt?: string) {
   return view;
 }
 
+/** One more take on the same page, kept or not as the browser does it now. */
+async function recordAnother(n = 2) {
+  press('Record another take');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RECORD_COUNTDOWN_S * 1000);
+  });
+  press('Stop');
+  await until(() => expect(row(n)).toBeInTheDocument());
+}
+
+/** The buttons in the filled look, by name: never more than one. */
+const filled = () =>
+  [...document.querySelectorAll('button, a')].filter((b) => b.classList.contains('bg-primary')).map((b) => b.textContent);
+
 /** The row of a take, in words: "Take 1 · 00:05 · not in a folder yet". */
 const row = (n = 1) => screen.getByText(`Take ${n}`).closest('p')!;
 
@@ -492,6 +506,24 @@ describe('recording alone', () => {
     expect(row()).toHaveTextContent('Take 1 · 01:02 · not in a folder yet');
   });
 
+  it('says the count once to a screen reader while the digit on the screen runs', async () => {
+    const { container } = await openSolo();
+    await settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    press('Start recording');
+    const line = takeLine();
+    for (const left of [3, 2, 1]) {
+      expect(line).toHaveTextContent(/^Recording starts in 3$/);
+      const shown = [...container.querySelectorAll('p[aria-hidden="true"]')].map((el) => el.textContent);
+      expect(shown).toContain(`Recording starts in ${left}`);
+      expect(container.querySelector('header')).toHaveTextContent(`Recording starts in ${left}`);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    }
+    expect(line).toHaveTextContent(/^Recording\. Press Stop when you’re done\.$/);
+  });
+
   it('draws a red ring on the picture only while it records, on the same video element', async () => {
     const { container } = await openSolo();
     await settle();
@@ -641,6 +673,18 @@ describe('recording alone', () => {
     fireEvent.click(link);
     expect(row()).toHaveTextContent(/^Take 1 · 00:05$/);
     expect(row().querySelector('svg')).toBeNull();
+  });
+
+  it('fills the first download button where there is no folder picker, until a download was pressed', async () => {
+    await recordTake();
+    expect(filled()).toEqual(['Download video']);
+    const link = screen.getByRole('link', { name: 'Download video' });
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(filled()).toEqual(['Record another take']);
+    await recordAnother();
+    expect(filled()).toEqual(['Download video']);
+    expect(screen.getAllByRole('link', { name: 'Download video' })[1]).toHaveClass('bg-primary');
   });
 
   it('still lists the take, with the files it has, when a recorder fails to stop', async () => {
@@ -900,33 +944,96 @@ describe('saving a take to a folder', () => {
     expect(asksBeforeLeaving()).toBe(false);
   });
 
-  it('still asks before leaving while another take is only in this tab', async () => {
+  it('keeps the warning and the question while another take is only in this tab', async () => {
     stubBrowser({ storage: false });
     folder();
     await recordTake();
-    press('Record another take');
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(RECORD_COUNTDOWN_S * 1000);
-    });
-    press('Stop');
-    await until(() => expect(row(2)).toBeInTheDocument());
+    await recordAnother();
     fireEvent.click(screen.getAllByRole('button', { name: 'Save to folder' })[1]!);
     await until(() => expect(row(2)).toHaveTextContent('in om-recordings'));
     expect(row(1)).toHaveTextContent('not in a folder yet');
+    expect(takeLine()).toHaveTextContent('Not saved in this browser');
     expect(asksBeforeLeaving()).toBe(true);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save to folder' })[0]!);
+    await until(() => expect(row(1)).toHaveTextContent('in om-recordings'));
+    expect(takeLines()).toEqual([]);
+    expect(asksBeforeLeaving()).toBe(false);
   });
 
-  it('offers no folder for a take that has no file', async () => {
-    stubBrowser({ pcm: false });
+  it('does not say saved about the last take while an earlier one is only in this tab', async () => {
+    stubBrowser({ storage: false });
+    folder();
+    await recordTake();
+    vi.stubGlobal('navigator', { ...navigator, storage: { getDirectory: async () => root } });
+    await recordAnother();
+    expect(takeLine()).toHaveTextContent('Not saved in this browser');
+    expect(takeLine()).not.toHaveTextContent('Recording saved in this browser');
+    expect(asksBeforeLeaving()).toBe(true);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save to folder' })[0]!);
+    await until(() => expect(row(1)).toHaveTextContent('in om-recordings'));
+    expect(takeLine()).toHaveTextContent('Recording saved in this browser');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  /** The first piece of the picture reaches this browser's storage, then the recorder fails to stop. */
+  async function failAfterOnePiece() {
+    await act(async () => FakeMediaRecorder.made[0]!.ondataavailable?.({ data: new Blob([new Uint8Array(16)]) }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    const camera = [...root.entries.values()].find((d) => /^openmeet-backup-solo-\d/.test(d.name!));
+    if (camera) await until(() => expect([...(camera as FakeDirectoryHandle).entries.keys()]).toContain('000000.part'));
+    FakeMediaRecorder.failStop = true;
+    press('Stop');
+    await until(() => expect(row()).toBeInTheDocument());
+  }
+
+  it.each([
+    ['this browser keeps nothing', false],
+    ['a part of it reached this browser’s storage', true],
+  ])('says only that no file could be saved for a take without one, when %s', async (_what, storage) => {
+    stubBrowser({ pcm: false, storage });
+    folder();
+    const { container } = await openSolo();
+    await settle();
+    await startTake();
+    await failAfterOnePiece();
+    expect(row()).toHaveTextContent(/^Take 1 · 00:05 · no file could be saved$/);
+    expect(row().querySelector('svg')).toHaveClass('text-warn');
+    expect(screen.queryByRole('link', { name: /^Download/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
+    // Nothing to download, so nothing asks for it.
+    expect(takeLines()).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(filled()).toEqual(['Record another take']);
+    await noViolations(container);
+  });
+
+  it('says that the video is missing, also once the sound is in a folder', async () => {
     folder();
     await openSolo();
     await settle();
     await startTake();
-    FakeMediaRecorder.failStop = true;
-    press('Stop');
-    await until(() => expect(row()).toBeInTheDocument());
-    expect(screen.queryByRole('link', { name: /^Download/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
+    await failAfterOnePiece();
+    expect(row()).toHaveTextContent(/^Take 1 · 00:05 · the video is missing · not in a folder yet$/);
+    expect(takeLine()).toHaveTextContent('Not saved in this browser');
+
+    press('Save to folder');
+    await until(() => expect(row()).toHaveTextContent(/^Take 1 · 00:05 · the video is missing · in om-recordings$/));
+    expect(row().querySelector('svg')).toHaveClass('text-warn');
+    expect(takeLines()).toEqual([]);
+  });
+
+  it('misses no video in a take that had no picture', async () => {
+    stubBrowser({ stream: fakeStream(false) });
+    await openSolo();
+    await settle();
+    await startTake();
+    await failAfterOnePiece();
+    expect(row()).toHaveTextContent(/^Take 1 · 00:05 · not in a folder yet$/);
   });
 });
 
@@ -1077,7 +1184,9 @@ describe('a browser that cannot keep the recording', () => {
     await until(() => expect(screen.queryByRole('alert')).toBeNull());
     press('Stop');
     await until(() => expect(screen.getByText('Take 2')).toBeInTheDocument());
-    expect(takeLine()).toHaveTextContent('Recording saved in this browser');
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Take 1 is still only in this tab.
+    expect(takeLine()).toHaveTextContent('Not saved in this browser');
   });
 });
 

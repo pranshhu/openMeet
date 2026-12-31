@@ -56,7 +56,7 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
                 <span>{title}</span>
                 <span className="whitespace-nowrap text-fg-2"> · {formatBytes(b.file.size)}</span>
               </p>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 max-sm:*:min-h-11">
                 <Button href={b.url} download={b.file.name} kind="secondary" aria-label={`Download ${what}`}>
                   Download
                 </Button>

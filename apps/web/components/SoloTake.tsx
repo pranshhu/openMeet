@@ -22,6 +22,8 @@ interface Take {
   startedAt: number;
   ms: number;
   files: { blob: Blob; url: string; name: string; label: string }[];
+  /** The stream had a picture and no file holds it. */
+  videoMissing: boolean;
   /** Kept whole in this browser's storage. */
   saved: boolean;
   /** The folder that holds all of its files. */
@@ -90,7 +92,9 @@ export function SoloTake({
 
   const busy = phase !== 'idle';
   const next = takes.length + 1;
-  useLeaveGuard(busy || takes.some((t) => !t.saved && !t.folder));
+  // Only this tab holds the files of some take, not always the last one.
+  const lost = takes.some((t) => t.files.length > 0 && !t.saved && !t.folder);
+  useLeaveGuard(busy || lost);
 
   useEffect(() => {
     leftRef.current = false;
@@ -182,8 +186,9 @@ export function SoloTake({
     };
     add(video, 'mp4', hasVideoRef.current ? 'Download video' : 'Download audio (MP4)');
     add(audio, 'wav', 'Download audio (WAV)');
-    const saved = !warnedRef.current && recorders.camera.wroteToDisk;
-    setTakes((prev) => [...prev, { n: next, startedAt, ms, files, saved, folder: null, downloaded: false }]);
+    const saved = !!video && !warnedRef.current && recorders.camera.wroteToDisk;
+    const videoMissing = hasVideoRef.current && !video;
+    setTakes((prev) => [...prev, { n: next, startedAt, ms, files, videoMissing, saved, folder: null, downloaded: false }]);
     enter('idle');
   }
 
@@ -229,8 +234,9 @@ export function SoloTake({
   const last = takes.at(-1);
   const canSave = isFsAccessSupported();
   const running = phase === 'recording' || phase === 'saving';
-  // One filled button at a time: the take that still has to be saved comes first.
-  const toSave = phase === 'idle' && canSave && last && last.files.length > 0 && !last.folder ? last : null;
+  const unsaved = last && last.files.length > 0 && !last.folder ? last : null;
+  // One filled button at a time: the take that still has to be saved or downloaded comes first.
+  const toSave = phase === 'idle' && (canSave || !unsaved?.downloaded) ? unsaved : null;
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -240,14 +246,10 @@ export function SoloTake({
         </p>
       )}
       {/* Always mounted, so a screen reader hears each change. The badge shows the recording to everyone else. */}
-      <div role="status" className={phase === 'recording' ? 'sr-only' : 'empty:sr-only'}>
-        {phase === 'counting' && (
-          <p className="text-center text-base/6 font-semibold tabular-nums">
-            Recording starts in <CountdownLeft endsAt={endsAt} />
-          </p>
-        )}
+      <div role="status" className={busy ? 'sr-only' : 'empty:sr-only'}>
+        {phase === 'counting' && `Recording starts in ${RECORD_COUNTDOWN_S}`}
         {phase === 'recording' && 'Recording. Press Stop when you’re done.'}
-        {phase === 'idle' && last && last.saved && (
+        {phase === 'idle' && last?.saved && !lost && (
           <Callout kind="warn" title="Recording saved in this browser">
             {last.folder
               ? 'Send it to the host when you next join.'
@@ -256,19 +258,25 @@ export function SoloTake({
                 : 'Download it now, then send it to the host when you next join.'}
           </Callout>
         )}
-        {phase === 'idle' && last && !last.saved && !last.folder && (
+        {phase === 'idle' && lost && (
           <Callout kind="danger" title="Not saved in this browser">
             Download the files now: they are lost when this tab closes.
           </Callout>
         )}
       </div>
+      {/* Outside the status: a status is read again as a whole when its digit changes, and the take would hear it. */}
+      {phase === 'counting' && (
+        <p aria-hidden="true" className="text-center text-base/6 font-semibold tabular-nums">
+          Recording starts in <CountdownLeft endsAt={endsAt} />
+        </p>
+      )}
       {running && !warned && (
         <Callout kind="warn" title="This browser holds the only copy until you save it">
           Keep this tab open.
         </Callout>
       )}
-      {/* After Stop it is about the last take, and a folder holds that one now. */}
-      {warned && (running || !last?.folder) && (
+      {/* After Stop it is about the last take, while that one has files in no folder. */}
+      {warned && (running || unsaved) && (
         <Problem>
           This browser isn’t keeping this recording. When you stop, download the files before you close this tab.
         </Problem>
@@ -298,24 +306,26 @@ export function SoloTake({
           {takes.map((t) => (
             <li key={t.n} className="flex flex-col gap-2">
               <p id={`solo-take-${t.n}`} className="text-sm/5 wrap-anywhere text-fg-2">
-                {!t.folder && !t.downloaded && (
+                {(t.files.length === 0 || t.videoMissing || (!t.folder && !t.downloaded)) && (
                   <Icon name="warning" size={16} className="mr-2 inline align-[-3px] text-warn" />
                 )}
                 <span className="font-semibold text-fg">{`Take ${t.n}`}</span> ·{' '}
                 <span className="font-mono tabular-nums">{length(t.ms)}</span>
+                {t.files.length === 0 ? ' · no file could be saved' : t.videoMissing && ' · the video is missing'}
                 {t.folder ? (
                   <>
                     {' '}
                     · in <bdi>{t.folder}</bdi>
                   </>
                 ) : (
-                  !t.downloaded && ' · not in a folder yet'
+                  t.files.length > 0 && !t.downloaded && ' · not in a folder yet'
                 )}
               </p>
               {t.files.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {canSave && (
                     <Button
+                      size="lg"
                       kind={t === toSave ? 'primary' : 'secondary'}
                       disabled={saving}
                       aria-describedby={`solo-take-${t.n}`}
@@ -324,10 +334,11 @@ export function SoloTake({
                       Save to folder
                     </Button>
                   )}
-                  {t.files.map((f) => (
+                  {t.files.map((f, i) => (
                     <Button
                       key={f.name}
-                      kind="secondary"
+                      size="lg"
+                      kind={t === toSave && !canSave && i === 0 ? 'primary' : 'secondary'}
                       href={f.url}
                       download={f.name}
                       aria-describedby={`solo-take-${t.n}`}
