@@ -13,10 +13,8 @@ import {
 } from '@/lib/mic-watch';
 
 describe('MIC_WARNING_TEXT', () => {
-  it('defines UI copy for silent warning matching the exact template with 10 seconds', () => {
-    expect(MIC_WARNING_TEXT.silent).toBe(
-      'No sound from your microphone for 10 seconds. Check it’s plugged in and not muted, or select another microphone.'
-    );
+  it('says how long a microphone has been silent, as a title', () => {
+    expect(MIC_WARNING_TEXT.silent).toBe('Your microphone has been silent for 10 seconds');
   });
 
   it('defines UI copy for clipping warning', () => {

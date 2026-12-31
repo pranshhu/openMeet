@@ -12,7 +12,8 @@ import { useCopy } from '@/hooks/use-copy';
 import type { RoomState } from '@/hooks/useRoom';
 import { hostMessage } from '@/lib/host-message';
 import { formatBytes, formatTimecode, type SummaryFile, type SyncReportData } from '@/lib/sync-report';
-import { copyAdded, firstName, ownerOf, takeCheck, takeWords, type TakeEntry } from '@/lib/take-words';
+import { firstName } from '@/lib/problem';
+import { copyAdded, ownerOf, takeCheck, takeWords, type TakeEntry } from '@/lib/take-words';
 
 const KIND: Record<SummaryFile['kind'], string> = {
   video: 'Video',

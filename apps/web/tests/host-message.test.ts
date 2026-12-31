@@ -35,6 +35,14 @@ describe('hostMessage', () => {
     expect(hostMessage('cut', '', link)).toBe(`Hi, ${rest}`);
   });
 
+  it('went-wrong: tells the host what happened to a recording, with the reason only when there is one', () => {
+    const start = 'Hi, I’m Sam. Something went wrong with my recording in https://openmeet.example/r/abc-defg-hij/';
+    expect(hostMessage('went-wrong', 'Sam', link, 'The encoder stopped')).toBe(
+      `${start} (The encoder stopped). I’m keeping my tab open.`
+    );
+    expect(hostMessage('went-wrong', 'Sam', link)).toBe(`${start}. I’m keeping my tab open.`);
+  });
+
   it('holds the name and the link as given, nothing else', () => {
     const text = hostMessage('door', 'Ana María', 'http://localhost:3000/r/my-show/');
     expect(text).toContain('Ana María');

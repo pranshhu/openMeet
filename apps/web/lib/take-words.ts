@@ -1,5 +1,6 @@
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from './backup-recorder';
+import { firstName } from './problem';
 import { whoOf, type SummaryFile, type SyncReportData } from './sync-report';
 
 export type TakeVerdict = 'checked' | 'saved' | 'attention' | 'failed';
@@ -29,8 +30,6 @@ export function takeCheck(data: SyncReportData, diskFull: boolean): TakeCheck {
   const checked = fileList.every((f) => f.verdict?.status === 'complete');
   return { files: fileList.length, verdict: trouble.length > 0 || diskFull ? 'attention' : checked ? 'checked' : 'saved', trouble };
 }
-
-export const firstName = (name: string): string => name.trim().split(/\s+/)[0]!;
 
 /** "Sam", "Sam and Ana", "Sam, Ana and Bo". */
 export const andList = (names: readonly string[]): string => new Intl.ListFormat('en-GB').format(names);

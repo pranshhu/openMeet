@@ -10,6 +10,9 @@ export type NoticeKind = 'alert' | 'warn' | 'toast' | 'knock' | 'offer';
 export type NoticeAction = {
   label: string;
   onClick: () => void;
+  /** Makes it a link, to a file with `download`. The press still runs `onClick`. */
+  href?: string | undefined;
+  download?: string | undefined;
   /** For a screen reader, which can meet a button without the title beside it. */
   name?: string | undefined;
   disabled?: boolean | undefined;
@@ -107,7 +110,7 @@ export function Notice({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
-      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
+      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
       {avatar !== undefined ? (
         <Avatar name={avatar} />
@@ -132,18 +135,22 @@ export function Notice({
       {actions && (
         <div className="ml-auto flex flex-wrap gap-2">
           {/* Counted from the end: the focus stays on an action whose label changes, and on the last when one comes before it. */}
-          {actions.map((action, i) => (
-            <Button
-              key={actions.length - i}
-              kind={i === 0 ? FIRST_ACTION[kind] : 'ghost'}
-              size="sm"
-              aria-label={action.name}
-              disabled={action.disabled}
-              onClick={action.onClick}
-            >
-              {action.label}
-            </Button>
-          ))}
+          {actions.map((action, i) => {
+            const button = {
+              kind: i === 0 ? FIRST_ACTION[kind] : ('ghost' as const),
+              size: 'sm' as const,
+              'aria-label': action.name,
+              disabled: action.disabled,
+              onClick: action.onClick,
+              children: action.label,
+            };
+            const key = actions.length - i;
+            return action.href === undefined ? (
+              <Button key={key} {...button} />
+            ) : (
+              <Button key={key} {...button} href={action.href} download={action.download} />
+            );
+          })}
         </div>
       )}
       {onDismiss && kind !== 'alert' && actions?.length !== 2 && !fadeMs && (

@@ -43,6 +43,7 @@ function show(props: {
 }) {
   return render(
     <FileNotice
+      hostName={null}
       role={props.role ?? 'host'}
       transfers={props.transfers}
       takeActive={props.takeActive ?? false}
@@ -92,7 +93,7 @@ describe('FileNotice, on the host', () => {
     expect(container.innerHTML).toBe('');
     unmount();
 
-    const among = render(<BackupNotice role="host" transfers={[file()]} takeActive={false} unsent={false} downloadsHidden={false} hostName={null} folderName={null} takes={[]} />);
+    const among = render(<BackupNotice role="host" transfers={[file()]} takeActive={false} unsent={false} downloadsHidden={false} hostName={null} copyOf={() => null} folderName={null} takes={[]} />);
     expect(among.container.innerHTML).toBe('');
   });
 
@@ -145,7 +146,7 @@ describe('FileNotice, on the host', () => {
     );
     const alert = notice('alert');
     expect(alert.textContent).toBe(
-      'Not saved: a file from Asha. Nothing of it was kept, so ask them to send it again.Dismiss'
+      'Asha’s file wasn’t savedNothing of it was kept, so ask Asha to send it again.Dismiss'
     );
     fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss.mock.calls).toEqual([['file-2']]);
@@ -177,8 +178,17 @@ describe('FileNotice, on the host', () => {
   it('names a full disk as the reason', () => {
     show({ transfers: [file({ status: 'failed', diskFull: true })] });
     expect(notice('alert').textContent).toBe(
-      'Your disk is full: a file from Asha could not be saved. Free up space, then ask them to send it again.Dismiss'
+      'Asha’s file wasn’t savedYour disk is full. Free up space, then ask Asha to send it again.Dismiss'
     );
+  });
+
+  it.each<[string, (string | undefined)[], string]>([
+    ['two of one person', ['Asha Rao', 'Asha Rao'], 'Asha’s files weren’t savedNothing of them was kept, so ask Asha to send them again.Dismiss'],
+    ['of two people', ['Asha', 'Bo'], 'Files from Asha and Bo weren’t savedNothing of them was kept, so ask them to send them again.Dismiss'],
+    ['of nobody known', [undefined], 'A guest’s file wasn’t savedNothing of it was kept, so ask them to send it again.Dismiss'],
+  ])('says whose files were not saved: %s', (_, from, words) => {
+    show({ transfers: from.map((name, i) => ({ ...mine({ id: `f${i}`, status: 'failed' }), ...(name && { from: name }) })) });
+    expect(notice('alert').textContent).toBe(words);
   });
 });
 
@@ -190,7 +200,7 @@ describe('FileNotice, for the person who sent the file', () => {
     expect(notice('toast').textContent).toBe(waiting);
     expect(screen.queryByRole('button')).toBeNull();
 
-    rerender(<FileNotice role="guest" transfers={[mine()]} takeActive />);
+    rerender(<FileNotice hostName={null} role="guest" transfers={[mine()]} takeActive />);
     expect(notice('toast').textContent).toBe(waiting);
   });
 
@@ -202,7 +212,7 @@ describe('FileNotice, for the person who sent the file', () => {
     );
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
 
-    rerender(<FileNotice role="guest" transfers={sending} takeActive />);
+    rerender(<FileNotice hostName={null} role="guest" transfers={sending} takeActive />);
     expect(notice('toast').textContent).toBe(
       'Sending Headshot.JPG is paused while this take records.'
     );
@@ -231,5 +241,10 @@ describe('FileNotice, for the person who sent the file', () => {
     fireEvent.click(within(lost).getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).not.toHaveBeenCalled();
     expect(notices()).toHaveLength(1);
+  });
+
+  it('names the host who did not save it', () => {
+    render(<FileNotice hostName="Maya" role="guest" transfers={[mine({ status: 'failed' })]} takeActive={false} />);
+    expect(notice('alert').textContent).toBe('Maya didn’t save Headshot.JPG. You can send it again.Dismiss');
   });
 });

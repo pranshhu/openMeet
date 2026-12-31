@@ -5,7 +5,8 @@
 // picker and what the browser itself provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { SCREEN_NOT_SAVED, useRoom } from '@/hooks/useRoom';
+import { useRoom } from '@/hooks/useRoom';
+import { SCREEN_NOT_SAVED } from '@/lib/problem';
 import { getScreenStream } from '@/lib/screen';
 import { SignalClient } from '@/lib/signal';
 import { FakeDirectoryHandle } from './fake-opfs';

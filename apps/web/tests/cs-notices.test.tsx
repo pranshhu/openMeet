@@ -3,9 +3,9 @@ import { render, screen, fireEvent, act, waitFor, within } from '@testing-librar
 import type { ComponentProps } from 'react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
-import { Icon } from '@/components/Icon';
+
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
-import { CANNOT_CONNECT, HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/problem';
+import { HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, guestFile, LOGO, logoImgs, pressMore } from './helpers/call-stage';
 import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { notice, notices } from './helpers/notices';
@@ -51,21 +51,32 @@ describe('CallStage layout', () => {
       backupTransfers: [{ id, kind: 'camera' as const, size: 4, status: 'failed' as const, percent: 0 }],
     };
     const lines = {
-      now: 'It exists only in this tab — download it before you close the tab.',
+      now: 'It exists only in this tab. Download it before you close the tab.',
       later: 'It exists only in this tab. Keep the tab open; you can download it after the take.',
     };
     const held = [guestFile({ kind: 'camera', transferId: id })];
+    // The file itself, with the name its link in the bar has, as long as the bar has links.
+    const copy = () => within(notice('alert')).queryByRole('link', { name: 'Download my copy' });
     const { rerender } = render(<CallStage {...props} earlierTakeBackups={held} />);
     expect(notice('alert')).toHaveTextContent(lines.now);
-    rerender(<CallStage {...props} lastTakeBackups={held} />);
+    expect(copy()).toHaveAttribute('href', 'blob:screen');
+    expect(copy()!.getAttribute('download')).toMatch(/^openmeet-abc-defg-hij-backup-alice.*\.mp4$/);
+    // The next is the link the bar has for the last take's camera.
+    rerender(<CallStage {...props} lastTakeBackups={held} backupUrl="blob:screen" />);
     expect(notice('alert')).toHaveTextContent(lines.now);
+    expect(copy()).toHaveAttribute('download', 'openmeet-abc-defg-hij-backup-alice.mp4');
     // The host's next take runs without this guest, and the bar shows no links.
-    rerender(<CallStage {...props} lastTakeBackups={held} roomRecording />);
+    rerender(<CallStage {...props} lastTakeBackups={held} backupUrl="blob:screen" roomRecording />);
     expect(notice('alert')).toHaveTextContent(lines.later);
-    rerender(<CallStage {...props} lastTakeBackups={held} phase="recording" />);
+    expect(copy()).toBeNull();
+    rerender(<CallStage {...props} lastTakeBackups={held} backupUrl="blob:screen" phase="recording" />);
     expect(notice('alert')).toHaveTextContent(lines.later);
-    rerender(<CallStage {...props} lastTakeBackups={[{ ...held[0]!, tabOnly: false }]} />);
-    expect(notice('alert')).toHaveTextContent('rejoin to send it again');
+    expect(copy()).toBeNull();
+    rerender(<CallStage {...props} lastTakeBackups={[{ ...held[0]!, tabOnly: false }]} backupUrl="blob:screen" />);
+    expect(notice('alert')).toHaveTextContent('It’s still on this device.');
+    // Another file of this tab is not the one that failed.
+    rerender(<CallStage {...props} lastTakeBackups={[guestFile({ kind: 'wav', transferId: 'other', url: 'blob:wav' })]} wavBackupUrl="blob:wav" />);
+    expect(copy()).toBeNull();
   });
 
   it('draws every notice in the tray, so none of them moves the stage', async () => {
@@ -81,14 +92,14 @@ describe('CallStage layout', () => {
         lowPower
         incomingVideoOff
         resumeOffer={{ take: 1, canResume: true }}
-        takeNotice="Saved 1 file to your folder."
+        takeNotice={{ take: 1, saved: 1, total: 1, missing: [], syncSaved: true }}
         recordingError="Disk is full"
         remotePeers={[maya, { peerId: 'p-carol', name: 'Carol', stream: null, notRecorded: true }]}
       />
     );
     const tray = screen.getByTestId('notice-tray');
     expect(notices().map((n) => n.dataset.kind).sort()).toEqual(
-      ['alert', 'alert', 'toast', 'toast', 'toast', 'toast', 'toast', 'warn', 'warn', 'warn']
+      ['alert', 'alert', 'alert', 'toast', 'toast', 'toast', 'toast', 'toast', 'toast', 'warn']
     );
     const outside = notices().filter((n) => !tray.contains(n));
     expect(outside).toEqual([expect.objectContaining({ textContent: expect.stringMatching(/^Recording started\./) })]);
@@ -129,13 +140,6 @@ describe('a browser that cannot record', () => {
     expect(await screen.findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
   });
 
-  it('tells a guest why, with nothing to press', () => {
-    render(
-      <CallStage {...baseProps} {...blocked} role="guest" recordUnavailableReason="This browser can’t record MP4." />
-    );
-    expect(notice('alert').textContent).toBe('This browser can’t record MP4.');
-    expect(within(notice('alert')).queryByRole('button')).toBeNull();
-  });
 
   it('says it only outside a take, and only for a real problem', () => {
     const { rerender } = render(<CallStage {...baseProps} {...blocked} phase="done" />);
@@ -316,15 +320,22 @@ describe('CallStage recording-capability labels', () => {
   });
 
   it('goes on showing, on the saved summary, whose file is missing, whatever that guest is called', () => {
-    const missing =
-      'The folder did not open every file for keep this recording in time, so a file is missing or incomplete here. They may still have it in their own backup.';
-    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} recordingReason="guest-part" />);
-    expect(screen.getByText(missing)).toBeInTheDocument();
+    render(
+      <CallStage
+        {...baseProps}
+        role="host"
+        phase="done"
+        recordingError="A file is missing."
+        recordingReason="guest-part"
+        recordingWho="keep this recording"
+      />
+    );
+    expect(notice('alert')).toHaveTextContent('Part of keep this recording’s recording wasn’t saved');
   });
 
   it('says whose screen share is not recorded beside another problem, each in its own alert', async () => {
-    const line = 'The screen share from Sam, Ana is not being recorded until they stop sharing and share again.';
-    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'failed' as const };
+    const line = 'Screens not being recorded: Sam, AnaAsk them to stop sharing, then share again.';
+    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'no-wav' as const };
     const { container, rerender } = render(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
     expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full', line]);
     expect(await axe(container)).toHaveNoViolations();
@@ -927,8 +938,8 @@ describe('CallStage keep-up notice', () => {
 describe('CallStage mic warning', () => {
   it.each(['in-call', 'recording'] as const)('shows while there is a warning, and can be dismissed (%s)', async (phase) => {
     const { container, rerender } = render(<CallStage {...baseProps} phase={phase} micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
-    expect(within(notice('warn')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(within(notice('alert')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(<CallStage {...baseProps} phase={phase} />);
@@ -937,7 +948,7 @@ describe('CallStage mic warning', () => {
 
   it('dismiss outlasts the moment', () => {
     const { rerender } = render(<CallStage {...baseProps} phase="recording" micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MIC_WARNING_TEXT.silent)).toBeNull();
 
@@ -950,13 +961,15 @@ describe('CallStage mic warning', () => {
 
   it('arms again when a new take starts, and shows beside a recording problem', () => {
     const { rerender } = render(<CallStage {...baseProps} phase="in-call" micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MIC_WARNING_TEXT.silent)).toBeNull();
 
     rerender(<CallStage {...baseProps} phase="recording" micWarning="silent" recordingError="Disk is full" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
-    expect(notice('alert')).toHaveTextContent('Disk is full');
+    expect(notices('alert').map((n) => n.querySelector('.font-semibold')!.textContent)).toEqual([
+      MIC_WARNING_TEXT.silent,
+      'Disk is full',
+    ]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MIC_WARNING_TEXT.silent)).toBeNull();
@@ -975,7 +988,7 @@ describe('CallStage mic warning', () => {
     const { unmount: unmountGuest } = render(
       <CallStage {...baseProps} role="guest" phase="in-call" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountGuest();
 
     const disabledTrack = { kind: 'audio', enabled: false } as any;
@@ -986,19 +999,19 @@ describe('CallStage mic warning', () => {
     const { unmount: unmountMuted } = render(
       <CallStage {...baseProps} localStream={stream} phase="in-call" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountMuted();
 
     const { unmount: unmountFinalizing } = render(
       <CallStage {...baseProps} phase="finalizing" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountFinalizing();
 
     const { unmount: unmountDone } = render(
       <CallStage {...baseProps} phase="done" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountDone();
   });
 
@@ -1039,7 +1052,7 @@ describe('CallStage mic warning', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(notices('warn')).toEqual([]);
+    expect(notices('alert')).toEqual([]);
 
     const micArrow = screen.getByLabelText('Mic options');
     await act(async () => {
@@ -1055,14 +1068,14 @@ describe('CallStage mic warning', () => {
     });
     expect(onSwitchMic).toHaveBeenCalledWith('mic-usb');
 
-    expect(notices('warn')).toEqual([]);
+    expect(notices('alert')).toEqual([]);
   });
 
   it('keeps dismissal per kind so dismissing silent leaves clipping visible', () => {
     const { rerender } = render(<CallStage {...baseProps} micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(notices('warn')).toEqual([]);
+    expect(notices('alert')).toEqual([]);
 
     rerender(<CallStage {...baseProps} micWarning="clipping" />);
     expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.clipping);
@@ -1074,7 +1087,7 @@ describe('CallStage mic warning', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(notices('warn')).toEqual([]);
     rerender(<CallStage {...baseProps} micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
   });
 });
 
@@ -1234,15 +1247,17 @@ describe('interrupted take notice', () => {
     expect(screen.queryByText('Save what was recorded')).toBeNull();
   });
 
-  // The line also carries what was not saved, so it never looks like a plain success.
-  it('reports a take saved from inside the call as a warning, never as something that worked', () => {
-    const { container } = render(<Icon name="warning" />);
-    const warning = container.querySelector('path')!.getAttribute('d');
-    render(<CallStage {...baseProps} takeNotice="Saved 1 file to your folder." />);
-
-    expect(notice('warn').textContent).toBe('Saved 1 file to your folder.');
-    expect(notice('warn').querySelector('svg path')).toHaveAttribute('d', warning);
+  it('reports a take saved from inside the call as something that worked only when nothing is missing', () => {
+    const facts = { take: 1, saved: 1, total: 1, missing: [], syncSaved: true };
+    const { rerender } = render(<CallStage {...baseProps} takeNotice={facts} />);
+    expect(notice('toast').textContent).toBe('Saved 1 file to your folder.');
     expect(screen.queryByText('Recording was interrupted')).toBeNull();
+
+    for (const part of [{ total: 2, missing: ['guest_rec.mp4'] }, { syncSaved: false }]) {
+      rerender(<CallStage {...baseProps} takeNotice={{ ...facts, ...part }} />);
+      expect(notices('toast')).toEqual([]);
+      expect(notice('alert')).toHaveTextContent(/wasn’t saved\.$/);
+    }
   });
 });
 
@@ -1706,7 +1721,7 @@ describe('CallStage: what the notices are drawn over', () => {
   });
 
   it('puts a recording problem over the menus of the bar, and a warning and a toast under them', () => {
-    render(<CallStage {...baseProps} recordingError="Disk is full" micWarning="silent" lowPower />);
+    render(<CallStage {...baseProps} recordingError="Disk is full" micWarning="clipping" lowPower />);
     const bar = z(screen.getByRole('toolbar', { name: 'Call controls' }).parentElement!);
     expect(z(notice('alert'))).toBe(50);
     expect(z(notice('alert'))).toBeGreaterThan(bar);
@@ -1868,31 +1883,24 @@ describe('CallStage: a connection that is lost', () => {
       expect(words('alert')).toEqual([`Connection lost${STAYS_IN_TAB}`]);
     });
 
-    it.each(['relay', 'no-relay', 'negotiation'] as const)('says at once why the host cannot be reached (%s)', (cause) => {
-      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000, cause) }} />);
-      expect(words('alert')).toEqual([`${CANNOT_CONNECT[cause]}${STAYS_IN_TAB}`]);
+    it('says at once that the host cannot be reached, and nothing else about them', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000, 'relay'), 'p-sam': up }} />);
+      pass(60_000);
+      expect(words('alert')).toEqual([expect.stringMatching(/^Can’t connect to Maya Chen.*Keep this tab open\./)]);
       expect(words('warn')).toEqual([]);
-      // Somebody else’s has nothing to do with this recording.
-      rerender(<CallStage {...guest} links={{ 'p-maya': up, 'p-sam': down(null, cause) }} />);
-      expect(words('alert')).toEqual([CANNOT_CONNECT[cause]]);
-      rerender(<CallStage {...baseProps} phase="recording" remotePeers={[sam]} links={{ 'p-sam': down(1_000_000, cause) }} />);
-      expect(words('alert')).toEqual([CANNOT_CONNECT[cause]]);
     });
 
-    it('tells of the host’s lost connection beside another guest’s that cannot be made', () => {
+    it('says both when the host is lost and somebody else cannot be reached', () => {
       render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000), 'p-sam': down(null, 'relay') }} />);
       expect(words('warn')).toEqual([UNSTABLE]);
-      expect(words('alert')).toEqual([CANNOT_CONNECT.relay]);
-      pass(60_000);
-      expect(words('warn')).toEqual([]);
-      expect(words('alert')).toEqual([`Connection lost${STAYS_IN_TAB}`, CANNOT_CONNECT.relay]);
+      expect(words('alert')).toEqual([expect.stringMatching(/^Can’t connect to Sam Rivera/)]);
     });
 
-    it('says the same cause once when the host and another guest cannot be reached, and two causes both', () => {
-      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': down(1, 'relay'), 'p-sam': down(1, 'relay') }} />);
-      expect(words('alert')).toEqual([`${CANNOT_CONNECT.relay}${STAYS_IN_TAB}`]);
-      rerender(<CallStage {...guest} links={{ 'p-maya': down(1, 'relay'), 'p-sam': down(1, 'negotiation') }} />);
-      expect(words('alert')).toEqual([`${CANNOT_CONNECT.relay}${STAYS_IN_TAB}`, CANNOT_CONNECT.negotiation]);
+    it('tells of the host’s lost connection in red too beside another guest’s that cannot be made', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000), 'p-sam': down(null, 'relay') }} />);
+      pass(60_000);
+      expect(words('warn')).toEqual([]);
+      expect(words('alert')).toEqual([expect.stringMatching(/^Can’t connect to Sam Rivera/), `Connection lost${STAYS_IN_TAB}`]);
     });
   });
 
@@ -2055,7 +2063,7 @@ describe('CallStage: a connection that is lost', () => {
         const closed = 'The connection to the room ended. Press End & save to keep this recording.';
         render(inTake(read, { onAskPeer: () => false, recordingReason: 'disconnected', recordingError: closed }));
         pass(20_000);
-        expect(words('alert')).toEqual([closed]);
+        expect(words('alert')).toEqual([expect.stringMatching(/^You were disconnected from the room/)]);
         expect(screen.queryByRole('button', { name: 'Ask Sam to restart' })).toBeNull();
       });
     });

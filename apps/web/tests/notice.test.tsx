@@ -18,6 +18,21 @@ const notice = (props: Partial<ComponentProps<typeof Notice>> = {}) => page(<Not
 const action = (label: string, over: Partial<NoticeAction> = {}): NoticeAction => ({ label, onClick: vi.fn(), ...over });
 const boxOf = (text: string) => screen.getByText(text, onScreen).closest('[data-kind]')!;
 
+describe('an action with an address', () => {
+  it('is a link to the file, as large on a phone as a button, and still runs its press', async () => {
+    const onClick = vi.fn();
+    const { container } = render(
+      notice({ kind: 'alert', actions: [action('Download', { href: 'blob:x', download: 'copy.mp4', onClick }), action('Dismiss')] })
+    );
+    const link = screen.getByRole('link', { name: 'Download' });
+    expect([link.getAttribute('href'), link.getAttribute('download')]).toEqual(['blob:x', 'copy.mp4']);
+    expect(boxOf('Saved')).toHaveClass('max-sm:[&_a]:min-h-11');
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(link);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Notice speaks', () => {
   it('its title and text once when it appears, not on a re-render, and again when the words change', async () => {
     const { rerender } = render(page(null));

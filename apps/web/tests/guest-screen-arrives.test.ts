@@ -519,6 +519,7 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       expect(took.host).toBeLessThan(11_500);
       expect(new Set(x.told.map((e) => `${e.name}: ${e.message}`))).toEqual(new Set([`GuestLimitError: ${NOT_IN_TIME}`]));
       for (const e of x.told) expect([problemOf(e), recordingErrorMessage(e)]).toEqual(['guest-part', NOT_IN_TIME]);
+      expect(x.told).toContainEqual(expect.objectContaining({ who: 'Gwen' }));
       expect(took.guest).toBeLessThan(took.host + 1000);
       expect(x.g.screenUnsent?.size).toBe(1);
       expect(late.readyState).not.toBe('open');
@@ -838,6 +839,7 @@ describe('a share that is sent again once its file is open', () => {
       expect(Date.now() - at).toBeLessThan(told.length ? 46_000 : 100);
       expect(x.told.map((e) => `${e.name}: ${e.message}`)).toEqual(told);
       for (const e of x.told) expect([problemOf(e), recordingErrorMessage(e)]).toEqual(['guest-part', NOT_ARRIVED]);
+      for (const e of x.told) expect(e).toMatchObject({ who: 'Olga' });
       expect([...(x.h.shareLost ?? [])]).toEqual(told.length ? [NOT_ARRIVED] : []);
     })
   );

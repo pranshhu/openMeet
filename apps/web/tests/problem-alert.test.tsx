@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
 import { useProblemAlert, requestProblemNotifications, useChime, useLongerThan } from '@/hooks/use-problem-alert';
 import { CallStage } from '@/components/CallStage';
-import { CANNOT_CONNECT, HOST_GONE_STILL_RECORDING } from '@/lib/problem';
+import { HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 
 class FakeGainNode {
   gain = {
@@ -488,7 +488,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
 
     it('sounds once for a problem and the screen shares that are not recorded, and says both', () => {
       FakeNotification.permission = 'granted';
-      const line = 'The screen share from Sam is not being recorded until they stop sharing and share again.';
+      const line = 'Sam’s screen isn’t being recorded Ask Sam to stop sharing, then share again.';
       const props = { ...baseCallStageProps, phase: 'recording' as const, unrecordedScreens: ['Sam'] };
       const { rerender } = render(<CallStage {...props} recordingError="Disk is full" />);
       expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([`Disk is full ${line}`]);
@@ -514,6 +514,26 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         'Disk full: some files have stopped Free up space, then press End & save to keep what was recorded.',
         'Saving stopped part-way Your recording is still kept in this browser. Record is off until you choose.',
       ]);
+    });
+
+    it('does not sound again when the host opens the details of an error', () => {
+      FakeNotification.permission = 'granted';
+      const failed = { recordingError: 'Recording failed: gone', recordingReason: 'failed' as const };
+      render(<CallStage {...baseCallStageProps} {...failed} phase="recording" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
+        'Something went wrong with your recording Press End & save to keep what was recorded.',
+      ]);
+    });
+
+    it('sounds once for a guest, also when the copy on disk falls behind and catches up', () => {
+      FakeNotification.permission = 'granted';
+      const removed = { recordingError: 'x', recordingReason: 'removed' as const, role: 'guest' as const, phase: 'recording' as const };
+      const { rerender } = render(<CallStage {...baseCallStageProps} {...removed} safeCopy />);
+      rerender(<CallStage {...baseCallStageProps} {...removed} safeCopy={false} />);
+      rerender(<CallStage {...baseCallStageProps} {...removed} safeCopy />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual(['The host removed you from this call']);
     });
 
     describe('a connection that is lost', () => {
@@ -543,9 +563,17 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         const links = { 'p-maya': { up: false, lostAt: 1_000_000 }, 'p-sam': { up: false, lostAt: null, blocked: 'relay' as const } };
         render(<CallStage {...props} links={links} />);
         act(() => void vi.advanceTimersByTime(59_000));
-        expect(bodies()).toEqual([CANNOT_CONNECT.relay]);
+        expect(bodies()).toEqual(['Can’t connect to Sam Rivera']);
         act(() => void vi.advanceTimersByTime(1_000));
-        expect(bodies()).toEqual([CANNOT_CONNECT.relay, `Connection lost ${CANNOT_CONNECT.relay}`]);
+        expect(bodies()).toEqual(['Can’t connect to Sam Rivera', 'Can’t connect to Sam Rivera Connection lost']);
+      });
+
+      it('sounds once for a person who cannot be reached, by name', () => {
+        const blocked = { up: false, lostAt: null, blocked: 'relay' as const };
+        const props = { ...baseCallStageProps, phase: 'recording' as const, remotePeers: [sam] };
+        const { rerender } = render(<CallStage {...props} links={{ 'p-sam': blocked }} />);
+        rerender(<CallStage {...props} links={{ 'p-sam': { ...blocked } }} />);
+        expect(bodies()).toEqual(['Can’t connect to Sam Rivera']);
       });
 
       it('sounds once with the title alone for a guest whose host left', () => {

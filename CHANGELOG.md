@@ -370,6 +370,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- A red notice in the call says what happened to a recording, whose it is, and gives the one thing to do as a button:
+  **Save my recording** or **End & save** after being disconnected or removed, **Download my copy** when a part may not
+  have reached the host, **Choose microphone** for a microphone that has been silent, **Try again** for each person who
+  cannot be reached. A guest no longer reads what the browser said about an error: **Copy a message for** the host copies
+  it, and the host opens it with **Show details**. A save of an interrupted take is green when every file is in the folder,
+  and one red notice that names the missing files, and keeps **Save what was recorded**, when not.
 - A guest on a phone has one row of five large keys, each with its word: **Mic**, **Camera**,
   **Chat**, **More** and **Leave**. Sharing and **Stop sharing** are in **More**, and so is
   **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The

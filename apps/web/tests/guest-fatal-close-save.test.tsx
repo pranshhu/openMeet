@@ -291,18 +291,14 @@ describe('guest fatal close hold and stop-and-save action', () => {
       />
     );
 
-    // Banner is rendered
-    expect(
-      screen.getByText(
-        'The connection to the room ended. Press Stop and save my recording to keep this recording.'
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByText('You were disconnected from the room')).toBeInTheDocument();
+    expect(screen.getByText('Save your recording now. Keep this tab open: your copy is only here.')).toBeInTheDocument();
 
-    // Button matching the banner copy is rendered and clickable
-    const stopButton = screen.getByRole('button', { name: 'Stop and save my recording' });
-    expect(stopButton).toBeInTheDocument();
-    stopButton.click();
+    // The same step in the notice and in the bar.
+    screen.getByRole('button', { name: 'Save my recording' }).click();
     expect(onEnd).toHaveBeenCalledTimes(1);
+    screen.getByRole('button', { name: 'Stop and save my recording' }).click();
+    expect(onEnd).toHaveBeenCalledTimes(2);
   });
 });
 

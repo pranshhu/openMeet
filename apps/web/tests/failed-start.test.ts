@@ -1639,7 +1639,7 @@ describe('a save that failed', () => {
       resumeOffer: null,
       recordingError: null,
       recordingReason: null,
-      takeNotice: 'Saved 2 files to your folder.',
+      takeNotice: { take: 1, saved: 2, total: 2, missing: [], syncSaved: true },
       heldInTab: true,
     });
     const saved = (name: RegExp) => [...folder.files].find(([n]) => name.test(n))?.[1];
@@ -1655,7 +1655,7 @@ describe('a save that failed', () => {
     folder.mode.gone = true;
     await save(room);
     expect(room.current.state).toMatchObject({ resumeOffer: OFFER, recordingReason: 'save-failed' });
-    expect(room.current.state.takeNotice).toContain('Not saved:');
+    expect(room.current.state.takeNotice).toMatchObject({ take: 1, missing: expect.arrayContaining([expect.stringMatching(/^guest-gita_/)]) });
   });
 
   it('rebuilds no file before the ones of the failed save have closed', async () => {
@@ -1734,7 +1734,8 @@ describe('a save that failed', () => {
   }
 
   describe.each([{ guest: false }, { guest: true }])('and the host’s own file (guest: $guest)', ({ guest }) => {
-    const SAVED = `Saved ${guest ? 2 : 1} file${guest ? 's' : ''} to your folder.`;
+    const files = guest ? 2 : 1;
+    const SAVED = { take: 1, saved: files, total: files, missing: [], syncSaved: true };
 
     it('is saved with every piece when browser storage filled up in the take as well', async () => {
       // Removal that must fail this test: handing the Backup's own Blob to saveRecoveredTake.
@@ -1786,7 +1787,7 @@ describe('a save that failed', () => {
       await save(room);
       expect([...folder.files].find(([n]) => n.startsWith('sync_'))?.[1].closed).toBe(true);
       expect(room.current.state).toMatchObject({ resumeOffer: OFFER, recordingReason: 'save-failed' });
-      expect(room.current.state.takeNotice).toMatch(/Not saved: host-hana_/);
+      expect(room.current.state.takeNotice).toMatchObject({ missing: expect.arrayContaining([expect.stringMatching(/^host-hana_/)]), syncSaved: true });
       expect(await takeStored()).toBeDefined();
 
       folder.mode.refuseWrites = undefined;
