@@ -77,13 +77,15 @@ export function StatusBar({
       ? 'recording'
       : countdownEndsAt !== null
         ? 'countdown'
-        : companion || role === 'guest'
-          ? phase === 'in-call' || phase === 'done'
-            ? 'guest-idle'
-            : null
-          : role === 'host' && canRecord && phase === 'in-call'
-            ? 'idle'
-            : null;
+        : phase === 'finalizing'
+          ? 'saving'
+          : companion || role === 'guest'
+            ? phase === 'in-call' || phase === 'done'
+              ? 'guest-idle'
+              : null
+            : role === 'host' && canRecord && phase === 'in-call'
+              ? 'idle'
+              : null;
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     <div

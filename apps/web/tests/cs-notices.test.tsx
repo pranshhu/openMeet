@@ -628,11 +628,15 @@ describe('CallStage after a take', () => {
     render(<CallStage {...baseProps} phase="finalizing" finalizingGuests={['Bob']} onLeave={onLeave} />);
     // Said by the status bar, so the notice is only drawn.
     expect(notice('toast')).toHaveAttribute('aria-hidden', 'true');
-    expect(notice('toast')).toHaveTextContent('Saving — getting the last few seconds from Bob. Keep this tab open.');
+    expect(notice('toast')).toHaveTextContent(/^Getting the last few seconds from Bob\. Keep this tab open\.$/);
     expect(screen.getByTestId('status-bar')).toHaveTextContent(
-      /getting the last few seconds from Bob\. Keep this tab open\./
+      /Getting the last few seconds from Bob\. Keep this tab open\./
     );
-    expect(screen.getAllByText(/Keep this tab open/).filter((el) => !el.closest('[aria-hidden]'))).toHaveLength(1);
+    // One voice: the sentence is read once, and the short line beside it is in no live region.
+    const heard = (text: string | RegExp) => screen.getAllByText(text).filter((el) => !el.closest('[aria-hidden]'));
+    expect(heard(/last few seconds/)).toHaveLength(1);
+    expect(heard('Keep this tab open')).toHaveLength(1);
+    expect(heard('Keep this tab open')[0]!.closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
     const leave = screen.getByRole('button', { name: /^Leave call/ });
     expect(leave).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(leave);
@@ -640,11 +644,44 @@ describe('CallStage after a take', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
-  it('tells a saving guest to keep the tab open too', () => {
-    render(<CallStage {...baseProps} role="guest" phase="finalizing" />);
-    expect(screen.getByTestId('status-bar')).toHaveTextContent(
-      'Sending your last few seconds to the host. Keep this tab open.'
-    );
+  /** The sentence drawn over the stage; the status bar has to say the same one. */
+  const sentence = () => {
+    const said = notice('toast').textContent!;
+    expect(within(screen.getByTestId('status-bar')).getByText(said)).toHaveClass('sr-only');
+    return said;
+  };
+  const sam = { ...baseProps, role: 'guest' as const, canRecord: false, phase: 'finalizing' as const };
+  const SENDING = 'Sending your last few seconds to Maya. Keep this tab open.';
+  const SAVING = 'Saving your files. Keep this tab open.';
+
+  it('names everybody the host waits for, and nobody when it waits for nobody', () => {
+    const { rerender } = render(<CallStage {...baseProps} phase="finalizing" finalizingGuests={['Sam Rivera', 'Bob']} />);
+    expect(sentence()).toBe('Getting the last few seconds from Sam Rivera, Bob. Keep this tab open.');
+    rerender(<CallStage {...baseProps} phase="finalizing" finalizingGuests={[]} />);
+    expect(sentence()).toBe(SAVING);
+  });
+
+  it('tells a saving guest to keep the tab open too, and names the host', () => {
+    const { rerender } = render(<CallStage {...sam} remotePeers={[maya]} />);
+    expect(sentence()).toBe(SENDING);
+    rerender(<CallStage {...sam} remotePeers={[{ ...maya, name: '' }]} />);
+    expect(sentence()).toBe('Sending your last few seconds to the host. Keep this tab open.');
+  });
+
+  it('never tells a guest whose host is gone that anything is being sent, from the moment the host goes', () => {
+    const { rerender } = render(<CallStage {...sam} remotePeers={[maya, bobPeer]} />);
+    expect(sentence()).toBe(SENDING);
+    rerender(<CallStage {...sam} remotePeers={[bobPeer]} />);
+    expect(sentence()).toBe(SAVING);
+    expect(screen.queryByText(/Sending/)).toBeNull();
+  });
+
+  it('says so to a guest who sends later only while that choice counts', () => {
+    const { rerender } = render(<CallStage {...sam} remotePeers={[maya]} sendLater />);
+    expect(screen.queryByText(/Sending/)).toBeNull();
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(SAVING);
+    rerender(<CallStage {...sam} remotePeers={[maya]} sendLater notRecorded />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(SENDING);
   });
 });
 
