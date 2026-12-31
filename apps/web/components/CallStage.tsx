@@ -1270,7 +1270,7 @@ export function CallStage({
         countdownEndsAt={countdownEndsAt}
         canRecord={canRecord}
         companion={companion}
-        // Why there is no Record button, when that is just how the room works (a guest or producer).
+        // Why there is no Record button, when that is just how the room works. A Present-only device is not captured.
         hint={!companion && !canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
         take={take}
         takeStartedAt={takeStartedAt}
