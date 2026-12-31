@@ -5856,8 +5856,7 @@ describe('resuming a crashed take from inside the call', () => {
     // Vera was presenting when the host reloaded, and so was the present-only
     // device; a producer is never recorded, so its channel says nothing.
     channelFrom('p-vera', 'recording-screen-2');
-    channelFrom('p-vera', 'recording-screen-3');
-    channelFrom('p-screen', 'recording-screen-1');
+    const idle = [channelFrom('p-vera', 'recording-screen-3'), channelFrom('p-screen', 'recording-screen-1')];
     channelFrom('p-producer', 'recording-screen-1');
 
     vi.mocked(resumeHostRecording).mockImplementationOnce(async (args) => {
@@ -5872,6 +5871,17 @@ describe('resuming a crashed take from inside the call', () => {
       'Recording failed: A guest file could not be fully rebuilt from the crash copy. ' +
         'The screen share from Vera, Deck is not being recorded until they stop sharing and share again.'
     );
+    // Nothing reads those channels. The close is what tells the sharers.
+    for (const channel of idle) expect(channel.close).toHaveBeenCalledTimes(1);
+    expect(bindHostScreenChannel).not.toHaveBeenCalled();
+
+    // Vera's connection is rebuilt later: the channel it brings is taken up.
+    act(() => {
+      emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-vera' });
+      emitSignal('peer-joined', { type: 'peer-joined', ...vera });
+    });
+    const rebuilt = channelFrom('p-vera', 'recording-screen-1');
+    expect(vi.mocked(bindHostScreenChannel).mock.calls.map(([c]) => c)).toEqual([rebuilt]);
 
     await act(async () => {
       await result.current.endRecording();

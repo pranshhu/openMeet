@@ -48,6 +48,12 @@ import type { Reaction, ShownReactions } from '@/lib/reactions';
 import type { RemoteScreen } from '@/lib/remote-screens';
 import { shareNote } from '@/lib/share-note';
 
+function everySecond(ask: () => void): () => void {
+  const id = setInterval(ask, 1000);
+  return () => clearInterval(id);
+}
+const never = () => () => {};
+
 export function CallStage({
   role,
   phase,
@@ -123,6 +129,7 @@ export function CallStage({
   slides = null,
   readLoad,
   readTrackHealth,
+  readOwnShare,
   onTakeTrouble,
   lowPower = false,
   onSetLowPower,
@@ -273,6 +280,8 @@ export function CallStage({
   readLoad?: () => Promise<LoadSample>;
   /** Read on a timer by the track panel; it must keep its identity between renders. */
   readTrackHealth?: () => TrackReading[];
+  /** What the recorder does now with what this person shares: null is neither. Left out, the call screen goes by who is here. */
+  readOwnShare?: (() => 'saved' | 'later' | null) | undefined;
   /** The running take may have lost something of this person's own, so the page keeps its backup. It must keep its identity between renders. */
   onTakeTrouble?: (() => void) | undefined;
   /** This device is sending everyone a smaller live picture to spare its processor. */
@@ -719,15 +728,17 @@ export function CallStage({
       localScreenStream,
       presentingRearCamera,
     });
+  const readShare = screenSharing && phase === 'recording' ? readOwnShare : undefined;
+  // Undefined while nothing is asked, which leaves it to what this page knows by itself.
+  const ownShare = useSyncExternalStore(readShare ? everySecond : never, () => readShare?.(), () => undefined);
   const share = {
     recorded: isHost ? canRecord : role === 'guest' && !notRecorded && !recordBlocked,
     // A guest's page stays in 'recording' after its host is gone, and then nothing is saved.
     recording:
-      screenSharing &&
       phase === 'recording' &&
       recordingError !== SCREEN_NOT_SAVED &&
-      (isHost || remotePeers.some((p) => p.role === 'host')),
-    later: sendLater && sendLaterOffered,
+      (ownShare === undefined ? isHost || remotePeers.some((p) => p.role === 'host') : ownShare !== null),
+    later: sendLater && sendLaterOffered && ownShare !== 'saved',
   };
   const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
@@ -988,11 +999,12 @@ export function CallStage({
         className={`relative flex min-h-0 flex-1 ${showSummary ? 'max-sm:flex-col' : ''} ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
       >
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
-          {/* The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it,
-              and so do your own shared picture, the sentence over it and the slide keys. */}
+          {/* The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it.
+              While somebody shares it is never less than their picture needs, and more for your own, which has the sentence
+              over it and the slide keys: a page that is too low for it scrolls. */}
           <main
             data-testid="stage-main"
-            className={`relative ${screenSharing ? 'min-h-[max(0px,52rem_-_832px)]' : 'min-h-[max(0px,35rem_-_560px)]'} flex-1 max-sm:[@media(max-height:20rem)]:min-h-32 ${showSummary ? 'max-sm:min-h-0' : ''}`}
+            className={`relative ${screenSharing ? 'min-h-[max(18rem,52rem_-_832px)]' : remoteScreenStream ? 'min-h-[max(14rem,35rem_-_560px)]' : 'min-h-[max(0px,35rem_-_560px)]'} flex-1 ${screenSharing || remoteScreenStream ? 'max-sm:[@media(max-height:20rem)]:min-h-96' : 'max-sm:[@media(max-height:20rem)]:min-h-32'} ${showSummary ? 'max-sm:min-h-0' : ''}`}
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
@@ -1079,7 +1091,7 @@ export function CallStage({
                   : undefined
               }
               ownNoteLive={share.recorded && share.recording && !share.later}
-              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} />}
+              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
               onStopPresenting={() => onToggleScreen()}
               onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
             />

@@ -658,6 +658,32 @@ describe('recording', () => {
     }
   });
 
+  it('hands the call what the recorder knows of this person’s own share', () => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    Object.assign(state, {
+      phase: 'recording',
+      role: 'guest',
+      peerRecording: true,
+      remoteStream: null,
+      remotePeers: [{ peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' }],
+      remoteScreenStream: null,
+      localScreenStream: null,
+      screenSharing: true,
+      capabilities: {},
+      finalizingGuests: [],
+      messages: [],
+      markers: [],
+      takes: [],
+      summary: null,
+      recordingError: null,
+      drained: true,
+    });
+    hook.readOwnShare = () => null;
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('If Maya is recording, your screen is saved on Maya’s computer too.')).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   // Same wiring as the track panel: the flag the hook derives from the handles
   // only reaches the screen through RoomView.
   it('hands the call the unprotected flag for the status line', () => {

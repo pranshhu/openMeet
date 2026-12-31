@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { SCREEN_NOT_SAVED } from '@/hooks/useRoom';
 import { chooseTitle } from '@/lib/name-tag';
@@ -864,6 +864,44 @@ describe('CallStage: whether what you share is recorded', () => {
     expect(dotOf(note) !== null).toBe(live);
   });
 
+  const LIVE = 'Maya is recording. Your screen is saved on Maya’s computer.';
+  it.each([
+    ['no save, and no alert says so', { ...guest, ...recording }, null, IDLE, false],
+    ['no save, under an alert about something else', { ...guest, ...recording, recordingError: 'Something else.' }, null, IDLE, false],
+    ['a save, under an alert about something else', { ...guest, ...recording, recordingError: 'Something else.' }, 'saved' as const, LIVE, true],
+    ['a save, under the alert that denies it', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, 'saved' as const, IDLE, false],
+    ['a save now of a guest who sends later', { ...guest, ...recording, sendLater: true }, 'saved' as const, LIVE, true],
+    ['a guest who sends later', { ...guest, ...recording, sendLater: true }, 'later' as const, 'Your screen is offered to Maya after the take.', false],
+    ['no save of a guest who sends later', { ...guest, ...recording, sendLater: true }, null, 'If Maya is recording, your screen is offered to Maya after the take.', false],
+    ['no save on the host’s page', { ...host, ...recording }, null, 'If you’re recording, your screen is saved on this computer too.', false],
+    ['a save on the host’s page', { ...host, ...recording }, 'saved' as const, 'You’re recording. Your screen is saved on this computer.', true],
+  ])('goes by the recorder: %s', (_, props, saves, note, live) => {
+    render(<CallStage {...props} readOwnShare={() => saves} />);
+    expect(dotOf(note) !== null).toBe(live);
+  });
+
+  it('asks the recorder at once and then every second, only while a share can be in a take', () => {
+    vi.useFakeTimers();
+    try {
+      let saves: 'saved' | null = 'saved';
+      const read = vi.fn(() => saves);
+      const { rerender } = render(<CallStage {...guest} readOwnShare={read} />);
+      rerender(<CallStage {...guest} {...recording} screenSharing={false} readOwnShare={read} />);
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(read).not.toHaveBeenCalled();
+      rerender(<CallStage {...guest} {...recording} readOwnShare={read} />);
+      expect(dotOf(LIVE)).not.toBeNull();
+      saves = null;
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(dotOf(IDLE)).toBeNull();
+      saves = 'saved';
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(dotOf(LIVE)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('takes the claim back while the alert shows, and gives it back after it', () => {
     const { rerender } = render(<CallStage {...host} {...recording} />);
     const live = 'You’re recording. Your screen is saved on this computer.';
@@ -898,11 +936,28 @@ describe('CallStage: whether what you share is recorded', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('leaves room for the sentence at large text while you share', () => {
+  it('leaves room for a shared picture, and at large text for the sentence over your own', () => {
     const { rerender } = render(<CallStage {...guest} />);
-    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,52rem_-_832px)]');
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(18rem,52rem_-_832px)]');
+    rerender(<CallStage {...guest} screenSharing={false} remoteScreenStream={stream('theirs')} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(14rem,35rem_-_560px)]');
     rerender(<CallStage {...guest} screenSharing={false} />);
     expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
+  });
+
+  it('keeps a shared picture from being squeezed away in a very low window, whoever shares', () => {
+    const LOW = 'max-sm:[@media(max-height:20rem)]:min-h-32';
+    const SHARED = 'max-sm:[@media(max-height:20rem)]:min-h-96';
+    const main = () => screen.getByTestId('stage-main');
+    const { rerender } = render(<CallStage {...guest} />);
+    expect(main()).toHaveClass(SHARED);
+    expect(main()).not.toHaveClass(LOW);
+    rerender(<CallStage {...guest} screenSharing={false} remoteScreenStream={stream('theirs')} />);
+    expect(main()).toHaveClass(SHARED);
+    expect(main()).not.toHaveClass(LOW);
+    rerender(<CallStage {...guest} screenSharing={false} />);
+    expect(main()).toHaveClass(LOW);
+    expect(main()).not.toHaveClass(SHARED);
   });
 
   it('says it of a photo, a video and the rear camera, with no strip', () => {

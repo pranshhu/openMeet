@@ -1689,6 +1689,7 @@ export async function rebindGuestRecordingWhenConnected(
           channel.send(JSON.stringify({ type: 'resume_query', recordingId: h.recordingId }));
         }
       });
+      watchShareChannel(h, channel, peer, onError);
       running.rebind(channel);
       running.hold();
       bindGuestChannel(channel, running, undefined, undefined, (lastIdx) => {
@@ -2402,6 +2403,37 @@ export function rolePicker(role: Role | null): 'host' | 'guest' {
   return role === 'guest' ? 'guest' : 'host';
 }
 
+/** The host closed the channel of a share that still records here. */
+export class ShareTurnedAwayError extends Error {
+  constructor() {
+    super('The host takes nothing more of this share.');
+    this.name = 'ShareTurnedAwayError';
+  }
+}
+
+/** How long after a share's channel closed its connection is asked whether it lives on. */
+const CHANNEL_CLOSE_SETTLE_MS = 500;
+
+/**
+ * Report a running share whose channel the host closed: its file does not go on. Its recorder and its Backup do.
+ * The channels of a connection that ends close first, while it still reads as connected, so it is asked a moment
+ * later, and its SCTP transport is, because `connectionState` stays `connected` for some seconds more.
+ */
+function watchShareChannel(
+  h: RecordingHandles,
+  channel: RTCDataChannel,
+  peer: { rawConnection?: RTCPeerConnection | null },
+  onError?: (err: unknown) => void
+): void {
+  channel.addEventListener('close', () =>
+    setTimeout(() => {
+      // This page's own closing: the share ended, or it goes on over a newer channel.
+      if (!h.screenRecorder || h.screenChannel !== channel || h.screenSender?.isAbandoned) return;
+      if (peer.rawConnection?.sctp?.state === 'connected') onError?.(new ShareTurnedAwayError());
+    }, CHANNEL_CLOSE_SETTLE_MS)
+  );
+}
+
 /**
  * Begin recording a screen-share stretch.
  *
@@ -2416,7 +2448,10 @@ export async function startScreenRecording(
   h: RecordingHandles,
   screen: MediaStream,
   role: 'host' | 'guest',
-  peer: { createRecordingScreenChannel: (key?: string) => RTCDataChannel } | null,
+  peer: {
+    createRecordingScreenChannel: (key?: string) => RTCDataChannel;
+    rawConnection?: RTCPeerConnection | null;
+  } | null,
   onError?: (err: unknown) => void,
   sharerName?: string
 ): Promise<void> {
@@ -2579,6 +2614,7 @@ export async function startScreenRecording(
       screenBackup.start();
       h.screenBackup = screenBackup;
       h.screenRecorder = rec;
+      watchShareChannel(h, channel, peer, onError);
       // The take is being sent after it ends, and so is this stretch of it,
       // once its own backup is known to be on disk: one held in memory
       // cannot be sent afterwards, so that stretch is streamed. Not awaited:

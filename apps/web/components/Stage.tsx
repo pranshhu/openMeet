@@ -93,8 +93,8 @@ const PILL = 'mr-1 rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-an
  * layout only changes classes: another tree or a wrapper here would mount every
  * <video> again.
  *  - nobody shares: tiles of one size fill the stage, however many people there are.
- *  - somebody shares: from md up the people are a column beside the screens,
- *    below it one low row under them. Somebody who shares their computer's
+ *  - somebody shares: from md up, and from sm up in landscape, the people are a
+ *    column beside the screens, below that one low row under them. Somebody who shares their computer's
  *    screen sees a card with a Stop button instead of a picture of itself;
  *    whoever shares a rear camera or a file passes `localScreen` and sees it.
  * Pure layout — no media logic.
@@ -147,9 +147,9 @@ export function Stage({
   );
 
   return (
-    <div className={`absolute inset-0 flex gap-[12px] p-4 ${presenting ? 'flex-col md:flex-row' : ''}`}>
+    <div className={`absolute inset-0 flex gap-[12px] p-4 ${presenting ? 'flex-col md:flex-row sm:landscape:flex-row' : ''}`}>
       {presenting && (
-        <div key="screens" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] md:flex-row">
+        <div key="screens" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] md:flex-row sm:landscape:flex-row">
           {screens.map(({ stream, label, muted, own }, i) => {
             const says = own ? note : i === 0 && sharingNote;
             return (
@@ -205,7 +205,7 @@ export function Stage({
       {tiles.length > 0 && (
         <div
           key="tiles"
-          className={`flex flex-wrap content-center justify-center gap-[12px] [container-type:size] ${presenting ? 'h-[96px] w-full shrink-0 md:h-full md:w-[345px]' : 'size-full'}`}
+          className={`flex flex-wrap content-center justify-center gap-[12px] [container-type:size] ${presenting ? 'h-[96px] w-full shrink-0 md:h-full md:w-[min(345px,40%)] sm:landscape:h-full sm:landscape:w-[min(345px,40%)]' : 'size-full'}`}
           style={{ '--tile': tileWidth(tiles.length) } as CSSProperties}
         >
           {tiles.map((f) => (

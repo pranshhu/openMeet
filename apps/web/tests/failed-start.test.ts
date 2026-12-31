@@ -839,6 +839,47 @@ describe('a shared screen that cannot be saved while a take runs', () => {
     }
   );
 
+  it('tells whether the host’s own share is being written', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    const read = () => room.current.readOwnShare();
+    expect(read()).toBeNull();
+    await present(room);
+    expect(read()).toBe('saved');
+    await present(room);
+    expect(read()).toBeNull();
+    for (let i = 0; i < 2; i += 1) {
+      Object.assign(folder.mode, { refuse: SCREEN, error: named('NotFoundError') });
+      await present(room);
+      expect(read()).toBeNull();
+      await present(room);
+    }
+    await end(room);
+    expect(read()).toBeNull();
+  });
+
+  it('knows that the host’s own share is not being written once the disk is full', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    const open = folder.dir.getFileHandle;
+    folder.dir.getFileHandle = async (name, o) => {
+      const handle = await open(name, o);
+      const full = async () => {
+        throw named('QuotaExceededError');
+      };
+      return { ...handle, createWritable: async () => ({ ...(await handle.createWritable()), write: full }) };
+    };
+    await present(room);
+    const screen = FakeMediaRecorder.all.at(-1)!;
+    // One piece that is not in the file yet is only on its way.
+    expect(room.current.readOwnShare()).toBe('saved');
+    const size = 17 * 1024 * 1024;
+    screen.ondataavailable?.({ data: { size, arrayBuffer: async () => new ArrayBuffer(size) } });
+    await act(flush);
+    expect(room.current.readOwnShare()).toBeNull();
+    expect(room.current.state.recordingError).toContain('Disk full');
+  });
+
   describe('when it was not the share that is on now', () => {
     const FIRST = /^host-hana_screen_[^_]+\.mp4$/;
     const SECOND = /^host-hana_screen_[^_]+_2\.mp4$/;

@@ -531,7 +531,7 @@ describe('Stage: several screens', () => {
   it('stacks the screens below md and puts them side by side from md up', () => {
     const { container } = render(stage([{ stream: second, label: 'Cara’s screen' }]));
     const row = videoOf(container, second).parentElement!.parentElement!.parentElement!;
-    expect(row).toHaveClass('flex-col', 'md:flex-row');
+    expect(row).toHaveClass('flex-col', 'md:flex-row', 'sm:landscape:flex-row');
     expect(row.contains(videoOf(container, first))).toBe(true);
   });
 
@@ -609,9 +609,11 @@ describe('Stage: sharing joins the one tree', () => {
   it('puts the screen before the people: beside them from md up, over one row of them below', () => {
     const { container } = render(<Stage {...base} remoteScreen={theirs} />);
     const people = tileOf(container, me.stream!).parentElement!;
-    expect(people).toHaveClass('h-[96px]', 'w-full', 'shrink-0', 'md:h-full', 'md:w-[345px]', 'gap-[12px]');
+    expect(people).toHaveClass('h-[96px]', 'w-full', 'shrink-0', 'md:h-full', 'md:w-[min(345px,40%)]', 'gap-[12px]');
+    // A phone held sideways has no height to spare for a row under the screen.
+    expect(people).toHaveClass('sm:landscape:h-full', 'sm:landscape:w-[min(345px,40%)]');
     expect(people.style.getPropertyValue('--tile')).toBe(tileWidth(3));
-    expect(people.parentElement).toHaveClass('flex-col', 'md:flex-row', 'gap-[12px]');
+    expect(people.parentElement).toHaveClass('flex-col', 'md:flex-row', 'sm:landscape:flex-row', 'gap-[12px]');
     expect(people.previousElementSibling!.contains(videosOf(container, theirs)[0]!)).toBe(true);
     expect(people.nextElementSibling).toBeNull();
     expect(container.querySelector('.hidden.md\\:flex, .md\\:hidden')).toBeNull();

@@ -37,6 +37,20 @@ describe('SlideControls', () => {
     expect(screen.getByText('Slide 1 of 3')).toBeInTheDocument();
   });
 
+  it('leaves the keys alone when they come from inside a dialog that is not modal', () => {
+    const slides = deckAt(0);
+    render(
+      <>
+        <SlideControls slides={slides} />
+        <div role="dialog" aria-label="Camera settings">
+          <button type="button">Close</button>
+        </div>
+      </>
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'ArrowRight' });
+    expect(slides.show).not.toHaveBeenCalled();
+  });
+
   it('disables Next on the last slide', () => {
     render(<SlideControls slides={deckAt(0, 2)} />);
     expect(screen.getByRole('button', { name: 'Next' })).not.toHaveAttribute('aria-disabled');

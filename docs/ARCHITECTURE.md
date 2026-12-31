@@ -940,9 +940,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the rows, with no breakpoint and no measuring in script. A Present-only device has a tile for
   itself only while nobody else has one and it shares nothing. While a screen is shared the tree stays the same: an
   area with the key `screens` comes before the container, which only gets other classes, so a share that starts or ends
-  mounts no camera `<video>` again and each person has one. From 768 px the container is a column 345 px wide beside the screens; below it, one
-  row 96 px high under them. Every shared screen is drawn, the first in `remoteScreen` and the rest in
-  `otherScreens`, each keyed by its stream, stacked below 768 px and side by side above. Over the
+  mounts no camera `<video>` again and each person has one. From 768 px, and from 640 px in landscape (a phone held sideways), the container is a column beside the screens, 40 %
+  of the width and at most 345 px; elsewhere it is one row 96 px high under them. Every shared screen is drawn, the first in `remoteScreen` and the rest in
+  `otherScreens`, each keyed by its stream, side by side where the people are a column and stacked elsewhere. Over the
   first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text). Somebody who shares
   their computer's screen sees a card, "You’re sharing your screen", with **Stop sharing** and no
   picture of it ("Everyone in the call can see your screen." shows
@@ -951,8 +951,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   feed back as a viewfinder via `localScreenStream`, alone or, as the `own` entry of `otherScreens`, beside other people's
   screens, with `SlideControls` in a strip under slides. Both the card and that picture carry `ownNote`, the sentence
   that says whether what you share is saved. `shareNote` (`lib/share-note.ts`) is the only place that writes it, from the role, the
-  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows, nor on a
-  guest's page with no host in the call), and the guest sends the recording later. The red dot beside it (`ownNoteLive`)
+  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. In a take the last two come from
+  the recorder: `CallStage` asks `readOwnShare` of `useRoom` at once and then every second. It answers `saved`, `later` or null: null when no screen
+  recorder runs, when the host's file falls more than 16 MiB behind the recorder, and on a guest's page when the host left the take, the share's channel
+  is not open or its sender gave up. The red dot beside the sentence (`ownNoteLive`)
   shows only while the share is being saved on the host's computer. `CallStage` renders `<Stage>` and
   keeps optimistic mic/cam local state; tiles show `localName (you)` / `peerName`
   (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
@@ -964,7 +966,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   stream has arrived (only yours until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
-  the text, and a larger one while you share, or in a very low window (400 % zoom): there the stage keeps room for its notices
+  the text, while somebody shares, when it is never under 14rem, or 18rem when you share, so that the shared picture is never squeezed
+  away, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
   and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
@@ -1142,7 +1145,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
   tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (one of many tiles
-  on a phone, a phone's floating picture, the narrow side column) the line is hidden by a
+  on a phone, the low row of small tiles under a shared screen) the line is hidden by a
   container query, with no measuring in script. The tag's tooltip holds the name and the
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the
   waiting room.
@@ -1199,7 +1202,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
-  `SlideControls` owns the arrows then, and it ignores keys from inside a menu. The microphone,
+  `SlideControls` owns the arrows then (except from inside a dialog, and while a phone's chat sheet covers the slides), and it ignores keys from inside a menu. The microphone,
   camera, present, record and More menus are each a `Menu`: the caller keeps the open state, the
   trigger and the `data-picker-container` around both, and its close-the-others rule. While open, a
   `Menu` closes on a click outside every `data-picker-container` (HelpAsk's box is one, so the
@@ -2596,8 +2599,11 @@ minute (`readingMinutes`).
   key frame every two seconds and hands finished pieces to the browser's storage once a second, so
   the picture after the last key frame is lost. Measured in Chrome at 1080p30: a crash in about
   the first 4 s loses all of the picture, a later one about 0.3 to 2 s of it.
-- **A guest is not told that its running screen share is not being recorded after a resume;**
-  only the host has that line. After a resume the host's timer starts again from 0:00.
+- **A share that ran when the host reloaded is not recorded after the resume until it is shared again.**
+  Both are told: the host by name, and the sharer by `SCREEN_NOT_SAVED`, because `resumeRecording` closes the idle screen
+  channel and the sharer's page (`watchShareChannel`) asks 500 ms later whether the connection lives on. Its recorder and Backup go on. When
+  instead the sharer's connection is rebuilt, the share gets a new file by itself, but the sentence stays until the next share.
+- **After a resume the host's timer starts again from 0:00.**
 - **After a save or a delete from the lobby the guests are stopped only when the host joins.**
   The lobby has no connection to the room, so until then a guest still reads that the host can
   resume, and keeps recording into its own backup.

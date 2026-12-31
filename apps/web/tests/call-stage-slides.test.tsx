@@ -146,6 +146,23 @@ describe('CallStage: slides', () => {
     expect(screen.getByText('Slide 1 of 5')).toBeInTheDocument();
   });
 
+  it('leaves the arrow keys alone while the chat sheet of a phone covers the slides', () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+    try {
+      render(<CallStage {...props} screenSharing slides={deck} />);
+      fireEvent.click(screen.getByLabelText('Chat'));
+      const sheet = screen.getByRole('dialog', { name: 'Chat' });
+      fireEvent.keyDown(within(sheet).getByRole('button', { name: 'Close' }), { key: 'ArrowRight' });
+      fireEvent.keyDown(window, { key: 'PageDown' });
+      expect(deck.show).not.toHaveBeenCalled();
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      fireEvent.keyDown(window, { key: 'PageDown' });
+      expect(screen.getByText('Slide 2 of 3')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('says why the files cannot be presented, and shows nothing when they can', async () => {
     const onToggleScreen = vi
       .fn()

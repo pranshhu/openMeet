@@ -631,6 +631,9 @@ export const SCREEN_NOT_SAVED =
 /** The same for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
 const EARLIER_SCREEN_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
 
+/** How far a screen's file may be behind its recorder: more than two pieces at the highest bitrate. */
+const MAX_BYTES_BEHIND = 16 * 1024 * 1024;
+
 /** What the state says while this page presents nothing. */
 const NOT_PRESENTING = { screenSharing: false, presentingRearCamera: false, localScreenStream: null, slides: null };
 
@@ -654,6 +657,7 @@ export function recordingErrorMessage(e: unknown): string {
   if (name === 'ChannelNeverOpenedError' || name === 'GuestLimitError') {
     return (e as Error).message;
   }
+  if (name === 'ShareTurnedAwayError') return SCREEN_NOT_SAVED;
   if (name === 'DiskFullError') {
     return 'Disk full — recording stopped. Free up space, then press End & save to keep what was recorded.';
   }
@@ -2232,8 +2236,8 @@ export function useRoom(slug: string) {
           }
           // The Room's flag went with the last host, and this browser records on. Asked after the
           // checks above, which may have ended the take.
+          if (capturing()) hostLeftTakeRef.current = !m.recording;
           if (capturing() && !peers.some((pp) => pp.role === 'host')) {
-            hostLeftTakeRef.current = !m.recording;
             setState((s) => ({ ...s, peerRecording: true, recordingError: HOST_GONE_STILL_RECORDING }));
           }
         }
@@ -2845,6 +2849,8 @@ export function useRoom(slug: string) {
         // A share that has stopped closed its channel.
         if (!screen || screen.readyState === 'closed') continue;
         unrecorded.set(id, remotePeersRef.current.find((r) => r.peerId === id)?.name || 'a participant');
+        // The close is what tells the sharer's page, too.
+        screen.close();
       }
       unrecordedScreensRef.current = unrecorded;
       const screenLine = (screenLineRef.current = unrecordedScreenLine([...unrecorded.values()]));
@@ -3126,6 +3132,24 @@ export function useRoom(slug: string) {
           p.role === 'guest' && !p.companion && !p.notRecorded && capabilitiesRef.current[p.peerId]?.mp4 !== false,
       }))
     );
+  }, []);
+
+  /**
+   * What happens now to what this person shares: it is being `saved` in the
+   * take, it is kept to be sent `later`, or neither (null).
+   */
+  const readOwnShare = useCallback((): 'saved' | 'later' | null => {
+    const h = recordingRef.current;
+    if (!h?.screenRecorder || h.screenRecorder.failed) return null;
+    if (h.screenWriter) {
+      // A refused piece never reaches the file, and one that is being written is only a moment behind.
+      // shortcut: a share that hardly changes on a full disk takes long to fall this far behind, let FileWriter say that it failed when that matters
+      return h.screenRecorder.totalBytes - h.screenWriter.size < MAX_BYTES_BEHIND ? 'saved' : null;
+    }
+    if (hostLeftTakeRef.current) return null;
+    // Deferred, when its Backup is on disk; one in memory goes on being streamed. Otherwise the backlog cap ended it.
+    if (h.screenSender?.isAbandoned) return h.deferred && h.screenBackup?.dirName ? 'later' : null;
+    return h.screenChannel?.readyState === 'open' ? 'saved' : null;
   }, []);
 
   /**
@@ -4414,6 +4438,7 @@ export function useRoom(slug: string) {
     newTake,
     discardTake,
     readTrackHealth,
+    readOwnShare,
     markTakeTrouble,
     readLoad,
     setLowPower,

@@ -21,7 +21,8 @@ import { notice } from './helpers/notices';
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 
-vi.mock('@/hooks/useRoom', () => ({
+vi.mock('@/hooks/useRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRoom')>()),
   useRoom: () => ({ state, join: vi.fn(), leave: vi.fn(), setMic: vi.fn(), setCam: vi.fn(), ...hook }),
 }));
 

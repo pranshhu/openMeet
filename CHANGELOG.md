@@ -363,9 +363,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 ### Changed
 
 - While somebody shares a screen, everyone still sees everyone: the people are a column beside
-  the screen on a computer, and one row of small pictures under it on a phone, where only one
-  person was shown before and was heard twice. No picture goes black when a share starts or
-  ends. The screen says who shares it, "Sam is sharing their screen".
+  the screen on a computer and on a phone held sideways, and one row of small pictures under it
+  on a phone held upright, where only one person was shown before and was heard twice. No
+  picture goes black when a share starts or ends. The screen says who shares it, "Sam is
+  sharing their screen".
 - Whoever shares a screen, slides, a photo, a video or a rear camera reads whether it is being
   recorded and where it is saved: "Maya is recording. Your slides are saved on Maya’s
   computer.", or "Your screen isn’t recorded." **Previous** and **Next** stand under the

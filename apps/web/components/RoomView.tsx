@@ -213,7 +213,7 @@ export function RoomView({ slug }: { slug: string }) {
     mutePeer, askPeer, dismissHelpAsk, restartConnection, removePeer, setRoomAccess, sendPasscode, admitPeer,
     chooseFolder, recordWithCountdown, cancelCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
-    readTrackHealth, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
+    readTrackHealth, readOwnShare, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
     resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
@@ -685,6 +685,7 @@ export function RoomView({ slug }: { slug: string }) {
       lastTakeRecorded={state.lastTakeRecorded}
       readLoad={readLoad}
       readTrackHealth={readTrackHealth}
+      readOwnShare={readOwnShare}
       onTakeTrouble={markTakeTrouble}
       lowPower={state.lowPower}
       unprotectedRecording={state.unprotectedRecording}
