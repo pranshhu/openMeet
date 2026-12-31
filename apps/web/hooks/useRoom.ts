@@ -37,7 +37,7 @@ import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
-import { asksToKeepTake, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
+import { asksToKeepTake, HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
 import { journalSpaceCheck } from '@/lib/preflight';
 import { afterRunningTime } from '@/lib/running-time';
 import { presetForTrack } from '@/lib/quality';
@@ -1271,7 +1271,13 @@ export function useRoom(slug: string) {
         );
       }
       if (handles.ending) return;
-      setState((s) => ({ ...s, phase: 'recording' }));
+      setState((s) => ({
+        ...s,
+        phase: 'recording',
+        ...(hostLeftTakeRef.current
+          ? { recordingError: handles.screenRecorder ? HOST_GONE_STILL_RECORDING : (s.recordingError ?? HOST_GONE) }
+          : {}),
+      }));
       return;
     }
     const mic = localStreamRef.current;
@@ -1312,7 +1318,12 @@ export function useRoom(slug: string) {
     };
     recordingRef.current = handles;
     // The local Backup may be the take's only copy until End & save.
-    setState((s) => ({ ...s, heldInTab: true }));
+    setState((s) => ({
+      ...s,
+      heldInTab: true,
+      // The host left while this take waited for the one before it.
+      ...(hostLeftTakeRef.current ? { recordingError: HOST_GONE_STILL_RECORDING } : {}),
+    }));
 
     try {
       // Chrome never negotiates a DataChannel created before this
@@ -2109,7 +2120,7 @@ export function useRoom(slug: string) {
           // A warning about the connection to someone who is gone; with others here, the next to connect clears it.
           ...(anyoneHere ? {} : { connectionWarning: null }),
           // The host came back while this tab was away, so no `peer-joined` says so.
-          ...(s.recordingError === HOST_GONE_STILL_RECORDING && peers.some((pp) => pp.role === 'host')
+          ...(s.recordingError?.startsWith(HOST_GONE) && peers.some((pp) => pp.role === 'host')
             ? { recordingError: null }
             : {}),
           door: null,
@@ -2169,7 +2180,7 @@ export function useRoom(slug: string) {
           // checks above, which may have ended the take.
           if (capturing() && !peers.some((pp) => pp.role === 'host')) {
             hostLeftTakeRef.current = !m.recording;
-            setState((s) => ({ ...s, peerRecording: true }));
+            setState((s) => ({ ...s, peerRecording: true, recordingError: HOST_GONE_STILL_RECORDING }));
           }
         }
         // Tell every peer already in the room what THIS browser can capture.
@@ -2576,7 +2587,9 @@ export function useRoom(slug: string) {
                     roleRef.current === 'guest'
                       ? stillRecording
                         ? HOST_GONE_STILL_RECORDING
-                        : s.recordingError
+                        : s.phase === 'recording'
+                          ? HOST_GONE
+                          : s.recordingError
                       : 'The other person disconnected. Press End & save to keep this recording.',
                 }
               : {}),
@@ -3681,7 +3694,12 @@ export function useRoom(slug: string) {
       // The take ends at the press; the wait for the guests' tail is not part of its length.
       const stoppedAtMs = Date.now();
       phaseRef.current = 'finalizing';
-      setState((s) => ({ ...s, phase: 'finalizing' }));
+      setState((s) => ({
+        ...s,
+        phase: 'finalizing',
+        // Nothing records from here on, while the last of it can still be on its way.
+        ...(s.recordingError === HOST_GONE_STILL_RECORDING ? { recordingError: null } : {}),
+      }));
       try {
         if (!guest) {
           // Send FIRST. The guest needs a round trip plus an encoder flush plus

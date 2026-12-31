@@ -6576,6 +6576,77 @@ describe('a take whose host dropped out of the room', () => {
       expect(result.current.state.recordingError).toBeNull();
     });
 
+    it('is said after this guest reconnects to a room the host has left meanwhile, also with another guest there', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      await reconnected([OTHER]);
+      expect(result.current.state.recordingError).toBe(STILL_RECORDING);
+      expect(result.current.state.peerRecording).toBe(true);
+    });
+
+    it('is not said after a reconnect when the take ended meanwhile', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      await reconnected([OTHER], { take: { id: 'take-1', ended: true } });
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.recordingError).toBeNull();
+      expect(result.current.state.peerRecording).toBe(false);
+    });
+
+    it('goes at the press of Leave, while the recording is still being sent', async () => {
+      const { result } = await pageOf('recorded guest');
+      await started('take-1');
+      hostLeft();
+      expect(result.current.state.recordingError).toBe(STILL_RECORDING);
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise(() => {}));
+      await act(async () => void result.current.leave());
+      expect(result.current.state.phase).toBe('finalizing');
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it.each([
+      ['a recorded guest', 'recorded guest', false, STILL_RECORDING],
+      ['a Present-only device that shares', 'present-only device', true, STILL_RECORDING],
+      ['a Present-only device that shares nothing', 'present-only device', false, 'The host is no longer connected.'],
+    ] as const)('is true of %s once a take runs that was waiting to start when the host left', async (_label, who, shares, text) => {
+      const { result } = await pageOf(who);
+      if (shares) {
+        const track = { kind: 'video', stop: vi.fn(), addEventListener: vi.fn(), getSettings: () => ({}) };
+        const stream = { getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [] } as unknown as MediaStream;
+        vi.spyOn(screenLib, 'presentFile').mockResolvedValueOnce({ stream, stop: vi.fn() });
+        await act(async () => void (await result.current.toggleScreenShare(new File(['x'], 'x.png', { type: 'image/png' }))));
+      }
+      await started('take-1');
+      if (shares) {
+        vi.mocked(startScreenRecording).mockImplementationOnce(async (h) => {
+          h.screenRecorder = {} as never;
+        });
+      }
+      const sent = await vi.mocked(endGuestRecording).getMockImplementation()!({} as RecordingHandles);
+      let finish!: () => void;
+      vi.mocked(endGuestRecording).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(sent))));
+      await act(async () => emitSignal('recording-stop', { type: 'recording-stop', from: 'host' }));
+      await started('take-2');
+      hostLeft();
+      await act(async () => {
+        finish();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(result.current.state.phase).toBe('recording');
+      expect(result.current.state.recordingError).toBe(text);
+    });
+
+    it('reads that the host is gone on a Present-only device left alone in a take it does not record', async () => {
+      const { result } = await pageOf('present-only device');
+      await started('take-1');
+      expect(result.current.state.phase).toBe('recording');
+      hostLeft();
+      act(() => emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-other' }));
+      expect(result.current.state.recordingError).toBe('The host is no longer connected.');
+      await reconnected([{ ...HOST, peerId: 'p-host-2' }]);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
     it.each(notRecording)('is not said to a %s', async (who) => {
       const { result } = await pageOf(who);
       await started('take-1');
