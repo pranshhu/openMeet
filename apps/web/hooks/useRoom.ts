@@ -1042,6 +1042,22 @@ export function useRoom(slug: string) {
     );
   }, []);
 
+  /** Offer `made` as the last take's backups. Of the takes before it only what this tab must not lose stays, and every other link is let go of. */
+  const offerBackups = useCallback((made: GuestBackupFile[]) => {
+    const latest = latestBackupStatuses(backupSendsRef.current.map((b) => b.item));
+    const before = [...earlierTakeBackupsRef.current, ...lastTakeBackupsRef.current];
+    const earlierTakeBackups = before.filter(
+      (f) =>
+        isUnsafe(f, latest) ||
+        // The notice about an offer that was turned down tells the guest to download the file here.
+        (f.tabOnly && f.transferId !== null && latest.has(f.transferId) && !isBackupSaved(f, latest))
+    );
+    for (const f of before) if (!earlierTakeBackups.includes(f)) URL.revokeObjectURL(f.url);
+    lastTakeBackupsRef.current = made;
+    earlierTakeBackupsRef.current = earlierTakeBackups;
+    return { lastTakeBackups: made, earlierTakeBackups };
+  }, []);
+
   /** The person pressed a download link. The file stays on offer: a press does not say that it was saved. */
   const markBackupDownloaded = useCallback(
     (url: string) => {
@@ -2872,23 +2888,24 @@ export function useRoom(slug: string) {
       URL.revokeObjectURL(wavBackupUrlRef.current);
       wavBackupUrlRef.current = null;
     }
-    for (const f of lastTakeBackupsRef.current) URL.revokeObjectURL(f.url);
-    lastTakeBackupsRef.current = [];
+    // A Present-only page can have become the host: a screen it recorded as a guest may be nowhere else.
+    const offered = offerBackups([]);
+    const guestFileHeld = guestHeldInTab();
     setState((s) => ({
       ...s,
-      lastTakeBackups: [],
+      ...offered,
       phase: s.remotePeers.some(isStagePeer) ? 'in-call' : 'waiting',
       markers: [],
       summary: null,
       backupBlobUrl: null,
       wavBackupBlobUrl: null,
       // The Backups go with the take; sync.json and the chapters stay in this tab until a take saves them.
-      heldInTab: !s.sidecarsSaved && Boolean(s.syncReportUrl || s.chaptersUrl),
+      heldInTab: guestFileHeld || (!s.sidecarsSaved && Boolean(s.syncReportUrl || s.chaptersUrl)),
       unprotectedRecording: false,
       resumeOffer: null,
       takeNotice: null,
     }));
-  }, []);
+  }, [guestHeldInTab, offerBackups]);
 
   /** Mark a finished take as discarded. Never deletes files — that is the user's call. */
   const discardTake = useCallback((take: number) => {
@@ -3608,10 +3625,9 @@ export function useRoom(slug: string) {
       });
       const unsentStretches = () => Promise.all([...(h.screenUnsent ?? [])].map(whenStopped));
       /** Host: links to its own shared screens of this take. `screenBackups` lists only what has stopped, so this holds up nothing. */
-      const linkOwnScreens = async (): Promise<GuestBackupFile[]> => {
+      const linkOwnScreens = async () => {
         const stretches = await Promise.all((h.screenBackups ?? []).map(whenStopped));
-        for (const f of lastTakeBackupsRef.current) URL.revokeObjectURL(f.url);
-        return (lastTakeBackupsRef.current = stretches.flatMap(({ sb, blob }) =>
+        return offerBackups(stretches.flatMap(({ sb, blob }) =>
           blob?.size
             ? [
                 {
@@ -3668,21 +3684,9 @@ export function useRoom(slug: string) {
           lastTakeBackups.push({ url, kind: 'screen', transferId, tabOnly: true, notArrived, startedAtMs });
         }
         const backupUnsent = followUnsent(made.isUnsent);
-        const latest = latestBackupStatuses(backupSendsRef.current.map((b) => b.item));
-        const before = [...earlierTakeBackupsRef.current, ...lastTakeBackupsRef.current];
-        const earlierTakeBackups = before.filter(
-          (f) =>
-            isUnsafe(f, latest) ||
-            // The notice about an offer that was turned down tells the guest to download the file here.
-            (f.tabOnly && f.transferId !== null && latest.has(f.transferId) && !isBackupSaved(f, latest))
-        );
-        for (const f of before) if (!earlierTakeBackups.includes(f)) URL.revokeObjectURL(f.url);
-        lastTakeBackupsRef.current = lastTakeBackups;
-        earlierTakeBackupsRef.current = earlierTakeBackups;
         return {
           backupUnsent,
-          lastTakeBackups,
-          earlierTakeBackups,
+          ...offerBackups(lastTakeBackups),
           heldInTab: guestHeldInTab(),
           lastTakeRecorded: Boolean(made.backup || made.wavBackup || h.screenStops?.size),
         };
@@ -3905,7 +3909,7 @@ export function useRoom(slug: string) {
           if (wavBackupUrlRef.current) URL.revokeObjectURL(wavBackupUrlRef.current);
           const wavBackupBlobUrl = wavBackup ? URL.createObjectURL(wavBackup) : null;
           wavBackupUrlRef.current = wavBackupBlobUrl;
-          const lastTakeBackups = await linkOwnScreens();
+          const offered = await linkOwnScreens();
 
           const guestReports = await collectGuestReports(h, (peerId) => peerNameMap.get(peerId));
 
@@ -4024,8 +4028,9 @@ export function useRoom(slug: string) {
           // Read now: the updater runs later, and takeTroubleRef may have moved by then.
           const heldInTab =
             !sidecarsSaved ||
+            guestHeldInTab() ||
             ((takeTroubleRef.current || hostFileEmpty) &&
-              Boolean(backupBlobUrl || wavBackupBlobUrl || lastTakeBackups.length));
+              Boolean(backupBlobUrl || wavBackupBlobUrl || offered.lastTakeBackups.length));
           setState((s) => ({
             ...s,
             phase: 'done',
@@ -4033,7 +4038,7 @@ export function useRoom(slug: string) {
             ...(asksToKeepTake(s.recordingError) ? { recordingError: null } : {}),
             backupBlobUrl,
             wavBackupBlobUrl,
-            lastTakeBackups,
+            ...offered,
             syncReportUrl,
             chaptersUrl,
             sidecarsSaved,
@@ -4074,8 +4079,8 @@ export function useRoom(slug: string) {
         backupUrlRef.current = backupBlobUrl;
         wavBackupUrlRef.current = wavBackupBlobUrl;
         const reason = e instanceof Error ? e.message : String(e);
-        const ownScreens = guest ? [] : await linkOwnScreens();
-        const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl || ownScreens.length);
+        const offered = guest ? null : await linkOwnScreens();
+        const backupHeld = Boolean(backupBlobUrl || wavBackupBlobUrl || offered?.lastTakeBackups.length);
         const kept =
           guest &&
           keepBackups({
@@ -4105,14 +4110,14 @@ export function useRoom(slug: string) {
                 backupQueued: false,
                 ...kept,
               }
-            : { lastTakeBackups: ownScreens, heldInTab: s.heldInTab || backupHeld }),
+            : { ...offered, heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`
             : `Saving didn’t finish (${reason}). Some files in ${h.dir?.name || 'your recording folder'} may be incomplete.`,
         }));
       }
     },
-    [slug, sendBackups, guestHeldInTab]
+    [slug, sendBackups, guestHeldInTab, offerBackups]
   );
 
   /** Ends the running take, once: a second end would finish after the first and let go of the take that follows. */

@@ -34,6 +34,8 @@ function unloadAsks(): boolean {
 const IN_BROWSER =
   'Your backup copies are in this browser, which can delete them. Download them now, or soon from the lobby of a normal room link.';
 
+const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
+
 beforeEach(() => {
   hook = {};
   state = {
@@ -53,8 +55,7 @@ beforeEach(() => {
 
 describe('left', () => {
   it('offers the finished take’s files, which exist only in this tab', () => {
-    state.syncReportUrl = 'blob:sync';
-    state.backupBlobUrl = 'blob:backup';
+    Object.assign(state, { syncReportUrl: 'blob:sync', backupBlobUrl: 'blob:backup', heldInTab: true });
     render(<RoomView slug="abc-defg-hij" />);
 
     expect(screen.getByRole('heading', { name: 'You left the call' })).toBeInTheDocument();
@@ -67,6 +68,21 @@ describe('left', () => {
     );
     expect(screen.queryByRole('link', { name: 'chapters.txt' })).not.toBeInTheDocument();
     expect(screen.queryByText(/You can close this tab/)).not.toBeInTheDocument();
+  });
+
+  // After a good save the host's own copies are in this browser for a week.
+  it.each([
+    ['can download them, when they are in the browser too', false, 'You can download these before you leave.'],
+    ['must download them now, when one is only in this tab', true, ONLY_HERE],
+  ])('tells a host that they %s', (_what, tabOnly, words) => {
+    Object.assign(state, {
+      backupBlobUrl: 'blob:backup',
+      heldInTab: false,
+      lastTakeBackups: [guestFile({ url: 'blob:s1', tabOnly, notArrived: false })],
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Backup video' })).toHaveAttribute('href', 'blob:backup');
   });
 
   // Rejoin reloads the page, which would drop those in-memory links.
@@ -221,8 +237,6 @@ it('offers a host who left the backup of a shared screen, under the number of it
   expect(link).toHaveAttribute('href', 'blob:s1');
   expect(link).toHaveAttribute('download', 'openmeet-abc-defg-hij-take2-backup-screen-ana.mp4');
 });
-
-const ONLY_HERE = 'Download these before you close this tab — they exist only here.';
 
 /** The label, the address and the file name of every download link on the page. */
 const downloads = () =>

@@ -749,7 +749,7 @@ describe('takes kept in this browser', () => {
     expect(await screen.findByRole('heading', { name: 'Backups on this device' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Recordings kept in this browser. To send one to the host, go to the room while they’re there and press Send to host.'
+        'Recordings kept in this browser. To send one to the host, go to the room while they’re there and press Send to host. The browser can delete them, so download what you need soon.'
       )
     ).toBeInTheDocument();
     expect(screen.getByText(`Recorded alone (MP4) from ${when} in room ${SLUG}`)).toBeInTheDocument();
@@ -761,6 +761,21 @@ describe('takes kept in this browser', () => {
       screen.getByRole('button', { name: `Delete recording made alone (WAV) from ${when} in room ${SLUG}` })
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Send to host/ })).toBeNull();
+  });
+
+  // No Send to host stands on these in any lobby.
+  it.each([
+    ['this browser made as a host', `openmeet-backup-host-${STORED}-${SLUG}.mp4`, 'isFinalized', 'openMeet or the browser'],
+    ['this browser made as a host in a take that broke off', `openmeet-backup-host-${STORED}-${SLUG}.mp4`, null, 'The browser'],
+    ['of a screen shared as a host', `openmeet-backup-screen-${STORED}-${SLUG}.mp4`, 'isFinalized', 'openMeet or the browser'],
+    ['the host has', `openmeet-backup-solo-${STORED}-${SLUG}.mp4`, 'isDelivered', 'The browser'],
+  ] as const)('does not say how to send a copy %s', async (_what, name, mark, who) => {
+    await keep(name);
+    if (mark) vi.spyOn(await import('@/lib/backup-recorder'), mark).mockResolvedValue(true);
+    await openSolo();
+    expect(
+      await screen.findByText(`Recordings kept in this browser. ${who} can delete them, so download what you need soon.`)
+    ).toBeInTheDocument();
   });
 
   it('stays out of the check page', async () => {

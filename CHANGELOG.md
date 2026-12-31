@@ -494,6 +494,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   device** for seven days after the take began. The first lobby opened in that browser after that
   deletes it. Before, the next lobby deleted it before the host could see it. The list no longer
   says that copies stay until you delete them, because openMeet or the browser can delete them.
+  "You left the call" no longer tells the host that these files exist only there, unless one does.
+  In a guest's **Safety copies in this browser** such a copy no longer reads **Not confirmed** and
+  cannot be sent to a host.
 - **Save to folder** on a guest's offered backup or file asks for another folder when the chosen one
   is gone or may not be written to any more, and saves there. When the browser does not ask, the
   offer stays, the page says what is wrong with the folder, and the next press asks. Before, every

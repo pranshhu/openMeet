@@ -187,9 +187,9 @@ export function Lobby({
 
   async function removeBackup(fileName: string) {
     // A copy made here as a host can stand in a guest's list, and no host lacks that one.
+    const { delivered, finalized } = backupsRef.current.find((b) => b.file.name === fileName) ?? {};
     const guestCopy =
-      !isHost && !solo && !checkOnly && !isPresent && !producer && !fileName.startsWith('openmeet-backup-host-');
-    const delivered = backupsRef.current.find((b) => b.file.name === fileName)?.delivered;
+      !isHost && !solo && !checkOnly && !isPresent && !producer && !finalized && !fileName.startsWith('openmeet-backup-host-');
     const yes = await confirm({
       title: guestCopy ? 'Delete this safety copy?' : 'Delete this backup?',
       body: guestCopy ? (

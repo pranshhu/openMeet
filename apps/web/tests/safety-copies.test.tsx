@@ -48,6 +48,12 @@ describe('lastUndelivered', () => {
     expect(names(items([cam(T + 60_000), 'delivered'], cam()))).toEqual([cam()]);
   });
 
+  it('leaves out the screen a take of this browser as the host made', () => {
+    const list = items(cam(), scr(T + 1));
+    list[1]!.finalized = true;
+    expect(names(list)).toEqual([cam()]);
+  });
+
   it('is nothing for a shared screen alone, whose copy is never confirmed during a take', () => {
     expect(names(items(scr(), [cam(), 'delivered']))).toEqual([]);
   });
@@ -129,10 +135,16 @@ describe('the guest’s safety copies in the lobby', () => {
   });
 
   /** This browser's copies, newest first, and the lobby that lists them. Two kB each. */
-  async function lobby(names: string[], delivered: string[] = [], page: Partial<Parameters<typeof Lobby>[0]> = {}) {
+  async function lobby(
+    names: string[],
+    delivered: string[] = [],
+    page: Partial<Parameters<typeof Lobby>[0]> = {},
+    finalized: string[] = []
+  ) {
     const files = names.map((name) => new File([new Uint8Array(2000)], name, { lastModified: FILE_TIME }));
     vi.spyOn(backupRecorder, 'findBackups').mockResolvedValue(files);
     vi.spyOn(backupRecorder, 'isDelivered').mockImplementation(async (name) => delivered.includes(name));
+    vi.spyOn(backupRecorder, 'isFinalized').mockImplementation(async (name) => finalized.includes(name));
     const view = render(<Lobby slug={ROOM} onJoin={onJoin} onSendBackups={onSendBackups} {...page} />);
     await act(async () => {});
     return { ...view, files };
@@ -273,8 +285,7 @@ describe('the guest’s safety copies in the lobby', () => {
   describe('the dialog', () => {
     it('says that openMeet deletes copies too, when one of a take this browser hosted is in the list', async () => {
       const hosted = `openmeet-backup-host-${T}-abc-defg-hij.mp4`;
-      vi.spyOn(backupRecorder, 'isFinalized').mockImplementation(async (name) => name === hosted);
-      await lobby([cam(), hosted]);
+      await lobby([cam(), hosted], [], {}, [hosted]);
       expect(
         within(openCopies()).getByText(
           'This browser keeps safety copies of your takes. openMeet or the browser can delete them, so download what you need soon. Sending a copy puts it on the host’s computer, not on a server.'
@@ -318,6 +329,17 @@ describe('the guest’s safety copies in the lobby', () => {
         cam(T - 7_200_000)
       );
       expect(within(rows()[4]!).getByRole('button', { name: `Delete video from ${when()} in room abc-defg-hij` })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('says nothing about the host of a copy that this browser made well as the host, and does not offer to send it', async () => {
+      const { container } = await lobby([hostCam(), scr(), cam()], [], {}, [hostCam(), scr()]);
+      openCopies();
+      expect(rows().map((li) => within(li).queryByText('Not confirmed') !== null)).toEqual([false, false, true]);
+      expect(rows().map((li) => li.classList.contains('bg-warn-tint'))).toEqual([false, false, true]);
+      expect(rows().map((li) => within(li).queryByRole('button', { name: /^Send to host: / }) !== null)).toEqual([
+        false, false, true,
+      ]);
       expect(await axe(container)).toHaveNoViolations();
     });
 
@@ -368,10 +390,11 @@ describe('the guest’s safety copies in the lobby', () => {
       ],
       // Made here as the host of a room: no host may lack it.
       ['a copy this browser made as a host', hostCam(), [], 'Delete this backup?', 'It can’t be recovered.'],
-    ])('asks first about %s, and does nothing on Cancel', async (_what, name, delivered, title, body) => {
-      const { container } = await lobby([name], delivered);
+      ['the screen of a take saved well as a host', scr(), [], 'Delete this backup?', 'It can’t be recovered.', [scr()]],
+    ])('asks first about %s, and does nothing on Cancel', async (_what, name, delivered, title, body, finalized = []) => {
+      const { container } = await lobby([name], delivered, {}, finalized);
       openCopies();
-      fireEvent.click(button(/^Delete video from /));
+      fireEvent.click(button(/^Delete (video|screen) from /));
       const question = screen.getByRole('alertdialog', { name: title });
       expect(within(question).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
       expect(question).toHaveTextContent(body);

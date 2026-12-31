@@ -11,14 +11,18 @@ import type { BackupItem, LobbyBackups } from './types';
 const KIND: Record<BackupName['kind'], string> = { camera: 'video', audio: 'studio audio', screen: 'screen' };
 const KIND_ORDER = Object.keys(KIND);
 
+/** What the name of a copy says when a host may lack it. Null for one a host has, and for one made well as the host. */
+export const sendable = ({ file, delivered, finalized }: BackupItem): BackupName | null =>
+  delivered || finalized ? null : parseBackupName(file.name);
+
 /**
  * The copies of the newest take of this room that the host has not confirmed, camera first. Nothing when only
  * shared screens are left: a take never confirms those, so they alone say nothing about it.
  */
 export function lastUndelivered(backups: readonly BackupItem[], slug: string): BackupItem[] {
   const eligible = backups.flatMap((item) => {
-    const parsed = parseBackupName(item.file.name);
-    return parsed && !item.delivered && parsed.room === slug && !parsed.solo ? [{ item, parsed }] : [];
+    const parsed = sendable(item);
+    return parsed && parsed.room === slug && !parsed.solo ? [{ item, parsed }] : [];
   });
   const base = eligible.filter((e) => e.parsed.kind !== 'screen');
   // Math.max of nothing is -Infinity, which would let every screen through.
@@ -153,7 +157,7 @@ export function SafetyCopies({ slug, kept }: { slug: string; kept: LobbyBackups 
                     <li
                       key={name}
                       className={`flex flex-col gap-3 rounded-lg border p-4 ${
-                        b.delivered ? 'border-hairline bg-surface' : 'border-warn-line bg-warn-tint'
+                        b.delivered || b.finalized ? 'border-hairline bg-surface' : 'border-warn-line bg-warn-tint'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -161,12 +165,14 @@ export function SafetyCopies({ slug, kept }: { slug: string; kept: LobbyBackups 
                           <span className="font-semibold">{what[0]!.toUpperCase() + what.slice(1)}</span> ·{' '}
                           <span className="font-mono font-medium whitespace-nowrap text-fg-2">{formatBytes(b.file.size)}</span>
                         </p>
-                        <Chip kind={b.delivered ? 'delivered' : 'unconfirmed'}>
-                          {b.delivered ? 'Delivered' : 'Not confirmed'}
-                        </Chip>
+                        {(b.delivered || !b.finalized) && (
+                          <Chip kind={b.delivered ? 'delivered' : 'unconfirmed'}>
+                            {b.delivered ? 'Delivered' : 'Not confirmed'}
+                          </Chip>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        {!b.delivered && parseBackupName(name)?.room === slug && (
+                        {sendable(b)?.room === slug && (
                           <Button
                             kind="secondary"
                             size="sm"

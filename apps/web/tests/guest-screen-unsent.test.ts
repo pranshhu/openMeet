@@ -53,6 +53,7 @@ vi.mock('@openmeet/protocol', async () => ({
 vi.mock('@/lib/api', () => ({
   getTurnCred: vi.fn().mockResolvedValue({ iceServers: [] }),
   getRoom: vi.fn().mockResolvedValue({ slug: 'abc-defg-hij', expires_at: Date.now() + 10_000_000 }),
+  patchRecording: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('@/lib/host-token', () => ({ getHostToken: vi.fn().mockReturnValue(null) }));
 vi.mock('@/lib/signal', () => ({
@@ -636,6 +637,51 @@ describe('a guest the host removes just after they stopped presenting', () => {
     await until(room, 'removed');
     expect(room.current.state.lastTakeBackups.map((f) => f.kind)).toEqual(['camera', 'screen']);
     expect(vi.mocked(URL.createObjectURL).mock.calls.map(([blob]) => (blob as Blob).size)).toEqual([16, 16]);
+  });
+});
+
+// The host's own second page: the Room seats it as a guest beside the host, and as the host once it is back alone.
+describe('a guest who only presents and becomes the host without a reload', () => {
+  /** The screen's file did not reach the host and is only in this tab. */
+  async function becomesHost() {
+    Reflect.deleteProperty(navigator, 'storage');
+    const room = await presentingGuest('who only presents');
+    await settled();
+    channels.screen.readyState = 'closed';
+    await endTake(room);
+    const [file] = room.current.state.lastTakeBackups;
+    expect(file).toMatchObject({ kind: 'screen', tabOnly: true, notArrived: true });
+    await emitSignal('role-assigned', { role: 'host', peerId: 'p-back', ordinal: 3, peers: [], recording: false });
+    expect(room.current.state.role).toBe('host');
+    return { room, url: file!.url };
+  }
+  const expectKept = (room: Room, url: string) => {
+    expect(room.current.state.earlierTakeBackups.map((f) => f.url)).toEqual([url]);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
+    expect(room.current.state.heldInTab).toBe(true);
+  };
+
+  it('keeps that file on offer when another take is asked for', async () => {
+    const { room, url } = await becomesHost();
+    act(() => room.current.newTake());
+    expect(room.current.state.lastTakeBackups).toEqual([]);
+    expectKept(room, url);
+  });
+
+  it('keeps that file on offer beside those of a take it records as the host', async () => {
+    const { room, url } = await becomesHost();
+    // A clean take, with nothing of its own that is only in this tab.
+    const storage = new FakeDirectoryHandle();
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => storage } });
+    const folder = new FakeDirectoryHandle('Podcast');
+    vi.stubGlobal('showDirectoryPicker', async () => folder);
+    await act(async () => void (await room.current.startRecording()));
+    expect(room.current.state.phase).toBe('recording');
+    await settled();
+    await act(async () => void (await room.current.endRecording()));
+    expect(room.current.state).toMatchObject({ phase: 'done', recordingError: null, sidecarsSaved: true });
+    expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'screen', tabOnly: false }]);
+    expectKept(room, url);
   });
 });
 

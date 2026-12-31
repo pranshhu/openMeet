@@ -775,13 +775,15 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   of the take's camera or audio copy was written, so not one of a later take that the host has, and not one shared after
   those copies had stopped early: it stays in the list) stand in a warn `Callout`, **Part of your last
   recording may not have reached the host**, with a box that starts ticked. **Safety copies in this browser**
-  opens a dialog with every copy, each **Delivered** or **Not confirmed**. One that is not confirmed and is of
+  opens a dialog with every copy, each **Delivered** or **Not confirmed**, or neither when it is marked `finalized`: that one is this person's
+  own as the host, and has no **Send to host**. One that is not confirmed and is of
   this room can be chosen there with **Send to host**, eight at most; the choice is handed to the hook on join.
   Only the ordinary guest lobby chooses by itself: Present only sends a choice too, but shows none.
   A row goes only when its files are gone: `deleteBackup` rejects when storage is unavailable or refuses, and
   the row then stays, with an alert. **Delete delivered copies** deletes only those marked `delivered`.
   Both lists say "openMeet or the browser can delete them, so download what you need soon." when one of the
   copies is marked `finalized` (`markFinalized()`, below), and name the browser alone when none is.
+  The record-alone page says so too, and says how to send a copy only when the list has one that can be sent (`sendable`).
   A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
   ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
   "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
@@ -1396,7 +1398,9 @@ sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSav
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
 last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
-`lastTakeBackups`. A guest's is worked out from two lists of `GuestBackupFile`,
+`lastTakeBackups`. A Present-only page with the host's key can be a guest first and the host after it reconnects to
+an empty room: what is still at risk of its takes as a guest then moves into `earlierTakeBackups` too (`offerBackups`)
+and keeps `heldInTab` true. A guest's is worked out from two lists of `GuestBackupFile`,
 `lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
 the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
 chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not

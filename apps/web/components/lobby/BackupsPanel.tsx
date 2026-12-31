@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { backupRoom, isScreenBackup, parseBackupName } from '@/lib/backup-recorder';
 import { formatBytes } from '@/lib/sync-report';
 import { focusRing } from './classes';
+import { sendable } from './SafetyCopies';
 import type { LobbyBackups } from './types';
 
 /** The list can be longer than the window, and the row that was pressed far above its end. */
@@ -22,17 +23,18 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
       <p className="mt-1 text-[13px] leading-relaxed text-[#5f6368]">
         {solo ? (
           <>
-            Recordings kept in this browser. To send one to the host, go to the room while they’re
-            there and press Send to host.
+            Recordings kept in this browser.
+            {backups.some(sendable) &&
+              ' To send one to the host, go to the room while they’re there and press Send to host.'}
           </>
         ) : (
           <>
             Safety copies of recordings made in this browser. If a recording is missing a part, download
-            the matching backup — guests, send it to the host.{' '}
-            {backups.some((b) => b.finalized) ? 'openMeet or the browser' : 'The browser'} can delete them, so download
-            what you need soon.
+            the matching backup — guests, send it to the host.
           </>
-        )}
+        )}{' '}
+        {backups.some((b) => b.finalized) ? 'openMeet or the browser' : 'The browser'} can delete them, so download what
+        you need soon.
       </p>
       <ul className="mt-3 divide-y divide-[#e1e5ea]">
         {backups.map((b) => {
