@@ -112,8 +112,9 @@ metadata are kept, with no end date, and the
   are told, and turn it back on themselves), ask someone to restart their connection
   or to switch microphone or camera (they decide on their own screen), or remove
   someone from the room
-- Teleprompter, chapter markers, and a media board (**Sounds**) for stingers, ad reads and
-  looping music beds, one at a time in the call's **Show** tab, with a volume for each person
+- Teleprompter, a media board (**Sounds**) for stingers, ad reads and looping music beds,
+  and a volume for each person, all in the call's **Show** tab, which shows one tool at a
+  time; and chapter markers
 - A typed note on a chapter marker: press **N** during a take, or **Add note** after a
   marker, type a few words and press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
