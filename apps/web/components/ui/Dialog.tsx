@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button } from './Button';
 
-/** Whether a dialog is open. jsdom has no `:modal`, so the open attribute is asked; one modal at a time holds anyway. */
+/** Whether a dialog is open. jsdom has no `:modal`, so the open attribute is asked. A question can open over another dialog; the answer is the same. */
 export function modalOpen(): boolean {
   return document.querySelector('dialog[open]') !== null;
 }
@@ -111,7 +111,7 @@ export function useConfirm(): {
       <div id={bodyId} className="text-base/6 text-fg-2">
         {asked.o.body}
       </div>
-      <div className="mt-2 flex justify-end gap-2">
+      <div className="mt-2 flex flex-wrap justify-end gap-2">
         {/* Focused first, and the body read with it: the safe answer to a destructive question. */}
         <Button kind="ghost" data-autofocus aria-describedby={bodyId} onClick={close('cancel')}>
           Cancel

@@ -15,6 +15,8 @@ export interface PreviewError {
 export interface BackupItem {
   file: File;
   url: string;
+  /** The host is known to have all of it. False also when that is not known. */
+  delivered: boolean;
 }
 
 export interface SaveNote {
@@ -32,6 +34,10 @@ export interface LobbyBackups {
   saveNote: SaveNote | null;
   toggleSend(fileName: string): void;
   removeBackup(fileName: string): Promise<void>;
+  /** Asks once, then deletes every copy the host is known to have. */
+  removeDelivered(): Promise<void>;
+  /** A copy could not be deleted, so its row is still there. */
+  deleteFailed: boolean;
   saveUnsaved(j: TakeJournal): Promise<void>;
   removeUnsaved(j: TakeJournal): Promise<void>;
   removeFinished(j: FinishedTakeJournal): Promise<void>;

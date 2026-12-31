@@ -767,8 +767,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
   "Available between takes", and an open dialog closes as it turns true, which unmounts
   `MicTest` and aborts the recorder.
-  Leftover backups are listed in the join panel, beside Join, and a guest whose backup is of this
-  room can choose it with **Send to host**; the choice is handed to the hook on join.
+  Leftover backups are listed in the join panel, beside Join: for a host and on the record-alone page under
+  **Backups on this device** (`BackupsPanel`, Download and Delete), for a guest in `SafetyCopies`. A guest's
+  copies of the newest take of this room that are not marked `delivered` (`lastUndelivered`; never a take
+  recorded alone, and never shared screens by themselves; a shared screen only when it began before the last piece
+  of the take's camera or audio copy was written, so not one of a later take that the host has, and not one shared after
+  those copies had stopped early: it stays in the list) stand in a warn `Callout`, **Part of your last
+  recording may not have reached the host**, with a box that starts ticked. **Safety copies in this browser**
+  opens a dialog with every copy, each **Delivered** or **Not confirmed**. One that is not confirmed and is of
+  this room can be chosen there with **Send to host**, eight at most; the choice is handed to the hook on join.
+  Only the ordinary guest lobby chooses by itself: Present only sends a choice too, but shows none.
+  A row goes only when its files are gone: `deleteBackup` rejects when storage is unavailable or refuses, and
+  the row then stays, with an alert. **Delete delivered copies** deletes only those marked `delivered`.
   A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
   ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
   "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
@@ -842,9 +852,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   quality, shape, bitrate and frame-rate controls, **Use microphone only** and **Use camera** are disabled.
   The browser that holds the room's host token is told to use the room, and a browser that
   cannot record is told so, in both cases with no Record button. The take reaches the host
-  from the room's ordinary lobby: it is listed under **Backups on this device** as "Recorded
+  from the room's ordinary lobby: a guest finds it in **Safety copies in this browser** as "Recorded
   alone" with **Send to host**, and the host's `BackupIntake` saves it as a returned backup. The
-  solo page lists the takes already kept in the browser in the same section, read once when the
+  solo page lists the takes already kept in the browser under **Backups on this device**, read once when the
   page opens, with **Download** and **Delete** and no **Send to host**; a take recorded during the
   visit is listed in the record panel until the page is opened again. The page has the
   teleprompter, the same script per room as the call's: **Teleprompter** opens it in a `fixed
@@ -1478,7 +1488,7 @@ its screen file is written to the folder, so only a guest needs the connection t
 `acceptBackups` saves the offered backups, or, handed the picked files a row showed, those
 files; `declineBackups` turns down the backups and `declineFiles` the files it is handed, so
 one answer never covers the other kind.
-`sendBackups` queues one `BackupSend` per leftover backup file and `startPeer` attaches every
+`sendBackups` queues one `BackupSend` per leftover backup file the lobby handed over and `startPeer` attaches every
 unfinished send to each new connection to the host.
 A guest's `endRecording` calls it too, with the backups of the take that just ended
 (`takeBackupFiles` in `hooks/backup-return.ts`: the camera's, the WAV master's and each screen
@@ -1791,7 +1801,15 @@ minute (`readingMinutes`).
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
   before a reload does not count. No other notice counts. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
-  itself can delete any of them. Each screen segment
+  itself can delete any of them.
+  A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
+  the backup's own directory. It deletes nothing, creates no directory and is never sent; `findBackups()` goes
+  on listing the backup. It is written in two places only: `noteDelivery` (see End-to-end flows) and a
+  `BackupSend` that ends `saved` while the backup is still as long as the file that was sent (a take running in
+  another tab adds to it). It means that the host confirmed every piece, and after a take also that the
+  recorder that feeds the host reported no error. It does not mean that the host's file was closed: a host whose page
+  dies or whose disk is full before that has less than the guest's lobby says, and so has one whose
+  folder refused a piece in the middle of a take and whose page was reloaded and resumed after it. Each screen segment
   has its own backup (`openmeet-backup-screen-…`) fed the segment recorder's chunks via `writeChunk` —
   no second screen encode; the host's are marked with its camera/WAV backups, by the same rule.
   While a take runs, its guest files are also kept in a crash journal (`lib/take-journal.ts`): one
@@ -2093,7 +2111,7 @@ minute (`readingMinutes`).
   its name, size and one key per item, reads nothing until the host's `resume_offset`, then streams
   1 MiB slices paced by `ChunkSender` backpressure and by the host's acks (16 MiB unacked is the
   ceiling), and calls it saved only when the host's digest and byte count match its own and it has
-  sent the whole file. Sends go
+  sent the whole file; a backup (not a `shared` file) is then marked `delivered`. Sends go
   one at a time — each waits for the one before it (`after`) and for this guest's own take to end
   (`hold`) — and a dropped connection shows `stalled` instead of failing: `attachBackupSends`
   points every unfinished send at the rebuilt connection once it is connected, the send asks
@@ -2207,6 +2225,14 @@ minute (`readingMinutes`).
    next take or a Leave ends that wait (`hurryRef`), and so does a removal. A sender that still keeps pieces back when the take ends, as after a reconnect until the
    host answers, does not hold the end up: it counts as not drained, so the Backup is offered, and it sends the
    finish message itself behind its last piece (`finishDue`), so the host's file comes whole all the same.
+   Beside that, `noteDelivery` marks the Backup of the camera and of the WAV `delivered` once the host has confirmed
+   the last piece that was sent (`lastAckedIdx >= lastSentIdx`), and the stop does not wait for it. It is asked only when
+   the stream drained, its channel is open and the take did not begin over two seconds before the recording channel
+   was there (`RecordingHandles.hostMissesStart`: the Backup then holds a beginning the host never got),
+   and not when the recorder that feeds the host reported an error (`failed` on `ChunkRecorder` and `PcmRecorder`: it failed, lost a piece, or the camera's took over
+   five seconds to stop): the Backup has a recorder of its own and can hold more than was sent. It gives up
+   when the stream is abandoned or after `GUEST_TAIL_HARD_CAP_MS` (two minutes), and an unmarked copy reads **Not
+   confirmed**. A shared screen's Backup is never marked by a take, only when it is sent later and saved.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`
@@ -2260,7 +2286,7 @@ minute (`readingMinutes`).
    **dedicated stream id** → renegotiation → remote `ontrack` routes it to `onRemoteScreen` →
    `Stage` presenting mode renders it (+ a `presence` flag). Backup (host's or guest's own) → object
    URL → "Download your backup"; leftover backups are listed in the lobby (Download / Delete), where a
-   guest can also pick one to return: the choice rides the join into `sendBackups`, travels as
+   guest can also return those the host has not confirmed: the choice rides the join into `sendBackups`, travels as
    `backup#<name>` over the DataChannel, and lands on the host's **Save to folder**, which checks its
    SHA-256, writes `backup_<name>_<kind>_<time>` and puts a note file beside it saying how to align it.
 6. **TURN/ICE** — `POST /api/turn-cred` → operator `TURN_URLS`, real Cloudflare TURN, or STUN-only
@@ -3003,6 +3029,9 @@ minute (`readingMinutes`).
 - **A sender who waits alone is told nothing of a file that is still offered.** Neither
   "Everyone else left" nor the waiting screen has a line for it. The offer is kept and
   reaches the host when the host is back.
+- **A guest's lobby opened in a second tab during a take ticks the copy that is still growing.** After Join there the
+  host is offered its beginning. Nothing is lost and the copy is not marked **Delivered**, but once the host has saved that
+  beginning, the whole copy is refused until the host reloads the page; it can still be downloaded.
 - **A private message is not confirmed as delivered.** The sender's line appears the moment it
   is sent. A line that was not handed to a person, because the connection to them is not up yet
   or has failed, or because their page was loaded before this build, reads "Not delivered…" on
@@ -3105,7 +3134,7 @@ minute (`readingMinutes`).
   listed as audio only.
 - **A backup is offered by itself only after the host's stop.** A guest who leaves during a
   take, whose tab the room closed, or whose take a new take ended, has the backup listed in its
-  lobby with **Send to host**, unless the browser clears it. A backup of which no chunk reached
+  lobby under **Safety copies in this browser** with **Send to host**, unless the browser clears it. A backup of which no chunk reached
   the disk (browser storage unavailable, or a directory that took none) is in memory only and is
   not in the lobby: the done line sends the guest to the download link and does not say to
   rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording

@@ -95,6 +95,9 @@ const connect = (kind: Kind) => {
   return guest;
 };
 
+/** How long the connection still needs when it is first waited for; 0 is one that is up. */
+let connectsAfter = 0;
+
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let fatalClose: (code: number, reason: string) => void = () => {};
 /** Every state the page was drawn with. */
@@ -138,8 +141,13 @@ vi.mock('@/lib/peer', () => ({
     createControlChannel: vi.fn(),
     addTrack: vi.fn(),
     removeTrack: vi.fn(),
-    connectionState: 'connected',
-    whenConnected: vi.fn().mockResolvedValue(undefined),
+    get connectionState() {
+      return connectsAfter ? 'connecting' : 'connected';
+    },
+    whenConnected: vi.fn(async () => {
+      if (connectsAfter) await new Promise((resolve) => setTimeout(resolve, connectsAfter));
+      connectsAfter = 0;
+    }),
     createRecordingChannel: vi.fn(() => connect('camera')),
     createRecordingAudioChannel: vi.fn(() => connect('wav')),
     createRecordingScreenChannel: vi.fn(() => connect('screen')),
@@ -254,19 +262,27 @@ const file = (room: Room, kind: Kind) => room.current.state.lastTakeBackups.find
 /** This browser gives no storage, so every backup stays in memory and has no name. */
 const noStorage = () => Reflect.deleteProperty(navigator, 'storage');
 
+let storage: FakeDirectoryHandle;
+/** The safety copies in this browser's storage that say the host has them. */
+const delivered = () =>
+  [...storage.entries.values()]
+    .filter((dir) => dir instanceof FakeDirectoryHandle && dir.entries.has('delivered'))
+    .map((dir) => (dir.name.includes('-screen-') ? 'screen' : dir.name.includes('-audio-') ? 'wav' : 'camera'));
+
 let fullDisk: { mockRestore(): void } | undefined;
 beforeEach(() => {
   host = {};
   ends = {} as typeof ends;
   receivers = {} as typeof receivers;
   delay = DELAY;
+  connectsAfter = 0;
   signalHandlers = {};
   drawn = [];
   backupChannels = {};
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
   vi.stubGlobal('MediaStreamTrackProcessor', FakeTrackProcessor);
-  const storage = new FakeDirectoryHandle();
+  storage = new FakeDirectoryHandle();
   Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => storage } });
   let urls = 0;
   globalThis.URL.createObjectURL = vi.fn(() => `blob:${++urls}`);
@@ -708,5 +724,73 @@ describe('the host’s word on a file', () => {
     if (ends) await journal.finish();
     await waits(5000);
     expect(words).toEqual([0, 1]);
+  });
+});
+
+// The lobby offers to delete what is marked, so a mark too much can cost the only whole copy.
+describe('the safety copies that are marked delivered', () => {
+  it('are the camera’s and the WAV’s, each once the host has all of it', async () => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    await pass(1000);
+    expect(delivered()).toEqual(['wav']);
+    act(() => ends.camera.letGo());
+    await pass(500);
+    expect(delivered().sort()).toEqual(['camera', 'wav']);
+  });
+
+  // The files at the host count from 0 and are confirmed to the end, and still lack what was said before the connection.
+  it('are none of a take that began three seconds before the guest was connected', async () => {
+    const room = await joinedGuest();
+    connectsAfter = 3_000;
+    await emitSignal('recording-started', { recordingId: 'take' });
+    await pass(3_500);
+    expect(room.current.state.phase).toBe('recording');
+    await endTake(room);
+    await pass(121_000);
+    expect(saysSent(room)).toBe(true);
+    expect(delivered()).toEqual([]);
+  });
+
+  it.each<[string, HostFile]>([
+    ['the folder refused a piece in the middle', { refuses: 1 }],
+    ['the folder refused the last piece', { refuses: 2 }],
+    ['the file was open only after the take was saved', { opensLate: true }],
+    ['the host’s word never came', { holds: true }],
+  ])('are not the camera’s when %s', async (_how, camera) => {
+    host = { camera };
+    const room = await joinedGuest();
+    await take(room);
+    await pass(121_000);
+    expect(delivered()).toEqual(['wav']);
+  });
+
+  it('are not the camera’s when its connection was lost before the word came', async () => {
+    host = { camera: { holds: true } };
+    const room = await joinedGuest();
+    await take(room);
+    ends.camera.drop();
+    await pass(121_000);
+    expect(delivered()).toEqual(['wav']);
+  });
+
+  it('are none of a take whose stop was missed, because its send ends where the next take begins', async () => {
+    const room = await joinedGuest();
+    await startTake(room);
+    const first = [...storage.entries.keys()];
+    await emitSignal('recording-started', { recordingId: 'next-take' });
+    await endTake(room);
+    await pass(121_000);
+    // Both of the next take, neither of the one before it.
+    expect(delivered().sort()).toEqual(['camera', 'wav']);
+    for (const name of first) expect((storage.entries.get(name) as FakeDirectoryHandle).entries.has('delivered')).toBe(false);
+  });
+
+  it('are none of a shared screen, whose word is not asked for here', async () => {
+    const room = await joinedGuest(stream(track('screen', 'video')));
+    await take(room);
+    await pass(121_000);
+    expect(delivered().sort()).toEqual(['camera', 'wav']);
   });
 });

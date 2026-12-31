@@ -17,4 +17,14 @@ describe('Chip', () => {
     expect(container.querySelector('svg')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it.each([
+    ['delivered', 'Delivered'],
+    ['unconfirmed', 'Not confirmed'],
+  ] as const)('says that a copy is %s in words, beside a decorative icon', async (kind, words) => {
+    const { container } = render(<Chip kind={kind}>{words}</Chip>);
+    expect(container.textContent).toBe(words);
+    expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

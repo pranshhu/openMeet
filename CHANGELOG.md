@@ -378,6 +378,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   checks jump link stays visible on wide phones and tablets, and the waiting-for-permission
   preview text stacks above its status strip below `16rem` container width so every line
   stays readable at doubled browser text size.
+- A guest's lobby says when **Part of your last recording may not have reached the host**, with
+  **Send it to the host when I join** already ticked for that take. **Safety copies in this
+  browser** opens the list of every copy, each marked **Delivered** or **Not confirmed**, with
+  **Delete delivered copies**. A copy counts as delivered only when the host's page confirmed
+  all of it, and it then has no **Send to host**. Deleting says first whether the host has the
+  copy, and a copy that could not be deleted stays in the list with a message, for hosts too.
 - On the guest, check, and record-alone lobbies, the device pickers, **Test mic**,
   **Camera settings**, **Use microphone only**, recording settings, and capture notes are
   folded into one closed **Trouble with camera or mic?** row. Every lobby preview keeps the

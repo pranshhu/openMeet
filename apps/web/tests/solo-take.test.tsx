@@ -772,14 +772,13 @@ describe('takes kept in this browser', () => {
   it('reads Recorded alone in the ordinary lobby, where it can be sent to the host', async () => {
     await keep(`openmeet-backup-solo-${STORED}-${SLUG}.mp4`, `openmeet-backup-${STORED}-${SLUG}.mp4`);
     await openSolo('');
-    expect(await screen.findByText(`Recorded alone (MP4) from ${when} in room ${SLUG}`)).toBeInTheDocument();
-    expect(screen.getByText(`Recording backup (MP4) from ${when} in room ${SLUG}`)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: `Send to host: recording made alone (MP4) from ${when} in room ${SLUG}` })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: `Send to host: backup (MP4) from ${when} in room ${SLUG}` })
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Safety copies in this browser (2)' }));
+    const day = new Date(STORED).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    expect(screen.getByText(`Recorded alone, video from ${day}`)).toBeInTheDocument();
+    expect(screen.getByText(`Video from ${day}`)).toBeInTheDocument();
+    // Only the take from a call is chosen by itself.
+    expect(screen.getByRole('button', { name: `Send to host: recorded alone, video from ${day}` })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: `Send to host: video from ${day}` })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

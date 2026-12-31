@@ -1,12 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi, type MockInstance } from 'vitest';
 import { endsCaptureOnFatalClose, phaseOnFatalClose } from '@/hooks/useRoom';
 import { allWriters, bindGuestChannel, bindHostChannel, endHostRecording, endGuestRecording, type RecordingHandles } from '@/hooks/recording-controller';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { ChunkSender } from '@/lib/chunk-sender';
 import { fileVerdict } from '@/lib/sync-report';
 import { ChunkRecorder, RECORDER_STOP_TIMEOUT_MS } from '@/lib/recorder';
+import { PcmRecorder } from '@/lib/pcm-recorder';
 import { wavHeader } from '@/lib/wav';
 import { SignalClient } from '@/lib/signal';
+import * as backupRecorder from '@/lib/backup-recorder';
 import {
   decodeChunkHeader,
   encodeChunkHeader,
@@ -671,6 +673,8 @@ describe('endGuestRecording — the backups stop with the recorders, not after t
         return null;
       },
       whenFlushed: vi.fn().mockResolvedValue(undefined),
+      whenOpen: async () => {},
+      dirName: null,
     });
     const channel = (name: string) => ({
       readyState: 'open',
@@ -898,6 +902,215 @@ describe('endGuestRecording — each file is called final as soon as it has drai
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// A wrong mark can cost the only whole copy of somebody's recording: every case that is not proven stays unmarked.
+describe('endGuestRecording — a Backup is marked delivered only when the host confirmed the last piece', () => {
+  let mark: MockInstance<typeof backupRecorder.markDelivered>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mark = vi.spyOn(backupRecorder, 'markDelivered').mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    mark.mockRestore();
+    vi.useRealTimers();
+  });
+
+  /** A take of two files that have both left this device: the host has said its word on neither. */
+  function take() {
+    const file = (dirName: string) => ({
+      channel: { readyState: 'open', send: vi.fn() },
+      sender: {
+        drain: async () => true,
+        digestHex: async () => 'abc',
+        isAbandoned: false,
+        hasQueuedChunks: false,
+        lastSentIdx: 9 as number | undefined,
+        lastAckedIdx: 3,
+      },
+      backup: { stop: async () => null, whenFlushed: async () => {}, whenOpen: async () => {}, dirName: dirName as string | null },
+    });
+    const camera = file('openmeet-backup-1');
+    const wav = file('openmeet-backup-audio-1');
+    const h = {
+      recordingId: 'r',
+      channel: camera.channel,
+      sender: camera.sender,
+      backup: camera.backup,
+      wavChannel: wav.channel,
+      wavSender: wav.sender,
+      wavBackup: wav.backup,
+    } as unknown as RecordingHandles;
+    return { h, camera, wav };
+  }
+  const marked = () => mark.mock.calls.map(([name]) => name);
+
+  it('marks each file by its own last piece, and never holds up the end of the take', async () => {
+    const { h, camera, wav } = take();
+    await endGuestRecording(h);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(marked()).toEqual([]);
+
+    camera.sender.lastAckedIdx = 9;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(marked()).toEqual(['openmeet-backup-1']);
+    // The WAV is one piece short until the host's own limit is over.
+    wav.sender.lastAckedIdx = 8;
+    await vi.advanceTimersByTimeAsync(121_000);
+    wav.sender.lastAckedIdx = 9;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(marked()).toEqual(['openmeet-backup-1']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('marks a file of one piece', async () => {
+    const { h, camera } = take();
+    Object.assign(camera.sender, { lastSentIdx: 0, lastAckedIdx: 0 });
+    await endGuestRecording(h);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marked()).toEqual(['openmeet-backup-1']);
+  });
+
+  it('marks a copy whose storage opened only after a short take had ended', async () => {
+    const { h, camera } = take();
+    camera.sender.lastAckedIdx = 9;
+    camera.backup.dirName = null;
+    let open!: () => void;
+    camera.backup.whenOpen = () => new Promise<void>((resolve) => (open = resolve));
+    await endGuestRecording(h);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marked()).toEqual([]);
+    camera.backup.dirName = 'openmeet-backup-1';
+    open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marked()).toEqual(['openmeet-backup-1']);
+  });
+
+  type File = ReturnType<typeof take>['camera'];
+  it.each<[string, (h: RecordingHandles, file: File) => void]>([
+    ['nothing was ever sent, for want of a channel', (h) => { delete h.sender; delete h.wavSender; }],
+    ['it did not all leave this device', (_h, c) => { c.sender.drain = async () => false; }],
+    ['the send was given up or put off', (_h, c) => { c.sender.isAbandoned = true; }],
+    ['no piece was sent', (_h, c) => { c.sender.lastSentIdx = -1; }],
+    ['it is not known what was sent', (_h, c) => { c.sender.lastSentIdx = undefined; }],
+    ['the host’s file begins later than the Backup', (h) => { h.hostMissesStart = true; }],
+    ['the channel had closed by the end of the take', (_h, c) => { c.channel.readyState = 'closed'; }],
+    ['the Backup is on no disk', (_h, c) => { c.backup.dirName = null; }],
+  ])('leaves both copies unmarked when %s', async (_why, change) => {
+    const { h, camera, wav } = take();
+    for (const file of [camera, wav]) {
+      file.sender.lastAckedIdx = 9;
+      change(h, file);
+    }
+    await endGuestRecording(h);
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(marked()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves the copy unmarked when the send is given up during the wait', async () => {
+    const { h, camera } = take();
+    await endGuestRecording(h);
+    await vi.advanceTimersByTimeAsync(1_000);
+    camera.sender.isAbandoned = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    camera.sender.lastAckedIdx = 9;
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(marked()).toEqual([]);
+  });
+
+  it('leaves the copy unmarked when the host’s disk refused a piece, though the host goes on answering', async () => {
+    const { h } = take();
+    const guestEnd: { readyState: string; bufferedAmount: number; onmessage?: (ev: MessageEvent) => void; send: (d: never) => void } = {
+      readyState: 'open',
+      bufferedAmount: 0,
+      send: (d) => void receiver.handleMessage(d),
+    };
+    let writes = 0;
+    const receiver = new ChunkReceiver({
+      recordingId: 'r',
+      writer: {
+        write: async () => {
+          if (++writes === 2) throw new Error('disk full');
+        },
+      } as never,
+      sendControl: (json) => guestEnd.onmessage?.({ data: json } as MessageEvent),
+    });
+    const sender = new ChunkSender({ recordingId: 'r', channel: guestEnd as never });
+    bindGuestChannel(guestEnd as never, sender);
+    for (const idx of [0, 1, 2])
+      sender.sendChunk({ header: { idx, offset: idx * 8, size: 8, ts: idx }, payload: new ArrayBuffer(8) });
+    Object.assign(h, { sender, channel: guestEnd });
+    await endGuestRecording(h);
+    receiver.flushAck();
+    await vi.advanceTimersByTimeAsync(121_000);
+    // The host did answer, up to the piece before the last.
+    expect([sender.lastAckedIdx, sender.lastSentIdx]).toEqual([1, 2]);
+    expect(marked()).toEqual([]);
+  });
+
+  describe('and only when the recorder that feeds the host gave it everything', () => {
+    /** Ends a take whose every sent piece is confirmed, and tells which copies are marked. */
+    const markedAfter = async (recorders: Pick<RecordingHandles, 'guestRecorder' | 'guestPcm'>) => {
+      const { h, camera, wav } = take();
+      camera.sender.lastAckedIdx = wav.sender.lastAckedIdx = 9;
+      const ended = endGuestRecording(Object.assign(h, recorders));
+      await vi.advanceTimersByTimeAsync(10_000);
+      await ended;
+      return marked().sort();
+    };
+    const CAMERA = 'openmeet-backup-1';
+    const WAV = 'openmeet-backup-audio-1';
+
+    it.each<[string, { fails?: true; unreadable?: true; stopsAfter?: number }, string[]]>([
+      ['works', {}, [CAMERA, WAV]],
+      ['needs 4 seconds to stop', { stopsAfter: 4_000 }, [CAMERA, WAV]],
+      ['reports an error', { fails: true }, [WAV]],
+      ['hands over a piece that cannot be read', { unreadable: true }, [WAV]],
+      ['needs more than 5 seconds to stop', { stopsAfter: 6_000 }, [WAV]],
+    ])('the camera’s, which %s', async (_what, { fails, unreadable, stopsAfter = 0 }, expected) => {
+      const mr = {
+        state: 'recording',
+        start() {},
+        stop: () => void setTimeout(() => mr.onstop?.(), stopsAfter),
+        onstop: undefined as (() => void) | undefined,
+        onerror: undefined as ((ev: unknown) => void) | undefined,
+        ondataavailable: undefined as ((ev: unknown) => void) | undefined,
+      };
+      const guestRecorder = new ChunkRecorder({ stream: {} as MediaStream, mimeType: 'video/mp4', mrFactory: () => mr as never, onChunk: () => {} });
+      guestRecorder.start();
+      mr.ondataavailable!({
+        data: { size: 4, arrayBuffer: async () => { if (unreadable) throw new Error('NotReadableError'); return new ArrayBuffer(4); } },
+      });
+      if (fails) mr.onerror!({ error: new Error('encoder') });
+      expect(await markedAfter({ guestRecorder })).toEqual(expected);
+    });
+
+    it.each<[string, { fails?: true; refuses?: true }, string[]]>([
+      ['works', {}, [CAMERA, WAV]],
+      ['cannot read the microphone any more', { fails: true }, [CAMERA]],
+      ['has a piece refused by the sender', { refuses: true }, [CAMERA]],
+    ])('the WAV’s, which %s', async (_what, { fails, refuses }, expected) => {
+      const frame = { sampleRate: 48000, numberOfChannels: 1, numberOfFrames: 4, allocationSize: () => 16, copyTo: () => {}, close: () => {} };
+      let read = 0;
+      const guestPcm = new PcmRecorder({
+        stream: { getAudioTracks: () => [{}] } as never,
+        frameSource: () =>
+          new ReadableStream({
+            pull(c) {
+              if (read++ === 0) c.enqueue(frame);
+              else if (fails) c.error(new Error('microphone'));
+              else c.close();
+            },
+          }),
+        onChunk: () => { if (refuses) throw new Error('send'); },
+      });
+      guestPcm.start();
+      // It fails while the take runs, not after the stop.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await markedAfter({ guestPcm })).toEqual(expected);
+    });
   });
 });
 

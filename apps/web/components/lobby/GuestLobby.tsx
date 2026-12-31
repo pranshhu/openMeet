@@ -23,7 +23,7 @@ import { SingleKeysSwitch } from './SingleKeysSwitch';
 import { ListeningField } from './ListeningField';
 import { PreviewTile } from './PreviewTile';
 import { TroubleRow } from './TroubleRow';
-import { BackupsPanel } from './BackupsPanel';
+import { SafetyCopies } from './SafetyCopies';
 import { UnsavedRecordings } from './UnsavedRecordings';
 
 const NAME_MISSING = 'Add your name to join.';
@@ -146,7 +146,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
           {!phone && consent}
           {!phone && browserNote}
           <UnsavedRecordings kept={kept} />
-          <BackupsPanel slug={slug} isHost={isHost} solo={false} kept={kept} />
+          <SafetyCopies slug={slug} kept={kept} />
           <form id="join" className="flex flex-col gap-4" onSubmit={join}>
             <NameField
               name={name}

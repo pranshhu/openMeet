@@ -72,6 +72,8 @@ export class PcmRecorder {
   private stopped = false;
   private flushed = false;
   private _droppedMs = 0;
+  /** An error was reported, so what went to onChunk can be less than what was recorded. */
+  failed = false;
 
   constructor(opts: PcmRecorderOpts) {
     this.opts = opts;
@@ -101,7 +103,10 @@ export class PcmRecorder {
     if (!track) throw new Error('PcmRecorder: stream has no audio track');
     const source = this.opts.frameSource ?? defaultFrameSource;
     this.reader = source(track).getReader();
-    this.done = this.pump().catch((e: unknown) => this.opts.onError?.(e));
+    this.done = this.pump().catch((e: unknown) => {
+      this.failed = true;
+      this.opts.onError?.(e);
+    });
   }
 
   private async pump(): Promise<void> {
@@ -201,6 +206,7 @@ export class PcmRecorder {
       // emit() runs inside the read loop, so an unguarded throw would end PCM
       // capture for the whole session over one failed send. Offsets are already
       // committed, so carrying on leaves a recoverable hole.
+      this.failed = true;
       this.opts.onError?.(e);
     }
   }

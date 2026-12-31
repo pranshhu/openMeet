@@ -131,9 +131,13 @@ describe('Lobby', () => {
   // the next test.
   afterEach(() => {
     localStorage.removeItem('om_bitrate');
+    localStorage.removeItem('om_host_xyz-abcd-pqr');
     chooseBitrate(DEFAULT_BITRATE_ID);
     vi.unstubAllGlobals();
   });
+
+  /** This browser made the room: its copies are listed in the host's panel. A guest's are in safety-copies.test.tsx. */
+  const asHost = () => localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
 
   // The pickers render only when devices are listed.
   const stubDevices = (stream: MediaStream, extra: Record<string, unknown> = {}) =>
@@ -343,7 +347,7 @@ describe('Lobby', () => {
     URL.revokeObjectURL = vi.fn();
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
+      const backups = await screen.findByRole('button', { name: 'Safety copies in this browser (1)' });
       await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
       const checklist = document.getElementById('preflight')!;
       const invite = screen.getByRole('button', { name: /copy invite link/i });
@@ -377,6 +381,7 @@ describe('Lobby', () => {
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
 
+    asHost();
     const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
     // Row should be displayed
@@ -418,6 +423,7 @@ describe('Lobby', () => {
     const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups')
       .mockResolvedValue([fakeFile]);
 
+    asHost();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await waitFor(() => {
       expect(screen.getByText(/Recording backup \(MP4\) from/)).toBeInTheDocument();
@@ -443,6 +449,7 @@ describe('Lobby', () => {
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
 
+    asHost();
     const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
     const expectedTime = new Date(fakeFile.lastModified).toLocaleString();
@@ -477,6 +484,7 @@ describe('Lobby', () => {
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
     try {
+      asHost();
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const when = new Date(fakeFile.lastModified).toLocaleString();
       const title = await screen.findByText(`Recording backup (MP4) from ${when}`);
@@ -497,6 +505,35 @@ describe('Lobby', () => {
     }
   });
 
+  it('keeps a backup’s row and says so when it could not be deleted', async () => {
+    const file = new File(['content'], 'openmeet-backup.mp4', { lastModified: 1700000000000 });
+    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
+    const deleteBackupSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'deleteBackup').mockRejectedValue(new Error('no'));
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const shown: (string | null)[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      shown.push(this.textContent);
+    };
+    try {
+      asHost();
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: /^Delete backup/ }));
+      answer(await asked(DELETE_BACKUP), 'Delete');
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Couldn’t delete this copy. Reload the page and try again.');
+      // It stands under the last row, which can be below the window.
+      expect(shown).toEqual([alert.textContent]);
+      expect(screen.getByRole('button', { name: /^Delete backup/ })).toBeInTheDocument();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+      findBackupsSpy.mockRestore();
+      deleteBackupSpy.mockRestore();
+    }
+  });
+
   it('revokes backup object URLs on unmount when not deleted', async () => {
     const fakeFile = new File(['content'], 'openmeet-backup.mp4', {
       lastModified: 1700000000000,
@@ -509,9 +546,7 @@ describe('Lobby', () => {
 
     const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('link', { name: /download/i })).toBeInTheDocument();
-    });
+    await screen.findByRole('button', { name: 'Safety copies in this browser (1)' });
 
     unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/test-backup-unmount');
@@ -581,7 +616,7 @@ describe('Lobby', () => {
     URL.revokeObjectURL = vi.fn();
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
+      const backups = await screen.findByRole('button', { name: 'Safety copies in this browser (1)' });
       const unsaved = await screen.findByText(UNSAVED);
       const nameInput = screen.getByLabelText('Your name');
       await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
@@ -1459,13 +1494,13 @@ describe('Lobby', () => {
       await waitFor(() => expect(findBackupsSpy).toHaveBeenCalled());
       await settle();
       expect(screen.queryByRole('heading', { name: 'Backups on this device' })).toBeNull();
-      expect(screen.queryByRole('button', { name: /^Send to host:/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Safety copies/ })).toBeNull();
       unmount();
 
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
       await settle();
       expect(screen.queryByRole('heading', { name: 'Backups on this device' })).toBeNull();
-      expect(screen.queryByRole('button', { name: /^Send to host:/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Safety copies/ })).toBeNull();
     } finally {
       findBackupsSpy.mockRestore();
     }
@@ -1909,6 +1944,7 @@ describe('Lobby', () => {
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
 
+    asHost();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
     const whenA = new Date(a.lastModified).toLocaleString();
@@ -2088,7 +2124,8 @@ describe('Lobby', () => {
     URL.createObjectURL = vi.fn().mockImplementation((file: File) => `blob:http://localhost/${file.name}`);
     URL.revokeObjectURL = vi.fn();
 
-    render(<Lobby slug="xyz" onJoin={vi.fn()} />);
+    asHost();
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
 
     const when = new Date(1700000000000).toLocaleString();
     await screen.findByText(`Recording backup (MP4) from ${when} in room room-xyz`);
@@ -2480,9 +2517,7 @@ describe('Lobby', () => {
     expect(screen.getByRole('link', { name: 'openMeet home' })).toHaveAttribute('href', '/');
   });
 
-  // A room used every week collects old backups, and sending all of them
-  // unasked could be many gigabytes.
-  it('offers Send to host on this room’s guest backups only', async () => {
+  it('offers a host no Send to host, also not on a copy a guest’s page would send', async () => {
     const mine = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
     const otherRoom = new File(['b'], 'openmeet-backup-1700000001000-abc-defg-hij.mp4', { lastModified: 1700000001000 });
     const noRoom = new File(['c'], 'openmeet-backup.mp4', { lastModified: 1700000002000 });
@@ -2492,137 +2527,13 @@ describe('Lobby', () => {
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
     try {
-      const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
-      const send = await screen.findByRole('button', { name: /^Send to host:/ });
-      expect(send).toHaveAccessibleName(/^Send to host: backup \(MP4\) from .* in room xyz-abcd-pqr$/);
-      expect(send).toHaveAttribute('type', 'button');
-      expect(send).not.toHaveClass('bg-[#0b57d0]/10');
-      expect(screen.getAllByRole('button', { name: /^Send to host:/ })).toHaveLength(1);
-      // Between the row's other two controls, and wrapping with them on a phone.
-      const row = send.closest('li')!;
-      const download = within(row).getByRole('link', { name: /^Download / });
-      const remove = within(row).getByRole('button', { name: /^Delete / });
-      expect(download.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(send.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(send.parentElement!.className).toMatch(/(^|\s)flex-wrap(\s|$)/);
-      unmount();
-
       // A host's own screen backup has a guest's name shape; the token is what
       // keeps the button off it.
-      localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+      asHost();
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
       await screen.findByRole('heading', { name: 'Backups on this device' });
       expect(screen.queryByRole('button', { name: /^Send to host:/ })).toBeNull();
     } finally {
-      localStorage.removeItem('om_host_xyz-abcd-pqr');
-      findBackupsSpy.mockRestore();
-    }
-  });
-
-  it('marks a chosen backup and says it will go to the host, and undoes both on a second press', async () => {
-    const file = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
-    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
-    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
-    URL.revokeObjectURL = vi.fn();
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
-      const send = await screen.findByRole('button', { name: /^Send to host:/ });
-      expect(send).toHaveAttribute('aria-pressed', 'false');
-
-      fireEvent.click(send);
-      expect(send).toHaveTextContent('Will send to host');
-      expect(send).toHaveAttribute('aria-pressed', 'true');
-      expect(send).toHaveClass('bg-[#0b57d0]/10');
-      const sending = screen.getByText(/^Sent to the host after you join/);
-      expect(sending).toHaveAttribute('role', 'status');
-      expect(sending).toHaveTextContent(
-        'Sent to the host after you join, once they’re in the room and accept. Keep the tab open until it finishes.'
-      );
-
-      fireEvent.click(send);
-      expect(send).toHaveTextContent('Send to host');
-      expect(send).toHaveAttribute('aria-pressed', 'false');
-      expect(screen.queryByText(/^Sent to the host after you join/)).toBeNull();
-    } finally {
-      findBackupsSpy.mockRestore();
-    }
-  });
-
-  it('sends the chosen backup to the host just before joining', async () => {
-    const file = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
-    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
-    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
-    URL.revokeObjectURL = vi.fn();
-    const onSendBackups = vi.fn();
-    const onJoin = vi.fn();
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
-      fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
-      fireEvent.click(join);
-
-      await waitFor(() =>
-        expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false)
-      );
-      expect(onSendBackups).toHaveBeenCalledWith([file]);
-      expect(onSendBackups.mock.invocationCallOrder[0]!).toBeLessThan(onJoin.mock.invocationCallOrder[0]!);
-    } finally {
-      findBackupsSpy.mockRestore();
-    }
-  });
-
-  it('sends nothing when no backup was chosen', async () => {
-    const file = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
-    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
-    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
-    URL.revokeObjectURL = vi.fn();
-    const onSendBackups = vi.fn();
-    const onJoin = vi.fn();
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
-      await screen.findByRole('button', { name: /^Send to host:/ });
-      fireEvent.click(join);
-
-      await waitFor(() =>
-        expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false)
-      );
-      expect(onSendBackups).not.toHaveBeenCalled();
-    } finally {
-      findBackupsSpy.mockRestore();
-    }
-  });
-
-  it('drops a chosen backup that was deleted before joining', async () => {
-    const file = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
-    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
-    const deleteBackupSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'deleteBackup').mockResolvedValue(undefined);
-    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
-    URL.revokeObjectURL = vi.fn();
-    const onSendBackups = vi.fn();
-    const onJoin = vi.fn();
-    try {
-      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
-      fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-      const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
-      fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
-      fireEvent.click(screen.getByRole('button', { name: /^Delete / }));
-      answer(await asked(DELETE_BACKUP), 'Delete');
-      await waitFor(() => expect(screen.queryByRole('button', { name: /^Send to host:/ })).toBeNull());
-
-      fireEvent.click(join);
-      await waitFor(() =>
-        expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false)
-      );
-      expect(onSendBackups).not.toHaveBeenCalled();
-      expect(await axe(container)).toHaveNoViolations();
-    } finally {
-      deleteBackupSpy.mockRestore();
       findBackupsSpy.mockRestore();
     }
   });
@@ -2644,7 +2555,7 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
       await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toHaveAttribute('aria-disabled'));
-      fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
+      expect(await screen.findByRole('checkbox', { name: 'Send it to the host when I join' })).toBeChecked();
       openRow('More ways to join');
       fireEvent.click(screen.getByRole('button', { name: /present only/i }));
 
@@ -2669,7 +2580,7 @@ describe('Lobby', () => {
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
       await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
-      fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
+      expect(await screen.findByRole('checkbox', { name: 'Send it to the host when I join' })).toBeChecked();
       fireEvent.click(join);
 
       answer(await asked(TAKEOVER), 'Cancel');
@@ -2682,51 +2593,16 @@ describe('Lobby', () => {
     }
   });
 
-  it('stops at eight chosen backups at a time, and says so', async () => {
-    const files = Array.from(
-      { length: 9 },
-      (_, i) => new File([`f${i}`], `openmeet-backup-${1700000000000 + i}-xyz-abcd-pqr.mp4`, { lastModified: 1700000000000 + i })
-    );
-    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue(files);
-    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
-    URL.revokeObjectURL = vi.fn();
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
-      const buttons = await screen.findAllByRole('button', { name: /^Send to host:/ });
-      expect(buttons).toHaveLength(9);
-
-      for (const button of buttons.slice(0, 8)) fireEvent.click(button);
-      expect(buttons[8]).toBeDisabled();
-      expect(buttons[8]).toHaveClass('disabled:cursor-not-allowed', 'disabled:opacity-50');
-      const sending = screen.getByText(/^Sent to the host after you join/);
-      expect(sending).toHaveAttribute('role', 'status');
-      expect(sending).toHaveTextContent(
-        'Sent to the host after you join, once they’re in the room and accept. Keep the tab open until it finishes. You can send 8 at a time.'
-      );
-
-      fireEvent.click(buttons[0]!);
-      expect(buttons[8]).not.toBeDisabled();
-    } finally {
-      findBackupsSpy.mockRestore();
-    }
-  });
-
-  it('tells a guest with a backup of this room to press Send to host, and leaves the host’s own text alone', async () => {
+  it('tells a host what the copies are for', async () => {
     const file = new File(['a'], 'openmeet-backup-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
     const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
     URL.revokeObjectURL = vi.fn();
     try {
-      const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
-      expect(await screen.findByText(/press Send to host on the matching backup and join/)).toBeInTheDocument();
-      unmount();
-
-      localStorage.setItem('om_host_xyz-abcd-pqr', 'host-tok');
+      asHost();
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
       expect(await screen.findByText(/guests, send it to the host/)).toBeInTheDocument();
-      expect(screen.queryByText(/press Send to host on the matching backup and join/)).toBeNull();
     } finally {
-      localStorage.removeItem('om_host_xyz-abcd-pqr');
       findBackupsSpy.mockRestore();
     }
   });
@@ -3585,42 +3461,6 @@ describe('Lobby: the host adds a logo', () => {
     pick(screen.getByLabelText('Change logo'));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.getByAltText('Your logo').getAttribute('src')).toBe(logoOf(20, 20));
-  });
-});
-
-describe('Lobby: a take recorded alone, listed in the room’s own lobby', () => {
-  beforeEach(() => {
-    vi.stubGlobal('navigator', {
-      userAgent: 'test',
-      mediaDevices: {
-        getUserMedia: vi.fn().mockResolvedValue(fakeStream()),
-        enumerateDevices: vi.fn().mockResolvedValue([]),
-      },
-    });
-    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
-    URL.revokeObjectURL = vi.fn();
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('offers a guest Send to host on both files of a solo take of this room', async () => {
-    const video = new File(['a'], 'openmeet-backup-solo-1700000000000-xyz-abcd-pqr.mp4', { lastModified: 1700000000000 });
-    const wav = new File(['b'], 'openmeet-backup-solo-audio-1700000000000-xyz-abcd-pqr.wav', { lastModified: 1700000000000 });
-    const elsewhere = new File(['c'], 'openmeet-backup-solo-1700000001000-abc-defg-hij.mp4', { lastModified: 1700000001000 });
-    const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups')
-      .mockResolvedValue([video, wav, elsewhere]);
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} onSendBackups={vi.fn()} />);
-      const sends = await screen.findAllByRole('button', { name: /^Send to host:/ });
-      expect(sends.map((b) => b.getAttribute('aria-label'))).toEqual([
-        expect.stringMatching(/^Send to host: recording made alone \(MP4\) from .* in room xyz-abcd-pqr$/),
-        expect.stringMatching(/^Send to host: recording made alone \(WAV\) from .* in room xyz-abcd-pqr$/),
-      ]);
-    } finally {
-      findBackupsSpy.mockRestore();
-    }
   });
 });
 

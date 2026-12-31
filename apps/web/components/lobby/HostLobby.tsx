@@ -300,7 +300,7 @@ export function HostLobby({ slug, isHost, capture, kept, folder, onSubmitJoin, o
               Recordings save to this computer. Everyone sees a notice when recording starts.
             </p>
           )}
-          <BackupsPanel slug={slug} isHost={isHost} solo={false} kept={kept} />
+          <BackupsPanel solo={false} kept={kept} />
         </div>
 
         {/* Devices + preflight. After the join column in the DOM, so a phone's

@@ -1,29 +1,15 @@
 import type { ReactNode } from 'react';
 import { backupRoom, isScreenBackup, parseBackupName } from '@/lib/backup-recorder';
-import { MAX_BACKUP_OFFERS_PER_PEER } from '@/hooks/backup-return';
 import { formatBytes } from '@/lib/sync-report';
 import { focusRing } from './classes';
 import type { LobbyBackups } from './types';
 
-// Beside Join, not under the checklist: a guest back after a crash may hold the
-// only copy of their part, and has to see it without scrolling.
-export function BackupsPanel({
-  slug,
-  isHost,
-  solo,
-  kept,
-}: {
-  slug: string;
-  isHost: boolean;
-  solo: boolean;
-  kept: LobbyBackups;
-}): ReactNode {
-  const { backups, toSend, chosen, toggleSend, removeBackup } = kept;
-  // A host's own screen backup has the same name shape as a guest's, so only a
-  // visitor gets the button, and only for a backup recorded in this room. The
-  // record-alone page is not in the room: the host cannot receive there.
-  const canSendRow = (name: string) => !solo && !isHost && parseBackupName(name)?.room === slug;
-  const hasSendableRow = backups.some((b) => canSendRow(b.file.name));
+/** The list can be longer than the window, and the row that was pressed far above its end. */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
+
+/** The copies a host or a record-alone page holds. Nothing is sent from here; a guest has SafetyCopies. */
+export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups }): ReactNode {
+  const { backups, deleteFailed, removeBackup } = kept;
   if (backups.length === 0) return null;
   return (
     <section
@@ -38,12 +24,6 @@ export function BackupsPanel({
           <>
             Recordings kept in this browser. To send one to the host, go to the room while they’re
             there and press Send to host.
-          </>
-        ) : hasSendableRow ? (
-          <>
-            Safety copies of recordings made in this browser. If the host’s recording is missing your
-            part, press Send to host on the matching backup and join — it goes straight to their
-            computer. They stay here until you delete them.
           </>
         ) : (
           <>
@@ -63,8 +43,6 @@ export function BackupsPanel({
           const alone = parseBackupName(b.file.name)?.solo === true;
           const what = `${isScreen ? 'screen backup' : alone ? `recording made alone${typeLabel}` : `backup${typeLabel}`} ${details}`;
           const title = `${isScreen ? 'Screen backup' : alone ? `Recorded alone${typeLabel}` : `Recording backup${typeLabel}`} ${details}`;
-          const sendable = canSendRow(b.file.name);
-          const isChosen = toSend.includes(b.file.name);
           return (
             <li
               key={b.file.name}
@@ -83,18 +61,6 @@ export function BackupsPanel({
                 >
                   Download
                 </a>
-                {sendable && (
-                  <button
-                    type="button"
-                    aria-pressed={isChosen}
-                    aria-label={`Send to host: ${what}`}
-                    disabled={!isChosen && chosen.length >= MAX_BACKUP_OFFERS_PER_PEER}
-                    onClick={() => toggleSend(b.file.name)}
-                    className={`inline-flex min-h-11 items-center rounded-full px-4 font-medium transition-colors hover:bg-[#0b57d0]/10 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9 ${isChosen ? 'bg-[#0b57d0]/10 ' : ''}text-[#0b57d0] ${focusRing}`}
-                  >
-                    {isChosen ? 'Will send to host' : 'Send to host'}
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => void removeBackup(b.file.name)}
@@ -108,14 +74,13 @@ export function BackupsPanel({
           );
         })}
       </ul>
-      {chosen.length > 0 && (
-        <p role="status" className="mt-2 text-[13px] leading-relaxed text-[#5f6368]">
-          {`Sent to the host after you join, once they’re in the room and accept. Keep the tab open until it finishes.${
-            chosen.length >= MAX_BACKUP_OFFERS_PER_PEER
-              ? ` You can send ${MAX_BACKUP_OFFERS_PER_PEER} at a time.`
-              : ''
-          }`}
-        </p>
+      {deleteFailed && (
+        // The light scope's red: this card is light on both of its pages.
+        <div ref={reveal} className="theme-light mt-2">
+          <p role="alert" className="text-sm/5 font-semibold text-rec">
+            Couldn’t delete this copy. Reload the page and try again.
+          </p>
+        </div>
       )}
     </section>
   );

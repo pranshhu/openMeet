@@ -5,6 +5,7 @@ import {
   MAX_BACKUP_OFFERS_PER_PEER,
   type BackupTransfer,
 } from '@/hooks/backup-return';
+import * as backupRecorder from '@/lib/backup-recorder';
 import { MAX_SHARED_FILE_BYTES, SHARED_FILE_ID } from '@/lib/shared-file';
 import { fakeChannel, fakeFolder, fakePair, flush, framesFor } from './backup-fakes';
 
@@ -366,6 +367,7 @@ describe('a picked file, from its sender to the host’s folder', () => {
   }
 
   it('arrives whole, and both ends call it saved', async () => {
+    const mark = vi.spyOn(backupRecorder, 'markDelivered');
     const bytes = bytesOf(300_000);
     const send = new BackupSend({ file: new File([bytes], 'Slides (v2).PDF'), shared: true });
     const { state, intake } = intakeFor();
@@ -382,6 +384,8 @@ describe('a picked file, from its sender to the host’s folder', () => {
     await tick(1000);
 
     expect(await send.done).toBe('saved');
+    // Not a Backup, so there is no copy to mark.
+    expect(mark).not.toHaveBeenCalled();
     // The file's own name left this side once, in the offer; every message
     // that names the transfer names it by its id.
     const named = guest.sent

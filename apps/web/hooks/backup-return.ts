@@ -6,7 +6,7 @@ import {
   type ChunkAck,
 } from '@openmeet/protocol';
 import { flacCheckCmd, flacCmd, integrityVerdict, sanitizeText } from '@/lib/sync-report';
-import { parseBackupName, type BackupName } from '@/lib/backup-recorder';
+import { findBackups, markDelivered, parseBackupName, type BackupName } from '@/lib/backup-recorder';
 import { MAX_SHARED_FILE_BYTES, SHARED_FILE_ID, sharedFileName } from '@/lib/shared-file';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { ChunkSender } from '@/lib/chunk-sender';
@@ -800,10 +800,17 @@ export class BackupSend {
     );
   }
 
+  /** Marks the Backup only while it is as long as what was sent: a take still running in another tab adds to it. */
+  private async noteSaved(): Promise<void> {
+    const kept = (await findBackups()).find((f) => f.name === this.id);
+    if (kept?.size === this.opts.file.size) await markDelivered(this.id);
+  }
+
   private settle(result: 'saved' | 'failed'): void {
     if (this.finished) return;
     this.finished = true;
     this.set(result === 'saved' ? { status: 'saved', percent: 100 } : { status: 'failed' });
+    if (result === 'saved' && !this.opts.shared) void this.noteSaved();
     if (result === 'failed') {
       this.say({
         type: 'stream-abandoned',

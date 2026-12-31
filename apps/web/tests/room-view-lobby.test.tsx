@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 describe('lobby', () => {
-  it('sends the chosen backup through the hook when the guest joins', async () => {
+  it('sends the copy the host may not have through the hook when the guest joins', async () => {
     const file = new File(['a'], 'openmeet-backup-1700000000000-abc-defg-hij.mp4', { lastModified: 1700000000000 });
     const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
@@ -50,7 +50,7 @@ describe('lobby', () => {
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Asha' } });
       const join = screen.getByRole('button', { name: /join now/i });
       await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
-      fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
+      expect(await screen.findByRole('checkbox', { name: 'Send it to the host when I join' })).toBeChecked();
       fireEvent.click(join);
 
       await waitFor(() => expect(hook.sendBackups).toHaveBeenCalledWith([file]));

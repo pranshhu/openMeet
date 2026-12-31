@@ -99,7 +99,8 @@ metadata are kept, with no end date, and the
 - Record alone as a guest: open the room link with `?solo=1`, press **Record** and record
   your own camera and microphone, with the teleprompter, and nobody else present. The take is
   then only in your browser, and the browser can delete it by itself. Send it soon: from the
-  room's ordinary link, press **Send to host** on it and join while the host is there
+  room's ordinary link, open **Safety copies in this browser**, press **Send to host** on it
+  and join while the host is there
 
 **During the session**
 - Up to **4 recorded participants**, or **8** when everyone recorded, the host too,
@@ -698,8 +699,12 @@ the screen that follows offers them too.
    and before that guest's first estimate puts the offset off by up to that amount and
    nothing shows it, so align by waveform a clip that sits wrong by a second or more.
 3. **Backups:** A participant's own backup copy comes from a separate recorder and the offset does not apply to it.
-   Leftover backups are listed in the lobby, with Download and Delete. A guest can reopen the room link in the same
-   browser, press **Send to host** on a backup there and join while the host is in the room; the host presses
+   Leftover backups are listed in the lobby, with Download and Delete: under **Backups on this device** for a host,
+   and behind **Safety copies in this browser** for a guest. There each one reads **Delivered** when the host's page
+   confirmed all of it, and **Not confirmed** otherwise, and **Delete delivered copies** clears the first kind.
+   A guest who reopens the room link in the same browser reads **Part of your last recording may not have reached
+   the host** when the newest such take is not confirmed. **Send it to the host when I join** is already ticked, so
+   the guest only has to join while the host is in the room; the host presses
    **Save to folder** in the in-call notice, and the file lands in the recording folder as
    `backup_<name>_<camera|audio|screen>_<UTC start>.<ext>` (`_2`, `_3` when that name is taken; a take a guest
    recorded alone is `solo_<name>_<camera|audio>_<UTC start>.<ext>`), with a `.json`
@@ -711,7 +716,8 @@ the screen that follows offers them too.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
-   `"recordedAlone": true`. The `?solo=1` page lists the takes kept in that browser too, with Download and Delete.
+   `"recordedAlone": true`. It is never ticked by itself. The `?solo=1` page lists the takes kept in that browser too, under
+   **Backups on this device**, with Download and Delete.
 4. **Constant frame rate (only if needed):** The files can have a variable frame rate. `sync.json` (`frameRate`) lists the rate cameras are asked for by default and, where known, the rate each one reported, with two commands per video file: `measure` shows how much the frame intervals vary, and `conform` re-encodes the file to a constant rate. Conforming is not lossless and is slow; run it only if an editor drifts or refuses a file.
 5. **Smaller audio masters (optional):** openMeet records WAV. `sync.json` (`flac`) and
    Editor commands in the summary give two commands for each WAV master. The first
@@ -738,8 +744,8 @@ folder**, openMeet removes the browser's copy only once everything it holds is i
 folder. Until then you can try again. The last few seconds before
 the crash may be missing (up to about eight when it comes in the first seconds of a
 take), and a guest's own backup still holds the rest — the participant
-copies are listed in the openMeet lobby with **Download**, or **Send to host** to return
-one while the host is in the room. If the guests are still in the call, the host does not
+copies are listed in the guest's lobby, in **Safety copies in this browser**, with
+**Download**, or **Send to host** to return one while the host is in the room. If the guests are still in the call, the host does not
 have to save at all: **Resume recording** in the in-call notice continues the same take
 under its own id, and the guests' files carry on from where they stopped. What the folder
 already held of each file is kept, the chapter markers from before the reload stay, and

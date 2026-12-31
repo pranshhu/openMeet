@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
-import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
+import { BackupRecorder, BACKUP_PREFIX, backupRoom, isScreenBackup, findBackups, deleteBackup, markDelivered, isDelivered, parseBackupName, type BackupRecorderOpts } from '@/lib/backup-recorder';
 import { openTakeJournal, findTakeJournals, findFinishedTakeJournals, deleteTakeJournal, isJournalFileName } from '@/lib/take-journal';
 import { wavHeader, WAV_HEADER_BYTES } from '@/lib/wav';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
@@ -698,6 +698,22 @@ describe('findBackups and deleteBackup', () => {
     ]);
   });
 
+  // The guest's lobby tells by it which shared screens belong to a take (lastUndelivered).
+  it.each([
+    ['a camera copy', 'mp4', [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])]],
+    ['a camera copy of one piece', 'mp4', [new Uint8Array([1])]],
+    ['a WAV', 'wav', [new Uint8Array(wavHeader({ sampleRate: 48000, channels: 1, bitDepth: 24 }, 0)), new Uint8Array(6), new Uint8Array(6)]],
+    ['a WAV of one piece', 'wav', [new Uint8Array([...new Uint8Array(wavHeader({ sampleRate: 48000, channels: 1, bitDepth: 24 }, 0)), 1, 2, 3])]],
+  ])('findBackups gives %s the time its newest piece was written', async (_what, ext, pieces) => {
+    const root = new FakeDirectoryHandle('root');
+    const dir = await root.getDirectoryHandle(`${BACKUP_PREFIX}-1`, { create: true });
+    pieces.forEach((bytes, i) => dir.entries.set(`00000${i}.part`, new FakeFileHandle(`00000${i}.part`, bytes, 1000 * (i + 1))));
+    // Written long after the take, and no part of the recording.
+    dir.entries.set('delivered', new FakeFileHandle('delivered', new Uint8Array(), 9_000_000));
+    const [file] = await findBackups(async () => root as never);
+    expect([file!.name, file!.lastModified]).toEqual([`${BACKUP_PREFIX}-1.${ext}`, 1000 * pieces.length]);
+  });
+
   it('findBackups returns [] when OPFS is absent', async () => {
     expect(await findBackups(() => Promise.reject(new Error('no OPFS')))).toEqual([]);
   });
@@ -714,6 +730,64 @@ describe('findBackups and deleteBackup', () => {
       },
     });
     await expect(deleteBackup('openmeet-backup-1.mp4', errorRoot as never)).rejects.toThrow('Permission denied');
+  });
+
+  it('deleteBackup rejects when it cannot remove anything, so a row is never dropped for a copy that is still there', async () => {
+    const refused = 'Storage is unavailable';
+    // No root getter, and this environment has no navigator.storage.
+    await expect(deleteBackup('openmeet-backup-1.mp4')).rejects.toThrow(refused);
+    await expect(deleteBackup('openmeet-backup-1.mp4', () => Promise.reject(new Error('no OPFS')))).rejects.toThrow(refused);
+    await expect(deleteBackup('openmeet-backup-1.mp4', async () => ({}) as never)).rejects.toThrow(refused);
+  });
+});
+
+describe('the mark on a copy the host has', () => {
+  const DIR = 'openmeet-backup-1700000000000-xyz-abcd-pqr';
+  const NAME = `${DIR}.mp4`;
+  async function stored(bytes = 5, dirName = DIR) {
+    const root = new FakeDirectoryHandle('root');
+    const dir = await root.getDirectoryHandle(dirName, { create: true });
+    if (bytes) dir.entries.set('000000.part', new FakeFileHandle('000000.part', new Uint8Array(bytes)));
+    return { root, dir, get: (async () => root) as never };
+  }
+
+  it.each([['its file name', NAME], ['its directory name', DIR]])('is written and read by %s', async (_what, name) => {
+    const { get } = await stored();
+    expect(await isDelivered(NAME, get)).toBe(false);
+    await markDelivered(name, get);
+    expect(await isDelivered(NAME, get)).toBe(true);
+    expect(await isDelivered(DIR, get)).toBe(true);
+    // Still listed, and the mark is no part of the recording.
+    expect((await findBackups(get)).map((f) => [f.name, f.size])).toEqual([[NAME, 5]]);
+  });
+
+  it('goes with the copy, and never brings a deleted copy back', async () => {
+    const { root, get } = await stored();
+    await markDelivered(NAME, get);
+    await deleteBackup(NAME, get);
+    await expect(markDelivered(NAME, get)).resolves.toBeUndefined();
+    expect(root.entries.size).toBe(0);
+    expect(await isDelivered(NAME, get)).toBe(false);
+  });
+
+  it('makes no recording of a directory that holds nothing else', async () => {
+    const { get } = await stored(0);
+    await markDelivered(NAME, get);
+    expect(await findBackups(get)).toEqual([]);
+  });
+
+  it('is never put on anything but a Backup', async () => {
+    const { dir, get } = await stored(5, 'openmeet-take-1700000000000-xyz-abcd-pqr');
+    await markDelivered('openmeet-take-1700000000000-xyz-abcd-pqr', get);
+    await markDelivered('', get);
+    expect([...dir.entries.keys()]).toEqual(['000000.part']);
+  });
+
+  it('reads as not delivered, and rejects nothing, without usable storage', async () => {
+    for (const root of [undefined, () => Promise.reject(new Error('no OPFS')), async () => ({}) as never]) {
+      await expect(markDelivered(NAME, root)).resolves.toBeUndefined();
+      expect(await isDelivered(NAME, root)).toBe(false);
+    }
   });
 });
 
