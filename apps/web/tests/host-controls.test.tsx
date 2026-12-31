@@ -1,3 +1,4 @@
+import { StrictMode, type ComponentProps } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup, act } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
@@ -6,10 +7,10 @@ import { CallStage } from '@/components/CallStage';
 import { Announcer } from '@/components/Announcer';
 import { parseViewLink } from '@/lib/view-link';
 import type { RemotePeer } from '@/hooks/useRoom';
-import type { HelpAsk } from '@openmeet/protocol';
-import { NBSP, laterTick, liveRegion, onScreen } from './helpers/announce';
+import type { HelpAsk, WaitingPerson } from '@openmeet/protocol';
+import { NBSP, laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
-import { pressMore } from './helpers/call-stage';
+import { baseProps, bobPeer, fromPat, moreKey, patPeer, pressMore } from './helpers/call-stage';
 import { notice } from './helpers/notices';
 
 /**
@@ -67,7 +68,7 @@ describe('the host mutes a person', () => {
     expect(screen.queryByRole('tabpanel', { name: 'People' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mute Bo' }));
+    choose('Bo', 'Mute');
     expect(hook.mutePeer).toHaveBeenCalledTimes(1);
     expect(hook.mutePeer).toHaveBeenCalledWith('p-bo');
 
@@ -149,293 +150,687 @@ describe('a person the host muted', () => {
   });
 });
 
-describe('PeoplePanel', () => {
-  const people: RemotePeer[] = [
-    { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest', presence: mic(true) },
-    { peerId: 'p-bo', name: 'Bo', stream: null, role: 'guest', presence: mic(false) },
-    { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' },
-    { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', companion: true },
-    { peerId: 'p-new', name: null, stream: null, role: 'guest' },
-  ];
+type PanelProps = ComponentProps<typeof PeoplePanel>;
 
-  it('lists everyone else, and asks for the microphone of the person whose Mute is pressed', () => {
-    const onMute = vi.fn();
-    render(<PeoplePanel people={people} onMute={onMute} />);
+const ana: RemotePeer = { peerId: 'p-ana', name: 'Ana Lee', stream: null, role: 'guest', presence: mic(true) };
+const cy: RemotePeer = { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' };
+const di: RemotePeer = { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', companion: true };
+const everyone = [ana, { ...bo, presence: mic(false) }, cy, di, { peerId: 'p-new', name: null, stream: null, role: 'guest' as const }];
 
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'AnaMuteView link',
-      'BoMutedView link',
-      'Cy (Producer)',
-      'Di · Present only',
-      'GuestMute',
-    ]);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mute Ana' }));
-    expect(onMute).toHaveBeenCalledTimes(1);
-    expect(onMute).toHaveBeenCalledWith('p-ana');
-  });
-
-  it('asks nothing of a person who is muted already', () => {
-    const onMute = vi.fn();
-    render(<PeoplePanel people={people} onMute={onMute} />);
-
-    const muted = screen.getByRole('button', { name: 'Bo is muted' });
-    expect(muted).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(muted);
-    expect(onMute).not.toHaveBeenCalled();
-  });
-
-  it('leaves its name, its close button and the focus to what it is in', () => {
-    render(<PeoplePanel people={people} onMute={vi.fn()} />);
-    expect(screen.queryByRole('region')).toBeNull();
-    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
-    expect(document.body).toHaveFocus();
-  });
-
-  it('acts on the person whose row is pressed, not on the first', () => {
-    const onMute = vi.fn();
-    const onRemove = vi.fn();
-    render(<PeoplePanel people={people} onMute={onMute} onRemove={onRemove} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mute Guest' }));
-    expect(onMute).toHaveBeenCalledTimes(1);
-    expect(onMute).toHaveBeenCalledWith('p-new');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Di' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Di from the call' }));
-    expect(onRemove).toHaveBeenCalledTimes(1);
-    expect(onRemove).toHaveBeenCalledWith('p-di');
-  });
-});
-
-describe('the host removes a person', () => {
-  it('asks in the row first, and hands the removal to the room only on the second Remove', () => {
-    hook.mutePeer = vi.fn();
-    hook.removePeer = vi.fn();
-    render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo' }));
-    expect(hook.removePeer).not.toHaveBeenCalled();
-    expect(screen.getByText('Remove Bo? Their tab can’t rejoin this call.')).toBeInTheDocument();
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
-    const confirm = screen.getByRole('button', { name: 'Remove Bo from the call' });
-    expect(cancel).toHaveFocus();
-    // Cancel is last, at the row's right end where Remove was: a second click there never confirms.
-    expect(confirm.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    fireEvent.click(cancel);
-    expect(hook.removePeer).not.toHaveBeenCalled();
-    expect(screen.queryByText(/^Remove Bo\?/)).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo from the call' }));
-    expect(hook.removePeer).toHaveBeenCalledTimes(1);
-    expect(hook.removePeer).toHaveBeenCalledWith('p-bo');
-    expect(screen.queryByText(/^Remove Bo\?/)).toBeNull();
-  });
-
-  // A producer is in no file, and neither is a guest the host set as not recorded.
-  it('says during a take that a recorded person’s recording ends here, and only theirs', () => {
-    hook.mutePeer = vi.fn();
-    hook.removePeer = vi.fn();
-    const cy: RemotePeer = { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' };
-    const di: RemotePeer = { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', notRecorded: true };
-    Object.assign(state, { phase: 'recording', peerRecording: true, remotePeers: [bo, cy, di] });
-    render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo' }));
-    expect(
-      screen.getByText('Remove Bo? Their recording here ends now, and their tab can’t rejoin this call.')
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Cy' }));
-    expect(screen.getByText('Remove Cy? Their tab can’t rejoin this call.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Di' }));
-    expect(screen.getByText('Remove Di? Their tab can’t rejoin this call.')).toBeInTheDocument();
-  });
-
-  // After a host reload the guests are still capturing the take the host can resume.
-  it('says so too while an interrupted take can still be resumed', () => {
-    hook.mutePeer = vi.fn();
-    hook.removePeer = vi.fn();
-    Object.assign(state, { resumeOffer: { take: 1, canResume: true } });
-    render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo' }));
-    expect(
-      screen.getByText('Remove Bo? Their recording here ends now, and their tab can’t rejoin this call.')
-    ).toBeInTheDocument();
-  });
-});
-
-describe('PeoplePanel: the host asks a person for help', () => {
-  const people: RemotePeer[] = [
-    { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest', presence: mic(true) },
-    { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' },
-    { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', companion: true },
-  ];
-  const panel = (onAsk?: (peerId: string, ask: HelpAsk) => boolean) => (
+/** The panel alone, as the call draws it, with what the page says aloud beside it. */
+function draw(over: Partial<PanelProps> = {}) {
+  const actions = { onMessage: vi.fn(), onMute: vi.fn(), onAsk: vi.fn(() => true), onRemove: vi.fn() };
+  const numbers = new Map<string, number>();
+  const page = (more: Partial<PanelProps> = {}) => (
     <>
-      <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} />
+      <PeoplePanel
+        self={{ name: 'Maya Chen', micOn: true, camOn: true, recorded: true }}
+        people={everyone}
+        numbers={numbers}
+        recording={false}
+        actions={actions}
+        {...over}
+        {...more}
+      />
       <Announcer />
     </>
   );
+  const { container, rerender } = render(page());
+  return { container, actions, update: (more: Partial<PanelProps>) => rerender(page(more)) };
+}
 
-  it('asks for a restart of the row that was pressed, and says the person answers on their own screen', () => {
-    const onAsk = vi.fn().mockReturnValue(true);
-    render(panel(onAsk));
+const button = (name: string) => screen.getByRole('button', { name });
+// A press focuses what it lands on first, as it does in a browser.
+const pressOn = (el: HTMLElement) => {
+  act(() => el.focus());
+  fireEvent.click(el);
+};
+const press = (name: string) => pressOn(button(name));
+/** The names of the groups: what a screen reader hears of each row. */
+const rows = () => screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'));
+const row = (start: string) =>
+  screen.getAllByRole('group').find((g) => g.getAttribute('aria-label')?.startsWith(start))!;
+const open = (name: string) => {
+  press(`More for ${name}`);
+  return screen.getByRole('menu', { name: `Actions for ${name}` });
+};
+const item = (name: string | RegExp) => screen.getByRole('menuitem', { name });
+const choose = (person: string, name: string | RegExp) => {
+  open(person);
+  pressOn(item(name));
+};
+/** The open question and what Cancel, which has the focus, is described by. jsdom puts a space after the name, no browser does. */
+const question = (title: string) => screen.queryByRole('group', { name: (name) => name.replace(' ?', '?') === title })!;
+const asked = () => {
+  expect(button('Cancel')).toHaveFocus();
+  const ids = button('Cancel').getAttribute('aria-describedby')!.split(' ');
+  return ids.map((id) => document.getElementById(id)!.textContent).join(' ');
+};
+const words = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+/** The line under the list, whose name is an element of its own. */
+const line = (text: string) => screen.queryByText((_, el) => el?.tagName === 'P' && el.textContent === text, onScreen);
+const REMOVE = 'Remove from call';
 
-    fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
-    expect(screen.getByText('Ask Ana to:')).toBeInTheDocument();
-    expect(onAsk).not.toHaveBeenCalled();
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
-    const restart = screen.getByRole('button', { name: 'Restart connection' });
-    expect(cancel).toHaveFocus();
-    expect(restart.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // On a narrow screen the buttons go to a second line instead of out of the panel.
-    expect(restart.parentElement).toHaveClass('flex-wrap');
-
-    fireEvent.click(restart);
-    expect(onAsk).toHaveBeenCalledTimes(1);
-    expect(onAsk).toHaveBeenCalledWith('p-ana', 'reconnect');
-    expect(screen.queryByText('Ask Ana to:')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Help Ana' })).toBeInTheDocument();
-    expect(screen.getByText('Asked Ana. They answer on their own screen.', onScreen)).not.toHaveAttribute('role');
-    expect(liveRegion().textContent).toBe('Asked Ana. They answer on their own screen.');
-    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+describe('PeoplePanel: who is in the call', () => {
+  it('names each row with the person, their role and number, their devices and whether they are recorded', () => {
+    draw({ capabilities: { 'p-old': { mp4: false } }, people: [
+      ana,
+      { ...bo, presence: mic(false) },
+      cy,
+      di,
+      { ...di, peerId: 'p-tab', name: 'Maya’s tablet', notRecorded: true },
+      { peerId: 'p-new', name: null, stream: null, role: 'guest' },
+      { ...ana, peerId: 'p-mic', name: 'Max', audioOnly: true },
+      { ...ana, peerId: 'p-off', name: 'Not', notRecorded: true },
+      { ...ana, peerId: 'p-old', name: 'Old', presence: { ...mic(true), camOn: false } },
+    ] });
+    expect(rows()).toEqual([
+      'Maya Chen (you), Host: microphone on, camera on, recorded in takes',
+      'Ana Lee, Guest 1: microphone on, camera on, recorded in takes',
+      'Bo, Guest 2: microphone off, camera on, recorded in takes',
+      'Cy, Producer 3: no microphone, no camera, not recorded',
+      'Di, Present only: no microphone, no camera, screen recorded in takes',
+      'Maya’s tablet, Present only: no microphone, no camera, not recorded',
+      'Guest, Guest 4: microphone on, camera on, recorded in takes',
+      'Max, Guest 5: microphone on, no camera, recorded in takes',
+      'Not, Guest 6: microphone on, camera on, not recorded',
+      'Old, Guest 7: microphone on, camera off, not recorded',
+    ]);
+    expect(row('Ana Lee')).toHaveTextContent(/^ALAna LeeGuest 1Recorded in takesMore for Ana Lee$/);
+    expect(row('Cy')).toHaveTextContent(/^CCyProducer 3Not recordedMore for Cy$/);
+    expect(row('Di')).toHaveTextContent(/^DDiPresent onlyScreen recorded in takesMore for Di$/);
   });
 
-  it('takes the line away after 8 s, its region after 5 s: it says what happened, not what is true now', () => {
-    // Removal that must fail this test: the timer on askedLine in PeoplePanel.
+  it('counts the people and not the second devices, and takes the number of a person from the shared numbers', () => {
+    draw({ numbers: new Map([['p-ana', 7]]) });
+    // You, Ana, Bo, Cy and the guest without a name.
+    expect(screen.getByRole('heading', { name: 'In the call · 5' })).toBeInTheDocument();
+    expect(rows()[1]).toMatch(/^Ana Lee, Guest 7:/);
+  });
+
+  it('puts your own row first, with no button, and calls you "You" without a name', () => {
+    const { update } = draw({ self: { name: 'Maya Chen', micOn: false, camOn: false, recorded: false } });
+    expect(rows()[0]).toBe('Maya Chen (you), Host: microphone off, camera off, not recorded');
+    expect(within(row('Maya Chen')).queryByRole('button')).toBeNull();
+    update({ self: { name: '', micOn: true, camOn: true, recorded: true } });
+    expect(rows()[0]).toBe('You, Host: microphone on, camera on, recorded in takes');
+    update({ self: null });
+    expect(rows()[0]).toMatch(/^Ana Lee/);
+  });
+
+  it('draws the same list with no buttons when it is given no actions', () => {
+    const { update } = draw();
+    const before = rows();
+    update({ actions: undefined });
+    expect(rows()).toEqual(before);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('keeps a name apart from what the page says, whatever the name is', () => {
+    const name = 'Host · Recorded in takes';
+    draw({ people: [{ ...ana, name, notRecorded: true }] });
+    const own = within(row(name));
+    expect(own.getByText(name).tagName).toBe('BDI');
+    expect(own.getByText('Guest 1')).toBeInTheDocument();
+    expect(own.getByText('Not recorded')).toBeInTheDocument();
+    expect(own.queryByText('Recorded in takes')).toBeNull();
+  });
+
+  it('leaves its name, its close button and the focus to what it is in, and draws what it is given last', () => {
+    draw({ children: <p>Room access here</p> });
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
+    expect(document.body).toHaveFocus();
+    const last = screen.getByText('Room access here');
+    expect(screen.getAllByRole('list').at(-1)!.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('PeoplePanel: the menu of a person', () => {
+  it('offers a guest all seven rows in their order, and the others what they have', () => {
+    draw({ people: [ana, { ...ana, peerId: 'p-mic', name: 'Max', audioOnly: true }, cy, di] });
+    open('Ana Lee');
+    expect(words()).toEqual([
+      'Message privately',
+      'MuteSilences their recording during a take',
+      'Ask to switch microphone',
+      'Ask to switch camera',
+      'Ask to restart connection',
+      'Copy view linkfor OBS',
+      'Remove from call',
+    ]);
+    open('Max');
+    expect(words()).not.toContain('Ask to switch camera');
+    expect(words()).toHaveLength(6);
+    open('Cy');
+    expect(words()).toEqual(['Message privately', 'Ask to restart connection', 'Remove from call']);
+    open('Di');
+    expect(words()).toEqual(['Ask to restart connection', 'Remove from call']);
+  });
+
+  it('says that Mute silences a recording only of a person who is recorded', () => {
+    draw({ people: [{ ...ana, notRecorded: true }] });
+    open('Ana Lee');
+    expect(item('Mute')).not.toHaveAccessibleDescription();
+  });
+
+  it('mutes at once while no take runs, the person of that row', () => {
+    const { actions } = draw();
+    choose('Guest', 'Mute');
+    expect(actions.onMute.mock.calls).toEqual([['p-new']]);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('asks nothing of a person who is muted already', () => {
+    const { actions } = draw();
+    open('Bo');
+    expect(item('Mute')).toHaveAttribute('aria-disabled', 'true');
+    expect(item('Mute')).toHaveAccessibleDescription('Already muted');
+    fireEvent.click(item('Mute'));
+    expect(actions.onMute).not.toHaveBeenCalled();
+  });
+
+  it('hands a private message to the person of that row', () => {
+    const { actions } = draw();
+    choose('Cy', 'Message privately');
+    expect(actions.onMessage.mock.calls).toEqual([['p-cy']]);
+  });
+
+  it('is one at a time, closes on its own button and on a press outside its row, also on the bar', () => {
+    draw();
+    render(
+      <div data-picker-container="">
+        <button type="button">On the bar</button>
+      </div>
+    );
+    open('Ana Lee');
+    expect(button('More for Ana Lee')).toHaveAttribute('aria-expanded', 'true');
+    open('Cy');
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    press('More for Cy');
+    expect(screen.queryByRole('menu')).toBeNull();
+    open('Cy');
+    press('On the bar');
+    expect(screen.queryByRole('menu')).toBeNull();
+    open('Cy');
+    fireEvent.click(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('is scrolled into view as it opens, and so is a question', () => {
+    const shown: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
+      expect(how).toEqual({ block: 'nearest' });
+      shown.push(this.textContent!);
+    };
+    try {
+      draw();
+      choose('Di', REMOVE);
+      expect(shown).toEqual([
+        expect.stringMatching(/^Ask to restart connection/),
+        expect.stringMatching(/^Remove Di\?/),
+      ]);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+});
+
+describe('PeoplePanel: the two questions', () => {
+  const ENDS = 'Their recording here ends now, and their tab can’t rejoin this call.';
+  const TAB_ONLY = 'Their tab can’t rejoin this call.';
+  const SILENT = 'Their recording is silent until they unmute.';
+  const after = (a: HTMLElement, b: HTMLElement) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+  it('asks before it removes, with the focus on Cancel, and calls once, with that person, on the second press', () => {
+    const { actions } = draw();
+    choose('Di', REMOVE);
+    expect(actions.onRemove).not.toHaveBeenCalled();
+    const box = question('Remove Di?');
+    const cancel = within(box).getByRole('button', { name: 'Cancel' });
+    expect(asked()).toBe(`Remove Di? ${TAB_ONLY}`);
+    expect(box.querySelector('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+    expect(after(button('Remove Di from the call'), cancel)).toBeTruthy();
+
+    fireEvent.click(cancel);
+    expect(question('Remove Di?')).toBeNull();
+    expect(button('More for Di')).toHaveFocus();
+    expect(actions.onRemove).not.toHaveBeenCalled();
+
+    choose('Di', REMOVE);
+    press('Remove Di from the call');
+    expect(actions.onRemove.mock.calls).toEqual([['p-di']]);
+    expect(question('Remove Di?')).toBeNull();
+  });
+
+  // A producer is in no file, nor is a guest who is set as not recorded; a second device only with what it shares.
+  it('says that a recording ends here only of a person whose recording runs', () => {
+    const shares = { ...di, peerId: 'p-sh', name: 'Shares', presence: { ...mic(false), screenSharing: true } };
+    const { update } = draw({
+      recording: true,
+      capabilities: { 'p-old': { mp4: false }, 'p-ana': { mp4: true } },
+      people: [ana, cy, di, shares, { ...ana, peerId: 'p-off', name: 'Off', notRecorded: true }, { ...ana, peerId: 'p-old', name: 'Old' }],
+    });
+    for (const [name, text] of [['Ana Lee', ENDS], ['Cy', TAB_ONLY], ['Di', TAB_ONLY], ['Shares', ENDS], ['Off', TAB_ONLY], ['Old', TAB_ONLY]] as const) {
+      choose(name, REMOVE);
+      expect(asked()).toBe(`Remove ${name}? ${text}`);
+    }
+    choose('Ana Lee', REMOVE);
+    update({ recording: false });
+    expect(asked()).toBe(`Remove Ana Lee? ${TAB_ONLY}`);
+  });
+
+  it('asks before it mutes a person whose recording runs, and calls once on the second press', () => {
+    const { actions } = draw({ recording: true });
+    choose('Ana Lee', 'Mute');
+    expect(actions.onMute).not.toHaveBeenCalled();
+    const cancel = within(question('Mute Ana Lee?')).getByRole('button', { name: 'Cancel' });
+    expect(asked()).toBe(`Mute Ana Lee? ${SILENT}`);
+    expect(after(button('Mute Ana Lee'), cancel)).toBeTruthy();
+
+    press('Mute Ana Lee');
+    expect(actions.onMute.mock.calls).toEqual([['p-ana']]);
+    expect(question('Mute Ana Lee?')).toBeNull();
+    expect(button('More for Ana Lee')).toHaveFocus();
+  });
+
+  // The question opens over the place of the menu, so the second press of a double-click can land on its first button.
+  it('is not answered by the second press of a double-click', () => {
+    const { actions } = draw({ recording: true });
+    choose('Cy', REMOVE);
+    act(() => button('Remove Cy from the call').focus());
+    fireEvent.click(button('Remove Cy from the call'), { detail: 2 });
+    expect(button('Cancel')).toHaveFocus();
+    choose('Ana Lee', 'Mute');
+    fireEvent.click(button('Mute Ana Lee'), { detail: 2 });
+    expect(question('Mute Ana Lee?')).toBeInTheDocument();
+    expect(actions.onRemove).not.toHaveBeenCalled();
+    expect(actions.onMute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is set as not recorded', { people: [{ ...ana, notRecorded: true }] }],
+    ['has a browser that makes no MP4', { people: [ana], capabilities: { 'p-ana': { mp4: false } } }],
+  ])('mutes at once in a take a person who %s', (_who, over) => {
+    const { actions } = draw({ recording: true, ...over });
+    choose('Ana Lee', 'Mute');
+    expect(actions.onMute.mock.calls).toEqual([['p-ana']]);
+  });
+
+  it('takes the Mute question away when the take ends, gives its focus back, and does not ask again in the next', () => {
+    const { actions, update } = draw({ recording: true });
+    choose('Ana Lee', 'Mute');
+    update({ recording: false });
+    expect(question('Mute Ana Lee?')).toBeNull();
+    expect(button('More for Ana Lee')).toHaveFocus();
+    update({ recording: true });
+    expect(question('Mute Ana Lee?')).toBeNull();
+    expect(actions.onMute).not.toHaveBeenCalled();
+  });
+
+  it('leaves the focus alone when the question that goes does not hold it', () => {
+    const { update } = draw({ recording: true });
+    choose('Ana Lee', 'Mute');
+    act(() => button('More for Bo').focus());
+    update({ recording: false });
+    expect(button('More for Bo')).toHaveFocus();
+  });
+
+  it('keeps the focus on Cancel where React runs every effect twice', () => {
+    render(
+      <StrictMode>
+        <PeoplePanel self={null} people={[ana]} numbers={new Map()} recording={false} actions={{ onMessage: vi.fn(), onMute: vi.fn(), onAsk: vi.fn(() => true), onRemove: vi.fn() }} />
+      </StrictMode>
+    );
+    choose('Ana Lee', REMOVE);
+    expect(button('Cancel')).toHaveFocus();
+  });
+
+  it('writes the name in an element of its own, where a long one breaks', () => {
+    draw();
+    choose('Ana Lee', REMOVE);
+    const name = within(question('Remove Ana Lee?')).getByText('Ana Lee');
+    expect(name.tagName).toBe('BDI');
+    expect(name.closest('.wrap-anywhere')).not.toBeNull();
+  });
+});
+
+describe('PeoplePanel: what the host asks a person', () => {
+  it('sends the ask of the row that was pressed, says so, and gives the focus back to its button', () => {
+    for (const [name, code] of [
+      ['Ask to switch microphone', 'microphone'],
+      ['Ask to switch camera', 'camera'],
+      ['Ask to restart connection', 'reconnect'],
+    ] as const) {
+      const { actions } = draw({ people: [cy, ana] });
+      open('Ana Lee');
+      act(() => item(name).focus());
+      fireEvent.click(item(name));
+      expect(actions.onAsk.mock.calls).toEqual([['p-ana', code]]);
+      expect(line('Asked Ana Lee. They answer on their own screen.')).not.toHaveAttribute('role');
+      expect(liveRegion().textContent).toBe('Asked Ana Lee. They answer on their own screen.');
+      expect(liveRegion('assertive')).toBeEmptyDOMElement();
+      expect(button('More for Ana Lee')).toHaveFocus();
+      cleanup();
+    }
+  });
+
+  it('takes the line away after 8 s: it says what happened, not what is true now', () => {
     vi.useFakeTimers();
     try {
-      render(panel(vi.fn().mockReturnValue(true)));
-      fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
-      expect(screen.getByText(/^Asked Ana\./, onScreen)).toBeInTheDocument();
-
-      act(() => {
-        vi.advanceTimersByTime(7_000);
-      });
-      expect(liveRegion()).toBeEmptyDOMElement();
-      expect(screen.getByText(/^Asked Ana\./, onScreen)).toBeInTheDocument();
-      act(() => {
-        vi.advanceTimersByTime(2_000);
-      });
-      expect(screen.queryByText(/^Asked Ana\./, onScreen)).toBeNull();
+      draw();
+      choose('Cy', 'Ask to restart connection');
+      act(() => void vi.advanceTimersByTime(7_000));
+      expect(line('Asked Cy. They answer on their own screen.')).toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(line('Asked Cy. They answer on their own screen.')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('asks for the person whose Help was pressed, not the first', () => {
-    const onAsk = vi.fn().mockReturnValue(true);
-    render(panel(onAsk));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Help Di' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
-    expect(onAsk).toHaveBeenCalledTimes(1);
-    expect(onAsk).toHaveBeenCalledWith('p-di', 'reconnect');
-  });
-
-  it('says so, assertively, when the ask did not go out', () => {
-    render(panel(vi.fn().mockReturnValue(false)));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
-    expect(screen.getByText('Could not ask Ana. Try again.', onScreen)).not.toHaveAttribute('role');
-    expect(liveRegion('assertive').textContent).toBe('Could not ask Ana. Try again.');
+  it('says so, assertively, when the ask did not go out, and keeps only the line of the latest ask', () => {
+    const { actions } = draw();
+    actions.onAsk.mockReturnValueOnce(false);
+    choose('Ana Lee', 'Ask to restart connection');
+    expect(line('Could not ask Ana Lee. Try again.')).toBeInTheDocument();
+    expect(liveRegion('assertive').textContent).toBe('Could not ask Ana Lee. Try again.');
     expect(liveRegion()).toBeEmptyDOMElement();
-  });
-
-  it('keeps only the line of the latest ask, and says each ask when it is made', () => {
-    render(panel(vi.fn().mockReturnValueOnce(false).mockReturnValue(true)));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Help Di' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
-    expect(screen.getAllByText(/^(Asked|Could not ask) /, onScreen)).toHaveLength(1);
-    expect(screen.getByText('Asked Di. They answer on their own screen.', onScreen)).toBeInTheDocument();
-    expect(liveRegion('assertive').textContent).toBe('Could not ask Ana. Try again.');
-    expect(liveRegion().textContent).toBe('Asked Di. They answer on their own screen.');
-  });
-
-  it('asks nothing on Cancel, shows no line and says nothing', () => {
-    const onAsk = vi.fn();
-    render(panel(onAsk));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onAsk).not.toHaveBeenCalled();
-    expect(screen.queryByText('Ask Ana to:')).toBeNull();
-    expect(screen.queryByText(/^(Asked|Could not ask) /, onScreen)).toBeNull();
-    expect(liveRegion()).toBeEmptyDOMElement();
-    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+    choose('Di', 'Ask to restart connection');
+    expect(line('Could not ask Ana Lee. Try again.')).toBeNull();
+    expect(line('Asked Di. They answer on their own screen.')).toBeInTheDocument();
   });
 
   it('says an ask to the same person again, with the no-break space that makes it differ', async () => {
-    render(panel(vi.fn().mockReturnValue(true)));
+    draw();
     for (let i = 0; i < 2; i++) {
       await laterTick();
-      fireEvent.click(screen.getByRole('button', { name: 'Help Ana' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
+      choose('Cy', 'Ask to restart connection');
     }
-    expect(liveRegion().textContent).toBe(`Asked Ana. They answer on their own screen.${NBSP}`);
+    expect(liveRegion().textContent).toBe(`Asked Cy. They answer on their own screen.${NBSP}`);
+  });
+});
+
+describe('PeoplePanel: the host copies a guest’s view link', () => {
+  const LINK = /^Copy view link/;
+  const copyLink = async (name: string) => {
+    choose(name, LINK);
+    await laterTick();
+  };
+  const clipboard = (writeText: (text: string) => Promise<void>) =>
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    window.history.pushState({}, '', '/');
   });
 
-  it('offers Help between Mute and Remove, on a producer’s and a present-only device’s row too', () => {
-    render(panel(vi.fn()));
+  it('copies the plain link of that guest and says so', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard(writeText);
+    window.history.pushState({}, '', '/r/xyz-abcd-pqr/?producer=1');
+    draw();
+    await copyLink('Ana Lee');
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/xyz-abcd-pqr/?view=guest&name=Ana%20Lee`);
+    expect(line('View link for Ana Lee copied.')).not.toHaveAttribute('role');
+    expect(liveRegion().textContent).toBe('View link for Ana Lee copied.');
+    expect(liveRegion('assertive')).toBeEmptyDOMElement();
+  });
 
-    const rows = screen.getAllByRole('listitem');
-    expect(rows.map((li) => li.textContent)).toEqual([
-      'AnaMuteHelpView linkRemove',
-      'Cy (Producer)HelpRemove',
-      'Di · Present onlyHelpRemove',
+  it('copies an address the view page reads back as the same guest, whatever the name holds', async () => {
+    const writeText = vi.fn((_: string) => Promise.resolve());
+    clipboard(writeText);
+    const name = 'Ana & Zoë 田中=1?#';
+    draw({ people: [{ ...ana, name }] });
+    await copyLink(name);
+    expect(parseViewLink(new URL(writeText.mock.calls[0]![0]).search)).toEqual({ kind: 'guest', name });
+    expect(line(`View link for ${name} copied.`)).toBeInTheDocument();
+  });
+
+  it('is not offered for a producer, a Present-only device, a host or a guest with no name', () => {
+    draw({ people: [cy, di, { peerId: 'p-hal', name: 'Hal', stream: null, role: 'host' }, { ...ana, name: null }, { ...ana, peerId: 'p-sp', name: '   ' }] });
+    for (const more of screen.getAllByRole('button', { name: /^More for/ })) {
+      fireEvent.click(more);
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: LINK })).toBeNull();
+    }
+  });
+
+  it.each([
+    ['is refused', () => clipboard(() => Promise.reject(new Error('denied')))],
+    ['is not there', () => {}],
+  ])('says so when the clipboard %s', async (_how, setUp) => {
+    setUp();
+    draw();
+    await copyLink('Ana Lee');
+    expect(line('Couldn’t copy the view link for Ana Lee.')).toBeInTheDocument();
+    expect(liveRegion('assertive').textContent).toBe('Couldn’t copy the view link for Ana Lee.');
+    expect(liveRegion()).toBeEmptyDOMElement();
+  });
+});
+
+describe('PeoplePanel: who waits at the door', () => {
+  const wanda: WaitingPerson = { peerId: 'w-1', displayName: 'Ana Ortiz', role: 'guest' };
+
+  it('lists everyone who waits, first, and answers with the id of that row', () => {
+    const onAdmit = vi.fn();
+    const five = [wanda, ...['a', 'b', 'c', 'd'].map((id) => ({ ...wanda, peerId: id, displayName: `W${id}` }))];
+    const { update } = draw({ waiting: five, onAdmit });
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Waiting · 5', 'In the call · 5']);
+    const items = within(screen.getByRole('list', { name: 'Waiting · 5' })).getAllByRole('listitem');
+    expect(items).toHaveLength(5);
+    expect(items[0]).toHaveTextContent(/^AOAna Ortiz wants to joinLet inRefuse$/);
+    press('Let Ana Ortiz in');
+    press('Refuse Wd');
+    expect(onAdmit.mock.calls).toEqual([['w-1', true], ['d', false]]);
+    update({ waiting: [] });
+    expect(screen.queryByText(/^Waiting/)).toBeNull();
+  });
+
+  it('names a producer and a Present-only device as the notice at the door does', () => {
+    draw({
+      waiting: [{ ...wanda, role: 'producer' }, { ...wanda, peerId: 'w-2', displayName: 'Cam', companion: true }, { ...wanda, peerId: 'w-3', displayName: '' }],
+      onAdmit: vi.fn(),
+    });
+    for (const name of ['Ana Ortiz (Producer)', 'Cam · Present only', 'Guest']) {
+      const own = within(button(`Refuse ${name}`).closest('li')!);
+      expect(own.getByText(name).tagName).toBe('BDI');
+    }
+  });
+});
+
+describe('the People panel in the call: the focus and the actions', () => {
+  const wanda: WaitingPerson = { peerId: 'w-1', displayName: 'Wanda', role: 'guest' };
+  const access = (...waiting: WaitingPerson[]) => ({ locked: false, waitingRoom: true, passcode: false, waiting });
+  const calls = { onMutePeer: vi.fn(), onRemovePeer: vi.fn(), onAdmit: vi.fn(), onAskPeer: vi.fn(() => true) };
+  const inCall = { ...baseProps, ...calls, remotePeers: [bobPeer, patPeer], roomAccess: access() };
+  const bar = () => within(screen.getByRole('toolbar', { name: 'Call controls', hidden: true }));
+  const openPeople = () => {
+    const key = bar().getByRole('button', { name: /^People/, hidden: true });
+    act(() => key.focus());
+    fireEvent.click(key);
+  };
+  const phoneWindow = (narrow: boolean) => {
+    const query = Object.assign(new EventTarget(), { matches: narrow });
+    vi.stubGlobal('matchMedia', (q: string) => (q === '(max-width: 639px)' ? query : { matches: q === '(pointer: fine)' }));
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  describe.each([
+    ['drawer', false, () => screen.getByRole('tab', { name: 'People' })],
+    ['sheet', true, () => screen.getByRole('dialog', { name: 'People' })],
+  ] as const)('in the %s', (_where, narrow, home) => {
+    beforeEach(() => phoneWindow(narrow));
+
+    it('goes to the panel after Remove, and back to the button after Cancel', () => {
+      render(<CallStage {...inCall} />);
+      openPeople();
+      choose('Bob', REMOVE);
+      press('Cancel');
+      expect(button('More for Bob')).toHaveFocus();
+      choose('Bob', REMOVE);
+      press('Remove Bob from the call');
+      expect(calls.onRemovePeer.mock.calls).toEqual([['p-bob']]);
+      expect(home()).toHaveFocus();
+    });
+
+    it.each(['Let Wanda in', 'Refuse Wanda'])('goes to the panel after %s', (name) => {
+      render(<CallStage {...inCall} roomAccess={access(wanda)} />);
+      openPeople();
+      act(() => button(name).focus());
+      press(name);
+      expect(calls.onAdmit.mock.calls).toEqual([['w-1', name.startsWith('Let')]]);
+      expect(home()).toHaveFocus();
+    });
+
+    it('goes to the panel when the person leaves, from their button, their menu and their question', () => {
+      const { rerender } = render(<CallStage {...inCall} />);
+      openPeople();
+      for (const hold of [
+        () => act(() => button('More for Bob').focus()),
+        () => (open('Bob'), act(() => item('Mute').focus())),
+        () => choose('Bob', REMOVE),
+      ]) {
+        hold();
+        expect(row('Bob').closest('li')).toContainElement(document.activeElement as HTMLElement);
+        rerender(<CallStage {...inCall} remotePeers={[patPeer]} />);
+        expect(home()).toHaveFocus();
+        rerender(<CallStage {...inCall} />);
+      }
+    });
+
+    it('goes to the panel when a person stops waiting, and stays where it is when it was elsewhere', () => {
+      const { rerender } = render(<CallStage {...inCall} roomAccess={access(wanda)} />);
+      openPeople();
+      act(() => button('Refuse Wanda').focus());
+      rerender(<CallStage {...inCall} />);
+      expect(home()).toHaveFocus();
+      rerender(<CallStage {...inCall} roomAccess={access(wanda)} />);
+      act(() => button('More for Pat').focus());
+      rerender(<CallStage {...inCall} remotePeers={[patPeer]} />);
+      expect(button('More for Pat')).toHaveFocus();
+    });
+
+    it('stays on the button of the row after Mute in a take, and when the take ends in the question', () => {
+      const { rerender } = render(<CallStage {...inCall} phase="recording" roomRecording />);
+      openPeople();
+      choose('Bob', 'Mute');
+      expect(calls.onMutePeer).not.toHaveBeenCalled();
+      press('Mute Bob');
+      expect(calls.onMutePeer.mock.calls).toEqual([['p-bob']]);
+      expect(button('More for Bob')).toHaveFocus();
+      choose('Bob', 'Mute');
+      expect(button('Cancel')).toHaveFocus();
+      rerender(<CallStage {...inCall} />);
+      expect(button('More for Bob')).toHaveFocus();
+    });
+
+    it('closes the menu on the first Escape and the panel on the second', () => {
+      render(<CallStage {...inCall} />);
+      openPeople();
+      open('Bob');
+      act(() => item('Mute').focus());
+      fireEvent.keyDown(item('Mute'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(button('More for Bob')).toHaveFocus();
+      fireEvent.keyDown(button('More for Bob'), { key: 'Escape' });
+      expect(screen.queryByRole('button', { name: 'More for Bob' })).toBeNull();
+    });
+
+    it('has nothing for axe to find: the list, a menu, both questions and somebody who waits', async () => {
+      const { container } = render(<CallStage {...inCall} phase="recording" roomRecording roomAccess={access(wanda)} />);
+      openPeople();
+      expect(await axe(container)).toHaveNoViolations();
+      open('Bob');
+      expect(await axe(container)).toHaveNoViolations();
+      fireEvent.click(item('Mute'));
+      expect(await axe(container)).toHaveNoViolations();
+      choose('Bob', REMOVE);
+      expect(await axe(container)).toHaveNoViolations();
+    }, 20_000);
+  });
+
+  it('opens Chat on the person who was chosen, also with a private message of somebody else not read', () => {
+    phoneWindow(false);
+    const { rerender } = render(<CallStage {...inCall} />);
+    openPeople();
+    rerender(<CallStage {...inCall} messages={[fromPat]} />);
+    choose('Bob', 'Message privately');
+    expect(screen.getByRole('tabpanel', { name: 'Chat' })).toBeInTheDocument();
+    expect(screen.getByLabelText('To')).toHaveValue('p-bob');
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
+  it('gives the sheet of Chat the focus on a phone', () => {
+    phoneWindow(true);
+    render(<CallStage {...inCall} />);
+    openPeople();
+    choose('Pat', 'Message privately');
+    expect(screen.getByRole('dialog', { name: 'Chat' })).toHaveFocus();
+    expect(screen.getByLabelText('To')).toHaveValue('p-pat');
+  });
+
+  it('gives a person the number they have under To in chat', () => {
+    render(<CallStage {...inCall} />);
+    openPeople();
+    expect(rows().slice(1).map((name) => name!.split(':')[0])).toEqual(['Bob, Guest 1', 'Pat, Producer 2']);
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+    expect(within(screen.getByLabelText('To')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Everyone', 'Guest 1: Bob', 'Producer 2: Pat',
     ]);
-    expect(screen.getByRole('button', { name: 'Help Cy' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Help Di' })).toBeInTheDocument();
   });
 
-  it('offers no Help without a way to ask', () => {
-    render(panel(undefined));
-    expect(screen.queryByRole('button', { name: /^Help / })).toBeNull();
+  it('says in your own row what your keys say, and "camera off" when you joined without one', () => {
+    const stream = Object.assign(new EventTarget(), {
+      getAudioTracks: () => [{ kind: 'audio', enabled: true }],
+      getVideoTracks: () => [],
+    }) as unknown as MediaStream;
+    render(<CallStage {...inCall} localStream={stream} canRecord={false} />);
+    openPeople();
+    expect(rows()[0]).toBe('Alice (you), Host: microphone on, camera off, not recorded');
+    fireEvent.click(bar().getByRole('button', { name: /turn off microphone/ }));
+    expect(rows()[0]).toMatch(/microphone off/);
   });
 
-  it('shows one swapped row at a time: Help closes a Remove question and the other way round', () => {
-    render(panel(vi.fn()));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Ana' }));
-    expect(screen.getByText(/^Remove Ana\?/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Ana' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Help Cy' }));
-    expect(screen.queryByText(/^Remove Ana\?/)).toBeNull();
-    expect(screen.getByText('Ask Cy to:')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Help Cy' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Ana' }));
-    expect(screen.queryByText('Ask Cy to:')).toBeNull();
-    expect(screen.getByText(/^Remove Ana\?/)).toBeInTheDocument();
+  it('counts an interrupted take that can be resumed as running', () => {
+    render(<CallStage {...inCall} resumeOffer={{ take: 1, canResume: true }} />);
+    openPeople();
+    choose('Bob', 'Mute');
+    expect(calls.onMutePeer).not.toHaveBeenCalled();
+    expect(question('Mute Bob?')).toBeInTheDocument();
   });
 
-  it('opens from the call screen and hands the ask to the room', () => {
-    hook.mutePeer = vi.fn();
-    hook.askPeer = vi.fn().mockReturnValue(true);
-    render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+  it('has one menu open at a time, the bar’s and a person’s', () => {
+    render(<CallStage {...inCall} />);
+    openPeople();
+    open('Bob');
+    fireEvent.click(moreKey());
+    expect(screen.getAllByRole('menu').map((m) => m.getAttribute('aria-label'))).not.toContain('Actions for Bob');
+    open('Bob');
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Help Bo' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restart connection' }));
-    expect(hook.askPeer).toHaveBeenCalledTimes(1);
-    expect(hook.askPeer).toHaveBeenCalledWith('p-bo', 'reconnect');
+  it('says a knock once and draws it once: in the list while People is shown, else as the notice', () => {
+    const heardKnocks = new Set<string>();
+    const page = (...waiting: WaitingPerson[]) => (
+      <>
+        <CallStage {...inCall} roomAccess={access(...waiting)} heardKnocks={heardKnocks} />
+        <Announcer />
+      </>
+    );
+    const { rerender } = render(page());
+    const said = spoken();
+    openPeople();
+    rerender(page(wanda));
+    expect(screen.getAllByRole('button', { name: 'Let Wanda in' })).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'People' })).toContainElement(button('Let Wanda in'));
+    expect(screen.queryByText(/more waiting/)).toBeNull();
+    openPeople();
+    expect(notice('knock')).toContainElement(button('Let Wanda in'));
+    expect(said()).toEqual(['Wanda wants to join']);
   });
 });
 
@@ -527,65 +922,6 @@ describe('the person asked to restart their connection', () => {
     expect(screen.queryByText(question, onScreen)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
     expect(liveRegion()).toBeEmptyDOMElement();
-  });
-});
-
-describe('PeoplePanel: the host asks a person to switch microphone or camera', () => {
-  const people: RemotePeer[] = [
-    { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest', presence: mic(true) },
-    { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' },
-    { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', companion: true },
-  ];
-  const open = (name: string, onAsk = vi.fn().mockReturnValue(true)) => {
-    render(
-      <>
-        <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} />
-        <Announcer />
-      </>
-    );
-    fireEvent.click(screen.getByRole('button', { name: `Help ${name}` }));
-    return onAsk;
-  };
-
-  it("offers a guest the three asks, each sending its own code, in that order, then Cancel", () => {
-    for (const [button, code] of [
-      ['Switch microphone', 'microphone'],
-      ['Switch camera', 'camera'],
-      ['Restart connection', 'reconnect'],
-    ] as const) {
-      const onAsk = open('Ana');
-      const row = screen.getByRole('button', { name: 'Cancel' }).parentElement!;
-      expect(Array.from(row.children).map((b) => b.textContent)).toEqual([
-        'Switch microphone',
-        'Switch camera',
-        'Restart connection',
-        'Cancel',
-      ]);
-      fireEvent.click(screen.getByRole('button', { name: button }));
-      expect(onAsk).toHaveBeenCalledTimes(1);
-      expect(onAsk).toHaveBeenCalledWith('p-ana', code);
-      expect(screen.getByText('Asked Ana. They answer on their own screen.', onScreen)).not.toHaveAttribute('role');
-      expect(liveRegion().textContent).toBe('Asked Ana. They answer on their own screen.');
-      cleanup();
-    }
-  });
-
-  it('wraps the four buttons inside the panel, each at least 44 px tall on a phone', () => {
-    open('Ana');
-    for (const name of ['Switch microphone', 'Switch camera', 'Restart connection', 'Cancel']) {
-      expect(screen.getByRole('button', { name })).toHaveClass('min-h-11');
-    }
-    expect(screen.getByRole('button', { name: 'Switch camera' }).parentElement).toHaveClass('flex-wrap');
-  });
-
-  it('offers a producer and a present-only device the restart alone', () => {
-    for (const name of ['Cy', 'Di']) {
-      open(name);
-      expect(screen.getByRole('button', { name: 'Restart connection' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Switch microphone' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Switch camera' })).toBeNull();
-      cleanup();
-    }
   });
 });
 
@@ -760,125 +1096,5 @@ describe('the person asked to switch microphone or camera', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(onDismissHelpAsk).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
-  });
-});
-
-describe('PeoplePanel: the host copies a guest’s view link', () => {
-  const people: RemotePeer[] = [
-    { peerId: 'p-ana', name: 'Ana Lee', stream: null, role: 'guest', presence: mic(true) },
-    { peerId: 'p-cy', name: 'Cy', stream: null, role: 'producer' },
-    { peerId: 'p-di', name: 'Di', stream: null, role: 'guest', companion: true },
-    { peerId: 'p-new', name: null, stream: null, role: 'guest' },
-    { peerId: 'p-hal', name: 'Hal', stream: null, role: 'host' },
-  ];
-
-  afterEach(() => {
-    Reflect.deleteProperty(navigator, 'clipboard');
-    window.history.pushState({}, '', '/');
-  });
-
-  function draw() {
-    render(
-      <>
-        <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={vi.fn()} />
-        <Announcer />
-      </>
-    );
-  }
-
-  it('copies the guest’s view link and says so', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    window.history.pushState({}, '', '/r/xyz-abcd-pqr/?producer=1');
-    draw();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy view link for Ana Lee' }));
-    });
-    expect(writeText).toHaveBeenCalledWith(`${location.origin}/r/xyz-abcd-pqr/?view=guest&name=Ana%20Lee`);
-    expect(screen.getByText('View link for Ana Lee copied.', onScreen)).not.toHaveAttribute('role');
-    expect(liveRegion().textContent).toBe('View link for Ana Lee copied.');
-    expect(liveRegion('assertive')).toBeEmptyDOMElement();
-  });
-
-  it('copies an address the view page reads back as the same guest, whatever the name holds', async () => {
-    const writeText = vi.fn((_: string) => Promise.resolve());
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    const name = 'Ana & Zoë 田中=1?#';
-    render(
-      <>
-        <PeoplePanel
-          people={[{ peerId: 'p-x', name, stream: null, role: 'guest' }]}
-          onMute={vi.fn()}
-        />
-        <Announcer />
-      </>
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: `Copy view link for ${name}` }));
-    });
-    const address = new URL(writeText.mock.calls[0]![0]);
-    expect(parseViewLink(address.search)).toEqual({ kind: 'guest', name });
-    expect(screen.getByText(`View link for ${name} copied.`, onScreen)).toBeInTheDocument();
-    expect(liveRegion().textContent).toBe(`View link for ${name} copied.`);
-  });
-
-  it('sits before Remove in the guest’s row', () => {
-    draw();
-    const row = screen.getByRole('button', { name: 'Copy view link for Ana Lee' }).closest('li')!;
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mute', 'Help', 'View link', 'Remove']);
-    expect(within(row).getByRole('button', { name: 'Copy view link for Ana Lee' })).toHaveClass(
-      'min-h-11',
-      'shrink-0',
-      'rounded-full',
-      'ring-1'
-    );
-  });
-
-  it('gives no View link to a producer, a Present-only device, a host or a guest with no name', () => {
-    draw();
-    expect(screen.getAllByRole('button', { name: /^Copy view link for / })).toHaveLength(1);
-    for (const text of ['Cy (Producer)', 'Di · Present only', 'Guest', 'Hal']) {
-      const row = screen.getByText(text).closest('li')!;
-      expect(within(row).queryByRole('button', { name: /view link/i })).toBeNull();
-    }
-  });
-
-  it('gives no View link to a guest whose name is only spaces', () => {
-    render(
-      <PeoplePanel
-        people={[
-          { peerId: 'p-sp', name: '   ', stream: null, role: 'guest' },
-          { peerId: 'p-ana', name: 'Ana Lee', stream: null, role: 'guest' },
-        ]}
-        onMute={vi.fn()}
-      />
-    );
-    expect(screen.getAllByRole('button', { name: /view link/i })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Copy view link for Ana Lee' })).toBeInTheDocument();
-  });
-
-  it('says so when the link cannot be copied', async () => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: vi.fn(() => Promise.reject(new Error('denied'))) },
-      configurable: true,
-    });
-    draw();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy view link for Ana Lee' }));
-    });
-    expect(screen.getByText('Couldn’t copy the view link for Ana Lee.', onScreen)).not.toHaveAttribute('role');
-    expect(liveRegion('assertive').textContent).toBe('Couldn’t copy the view link for Ana Lee.');
-    expect(liveRegion()).toBeEmptyDOMElement();
-  });
-
-  it('says so when there is no clipboard', async () => {
-    draw();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy view link for Ana Lee' }));
-    });
-    expect(screen.getByText('Couldn’t copy the view link for Ana Lee.', onScreen)).toBeInTheDocument();
-    expect(liveRegion('assertive').textContent).toBe('Couldn’t copy the view link for Ana Lee.');
-    expect(liveRegion()).toBeEmptyDOMElement();
   });
 });

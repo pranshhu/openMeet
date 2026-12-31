@@ -274,7 +274,7 @@ describe('CallStage: a panel that is no longer offered', () => {
   it('goes, and the focus that was in it goes to the Chat key, never to the page', () => {
     const { rerender } = render(<CallStage {...host} />);
     press('People');
-    act(() => screen.getByRole('button', { name: 'Mute Bob' }).focus());
+    act(() => screen.getByRole('button', { name: 'More for Bob' }).focus());
     rerender(<CallStage {...alone} />);
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(barKey('Chat')).toHaveFocus();

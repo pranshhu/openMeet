@@ -46,7 +46,7 @@ export const baseProps = {
 };
 
 /** The key of the More menu, whatever it says is waiting. */
-export const moreKey = () => screen.getByRole('button', { name: /^More/ });
+export const moreKey = () => screen.getByRole('button', { name: /^More(?! for )/ });
 
 /** Opens the More menu if it is closed. */
 export function openMore(): void {

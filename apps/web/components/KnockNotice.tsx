@@ -22,11 +22,14 @@ export function KnockNotice({
   waiting,
   onAdmit,
   heard,
+  listed,
 }: {
   role: Role | null;
   waiting: WaitingPerson[];
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
   heard?: Set<string> | undefined;
+  /** The People panel lists them, so nothing is drawn here. They are still said, and the chime still sounds. */
+  listed?: boolean | undefined;
 }): ReactNode {
   const [own] = useState(() => new Set<string>());
   const spoken = heard ?? own;
@@ -40,7 +43,7 @@ export function KnockNotice({
     if (document.hidden) chime();
   }, [role, waiting, spoken, chime]);
 
-  if (role !== 'host') return null;
+  if (role !== 'host' || listed) return null;
   const more = waiting.length - MAX_ROWS;
   return (
     <>

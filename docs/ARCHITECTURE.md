@@ -907,15 +907,19 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   off and anything else, or a storage that refuses, is on. Only `useStageFeeds` reads it, so no
   recorder, capture or message ever does. Producers get no mic/cam
   controls and no media board in the call.
-  `components/PeoplePanel.tsx` is the host's list of everyone else in the call, opened by
+  `components/PeoplePanel.tsx` is the host's list of the people in the call, opened by
   **People** in the control bar as a tab of the `Drawer` (on a phone, in a `Sheet`; below), either
-  of which gives it its title and its close button: a row per person with **Mute**, which a producer
-  and a present-only device do not get. A person the host muted sees their own mic button off
+  of which gives it its title and its close button. From the top: "Waiting · n" while somebody
+  waits at the door, each with **Let in** and **Refuse**; "In the call · n", the number in the
+  status bar, which lists a present-only device and does not count it; and **Room access**. A row
+  is a group whose name says all that the row draws: the name, **Host**, **Guest n**,
+  **Producer n** or **Present only** (the number is `personTag`'s, the one in chat), microphone,
+  camera, and whether a take records them. The host's own row (`self`) is first and has no menu.
+  Without `actions` the list has no menus at all. A person the host muted sees their own mic button off
   and a notice that says so, and during their own capture that their recording
   has no sound until they turn it back on. The button is there while someone else is in the
-  call and also, with nobody else, once the Room has sent the host `room-access`; then the
-  panel holds **Room access** alone. While someone waits at the door the
-  key carries the number and is named "People, N waiting to join".
+  call and also, with nobody else, once the Room has sent the host `room-access`. While someone waits at
+  the door the key carries the number and is named "People, N waiting to join".
   **Room access** (`components/RoomAccess.tsx`) is one closed row that names the current choice. Its list,
   "Who can join", sends one `room-access` per choice: **Anyone with the link** (no lock, no waiting room),
   **Ask me first** (no lock, waiting room) or **Nobody new** (lock). The Room lets in everyone who waits when
@@ -924,26 +928,27 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   itself: until the Room says that a passcode is set, the line under it says that guests are not asked yet.
   What is typed stays in that component. A control that goes away with the focus in it gives the focus to the
   marked choice or to the switch, never to the page, where one letter switches the microphone.
-  Each person’s row also has **Remove**, which asks in the row itself before it calls
-  `useRoom().removePeer` (a blocking dialog would stall the tab that writes the take), with
-  **Cancel** focused and last, at the row's right end where Remove was; during a take, and
-  while an interrupted take can still be resumed, the question says that a recorded
-  person's recording here ends.
-  Between them each row has **Help** (given `onAsk`, which `CallStage` fills with `askPeer`),
-  for a producer's and a present-only device's row too: it swaps the row, as Remove does, for
-  "Ask <name> to:" with **Switch microphone**, **Switch camera** and **Restart connection**
-  (a producer's and a present-only device's row has **Restart connection** alone: they have
-  no devices to switch) and, last and focused, **Cancel**, and only one row is swapped at a
-  time. A line below the list then says "Asked <name>.
-  They answer on their own screen." or, when the send failed, "Could not ask <name>. Try again."
-  The line has no live role: an effect on it speaks it once through `announce()`, politely, or
-  assertively when it is a failure (a flag kept beside its text, never read from the words).
-  This line, like the one about a copied view link, goes after eight seconds (`ASKED_LINE_MS`): it
-  says what happened, not what is true from now on.
-  A guest who has a camera tile and a name also has **View link**, before **Remove**: it copies
-  the plain link plus `?view=guest&name=` and the name through `encodeURIComponent`, and the
-  same line says "View link for <name> copied." or "Couldn’t copy the view link for
-  <name>." A producer's, a present-only device's and a nameless guest's row has none.
+  Each other person's row has one button, **•••** ("More for <name>"), and one menu (`ui/Menu`, under the
+  row, scrolled into view), and one menu or question is open at a time. **Message privately** puts the
+  person in chat's To field and shows Chat, not through `openPanel`, which would put the newest private
+  sender there. **Mute** and **Remove from call** can cost a recording, so they ask in a `Callout` under
+  the row (a blocking dialog would stall the tab that writes the take) with **Cancel** focused and
+  last. **Remove** always asks; **Mute** asks only while that person's recording runs: during a take, or
+  while an interrupted one can still be resumed, for somebody who is recorded. The same test
+  decides whether the question about removing says that their recording here ends. The Mute question goes
+  when the take ends, and the question's action ignores the second press of a double-click, which would
+  land on it from the menu. **Ask to switch microphone**, **Ask to switch camera** and **Ask to restart
+  connection** go out through `askPeer`; a producer's and a present-only device's menu has the last one
+  alone, and neither has **Mute**. A present-only device gets no private message. **Copy view link** is
+  there for a guest who has a camera tile and a name: it copies the plain link plus `?view=guest&name=`
+  and the name through `encodeURIComponent`.
+  A line below the list then says "Asked <name>. They answer on their own screen.", "Could not ask <name>.
+  Try again.", "View link for <name> copied." or "Couldn’t copy the view link for <name>." It has no live
+  role: an effect on it speaks it once through `announce()`, politely, or assertively when it is a
+  failure, and it goes after eight seconds (`ASKED_LINE_MS`): it says what happened, not what is
+  true from now on.
+  The focus goes from a question back to **•••**, and from a row that goes away to the selected tab, or to
+  the sheet: on the page itself one letter switches the microphone.
   `components/HelpAsk.tsx` is the question on the asked person's own screen, a `Notice` (below) in
   `CallStage`'s tray unless the take is being finished, with **Restart** and
   **Not now**, and "Your recording goes on." during their own capture. It takes no focus, and is
@@ -1093,9 +1098,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   or is being saved), after the take.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
-  the name is empty, with " (Producer)" or " · Present only" as the People panel writes them), **Let
+  the name is empty, with " (Producer)" or " · Present only"), **Let
   in** and **Refuse**, at most three and then a toast "and N more waiting". It is drawn in a take
-  too, and for no one but a host. The two buttons answer with `admitPeer`. Its notices are silent
+  too, and for no one but a host. While the People panel is shown it lists the same people, so then the
+  notice draws nothing (`listed`, from `CallNotices`' `knocksListed`) and still speaks and chimes. The two buttons answer with `admitPeer`. Its notices are silent
   (`speak={false}`): an effect on `waiting` makes one `announce()` of the people whose peer id is
   not yet in the set of ids it has spoken ("Ana, Bo want to join"), then adds them, for a host only.
   While the tab is hidden the same effect plays one chime for such a run of new knocks, never

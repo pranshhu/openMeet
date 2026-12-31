@@ -183,12 +183,13 @@ describe('CallStage with nobody else in the call', () => {
     onAdmit: vi.fn(),
   };
 
-  it('offers People to a host with room access, and the panel holds the controls alone', () => {
+  it('offers People to a host with room access, and the panel holds their own row and the controls', () => {
     render(<CallStage {...baseProps} roomAccess={access([])} />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
     const panel = screen.getByRole('tabpanel', { name: 'People' });
     expect(within(panel).getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
-    expect(within(panel).queryByRole('listitem')).toBeNull();
+    expect(within(panel).getByRole('heading', { name: 'In the call · 1' })).toBeInTheDocument();
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('offers no People button without room access', () => {

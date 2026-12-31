@@ -46,6 +46,13 @@ describe('Callout', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('takes a title that holds a name, and breaks one that has no space in it', () => {
+    const name = 'x'.repeat(64);
+    draw(<Callout kind="danger" title={<>Remove <bdi>{name}</bdi>?</>} />);
+    expect(screen.getByText(name).closest('p')).toHaveClass('wrap-anywhere');
+    expect(screen.getByText(name).closest('p')).toHaveTextContent(`Remove ${name}?`);
+  });
+
   it('draws each kind with its own icon', () => {
     const paths = (['info', 'warn', 'danger', 'ok'] as const).map((kind) => {
       const { container, unmount } = draw(<Callout kind={kind} title="T" />);

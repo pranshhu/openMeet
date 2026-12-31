@@ -5,7 +5,6 @@
   "components/LevelsPanel.tsx": [3, 0],
   "components/Logo.tsx": [3, 0],
   "components/MediaBoardPanel.tsx": [9, 3],
-  "components/PeoplePanel.tsx": [6, 1],
   "components/RoleLinks.tsx": [5, 2],
   "components/Rundown.tsx": [7, 3],
   "components/SendFile.tsx": [3, 0],

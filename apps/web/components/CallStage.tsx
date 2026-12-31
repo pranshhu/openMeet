@@ -1045,11 +1045,24 @@ export function CallStage({
 
   const peoplePanel = onMutePeer && (
     <PeoplePanel
+      self={{ name: localName, micOn, camOn: camOn && !noCamera, recorded: canRecord }}
       people={remotePeers}
+      numbers={chatNumbers}
+      capabilities={capabilities}
       recording={takeActive || Boolean(resumeOffer)}
-      onMute={onMutePeer}
-      onAsk={onAskPeer}
-      onRemove={onRemovePeer}
+      waiting={roomAccess?.waiting}
+      onAdmit={onAdmit}
+      actions={{
+        // Not openPanel: it would put the newest private sender in the place of the person chosen here.
+        onMessage: (peerId) => {
+          setChatTo(peerId);
+          pressed.current = true;
+          setPanel('chat');
+        },
+        onMute: onMutePeer,
+        onAsk: (peerId, ask) => onAskPeer?.(peerId, ask) ?? false,
+        onRemove: (peerId) => onRemovePeer?.(peerId),
+      }}
     >
       {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
     </PeoplePanel>
@@ -1330,6 +1343,7 @@ export function CallStage({
               waiting={roomAccess?.waiting ?? []}
               onAdmit={onAdmit}
               heardKnocks={heardKnocks}
+              knocksListed={shown === 'people'}
               marked={marked}
               onMarkedDone={() => setMarked(null)}
             />
@@ -1392,7 +1406,13 @@ export function CallStage({
           </main>
         </div>
 
-        <div ref={panelBox} data-testid={chatOpen && !narrow ? 'chat-column' : undefined} className="contents">
+        <div
+          ref={panelBox}
+          data-testid={chatOpen && !narrow ? 'chat-column' : undefined}
+          className="contents"
+          // The bar's menus leave a press on a person's button alone, as that is in a picker container too.
+          onClick={() => menuSetters.forEach((set) => set(false))}
+        >
           {drawer && (
             <Drawer tabs={panelTabs} value={shown} onChange={openPanel} onClose={closePanel} takeFocus={pressed.current}>
               {chatOpen ? (

@@ -32,6 +32,7 @@ export function MenuRow({
   disabled = false,
   unavailable,
   note,
+  danger = false,
   onClick,
   children,
 }: {
@@ -45,6 +46,8 @@ export function MenuRow({
   unavailable?: string | undefined;
   /** What the row does or how it stands: shown under it and read with it. */
   note?: string | undefined;
+  /** Red: it does harm that cannot be undone. */
+  danger?: boolean | undefined;
   onClick: () => void;
   children: string;
 }): ReactNode {
@@ -62,10 +65,10 @@ export function MenuRow({
       onClick={() => {
         if (!unavailable) onClick();
       }}
-      className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm/5 text-fg transition-colors focus-visible:-outline-offset-2 hover:not-disabled:not-aria-disabled:bg-hover disabled:cursor-not-allowed disabled:text-fg-3 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 sm:min-h-10"
+      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm/5 ${danger ? 'text-rec hover:text-fg' : 'text-fg'} transition-colors focus-visible:-outline-offset-2 hover:not-disabled:not-aria-disabled:bg-hover disabled:cursor-not-allowed disabled:text-fg-3 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 sm:min-h-10`}
     >
       <span className="flex w-5 shrink-0 justify-center">
-        {icon ? <Icon name={icon} size={20} className="text-fg-2" /> : checked && <Icon name="check" size={20} />}
+        {icon ? <Icon name={icon} size={20} className={danger ? 'text-rec' : 'text-fg-2'} /> : checked && <Icon name="check" size={20} />}
       </span>
       <span className="min-w-0 flex-1">
         <span id={`${id}-label`} className="block truncate">
