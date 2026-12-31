@@ -482,6 +482,16 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   follows a new take started while they were offline. A host whose connection dropped at **End &
   save** resends the stop when it reconnects, and re-announces a newer take if the room still holds
   an older one.
+- A guest removed by the host whose recording could not finish sending now sees the removed
+  screen with the failure reason and their download links, instead of the normal end-of-call
+  screen.
+- Saved takes, returned backups, received files, and incomplete-save errors now name the folder
+  they were written to. Picking a folder that resolves after a take started keeps the take's
+  folder and says so; a refused or failed folder change keeps the previous folder instead of
+  clearing it, and a later good pick clears only the folder alert.
+- The host's red notice about a guest whose browser can't record now starts with openMeet's own
+  words ("Won’t be recorded: <name>") and keeps each guest name directionally isolated, so a
+  display name can't read like an instruction from openMeet.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.

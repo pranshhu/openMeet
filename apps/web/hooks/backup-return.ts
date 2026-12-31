@@ -32,6 +32,8 @@ export interface BackupTransfer {
    * the name it gets in the recording folder. On its sender: its own name.
    */
   name?: string;
+  /** Host only: the folder a saved transfer was written to. */
+  folderName?: string;
 }
 
 /** Where the latest send of each backup stands, by its id. A picked file is no backup. */
@@ -355,7 +357,12 @@ export class BackupIntake {
     });
     record.verdict = verdict;
     say(record.channel, verdict);
-    record.item = { ...record.item, status: 'saved', percent: 100 };
+    record.item = {
+      ...record.item,
+      status: 'saved',
+      percent: 100,
+      folderName: record.dir?.name || 'your folder',
+    };
     this.emit();
   }
 

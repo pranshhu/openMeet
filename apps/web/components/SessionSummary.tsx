@@ -82,7 +82,7 @@ export function SessionSummary({
   wavBackupUrl: string | null;
   /** The download= names, so a take's files can be told apart once saved. */
   downloadNames: { sync: string; chapters: string; backup: string; wav: string };
-  takes: { take: number; durationMs: number; discarded: boolean }[];
+  takes: { take: number; durationMs: number; discarded: boolean; folder?: string }[];
   sidecarsSaved?: boolean | undefined;
   onNewTake: () => void;
   onDiscardTake: (take: number) => void;
@@ -124,7 +124,7 @@ export function SessionSummary({
           )}
         </div>
         <p className="mt-2 text-white/70">
-          {files.length} {files.length === 1 ? 'file is' : 'files are'} in the folder you chose. Nothing was uploaded.{' '}
+          {files.length} {files.length === 1 ? 'file is' : 'files are'} in {lastTake?.folder ?? 'the folder you chose'}. Nothing was uploaded.{' '}
           {sidecarsSaved ? (
             'The sync file and any chapters or chat for this take are saved there too.'
           ) : (

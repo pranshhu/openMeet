@@ -347,6 +347,7 @@ export function RoomView({ slug }: { slug: string }) {
           : anyTabOnly
             ? ONLY_IN_THIS_TAB
             : IN_THIS_BROWSER}
+        {state.recordingError && <p className="mt-3 text-fg">{state.recordingError}</p>}
         {files.length > 0 && <FileLinks files={files} onDownload={markBackupDownloaded} />}
       </StatusScreen>
     );

@@ -207,6 +207,18 @@ describe('SessionSummary', () => {
     ).toBeNull();
   });
 
+  it('names the folder of the last take when known', () => {
+    render(
+      <SessionSummary
+        {...baseProps}
+        takes={[{ take: 1, durationMs: 60_000, discarded: false, folder: 'Recordings' }]}
+      />
+    );
+    expect(
+      screen.getByText(/2 files are in Recordings\. Nothing was uploaded\. sync\.json exists only in this tab/)
+    ).toBeInTheDocument();
+  });
+
   it('says the chapters are tab-only too when there are any', () => {
     render(<SessionSummary {...baseProps} chaptersUrl="blob:chapters" />);
     expect(screen.getByText(/sync\.json and the chapters exist only in this tab — download them/)).toBeInTheDocument();

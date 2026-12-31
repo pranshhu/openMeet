@@ -1465,10 +1465,20 @@ storage the take is streamed, the choice is taken back and an alert says why.
 The host's folder is chosen before the count, so guests never wait through one while the host
 looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecord` opens a dialog
 ("Choose where to save this recording"); its **Choose folder** calls `chooseFolder`, which runs
-`pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder`
-never throws and opens no picker while a count, a start, a take, a resume or a recovery save runs.
+`pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder` never throws and opens no picker while a count, a start, a take, a resume or a
+recovery save runs. A pick that resolves after a take has started (or while `startHostRecording`
+holds the folder it captured as `dir`) leaves the take's folder untouched and tells the host via
+`sayFolder` (`takeHadStarted`); a pick that resolves during the countdown becomes the folder the
+take starts in. Failing to pick a new folder keeps the old one, and appends `Still using <old>.`
+through `folderErrorMessage(e, next)` only for a refused or missing folder (`NotAllowedError`,
+`SecurityError`, `NotFoundError`, `InvalidStateError`). `folderAlertRef` remembers the last folder
+alert and the alert it replaced, so `clearFolderAlert` puts the replaced one back after a good pick
+and never clears an unrelated alert (a second folder alert in a row keeps the first replaced one).
+A folder alert matching `folderAlertRef` does not set `takeTroubleRef`.
 `setFolder` is the one writer of `dirRef` and `folderName` (the folder's own name, or "your folder"
-when it has none); a resume and an accepted backup set the folder through it too. A take that cannot
+when it has none); a resume and an accepted backup set the folder through it too. Each finished
+take stores the folder it wrote to (`takes[].folder`), and an incomplete-save message names that
+take's folder. A take that cannot
 start because its folder is refused or gone (`LOST_FOLDER`) clears both, so the next Record asks
 again; a full disk or a codec error keeps them. A take that cannot start gives its
 number back and leaves nothing running: `undoHostStart` stops every recorder it started, closes
@@ -1502,8 +1512,9 @@ later share of that take records, and the folder is kept. When the host presents
 ("One of your screen shares wasn’t saved in this take."), which a later share that records does not clear;
 once another take runs, nothing is said. A guest's file that is refused or fails after its take is over puts no
 message on the page. The two sentences
-that send the host back to Record for a folder come from `folderErrorMessage`, which only
-`startRecording` and `chooseFolder` use; every other failure reads `recordingErrorMessage`.
+that send the host back to Record for a folder (or keep the old folder when a change is refused)
+come from `folderErrorMessage(e, next)`, which only `startRecording` and `chooseFolder` use; every
+other failure reads `recordingErrorMessage`.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once):
 `CallStage`'s `askingRef` refuses a second press while a folder is being chosen, and
 `recordWithCountdown` refuses one during the count, while a take runs, or while a resume or a save
@@ -2017,7 +2028,8 @@ minute (`readingMinutes`).
   (`…_2.<ext>`). An accepted
   transfer is written through a `ChunkReceiver` bounded to the size its sender declared, and answers a
   `resume_query` only with the key of the offer that holds it. On the sender's finalize the file is
-  closed first, then its digest and byte count are compared with the sender's, and a verified backup
+  closed first, then its digest and byte count are compared with the sender's, and a saved transfer
+  records `folderName` (`record.dir?.name || 'your folder'`). A verified backup
   gets a `<name>.json` note beside it; a take a guest recorded alone (`solo: true` from
   `parseBackupName`) is written as `solo_<who>_<kind>_<UTC start>.<ext>`, its note carries
   `recordedAlone: true` and says it belongs to no take, and the host's offer reads "recorded on
