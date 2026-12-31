@@ -1058,7 +1058,7 @@ export function CallStage({
             <div className="absolute top-full right-4 z-60 max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14">
               {/* No summary means the finalize threw; the notice says why. */}
               {bad && <p>Saving didn’t finish.</p>}
-              <ul>
+              <ul className="max-sm:[&_a]:min-h-11">
                 {copies.map(({ url, name, label }) => (
                   <li key={url}>
                     <Button kind="link" href={url} download={name} onClick={() => onBackupDownloaded?.(url)}>

@@ -5459,6 +5459,12 @@ describe('resuming a crashed take from inside the call', () => {
     expect(verdicts()).toEqual([[1, 'failed', 0]]);
     await save({ ...whole, files: [saved('journal'), saved('failed')], unsaved: ['host.mp4'] });
     expect(verdicts()).toEqual([[1, 'failed', 0]]);
+    // Neither of these is in `unsaved`: a guest's file with nothing in the crash copy, and a host camera without a picture.
+    for (const lost of [saved('failed'), { ...saved('journal'), source: 'backup' as const, noPicture: true as const }]) {
+      await offer();
+      await save({ ...whole, files: [saved('journal'), lost] });
+      expect(verdicts()).toEqual([[1, 'failed', 0]]);
+    }
 
     await offer();
     await save(whole);

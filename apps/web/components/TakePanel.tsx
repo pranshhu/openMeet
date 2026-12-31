@@ -184,7 +184,7 @@ export function TakePanel({
   );
 
   return (
-    <div className="flex flex-col gap-4 text-left text-sm/5 text-fg">
+    <div className="flex flex-col gap-4 text-left text-sm/5 text-fg max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11">
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-3">
           <TakeIcon bad={attention} size={24} />
@@ -339,7 +339,8 @@ export function TakePanel({
               // Only the words dim: fading the row took Keep, the one way to undo a discard, below readable contrast.
               <li key={t.take} className="flex flex-wrap items-center gap-x-2">
                 <TakeIcon bad={t.verdict === 'attention' || t.verdict === 'failed'} size={20} />
-                <span className={`min-w-0 flex-1 wrap-anywhere ${t.discarded ? 'text-fg-2 line-through' : ''}`}>
+                {/* The basis sends the button to the next line where both do not fit, and leaves the icon its 20 px and the gap. */}
+                <span className={`min-w-0 grow basis-[min(10rem,100%-20px-0.5rem)] wrap-anywhere ${t.discarded ? 'text-fg-2 line-through' : ''}`}>
                   <span className="font-semibold">Take {t.take}</span>{' '}
                   <span className="font-mono text-fg-2">{formatTimecode(t.durationMs)}</span>{' '}
                   <Named text={takeWords(t, []).row} who={t.trouble[0]?.who && firstName(t.trouble[0].who)} />

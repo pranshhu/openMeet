@@ -233,7 +233,7 @@ const cleanNameOf = (name: unknown): string =>
 
 // A name with no letter, digit, punctuation or symbol left after cleaning has
 // nothing a reader could use to tell who is meant, so it is not shown.
-const whoOf = (name: unknown, fallback: string): string => {
+export const whoOf = (name: unknown, fallback: string): string => {
   const clean = cleanNameOf(name);
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : fallback;
 };

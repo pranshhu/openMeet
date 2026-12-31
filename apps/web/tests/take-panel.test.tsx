@@ -242,6 +242,21 @@ describe('TakePanel: a guest whose browser may have the rest', () => {
     ]);
   });
 
+  it('asks nobody for the host’s own screen, which has the host’s name in the report', () => {
+    const data = {
+      fileList: [
+        ...files,
+        { name: 'host-maya-chen_screen_r.mp4', kind: 'screen' as const, participant: 'Maya Chen', verdict: { status: 'incomplete' as const, text: 'Empty.' } },
+      ],
+    };
+    render(panel(data));
+    expect(title()).toHaveTextContent('Take 1 saved · your own recording is incomplete');
+    expect(row('host-maya-chen_screen_r.mp4')).toHaveTextContent('Maya Chen · Screen');
+    expect(screen.queryByText(/browser may have the rest/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Copy a message for/ })).toBeNull();
+    expect(row('Take 1')).toHaveTextContent('Your screen incomplete');
+  });
+
   it.each([
     ['an offer of theirs waits', [offer()], 0],
     ['their copy is on its way', [offer({ status: 'active' })], 0],
@@ -489,6 +504,21 @@ describe('TakePanel: the takes of this session', () => {
     expect(line('Take 2')).toHaveTextContent('Take 2 45:00 didn’t finish saving');
     expect(line('Take 3')).toHaveTextContent('Take 3 12:40 Sam’s studio audio cut short');
     expect(screen.getByText('Marking is a note to yourself; the files are never deleted.')).toBeInTheDocument();
+  });
+
+  // From a basis of 0 the row never wrapped, and large text on a phone broke after every letter.
+  it('gives the words a width of their own, so that the button goes under them where both do not fit', () => {
+    render(panel(cut, { takes }));
+    const words = screen.getByText('Take 1').parentElement!;
+    expect(words).not.toHaveClass('flex-1');
+    expect(words.className).toMatch(/(^| )basis-/);
+    expect(words).toHaveClass('min-w-0', 'grow', 'wrap-anywhere');
+    expect(line('Take 1')).toHaveClass('flex-wrap');
+  });
+
+  it('makes every button and link 44 px high on a phone', () => {
+    const { container } = render(panel(cut, { takes }));
+    expect(container.firstElementChild).toHaveClass('max-sm:[&_button]:min-h-11', 'max-sm:[&_a]:min-h-11');
   });
 
   // opacity on the row took Keep, the one way to undo a discard, to 2.7:1.

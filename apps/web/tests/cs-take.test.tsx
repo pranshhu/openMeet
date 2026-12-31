@@ -105,6 +105,7 @@ describe('CallStage: a take whose save failed', () => {
     const list = within(bar()).getByText('Take 2 needs attention').closest('details')!;
     expect(list.open).toBe(false);
     expect(list).toHaveTextContent('Saving didn’t finish.');
+    expect(list.querySelector('ul')).toHaveClass('max-sm:[&_a]:min-h-11');
     expect(screen.queryByTestId('summary-column')).toBeNull();
     expect(downloads()).toEqual([
       ['Download your backup', 'blob:backup', 'openmeet-abc-defg-hij-take2-backup-alice.mp4'],

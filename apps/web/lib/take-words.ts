@@ -1,18 +1,19 @@
-import type { SummaryFile, SyncReportData } from './sync-report';
+import { whoOf, type SummaryFile, type SyncReportData } from './sync-report';
 
 export type TakeVerdict = 'checked' | 'saved' | 'attention' | 'failed';
 /** What a take came to. `trouble`: the incomplete files, then one with `kind: null` for each thing that is missing and has no file. */
 export interface TakeCheck { files: number; verdict: TakeVerdict; trouble: { who: string | null; own: boolean; kind: SummaryFile['kind'] | null; endedEarly: boolean }[] }
 export interface TakeEntry extends TakeCheck { take: number; startedAt: number; durationMs: number; discarded: boolean; folder?: string }
 
-/** Whose file it is. A guest without a name has no `who` and is not `own`. */
+/** Whose file it is. A guest without a name, or with one that shows nothing, has no `who` and is not `own`. */
 export function ownerOf(data: SyncReportData, f: SummaryFile): { who: string | null; own: boolean; endedEarly: boolean } {
   const guest = data.guests?.find((g) => g.file === f.name || g.wavFile === f.name);
-  const who = f.participant ?? null;
+  // A shared screen is told by its file, which starts with the role: the host's has their name as its participant too.
+  const hostScreen = f.kind === 'screen' && f.name.startsWith('host');
+  const who = hostScreen ? null : whoOf(f.participant, '') || null;
   return {
     who,
-    // A shared screen of somebody without a name is told by its file, which starts with the role.
-    own: !guest && !who && f.kind !== 'call' && (f.kind !== 'screen' || f.name.startsWith('host')),
+    own: hostScreen || (!guest && !who && f.kind !== 'call' && f.kind !== 'screen'),
     endedEarly: guest?.endedEarly ?? false,
   };
 }
