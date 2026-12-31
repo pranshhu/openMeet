@@ -1744,6 +1744,7 @@ describe('host backup after a take in useRoom', () => {
     expect(startGuestRecording).not.toHaveBeenCalled();
     expect(startScreenRecording).toHaveBeenCalled();
     expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.takeStartedAt).toEqual(expect.any(Number));
 
     // The screen backup of a presenter-only device warns on the page, as a camera backup does.
     const handles = vi.mocked(startScreenRecording).mock.calls[0]![0];
@@ -2864,7 +2865,7 @@ describe('host backup after a take in useRoom', () => {
     const notes = fakeNotes();
 
     await hostTake(
-      (_onError, hook) => hook.current.addMarker('host mark'),
+      (_onError, hook) => void hook.current.addMarker('host mark'),
       { journal: fakeJournal(notes) }
     );
 
@@ -4425,6 +4426,7 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.peerRecording).toBe(true);
     expect(result.current.state.resumeOffer).toBeNull();
+    expect(result.current.state.takeStartedAt).toBe(1_000);
 
     // A marker taken now still sits on the original take's timeline: the
     // resumed take anchors it to the crash's hostStartMs (1_000 here), not to
@@ -7930,7 +7932,7 @@ describe('marker labels and positions where they enter', () => {
   afterEach(() => vi.clearAllMocks());
 
   /** A host whose take started `agoMs` ago, and the folder its sidecars are written to. */
-  async function hostRecording(agoMs: number) {
+  async function hostRecording(agoMs: number, extra: Record<string, unknown> = {}, hook = () => useRoom('xyz-test-room')) {
     const { dir, writtenFiles } = fakeDirectory();
     const start = Date.now() - agoMs;
     vi.mocked(startHostRecording).mockImplementationOnce(async () => ({
@@ -7948,9 +7950,10 @@ describe('marker labels and positions where they enter', () => {
         syncRttMs: 10,
         bytesWritten: 1,
       },
+      ...extra,
     } as never));
 
-    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    const { result } = renderHook(hook);
     const stream = Object.assign(new EventTarget(), {
       getTracks: () => [{ kind: 'video' }, { kind: 'audio' }],
       getAudioTracks: () => [{ kind: 'audio' }],
@@ -8074,6 +8077,92 @@ describe('marker labels and positions where they enter', () => {
     const sync = JSON.parse(new TextDecoder().decode(writtenFiles.get('sync_rec-notes.json')?.data));
     expect(sync.markers.map((m: { label: string }) => m.label)).toEqual(['started earlier', '']);
     expect(result.current.state.summary?.markers.map((m) => m.label)).toEqual(['started earlier', '']);
+  });
+
+  it('answers a press with its marker, and puts a note on that one of two in the same second, in the crash copy and the chapters file too', async () => {
+    const notes = { files: [], markers: [] as unknown[] };
+    const journal = {
+      notes,
+      note: (change: (n: typeof notes) => void) => change(notes),
+      finish: vi.fn().mockResolvedValue(undefined),
+    };
+    const { result, start, writtenFiles } = await hostRecording(60_000, { journal });
+    const [first, second] = await act(async () => [
+      result.current.addMarker('', start + 12_000),
+      result.current.addMarker('', start + 12_000),
+    ]);
+    expect(result.current.state.markers).toEqual([first, second]);
+    act(() => result.current.noteMarker(second!, 'great answer'));
+    const noted = [
+      { atMs: 12_000, label: '', from: 'host', name: 'Host Ana' },
+      { atMs: 12_000, label: 'great answer', from: 'host', name: 'Host Ana' },
+    ];
+    expect(result.current.state.markers).toEqual(noted);
+    expect(notes.markers).toEqual(noted);
+
+    // A look-alike is not the marker itself.
+    act(() => result.current.noteMarker({ ...first! }, 'somewhere else'));
+    expect(result.current.state.markers).toEqual(noted);
+
+    act(() => result.current.noteMarker(first!, 'n'.repeat(250)));
+    expect(result.current.state.markers[0]!.label).toBe('n'.repeat(200));
+
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    const chapters = new TextDecoder().decode(writtenFiles.get('chapters_rec-notes.txt')?.data);
+    expect(chapters).toBe(`0:00 Start\n0:12 ${'n'.repeat(200)}\n0:12 great answer\n`);
+  });
+
+  it('answers null to a guest whose socket is closed or whose host is away, and counts nothing', async () => {
+    const result = await joinGuest();
+    await hostStartsTake();
+    const client = vi.mocked(SignalClient).mock.results.at(-1)!.value as { send: ReturnType<typeof vi.fn> };
+    const press = () => act(async () => result.current.addMarker('great answer'));
+
+    expect(await press()).toMatchObject({ label: 'great answer', from: 'guest' });
+    expect(result.current.state.markers).toHaveLength(1);
+
+    client.send.mockReturnValueOnce(false);
+    expect(await press()).toBeNull();
+    expect(result.current.state.markers).toHaveLength(1);
+
+    act(() => emitSignal('peer-left', { type: 'peer-left', peerId: 'p-host', role: 'host' }));
+    expect(await press()).toBeNull();
+    expect(result.current.state.markers).toHaveLength(1);
+    await stopTake();
+  });
+
+  it('answers null to a host with no take running', async () => {
+    const { result } = await hostRecording(1_000);
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    act(() => result.current.newTake());
+    expect(result.current.addMarker('')).toBeNull();
+  });
+
+  it('knows when the take began in the very render that says it records, on the clock its markers use', async () => {
+    const seen: (number | undefined)[] = [];
+    const { result, start } = await hostRecording(60_000, {}, () => {
+      const room = useRoom('xyz-test-room');
+      if (room.state.phase === 'recording') seen.push(room.state.takeStartedAt);
+      return room;
+    });
+    expect([...new Set(seen)]).toEqual([start]);
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  it('knows when a guest’s own recording began', async () => {
+    const before = Date.now();
+    const result = await joinGuest();
+    await hostStartsTake();
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.takeStartedAt).toBeGreaterThanOrEqual(before);
+    expect(result.current.state.takeStartedAt).toBeLessThanOrEqual(Date.now());
+    await stopTake();
   });
 });
 

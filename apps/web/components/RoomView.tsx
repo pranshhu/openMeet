@@ -270,7 +270,7 @@ export function RoomView({ slug }: { slug: string }) {
   const {
     state, join, leave, setMic, setCam, switchCamera, switchMic, sendChat, setPeerRecorded, toggleScreenShare,
     mutePeer, askPeer, dismissHelpAsk, restartConnection, removePeer, setRoomAccess, sendPasscode, admitPeer,
-    chooseFolder, recordWithCountdown, cancelCountdown, endRecording, addMarker, openMediaBoard, newTake, discardTake, readLoad,
+    chooseFolder, recordWithCountdown, cancelCountdown, endRecording, addMarker, noteMarker, openMediaBoard, newTake, discardTake, readLoad,
     sendScript, dismissIncomingScript,
     readTrackHealth, readOwnShare, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
@@ -745,6 +745,7 @@ export function RoomView({ slug }: { slug: string }) {
       companion={state.companion}
       phase={callPhase}
       take={state.take}
+      takeStartedAt={state.takeStartedAt}
       afterTake={afterTake}
       localStream={state.localStream}
       remoteStream={state.remoteStream}
@@ -810,6 +811,7 @@ export function RoomView({ slug }: { slug: string }) {
       onToggleCam={setCam}
       camAfterShare={state.camAfterShare}
       onMark={addMarker}
+      onNoteMarker={noteMarker}
       markerCount={state.markers.length}
       chaptersUrl={state.chaptersUrl}
       summary={state.summary}

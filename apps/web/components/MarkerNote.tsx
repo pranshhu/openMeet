@@ -1,22 +1,33 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
-import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
+import { MAX_MARKER_LABEL_LENGTH, type ChapterMarker } from '@/lib/sync-report';
 import { singleKeysOn } from '@/hooks/use-single-keys';
 import { isComposing } from '@/lib/ime';
+import { Button } from './ui/Button';
 import { modalOpen } from './ui/Dialog';
 
 /**
- * Whether the note field is open, for one take. N opens it, as M drops a bare
- * marker, and like M it is ignored while the person is typing somewhere. The
- * field closes when the take ends, so the next take never starts with it open.
+ * The note field that is open, for one take: on a marker that is there already, or, with none, for one that Save adds
+ * at `openedAt`. N opens it, as M drops a bare marker, and like M it is ignored while the person is typing somewhere.
+ * The field closes when the take ends, so the next take never starts with it open.
  */
-export function useMarkerNote(recording: boolean): [boolean, (open: boolean) => void] {
-  const [open, setOpen] = useState(false);
+export function useMarkerNote(recording: boolean): {
+  note: { marker: ChapterMarker | null; openedAt: number } | null;
+  openNote(marker?: ChapterMarker): void;
+  closeNote(): void;
+} {
+  const [note, setNote] = useState<{ marker: ChapterMarker | null; openedAt: number } | null>(null);
+  const openNote = (marker?: ChapterMarker) => {
+    // Typing takes seconds, and the moment is the one the field opened at.
+    const openedAt = Date.now();
+    // Asked for no marker in particular, a field that is open already stays, with what is typed in it.
+    setNote((open) => (marker || !open ? { marker: marker ?? null, openedAt } : open));
+  };
   useEffect(() => {
     if (!recording) {
-      setOpen(false);
+      setNote(null);
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -30,77 +41,80 @@ export function useMarkerNote(recording: boolean): [boolean, (open: boolean) => 
       // The field takes focus while this key is still being handled; cancelling
       // the key keeps its letter out of the note.
       e.preventDefault();
-      setOpen(true);
+      openNote();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [recording]);
-  return [open, setOpen];
+  return { note, openNote, closeNote: () => setNote(null) };
 }
 
-/**
- * One line to type a note for a chapter marker. Enter adds the marker with the
- * note as its label; Escape and the close button add nothing.
- */
+/** One line to type a note for a chapter marker. Enter saves it; Escape and the close button save nothing. */
 export function MarkerNote({
-  onMark,
+  at,
+  onSave,
   onClose,
   className = 'top-3 flex',
 }: {
-  /** `at` is when this field opened: the moment the note is about. */
-  onMark: (label: string, at?: number) => void;
+  /** The marker's time; null on a guest's page, which does not know the host's. */
+  at: string | null;
+  onSave: (note: string) => void;
   onClose: () => void;
   /** Where it sits in its positioned parent, and whether it is shown. */
-  className?: string;
-}) {
+  className?: string | undefined;
+}): ReactNode {
   const [text, setText] = useState('');
-  // Typing takes seconds, and the moment is the one the field opened at.
-  const [openedAt] = useState(() => Date.now());
   const note = text.trim();
   return (
-    // The band lets clicks through; only the field itself takes them.
-    <div className={`pointer-events-none absolute inset-x-0 z-30 justify-center px-4 ${className}`}>
+    // The band lets clicks through; only the field itself takes them. NoticeTray makes room by `peer` and `data-note`.
+    <div
+      role="dialog"
+      aria-label="Note for this marker"
+      data-note
+      className={`peer pointer-events-none absolute inset-x-0 z-30 justify-center px-4 ${className}`}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!note) return;
-          onMark(note, openedAt);
-          onClose();
+          if (note) onSave(note);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !isComposing(e)) onClose();
         }}
-        className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-full bg-[#3c4043] pl-4 pr-1.5 shadow-2xl ring-1 ring-white/10 focus-within:ring-2 focus-within:ring-[#8ab4f8]"
+        className="pointer-events-auto flex w-full max-w-140 flex-wrap items-center gap-2 rounded-2xl border border-hairline bg-float p-2 text-sm/5 text-fg shadow-elev max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 sm:gap-3 sm:pl-4"
       >
-        {/* Opened only by its own button or key, to type, so it takes the
-            keyboard on a phone too. The input drops its own outline; the pill
-            shows focus instead. */}
-        <input
-          autoFocus
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={MAX_MARKER_LABEL_LENGTH}
-          placeholder="Note for this marker"
-          aria-label="Note for this marker"
-          enterKeyHint="done"
-          className="min-w-0 flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm"
-        />
-        <button
-          type="submit"
-          disabled={!note}
-          className="inline-flex h-11 shrink-0 items-center rounded-full px-3 text-sm font-medium text-[#8ab4f8] hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:opacity-40 sm:h-8"
-        >
-          Add
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close note"
-          title="Close note"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:h-8 sm:w-8"
-        >
-          <Icon name="close" size={20} />
-        </button>
+        {/* A phone has room for the field alone. */}
+        <Icon name="bookmark" size={20} className="shrink-0 text-fg-2 max-sm:hidden" />
+        <span className="shrink-0 font-semibold max-sm:sr-only">
+          {at === null ? (
+            'New marker'
+          ) : (
+            <>
+              Marker at <span className="font-mono font-medium">{at}</span>
+            </>
+          )}
+        </span>
+        {/* The basis is one line at normal text; at 200 % on a phone the keys go under it.
+            Opened only by a press, to type, so it takes the keyboard on a phone too. The box shows focus in place of the
+            input's own outline, and the text is 16 px on a touch screen, so iOS does not zoom into the field. */}
+        <div className="flex h-10 min-w-0 flex-1 basis-32 items-center rounded-lg border border-edge bg-control px-3 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring max-sm:h-11">
+          <input
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={MAX_MARKER_LABEL_LENGTH}
+            placeholder="What’s happening here?"
+            aria-label="Note for this marker"
+            enterKeyHint="done"
+            className="w-full min-w-0 bg-transparent outline-hidden placeholder:text-fg-2 pointer-coarse:text-base/6"
+          />
+        </div>
+        <Button type="submit" disabled={!note}>
+          Save
+        </Button>
+        <Button kind="ghost" size="sm" aria-label="Close note" title="Close note" onClick={onClose}>
+          <Icon name="close" size={16} />
+        </Button>
       </form>
     </div>
   );

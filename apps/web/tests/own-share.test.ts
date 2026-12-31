@@ -281,6 +281,14 @@ it('does not say that the files of a guest whom the host removed are sent later'
   ]);
 });
 
+it('does not say that the shared screen of a guest whom the host removed is sent later', async () => {
+  const room = await sharingGuest({ sendLater: true });
+  expect(read(room)).toBe('later');
+  act(() => vi.mocked(SignalClient).mock.calls.at(-1)![0].onFatalClose!(4007, 'removed'));
+  expect(room.current.state.phase).toBe('recording');
+  expect(read(room)).toBeNull();
+});
+
 describe('a guest who shares while the host drops out', () => {
   it('reads nothing of a save until the host resumes, and then that this share is not in the take', async () => {
     const room = await sharingGuest();

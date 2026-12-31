@@ -11,7 +11,7 @@ import { axe } from './helpers/axe';
 
 afterEach(cleanup);
 
-type Ask = { title: string; body: ReactNode; confirmLabel: string; danger?: boolean | undefined };
+type Ask = Parameters<ReturnType<typeof useConfirm>['confirm']>[0];
 const DELETE: Ask = { title: 'Delete this backup?', body: 'It can’t be recovered.', confirmLabel: 'Delete', danger: true };
 
 /** A page that asks with useConfirm when its button is pressed, and hands each answer to `answered`. */
@@ -120,6 +120,40 @@ describe('useConfirm', () => {
 
     const plain = open({ title: 'Keep going?', body: 'Nothing is lost.', confirmLabel: 'Go on' }).dialog;
     expect(within(plain).getByRole('button', { name: 'Go on' }).className).toMatch(/\bbg-primary\b/);
+  });
+});
+
+describe('useConfirm: the words, the width and an owner that takes the question back', () => {
+  const LEAVE: Ask = { title: 'Leave?', body: 'It stops now.', confirmLabel: 'Leave', cancelLabel: 'Stay', danger: true, width: 480 };
+
+  it('puts the caller’s word on the safe answer, first and focused, and draws the width asked for', async () => {
+    const { container, dialog, answered } = open(LEAVE);
+    const buttons = within(dialog).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Stay', 'Leave']);
+    expect(buttons[0]).toHaveFocus();
+    expect(dialog).toHaveStyle({ width: '480px' });
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(buttons[0]!);
+    await act(async () => {});
+    expect(answered).toHaveBeenCalledWith(false);
+    cleanup();
+    expect(open().dialog.style.width).toBe('');
+  });
+
+  it('answers false and closes when the owner dismisses it, and does nothing with no question open', async () => {
+    const answered = vi.fn();
+    let room!: ReturnType<typeof useConfirm>;
+    function Owner() {
+      room = useConfirm();
+      return room.dialog;
+    }
+    render(<Owner />);
+    act(() => room.dismiss());
+    act(() => void room.confirm(LEAVE).then(answered));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await act(async () => room.dismiss());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(answered.mock.calls).toEqual([[false]]);
   });
 });
 

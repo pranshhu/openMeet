@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
@@ -16,7 +16,7 @@ import { ACCENT_HEX, type Look } from '@/lib/look';
 import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
-import type { SyncReportData } from '@/lib/sync-report';
+import { formatTimecode, type ChapterMarker, type SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
 import { MicTest } from './MicTest';
@@ -108,6 +108,7 @@ export function CallStage({
   onBoard,
   slug,
   onMark,
+  onNoteMarker,
   markerCount,
   chaptersUrl,
   summary,
@@ -174,6 +175,7 @@ export function CallStage({
   heardKnocks,
   countdownEndsAt = null,
   take,
+  takeStartedAt,
   afterTake,
   onUnread,
 }: {
@@ -249,8 +251,10 @@ export function CallStage({
   board?: MediaBoard | null;
   onBoard?: (board: MediaBoard | null) => void;
   slug: string;
-  /** `at`: when the marked moment was, on this page's clock; left out, it is now. */
-  onMark: (label: string, at?: number) => void;
+  /** `at`: when the marked moment was, on this page's clock; left out, it is now. Null: it is not in the take. */
+  onMark: (label: string, at?: number) => ChapterMarker | null;
+  /** Host: put a note on a marker that is in the take. */
+  onNoteMarker?: ((marker: ChapterMarker, note: string) => void) | undefined;
   markerCount: number;
   chaptersUrl: string | null;
   summary: SyncReportData | null;
@@ -356,6 +360,8 @@ export function CallStage({
   countdownEndsAt?: number | null;
   /** Host: the number of the take that runs; a guest is not told it. */
   take?: number | undefined;
+  /** When the running take began, on this page's clock. */
+  takeStartedAt?: number | undefined;
   /** A take has run while this page was in the room. */
   afterTake?: boolean | undefined;
   /** The number of chat messages not seen yet, as it changes; 0 on unmount. */
@@ -643,6 +649,40 @@ export function CallStage({
   useEffect(() => {
     if (phase !== 'recording') setBoardMidTake(false);
   }, [phase]);
+  const { note, openNote, closeNote: shutNote } = useMarkerNote(phase === 'recording');
+  const [marked, setMarked] = useState<ComponentProps<typeof CallNotices>['marked']>(null);
+  const markSeq = useRef(0);
+  useEffect(() => {
+    // A note written after the take ends is in no file.
+    if (phase !== 'recording') setMarked(null);
+  }, [phase]);
+  function addNote(marker: ChapterMarker) {
+    // The field says the marker's time itself, and a second press would empty it.
+    setMarked(null);
+    openNote(marker);
+  }
+  /** Says what became of a press: a marker with this note, or none. */
+  function showMarked(marker: ChapterMarker | null, text: string) {
+    setMarked({
+      seq: ++markSeq.current,
+      title: !marker ? (
+        'Marker not added: the host can’t be reached.'
+      ) : isHost ? (
+        <>
+          Marker at <span className="font-mono font-medium">{formatTimecode(marker.atMs)}</span>
+        </>
+      ) : (
+        'Marker added'
+      ),
+      text: text || undefined,
+      actions: marker && isHost && !text ? [{ label: 'Add note', onClick: () => addNote(marker) }] : undefined,
+    });
+  }
+  // A pad and a segment of the rundown show their own press, so they call onMark themselves.
+  function mark(...press: Parameters<typeof onMark>) {
+    showMarked(onMark(...press), press[0]);
+  }
+  const markNow = useEffectEvent(() => mark(''));
   // 'M' marks the moment. Ignored while typing so it can't fire from chat or
   // the teleprompter editor.
   useEffect(() => {
@@ -655,19 +695,24 @@ export function CallStage({
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (modalOpen()) return;
-      onMark('');
+      markNow();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, onMark]);
-  // N opens a field for a marker with a typed note; it closes with the take.
-  const [noteOpen, setNoteOpen] = useMarkerNote(phase === 'recording');
-  // The two marker buttons name their keys only while those keys work.
+  }, [phase]);
+  // The Marker key names its key only while that key works.
   const singleKeys = useSingleKeys();
-  // Hand focus back to the note button, as closing chat does for its own.
+  // Hand focus back to the Marker key, or to More where a guest has none, as closing chat does for its own.
   function closeNote() {
-    setNoteOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Mark with a note"]')?.focus());
+    shutNote();
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Marker"], button[aria-label^="More"]')?.focus());
+  }
+  function saveNote(text: string) {
+    if (note?.marker) {
+      onNoteMarker?.(note.marker, text);
+      showMarked(note.marker, text);
+    } else mark(text, note?.openedAt);
+    closeNote();
   }
 
   useProblemAlert({
@@ -779,7 +824,31 @@ export function CallStage({
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
-  const { confirm, dialog } = useConfirm();
+  const { confirm, dismiss, dialog } = useConfirm();
+  // As the question about leaving goes with the take. Only then: the folder question of the next take stays.
+  useEffect(() => (phase === 'recording' ? dismiss : undefined), [phase]);
+  const livePhase = useRef(phase);
+  livePhase.current = phase;
+  async function handleLeave() {
+    // A guest's Present-only device records nothing but what it shares.
+    const asks = phase === 'recording' && (isHost || !companion || screenSharing);
+    if (!asks) return onLeave();
+    const takeName = take ? `Take ${take}` : 'the take';
+    const yes = await confirm({
+      ...(isHost
+        ? {
+            title: `End ${takeName} and leave?`,
+            body: `Everyone stops recording, and ${takeName} is saved first.`,
+            confirmLabel: 'End & leave',
+          }
+        : { title: 'Leave the call?', body: 'Your recording stops now.', confirmLabel: 'Leave' }),
+      cancelLabel: 'Stay',
+      danger: true,
+      width: 480,
+    });
+    // The take can have ended behind the question. A second save tears down the connections the last seconds come on.
+    if (yes && livePhase.current === 'recording') onLeave();
+  }
   // One press of Record at a time: the dialog hands the focus back to Record before the picker is up.
   const askingRef = useRef(false);
   const handleRecord = async () => {
@@ -818,7 +887,6 @@ export function CallStage({
     onCancelCountdown?.();
     setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="Start recording"]')?.focus());
   };
-  const toastPlace = prompterOpen ? 'top-3 sm:top-auto sm:bottom-3' : 'top-3';
   // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
   const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
 
@@ -902,6 +970,7 @@ export function CallStage({
         // Why there is no Record button, when that is just how the room works (a guest or producer).
         hint={!canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
         take={take}
+        takeStartedAt={takeStartedAt}
         afterTake={afterTake}
         peopleCount={1 + remotePeers.filter((p) => !p.companion).length}
         markerCount={markerCount}
@@ -1024,12 +1093,14 @@ export function CallStage({
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
-                screen with the control bar, whose button opened it. */}
-            {noteOpen && (
+                screen with the control bar, and is at the top: the keyboard covers the bottom. */}
+            {note && (
               <MarkerNote
-                onMark={onMark}
+                key={note.openedAt}
+                at={isHost ? formatTimecode(note.marker?.atMs ?? note.openedAt - (takeStartedAt ?? note.openedAt)) : null}
+                onSave={saveNote}
                 onClose={closeNote}
-                className={`${toastPlace} ${chatOpen ? 'hidden sm:flex' : 'flex'}`}
+                className={`top-3 sm:top-auto sm:bottom-4 ${chatOpen ? 'hidden sm:flex' : 'flex'}`}
               />
             )}
             {/* Before the tray, so a message that arrives as a take starts never covers the recording notice. */}
@@ -1088,6 +1159,8 @@ export function CallStage({
               waiting={roomAccess?.waiting ?? []}
               onAdmit={onAdmit}
               heardKnocks={heardKnocks}
+              marked={marked}
+              onMarkedDone={() => setMarked(null)}
             />
             <Stage
               companion={companion}
@@ -1248,6 +1321,8 @@ export function CallStage({
                 },
               },
               rundown: hasRundown ? { open: rundownOpen, onToggle: () => setRundownOpen((o) => !o) } : null,
+              markers:
+                role === 'guest' && phase === 'recording' ? { onMark: () => mark(''), onNote: () => openNote() } : null,
               hand: onSetHandRaised ? { raised: handRaised, onToggle: () => onSetHandRaised(!handRaised) } : null,
               onReact,
               popOut:
@@ -1291,14 +1366,13 @@ export function CallStage({
               menu: recordMenu,
               singleKeys,
               markerCount,
-              onMark,
-              noteOpen,
-              setNoteOpen,
+              onMark: mark,
               isHost,
+              companion,
               onEnd,
               recordingError,
             }}
-            leave={{ phase, onLeave }}
+            leave={{ phase, onLeave: () => void handleLeave() }}
           />
         </div>
 

@@ -287,6 +287,20 @@ describe('CallStage after a take', () => {
   });
 });
 
+describe('Elapsed', () => {
+  it('counts from when the take began, also when it is drawn later, as after a resume', () => {
+    vi.useFakeTimers();
+    try {
+      render(<CallStage {...baseProps} phase="recording" takeStartedAt={Date.now() - 754_000} />);
+      expect(screen.getByRole('timer')).toHaveTextContent(/^00:12:34$/);
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(screen.getByRole('timer')).toHaveTextContent(/^00:12:36$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('CallStage mic warning', () => {
   it('causes no extra render when a take starts with nothing dismissed', async () => {
     let commits = 0;

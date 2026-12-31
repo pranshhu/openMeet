@@ -4,7 +4,6 @@
   "components/FramingGuide.tsx": [1, 0],
   "components/LevelsPanel.tsx": [3, 0],
   "components/Logo.tsx": [3, 0],
-  "components/MarkerNote.tsx": [5, 3],
   "components/MediaBoardPanel.tsx": [9, 3],
   "components/PeoplePanel.tsx": [7, 2],
   "components/RoleLinks.tsx": [5, 2],

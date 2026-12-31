@@ -262,8 +262,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - The host can send their teleprompter script to everyone else in the call, from
   the teleprompter's editor. Each person uses it in their own teleprompter or
   ignores it, and nobody's own script is replaced without their click.
-- A chapter marker can carry a typed note: during a take press **N**, or the pencil
-  button beside the marker button, type and press Enter. The note is that marker's
+- A chapter marker can carry a typed note: during a take press **N**, type and
+  press Enter. The note is that marker's
   line in the chapters file and its label in `sync.json`, and a take that is resumed
   or recovered after a reload keeps it. The host's own note is placed at the moment the
   note field opened. A note with no space in it, such as a pasted link, wraps in the
@@ -364,6 +364,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **Leave** asks first while you are being recorded. The host reads "End Take 2 and leave?", a guest
+  "Leave the call?", and **Stay** keeps everything running. Outside a take Leave still leaves at once.
+- A press of **Marker** or **M** says that it landed: "Marker at 12:31" for the host, with **Add
+  note** to type a note on that marker, and "Marker added" for a guest. The pencil button is gone,
+  and the note's button reads **Save**. A guest who is being recorded finds **Mark this moment** and
+  **Mark with a note** in **More**. From 640 px up the note field is at the bottom of the stage.
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and
@@ -543,6 +549,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- After **Resume recording** the clock of the take counts from the take's start again. Before, it
+  began at zero.
+- A guest whose marker cannot reach the host reads "Marker not added: the host can’t be reached."
+  Before, it was lost and the guest's count still rose.
 - The host's own safety copy of a take that was saved well is listed under **Backups on this
   device** for seven days after the take began. The first lobby opened in that browser after that
   deletes it. Before, the next lobby deleted it before the host could see it. The list no longer

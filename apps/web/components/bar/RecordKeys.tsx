@@ -26,10 +26,9 @@ export interface RecordKeysProps {
   menu: MenuState;
   singleKeys: boolean;
   markerCount: number;
-  onMark: (label: string, at?: number) => void;
-  noteOpen: boolean;
-  setNoteOpen: (open: boolean) => void;
+  onMark: (label: string) => void;
   isHost: boolean;
+  companion: boolean | undefined;
   onEnd: () => void;
   recordingError: string | null;
 }
@@ -99,9 +98,8 @@ export function RecordKeys({
   singleKeys,
   markerCount,
   onMark,
-  noteOpen,
-  setNoteOpen,
   isHost,
+  companion,
   onEnd,
   recordingError,
 }: RecordKeysProps) {
@@ -216,18 +214,15 @@ export function RecordKeys({
       )}
       {phase === 'recording' && (
         <>
-          <ControlButton
-            icon="bookmark"
-            text="Marker"
-            label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
-            onClick={() => onMark('')}
-          />
-          <ControlButton
-            icon="edit"
-            label={`Mark with a note${singleKeys ? ' (N)' : ''}`}
-            variant={noteOpen ? 'open' : 'default'}
-            onClick={() => setNoteOpen(!noteOpen)}
-          />
+          {/* Every other guest marks from the More menu, which a Present-only device does not have. */}
+          {(isHost || companion) && (
+            <ControlButton
+              icon="bookmark"
+              text="Marker"
+              label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
+              onClick={() => onMark('')}
+            />
+          )}
           {isHost ? (
             <PillKey
               icon="stop"

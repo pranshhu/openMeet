@@ -114,8 +114,8 @@ metadata are kept, with no end date, and the
   someone from the room
 - Teleprompter, chapter markers, and a media board for stingers, ad reads and looping
   music beds
-- A typed note on a chapter marker: press **N** during a take, type a few words and
-  press Enter, and the note is that marker's line in `chapters.txt`
+- A typed note on a chapter marker: press **N** during a take, or **Add note** after a
+  marker, type a few words and press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
   **M** marker, **N** marker with a note, and for the host **Alt+R** to record and
   **Alt+S** to end and save; **Keyboard shortcuts** in the call's **More** menu lists them, and a

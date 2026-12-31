@@ -23,6 +23,8 @@ export interface MoreMenuProps {
   prompter: { open: boolean; scriptWaiting: boolean; onToggle(): void };
   board: { open: boolean; onToggle(): void } | null;
   rundown: { open: boolean; onToggle(): void } | null;
+  /** Only while a guest's own recording runs: the host has the Marker key. */
+  markers: { onMark(): void; onNote(): void } | null;
   hand: { raised: boolean; onToggle(): void } | null;
   onReact: ((reaction: Reaction) => void) | undefined;
   popOut: { peers: readonly RemotePeer[]; popped: MediaStream | null; onPopOut(stream: MediaStream | null): void } | null;
@@ -41,6 +43,7 @@ export function MoreMenu({
   prompter,
   board,
   rundown,
+  markers,
   hand,
   onReact,
   popOut,
@@ -58,6 +61,13 @@ export function MoreMenu({
     menu.close();
     act();
   };
+
+  const hint = (key: string) =>
+    singleKeys && (
+      <span aria-hidden="true" className="font-mono text-xs/4 font-medium text-fg-3">
+        {key}
+      </span>
+    );
 
   const teleprompter = (
     <MenuRow
@@ -174,6 +184,16 @@ export function MoreMenu({
           role !== 'producer' && (
             <>
               <MenuSection title="In the call">
+                {markers && (
+                  <>
+                    <MenuRow icon="bookmark" trailing={hint('M')} onClick={() => leave(markers.onMark)}>
+                      Mark this moment
+                    </MenuRow>
+                    <MenuRow icon="edit" trailing={hint('N')} onClick={() => leave(markers.onNote)}>
+                      Mark with a note
+                    </MenuRow>
+                  </>
+                )}
                 {raiseHand}
                 {reactions}
                 {teleprompter}
@@ -216,17 +236,7 @@ export function MoreMenu({
               Use in OBS
             </MenuRow>
           )}
-          <MenuRow
-            icon="keyboard"
-            trailing={
-              singleKeys && (
-                <span aria-hidden="true" className="font-mono text-xs/4 font-medium text-fg-3">
-                  ?
-                </span>
-              )
-            }
-            onClick={() => leave(onShortcuts)}
-          >
+          <MenuRow icon="keyboard" trailing={hint('?')} onClick={() => leave(onShortcuts)}>
             Keyboard shortcuts
           </MenuRow>
         </div>

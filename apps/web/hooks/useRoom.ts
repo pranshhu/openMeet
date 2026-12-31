@@ -308,6 +308,8 @@ export interface RoomState {
   peerRecordingSeq: number;
   /** Host: the number of the take that runs or ran last, 0 until one starts. A guest is not told it and keeps 0. */
   take: number;
+  /** When the running take began on this page's clock, as its markers count it. Read only while a take runs. */
+  takeStartedAt?: number;
   /**
    * The host set THIS peer as not recorded, so its own capture never starts.
    * It stays in the call as before, and `peerRecording` still drives the pill.
@@ -1268,9 +1270,9 @@ export function useRoom(slug: string) {
    * clock (the host began a note that took seconds to type); it is never taken
    * from another participant.
    */
-  const recordMarker = useCallback((label: string, from: Role, name?: string, at?: number): boolean => {
+  const recordMarker = useCallback((label: string, from: Role, name?: string, at?: number): ChapterMarker | null => {
     const start = hostStartRef.current;
-    if (start === null) return false; // not recording; nothing to anchor to
+    if (start === null) return null; // not recording; nothing to anchor to
     const marker: ChapterMarker = {
       atMs: Math.max(0, (at ?? Date.now()) - start),
       label,
@@ -1286,7 +1288,7 @@ export function useRoom(slug: string) {
     recordingRef.current?.journal?.note((n) => {
       if (n.markers.length < MAX_RELAYED_MARKERS) n.markers = [...n.markers, marker];
     });
-    return true;
+    return marker;
   }, []);
 
   // endRecording is defined below and closes over nothing but refs, but the
@@ -1332,6 +1334,7 @@ export function useRoom(slug: string) {
       setState((s) => ({
         ...s,
         phase: 'recording',
+        takeStartedAt: handles.guestStartMs ?? Date.now(),
         ...(hostLeftTakeRef.current
           ? { recordingError: handles.screenRecorder ? HOST_GONE_STILL_RECORDING : (s.recordingError ?? HOST_GONE) }
           : {}),
@@ -1501,7 +1504,7 @@ export function useRoom(slug: string) {
         );
         if (!thisTake()) return;
       }
-      setState((s) => ({ ...s, phase: 'recording' }));
+      setState((s) => ({ ...s, phase: 'recording', takeStartedAt: handles.guestStartMs ?? Date.now() }));
     } catch (e) {
       setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
     }
@@ -2727,23 +2730,34 @@ export function useRoom(slug: string) {
    * here it is cut to the length the host accepts from a participant and the
    * crash copy reads back. `at` is when the moment was, on this page's clock;
    * only the host's own is used, because the host takes no position from
-   * anyone else.
+   * anyone else. Null: the marker is not in the take, or did not reach a host.
    */
   const addMarker = useCallback(
-    (raw: string, at?: number) => {
+    (raw: string, at?: number): ChapterMarker | null => {
       const label = raw.slice(0, MAX_MARKER_LABEL_LENGTH);
       const role: Role = roleRef.current ?? 'host';
-      if (role === 'host') {
-        recordMarker(label, 'host', localNameRef.current || undefined, at);
-        return;
-      }
-      signalRef.current?.send({ type: 'marker', label });
+      if (role === 'host') return recordMarker(label, 'host', localNameRef.current || undefined, at);
+      if (!remotePeersRef.current.some((p) => p.role === 'host')) return null;
+      if (!signalRef.current?.send({ type: 'marker', label })) return null;
       // Local count only, so the guest sees its press land the way the host
       // does. The host stamps the real position; this one is never exported.
-      setState((s) => ({ ...s, markers: [...s.markers, { atMs: 0, label, from: 'guest' }] }));
+      const marker: ChapterMarker = { atMs: 0, label, from: 'guest' };
+      setState((s) => ({ ...s, markers: [...s.markers, marker] }));
+      return marker;
     },
     [recordMarker]
   );
+
+  /** Host: put a note on a marker of the running take. Found by identity, because two markers can share a second. */
+  const noteMarker = useCallback((marker: ChapterMarker, note: string) => {
+    const noted = { ...marker, label: note.slice(0, MAX_MARKER_LABEL_LENGTH) };
+    const swap = (markers: ChapterMarker[]) => markers.map((m) => (m === marker ? noted : m));
+    markersRef.current = swap(markersRef.current);
+    setState((s) => ({ ...s, markers: markersRef.current }));
+    recordingRef.current?.journal?.note((n) => {
+      n.markers = swap(n.markers);
+    });
+  }, []);
 
   /** Once the timer fired, the take goes on. */
   const cancelCountdown = useCallback(() => {
@@ -2882,6 +2896,7 @@ export function useRoom(slug: string) {
       setState((s) => ({
         ...s,
         phase: 'recording',
+        takeStartedAt: h.hostStartMs ?? Date.now(),
         peerRecording: true,
         take: takeRef.current,
         resumeOffer: null,
@@ -3151,7 +3166,8 @@ export function useRoom(slug: string) {
     }
     if (hostLeftTakeRef.current) return null;
     // Deferred, when its Backup is on disk; one in memory goes on being streamed. Otherwise the backlog cap ended it.
-    if (h.screenSender?.isAbandoned) return h.deferred && h.screenBackup?.dirName ? 'later' : null;
+    // A tab the host removed offers nothing after the take.
+    if (h.screenSender?.isAbandoned) return h.deferred && h.screenBackup?.dirName && !removedRef.current ? 'later' : null;
     return h.screenChannel?.readyState === 'open' ? 'saved' : null;
   }, []);
 
@@ -3632,6 +3648,7 @@ export function useRoom(slug: string) {
     setState((s) => ({
       ...s,
       phase: 'recording',
+      takeStartedAt: hostStartRef.current ?? Date.now(),
       peerRecording: true,
       take: takeRef.current,
       unprotectedRecording: recordingRef.current?.unprotected === true,
@@ -4437,6 +4454,7 @@ export function useRoom(slug: string) {
     markBackupDownloaded,
     sendFile,
     addMarker,
+    noteMarker,
     openMediaBoard,
     newTake,
     discardTake,

@@ -74,16 +74,20 @@ export function Dialog({
   );
 }
 
-type Ask = { title: string; body: ReactNode; confirmLabel: string; danger?: boolean | undefined };
+type Ask = {
+  title: string;
+  body: ReactNode;
+  confirmLabel: string;
+  cancelLabel?: string | undefined;
+  danger?: boolean | undefined;
+  width?: number | undefined;
+};
 
 /**
  * A yes-or-no question a handler can await. A hook cannot mount JSX, so its owner renders `dialog` once. Escape,
- * Cancel and the owner unmounting all answer false.
+ * Cancel, `dismiss()` and the owner unmounting all answer false.
  */
-export function useConfirm(): {
-  confirm: (o: { title: string; body: ReactNode; confirmLabel: string; danger?: boolean | undefined }) => Promise<boolean>;
-  dialog: ReactNode;
-} {
+export function useConfirm(): { confirm(o: Ask): Promise<boolean>; dismiss(): void; dialog: ReactNode } {
   const [asked, setAsked] = useState<{ o: Ask; answer: (yes: boolean) => void } | null>(null);
   const pending = useRef<((yes: boolean) => void) | null>(null);
   const bodyId = useId();
@@ -97,11 +101,15 @@ export function useConfirm(): {
     });
   }
 
+  /** Closed as Cancel closes it, so the browser hands the focus back. */
+  const dismiss = () => document.getElementById(bodyId)?.closest('dialog')?.close('cancel');
+
   const close = (value: string) => (e: MouseEvent<HTMLElement>) => e.currentTarget.closest('dialog')?.close(value);
   const dialog = asked && (
     <Dialog
       role="alertdialog"
       title={asked.o.title}
+      width={asked.o.width}
       onClose={(value) => {
         pending.current = null;
         setAsked(null);
@@ -114,7 +122,7 @@ export function useConfirm(): {
       <div className="mt-2 flex flex-wrap justify-end gap-2">
         {/* Focused first, and the body read with it: the safe answer to a destructive question. */}
         <Button kind="ghost" data-autofocus aria-describedby={bodyId} onClick={close('cancel')}>
-          Cancel
+          {asked.o.cancelLabel ?? 'Cancel'}
         </Button>
         <Button kind={asked.o.danger ? 'danger' : 'primary'} onClick={close('confirm')}>
           {asked.o.confirmLabel}
@@ -122,5 +130,5 @@ export function useConfirm(): {
       </div>
     </Dialog>
   );
-  return { confirm, dialog };
+  return { confirm, dismiss, dialog };
 }
