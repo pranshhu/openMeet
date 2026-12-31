@@ -637,14 +637,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
   already the host's; the effect after it copies a token that an old version left in session storage
-  into local storage (`lib/host-token.ts`). `HostLobby` and `GuestLobby` are
-  `theme-dark` and share `LobbyHeader`; `CheckLobby`, `SoloLobby`,
+  into local storage (`lib/host-token.ts`). `HostLobby`, `GuestLobby` and `CheckLobby` are
+  `theme-dark` and share `LobbyHeader`; `SoloLobby`,
   `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
   `DevicePickers`, `TroubleRow`, `BrowserNote`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
-  (`maxLength` `MAX_TITLE_LENGTH`; not on the producer or Present-only screens, and hidden with
-  the form on the check page); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
+  (`maxLength` `MAX_TITLE_LENGTH`; not on the producer, Present-only or check screens); Join does not depend on it. It also has mic/camera device pickers (`changeDevice` re-acquires with the chosen
   `deviceId`, new-stream-before-stop-old). Under the name the join panel has one checkbox, **I’m on speakers (reduce echo)**
   (`ListeningField`). Ticked is the answer `speakers-ec`, unticked is no answer: no `listening` field is
   sent. The answer is kept in `localStorage` as `om_listening`, and only a stored `speakers-ec` is read
@@ -704,8 +703,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `guestGuidance(canRecord, customUa?, customTouchPoints?)` in `lib/browser-guidance.ts`, replaces
   `guestRecordingGuidance` and `PreviewTile`'s old `recordingNotice`: `GuestLobby` renders it right
   after `RecordingDisclosure` (with **Copy link to open in Chrome** when the browser cannot record or is desktop
-  Safari, copying `location.href`, and no button on phones that can record), and `CheckLobby` renders it below the
-  intro link (giving hosts the Chromium/Brave warning when `!isRecordingSupported() || !isFsAccessSupported()`).
+  Safari, copying `location.href`, and no button on phones that can record), and `CheckLobby` renders it in
+  the right column below `PreflightPanel` (giving hosts the Chromium/Brave warning when `!isRecordingSupported() || !isFsAccessSupported()`).
   Where the host's browser cannot record MP4 or has no folder access
   (`hostLobby.canSave` is false) `HostLobby` is headed "Get ready to join": a danger `Callout` says
   where recording works, with **Copy openMeet address** (its title and first sentence are said once through `announce`, and
@@ -731,8 +730,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   a failing MP4 check is still appended to **Copy result**. **Copy result** (`CopyCheckResult`) copies every check, the
   passing ones too, headed by the microphone's line from the preview: each lobby page keeps the
   `MicStatus` that `PreviewTile` reports and hands it to the panel, which neither draws it nor counts it in
-  `onLevel`. `PreflightPanel` no longer renders **Test mic** or **Wear headphones.**: `HostLobby`,
-  `CheckLobby` and `SoloLobby` render **Wear headphones.** under the panel inside `{stream && (...)}`,
+  `onLevel`. `PreflightPanel` no longer renders **Test mic** or **Wear headphones.**: `HostLobby`
+  and `SoloLobby` render **Wear headphones.** under the panel inside `{stream && (...)}`, and `CheckLobby`
+  renders it under `TroubleRow` inside `{stream && (...)}`,
   while `GuestLobby` already shows it in **Before you join**. `DevicePickers` holds only Camera,
   Microphone, Speaker and the optional `micTest` slot; on `GuestLobby`, `CheckLobby` and `SoloLobby`,
   `TroubleRow` (`components/lobby/TroubleRow.tsx`) folds `DevicePickers`, **Test mic** (gated on an
@@ -760,9 +760,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
   "and a red REC badge shows while recording.").
   `?check=1` on the room link (`isCheckLink` in `RoomView`; the host's **Copy check link** inside
-  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`: preview, `BrowserNote`, closed `TroubleRow`, readiness
-  panel and **Wear headphones.**, with the join form hidden and the backup and unsaved-recording lists left out, so a
-  guest can test a device ahead of the call. It never calls `join`. A link that also carries
+  **More ways to join** in the lobby, `CheckLinkCopy`, builds it) renders `Lobby` with `checkOnly`, which draws `CheckLobby`:
+  a dark page with `LobbyHeader` (no badge), the **Check your setup** chip beside **Nothing is recorded on this page**,
+  a `verdict()` summary in an always-mounted `role="status"` region, `BrowserNote`, closed `TroubleRow` (with `rowRef`),
+  `PreflightPanel` (`copyResult={false}`, memoized checks reported via `useEffectEvent`), **Wear headphones.** under `TroubleRow`,
+  **Go to the room**, `InviteLinks` at the bottom (keeping **Copy check link** for hosts), and `TelemetryNotice short` in the footer.
+  It waits for the connection check to answer and a sound to be heard before saying **You’re all set** (a connection `warn` counts as
+  a problem while other warnings stay under the verdict), updates when a camera track ends, renders microphone problem callouts outside
+  the verdict live region (with **Choose another microphone** opening `TroubleRow` and focusing `Microphone`, also when the mic is off
+  while its button stays on), and copies a one-sentence summary with no device names, room slug, or display name (using
+  `PreviewError.refused` for blocked errors and the tile callout title for other preview errors). The hidden join form,
+  `RecordingDisclosure`, and the backup and unsaved-recording lists are absent; it never calls `join`. A link that also carries
   `producer=1` or `present=1` is that link, and `check` is ignored. `?audio=1` (`isAudioLink`)
   is handed to the lobby as `audio`: the first preview opens the microphone alone, as it does
   when `localStorage` holds `'1'` under `om_mic_only_<slug>` (a storage that throws, or holds

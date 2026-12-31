@@ -362,6 +362,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The check-setup link (`?check=1`) is now a dark, verdict-first page that waits for the
+  connection check and microphone sound before saying **You’re all set**, lets visitors open
+  **Trouble with camera or mic?** straight to **Microphone** when the mic needs attention, and
+  copies a one-sentence summary for the host with no device names, room slug, or display name.
+  The hidden join form and consent block are removed while keeping host check links.
 - On the guest, check, and record-alone lobbies, the device pickers, **Test mic**,
   **Camera settings**, **Use microphone only**, recording settings, and capture notes are
   folded into one closed **Trouble with camera or mic?** row. Every lobby preview keeps the
