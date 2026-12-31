@@ -92,5 +92,6 @@ export function outlookCalendarUrl(link: string, startMs: number): string {
     location: link,
     body: inviteText(link),
   });
-  return `https://outlook.live.com/calendar/0/deeplink/compose?${query.toString()}`;
+  // A "+" for a space can stay a "+" in Outlook's form. A real plus is %2B here.
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${query.toString().replace(/\+/g, '%20')}`;
 }

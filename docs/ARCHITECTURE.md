@@ -262,12 +262,19 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `<slug>:<passcode>`; the passcode itself is written to no storage, D1 row or log, and sent to
   no socket), and belongs to the room, not the session, so it stays when everyone has left;
   `passFails` is `{count, since}`, the wrong passcodes counted in the window that began at
-  `since`; `session` also holds the client ids of the guests the host set
-  as not recorded, at most 16, emptied when the session ends, those of the tabs the host
-  removed, kept the same way, whether the host locked the room, and the client ids of the tabs
-  seated in this session that are not a host's, at most 32, emptied with the rest) and reloaded in
+  `since`; `session` also holds `take` (`{id, ended}`: the last take the host announced, and whether
+  the host has ended it), the client ids of the guests the host set as not recorded, at most 16 (a
+  seventeenth pushes out the oldest tab that is not there), emptied together with `take` when the
+  session ends with no take left open or when the room expires, those of the tabs the host removed, kept until the session ends, whether the host locked
+  the room, and the client ids of the tabs seated in this session that are not a host's, at most
+  32, emptied with the rest) and reloaded in
   the constructor via
   `blockConcurrencyWhile`, so a woken instance picks up exactly where the evicted one left off.
+  When the stored `hostToken` is not the one in the room row (the rows were deleted by hand and the
+  name was created again), `fetch` empties the Room's storage, waits until that is stored
+  (`storage.sync()`, inside `blockConcurrencyWhile`) and calls `state.abort` to restart the object,
+  which closes leftover sockets and drops waiting handlers; the page connects again and finds a new
+  Room.
   The client's `{"type":"ping"}` heartbeat is answered `{"type":"pong"}` by
   `setWebSocketAutoResponse` without waking the DO; the `ping` case in the message switch stays as
   a fallback.
@@ -278,7 +285,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `allPeers()` with `WS_CLOSE_EXPIRED_SLUG`/`'expired_slug'` and, if a session is open, ends it
   (`endSession(…, 'expired')`, best-effort `.catch`) and clears `sessionId`/`recording`. This is
   what stops a room that lapses mid-call from running on until everyone happens to leave —
-  connect-time expiry alone only ever guards the *next* connection.
+  connect-time expiry alone only ever guards the *next* connection. With or without an open
+  session it also empties `notRecorded` and `take`, and saves `session`.
 - `join` replies `role-assigned` and sends `peer-joined`. Before that it writes the rows. The first
   join lazily creates `sessionId`, with `insertSession`. Joins that meet in an empty room share one
   row: the first keeps its write in `sessionStart` (in memory only) and the others await that. Once it
@@ -349,15 +357,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`insertRecording`, capped at 256 rows per session).
   A take announced again under its own id — a host resuming after a reload — keeps the row it
   already has, file name and start time from the first announcement, and spends no second slot.
-  `recording-stop` is **relay-only** (host → guests, "wind down now"). `recording-completed` is
-  **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
+  `recording-stop` is relayed for everyone, and the others wind down when they hear it. Only the
+  host's stop also sets `recording` to false, marks `take` as ended, and saves `session`. `recording-completed`
+  is **ignored** (kept in protocol for older tabs; the DO does not consume it). The DO tracks
   `recording: boolean` and reports it in `role-assigned` so a peer joining mid-recording catches up.
-  When the last host's socket closes during a take the flag goes, and that `peer-left` carries
-  `recordingEnded: true`. It is never sent as `recording-stop`, which would end the recordings
-  guests keep so that the host can resume. A host whose socket was replaced ends nothing. The
-  socket that replaced it does, when it is refused in `join`, closes before it has joined, or joins
-  with `producer: true` and so gives up the host role: the same `peer-left` goes out for it, with
-  `role: 'host'`, although nobody was told that it joined.
+  When the last host's socket closes during a take `recording` goes but `take` stays open, and that
+  `peer-left` carries `recordingEnded: true`. It is never sent as `recording-stop`, which would end
+  the recordings guests keep so that the host can resume. A host whose socket was replaced ends
+  nothing. The socket that replaced it does, when it is refused in `join`, closes before it has
+  joined, or joins with `producer: true` and so gives up the host role: the same `peer-left` goes
+  out for it, with `role: 'host'`, although nobody was told that it joined. Only the host's
+  `recording-stop` marks `take` as ended; the room's expiry, or the same name made again, clears it.
 - `recording-countdown` is **passed on only from the host**, and only with a finite
   `seconds`, to every other joined peer. Nothing is kept and `recording` does not change:
   the take starts with `recording-started`.
@@ -376,10 +386,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   from 1 to `LOGO_MAX_PX` (160). The last check is what keeps a few kilobytes from decoding into
   a picture of a gigabyte in every participant's tab. Nothing is kept, so the host's page sends
   it again to each person who joins.
-- `peer-recorded` is **acted on only from the host**, only while no take is running and only for a
+- `peer-recorded` is **acted on only from the host**, only while `recording` is false (which is
+  also so after the host dropped or reloaded while `take` is still open) and only for a
   joined guest that sent a client id; the DO remembers the guest by that id — until the host
-  changes its mind, or the session ends — and flags it to later joiners and on a reconnect, then
-  sends `peer-recorded` to every joined peer, the host included.
+  changes its mind, the session ends with no take left open, or the room expires — and flags it to
+  later joiners and on a reconnect, then sends `peer-recorded` to every joined peer, the host
+  included.
 - `peer-mute` is **passed on only from the host**, to the one joined peer it names and never back
   to the sender, as `{type:'peer-mute'}`. Nothing is kept, a take changes nothing about it, and
   the Room turns no microphone on or off: the page that receives it does, and can turn it back on.
@@ -444,11 +456,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   seated or was the last to hold the host's place (`wasHost` keeps that for one that then asked to be
   a producer, until it is seated) and `joinedPeers().length===0 && !anyHostPresent()`, runs
   `endEmptySession`. A stranger who is refused, or who closes without a `join`, ends nothing.
-  `endEmptySession` clears all seven
-  session fields (`sessionId`, `recording`, `recordingCount`, `notRecorded`, `removed`, `locked`,
-  `admitted`) and saves them first, so a person who joins meanwhile starts a session of their own and
-  is remembered in it, and only then awaits `endSession` (`host-left`/`guest-left`). It does the
-  clearing without a `sessionId` too: a call has none when
+  `endEmptySession` always clears `sessionId`, `recording`, `recordingCount`, `removed`, `locked`
+  and `admitted`, and clears `notRecorded` and `take` only when no take is open
+  (`take?.ended !== false`). It saves the `session` row before it awaits `endSession`
+  (`host-left`/`guest-left`), so a person who joins meanwhile starts a session of their own and is
+  remembered in it. It does the clearing without a `sessionId` too: a call has none when
   D1 refused its row or `alarm()` has ended it. The host check keeps
   the session and its `recording` flag across a cookie-path host reconnect, which replaces the old
   socket before the new one has joined. Rooms are reusable (TTL is extended on join, not
@@ -546,7 +558,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `'wrong-passcode'` it reads "Enter the room passcode" with `PasscodeForm` as the `extra`, in the same
   three phases; a guest whose host has not arrived reads "The host hasn’t started the call yet"; the
   waiting screen is on `.theme-dark` and a guest's top bar carries RecBadge guest-idle, the role being
-  taken from the link until the Room gives one) / CallStage, plus dark
+  taken from the link until the Room gives one; while it connects, a page that is neither present-only nor
+  at the door and whose browser holds the host's key to the room is drawn as the host's) / CallStage, plus dark
   status screens
   (`components/StatusScreen.tsx`, on `.theme-dark`: its own header with the logo linking home, the message
   with its h1 focused as it appears, the next step as `Button`s) `not-found`, `full` (4001),
@@ -557,8 +570,11 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   other than these reads "You
   can’t join this room right now"), `removed` (4007: the host removed
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
-  **Download your WAV backup** when this tab holds the backup of a recording it saved, drawn by
-  the same `FileLinks` as the `left` screen's), `left` (Rejoin + Back to home, plus
+  **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
+  to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
+  call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
+  screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
+  says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
   or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error`; the terminal ones
@@ -941,7 +957,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen. A guest reads that the backup may be
   deleted only when the latest send of every backup is saved, dismissed rows included, and
-  `state.backupUnsent` is false.
+  `state.backupUnsent` is false. A guest whose send failed or was turned down is told to rejoin and
+  send it again only while every such file is whole in browser storage; one that is only in this tab
+  (`tabOnlyIds`) is to be downloaded, or, while the bar shows no links (`downloadsHidden`: a take runs
+  or is being saved), after the take.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
   the name is empty, with " (Producer)" or " (Presenting)" as the People panel writes them), **Let
@@ -1293,18 +1312,26 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
-`heldInTab` (a file of the last take lives only in this tab: in memory only, never sent, false at join).
-The writers are `beginGuestRecording`, the three `endRecording` setStates and `newTake`. A host's take that ended well
+`heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
+The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
+`sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A guest's take sets it when it did not all reach the host (`!drained`)
-and its camera or WAV Backup is not whole in OPFS (`BackupRecorder.wholeOnDisk`: every chunk reached
-OPFS and none stayed in memory), so a Backup that only has its first chunks there, because storage filled
-part way, counts: its complete copy is the one in the tab. `takeTroubleRef` is sticky, so a host whose
-Backup sits safely in OPFS, or whose save threw, is asked once more than needed, as is a guest whose
-queued Backup the host accepted, until its next take ends. `beginGuestRecording` sets it as soon as the
-guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
+last take's sidecars are unsaved. A guest's is worked out from two lists of `GuestBackupFile`,
+`lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
+the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
+chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
+pressed. A Backup that only has its first chunks in OPFS, because storage filled part way, counts: its
+complete copy is the one in the tab. When a take ends, `keepBackups` lists its camera, its WAV and each
+shared screen that is not whole in OPFS and either did not arrive or is offered to the host; moves what
+is still at risk of the takes before into `earlierTakeBackups`, a downloaded file too, since a press does
+not say that it was saved, and also a file that is only in the tab and that the host was offered and has
+not saved, since the notice about it says to download it here; and revokes every other link. A shared
+screen's finished Backup comes from `screenStops`, so a stretch that stopped just before the take is
+waited for and is whole. A saved earlier file is no longer drawn. `takeTroubleRef` is sticky, so a host
+whose Backup sits safely in OPFS, or whose save threw, is asked once more than needed.
+`beginGuestRecording` sets it as soon as the guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
 mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
 rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
@@ -1315,8 +1342,11 @@ WAV channel never opened offers both files again; the host's intake writes under
 is overwritten.
 `RoomView` calls `useLeaveGuard`
 (`hooks/use-leave-guard.ts`) with `phase` being `recording` or `finalizing`, or `heldInTab`, in every
-role. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
-closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing. `SoloTake`
+role, and for anyone but the host also while a backup in `backupTransfers` is `offered`, `active` or
+`stalled`: closing the tab takes the offer back. `backupQueued` says nothing here, because it stays true
+after the save. The hook holds a `beforeunload` listener that calls `preventDefault()` while that is true, so
+closing or reloading the tab asks "Leave site?" first and, after a clean save, asks nothing unless a file
+of an earlier take is still only here or waits for the host. `SoloTake`
 uses the same hook for its own take. iPhone Safari may ignore `beforeunload` (unverified).
 The lobby's speakers box reaches the hook through `chooseListening`
 (`lib/listening.ts`), the way the bitrate level does through `chooseBitrate`, and rides on
@@ -1366,9 +1396,11 @@ On a removal (`4007`) the close handler also tells the take's camera, WAV and sc
 `giveUp()`: every other page closes its side of the connection on `peer-left`, this page closes its
 own, and it has no socket to make a new one, so nothing queued can reach the host. **Stop and save**
 therefore waits for no drain, and the track readout shows those tracks as stopped. The handler also writes
-`removedRef` itself, and the guest branch of `endRecording` reads it to end on `removed`
-instead of `done`: the removed screen shows with the backup links, and the effect that lets
-go on a terminal screen closes the connections and releases camera and microphone.
+`removedRef` itself, and the guest branch of `endRecording` reads it to let go of the camera and the
+microphone as soon as they are recorded, as on Leave (a removal that comes while the save already runs
+lets go of them when it ends), and to end on `removed` instead of `done`: the removed screen shows with
+the backup links, and the effect that lets go on a terminal screen closes the connections and releases
+camera and microphone.
 `remoteStream` is the camera stream of the first other person who has a tile (`isStagePeer` in `lib/stage-peers.ts`:
 not a producer and not a Present-only device, which send no camera) and of nobody else: null until that stream arrives,
 and null again from this tab's reconnect until a camera arrives on a rebuilt connection. `newTake` goes back to
@@ -1391,7 +1423,8 @@ stretch's, only those whose directory opened in browser storage, eight at most),
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
 and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of the advice to rejoin. `state.backupUnsent` turns true when a take
+the host." in place of "Some of your recording may not have reached the host", which points to the
+download links below it and never to a rejoin. `state.backupUnsent` turns true when a take
 that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
 or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
@@ -1399,7 +1432,10 @@ it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
 has ended. `backupUnsent` is then false again, unless something else of that take or another take of
 this visit (`unsentTakesRef`) still keeps it true. `drained` speaks of the camera and
-the WAV master only.
+the WAV master only, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
+and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
+has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
+Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -2020,10 +2056,10 @@ minute (`readingMinutes`).
    whose file is closed drops it without an error (`FileWriter.isClosed`), and that guest's file
    reads incomplete, its own backup holding the rest.
    `endGuestRecording` tells every recorder and Backup of the guest to stop before it waits for any
-   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, its optional
-   `onCaptured` callback stops local camera, microphone, and screen tracks and sends presence once
-   every recorder flush finishes (that wait is capped at `RECORDER_STOP_TIMEOUT_MS`; the Backup's own
-   stop is not), while data channels stay open for draining.
+   sending, so a shared screen that is slow to send keeps nothing recording. On Leave, and for a guest
+   the host has removed, its optional `onCaptured` callback stops local camera, microphone, and screen
+   tracks and sends presence once every recorder flush finishes (that wait is capped at
+   `RECORDER_STOP_TIMEOUT_MS`; the Backup's own stop is not), while data channels stay open for draining.
    A guest's screen stretch keeps its channel open after its finish message until the host has acknowledged
    its last piece, which it does after writing it. The wait ends when the channel closes, the stream is given
    up, or 30 s have passed. It goes on by itself after the guest's take has ended, which does not wait for
@@ -2251,8 +2287,10 @@ minute (`readingMinutes`).
 
 ## Known gaps
 
-- **A room name is never freed, and nothing reserves names.** An expired named room reads "Room not
-  found or expired" and the name cannot be created again. Any name that is not taken can be asked for.
+- **openMeet never frees a room name, and nothing reserves names.** An expired named room reads "Room
+  not found or expired", and its name stays taken unless an operator deletes the rows in D1. The first
+  connection to a room made with that name after that starts it as a new Room (see the Room Durable
+  Object above). Any name that is not taken can be asked for.
 - **A screen file can still end where the connection did.** A share continues in the same host
   file across a reconnect, but one stopped while its connection is down, one on a page that
   reloads, one whose stream was given up or is being sent later, one whose file the host no
@@ -2265,9 +2303,8 @@ minute (`readingMinutes`).
   what came before the connection was lost: it is in the folder, marked as ended early, if the first file
   opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
   screen backup holds all of it. The host is told nothing when the newer channel came but brought
-  nothing, because End & save came first or the connection dropped again. The sharer is not told either:
-  the page can read "Sent to the host.", which speaks of the camera and the WAV master only. It does not
-  say, though, that the backup can be deleted.
+  nothing, because End & save came first or the connection dropped again. The sharer reads only that the
+  host has not confirmed everything recorded on this device, not which part is missing.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
@@ -2566,9 +2603,12 @@ minute (`readingMinutes`).
 - **A guest who joins a take that is already running sees no countdown,** only the notice
   and the REC pill, and is recorded from that moment. The host cannot set that guest as
   not recorded until the take ends.
-- **A host recording alone whose connection to the room drops is, for the Room, a room
-  that emptied.** The session ends there, so the guests the host had set as not recorded
-  are forgotten, as when everyone leaves.
+- **A host recording alone whose connection to the room drops still ends the session,
+  but the guests set as not recorded are kept** because the take is still open. The
+  choice is still forgotten when everybody's connection drops while no take runs (for
+  example between two takes), and when the host starts a take while their own
+  connection is down and everybody else drops before it is back, because the room has
+  not heard of that take.
 - **Continue alone is not remembered.** After a reload the host is in the waiting room
   again, and the call screen is one press away.
 - **The done screen has no Copy invite link.** The summary's main button records the next
@@ -2647,9 +2687,9 @@ minute (`readingMinutes`).
 - **While a removed participant's save runs, the notice reads "Sending your last few
   seconds to the host."** Nothing is sent or waited for: the recorders and the backup
   stop, which takes a moment, and the removed screen follows.
-- **A present-only device removed during a take gets no download link.** It has no camera
-  backup. The backup of the screen it was presenting is listed in the lobby of an ordinary room
-  link until it is deleted or the browser clears it.
+- **A present-only device removed during a take gets a download link only for a screen that is not
+  whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
+  in the lobby of an ordinary room link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
@@ -2840,7 +2880,8 @@ minute (`readingMinutes`).
 - **Every take is its own set of files.** `timeline.hostStartUnixMs` in each sync file places the
   takes on one timeline; nothing joins them. After a host reload the next take's files carry no
   `_take<n>`. In a tab that lost the host seat during its take, End & save saves that tab's files,
-  and another take would record that tab alone.
+  and another take would record that tab alone. A host who is let in as a guest because its room
+  was made again has its running take ended and saved by itself.
 - **A guest whose page did not get the stop keeps recording.** Its connection to the Room was down
   at that moment: it goes on capturing into its own backup and reads Recording until the next take
   starts.
@@ -2916,7 +2957,7 @@ minute (`readingMinutes`).
   not in the lobby: the done line sends the guest to the download link and does not say to
   rejoin. The end of a take says only whether the camera and the WAV arrived: a screen recording
   that fell behind while those two arrived is not offered, and neither is a present-only
-  device's. A guest the host set as not recorded offers nothing.
+  device's; one that is not whole in browser storage has a download link in the tab. A guest the host set as not recorded offers nothing.
 - **A backup offered after a take travels on the uplink the call is on.** It starts when
   the host presses **Save to folder**, waits while this guest's next take records, and is
   the whole take again, also when only its last seconds were missing on the host.

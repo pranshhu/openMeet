@@ -580,11 +580,15 @@ to `avc1` by the remux commands below, which is what editors expect.
 The host starts recording for everyone. From the arrow beside Record the host can
 set a guest as not recorded before a take: that guest stays in the call, and their
 camera, microphone, screen and chat messages are left out of every take until the
-host changes it or everyone has left the room — their browser records nothing and
-the host saves no file from them, from the next take on, though a backup of an
-earlier take that they send back, and a file they send from chat, are still offered
-to the host. Everyone in the
-call is told who is not recorded. A recorded participant who listens on speakers,
+host changes it or everyone has left the room with no take running. Their browser
+records nothing and the host saves no file from them, from the next take on,
+though a backup of an earlier take that they send back, and a file they send from
+chat, are still offered to the host. The choice also stays when everybody loses
+the connection during a take. If the host never ends that take, the choice ends
+when the room expires, 30 days after the last join. It is still forgotten when
+everybody's connection drops between two takes, or when the host started a take
+while their own connection was down and everybody else dropped before it was back.
+Everyone in the call is told who is not recorded. A recorded participant who listens on speakers,
 or who shares a screen with its sound or with the call window on it, can still
 pick up that guest's voice or picture. Participants see a pre-join disclosure, a
 three-second countdown before each take, and an on-screen notice and REC pill. Someone

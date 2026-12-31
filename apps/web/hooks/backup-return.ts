@@ -34,6 +34,11 @@ export interface BackupTransfer {
   name?: string;
 }
 
+/** Where the latest send of each backup stands, by its id. A picked file is no backup. */
+export function latestBackupStatuses(transfers: readonly BackupTransfer[]): Map<string, BackupTransfer['status']> {
+  return new Map(transfers.filter((t) => t.kind !== 'file').map((t) => [t.id, t.status]));
+}
+
 /** The name a returned backup gets in the host's recording folder. */
 export function returnedBackupName(backup: BackupName, from: string | null): string {
   let who = (from ?? '')
