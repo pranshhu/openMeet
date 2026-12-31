@@ -448,6 +448,23 @@ describe('BackupSend', () => {
     expect(send.item).not.toHaveProperty('declined');
   });
 
+  it('is not declined when it fails after the host took it all the same', async () => {
+    const old = fakeChannel(LABEL);
+    const guest = fakeChannel(LABEL);
+    const send = new BackupSend({ file: new File([bytesOf(100 * 1024)], NAME) });
+    send.attach(old);
+    // The connection was lost before the refusal that follows it came.
+    old.deliver(LATER);
+    expect(send.item).toMatchObject({ status: 'offered', declined: true });
+    send.attach(guest);
+    guest.deliver(resumeOffset());
+    await tick();
+    guest.deliver(NO_COPY);
+    await tick();
+    expect(send.item.status).toBe('failed');
+    expect(send.item).not.toHaveProperty('declined');
+  });
+
   it('fails a verdict whose byte count is not the file size', async () => {
     const bytes = bytesOf(100 * 1024);
     const file = new File([bytes], NAME);

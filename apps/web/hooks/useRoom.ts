@@ -1226,13 +1226,13 @@ export function useRoom(slug: string) {
     );
   }, []);
 
-  /** Offer `made` as the last take's backups. Of the takes before it only what this tab must not lose stays, and every other link is let go of. */
+  /** Offer `made` as the last take's backups. Of the takes before it only what the host lacks stays, or what this tab must not lose, and every other link is let go of. */
   const offerBackups = useCallback((made: GuestBackupFile[]) => {
     const latest = latestBackupStatuses(backupSendsRef.current.map((b) => b.item));
     const before = [...earlierTakeBackupsRef.current, ...lastTakeBackupsRef.current];
     const earlierTakeBackups = before.filter(
       (f) =>
-        isUnsafe(f, latest) ||
+        (f.notArrived && !isBackupSaved(f, latest)) ||
         // The notice about an offer that was turned down tells the guest to download the file here.
         (f.tabOnly && f.transferId !== null && latest.has(f.transferId) && !isBackupSaved(f, latest))
     );
@@ -4054,13 +4054,14 @@ export function useRoom(slug: string) {
           });
         }
         for (const { sb, blob } of made.screens) {
-          if (!blob?.size || sb.wholeOnDisk) continue;
+          if (!blob?.size) continue;
+          const tabOnly = !sb.wholeOnDisk;
           const notArrived = Boolean(h.screenUnsent?.has(sb));
           const transferId = transferIdOf(blob);
-          if (!notArrived && !(transferId !== null && made.offeredIds.has(transferId))) continue;
+          if (!notArrived && !(tabOnly && transferId !== null && made.offeredIds.has(transferId))) continue;
           const url = URL.createObjectURL(blob);
           screenByUrl.set(url, sb);
-          lastTakeBackups.push({ url, kind: 'screen', transferId, tabOnly: true, notArrived, startedAtMs });
+          lastTakeBackups.push({ url, kind: 'screen', transferId, tabOnly, notArrived, startedAtMs });
         }
         const backupUnsent = followUnsent(made.isUnsent);
         return {

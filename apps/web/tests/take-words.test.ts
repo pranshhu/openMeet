@@ -207,7 +207,24 @@ describe('the copies that guests send back', () => {
     expect(copyAdded(t, [copy(), wav(), ...ana], [one, t])).toEqual(['Sam Rivera', 'Ana']);
   });
 
+  it('stand in by the latest send of each: one that failed and was saved when it was sent again counts', () => {
+    const t = bad(cut('Sam Rivera', 'video'));
+    expect(copyAdded(t, [copy({ status: 'failed' }), copy()], [one, t])).toEqual(['Sam Rivera']);
+    expect(copyAdded(t, [copy(), copy({ status: 'failed' })], [one, t])).toEqual([]);
+  });
+
   const video = [cut('Sam Rivera', 'video')];
+  // One of the two arrived whole, and nothing says which.
+  const twoScreens = (second: Partial<BackupTransfer>) => [
+    copy({ kind: 'screen', id: nameOf(START + 1, 'screen-') }),
+    copy({ kind: 'screen', id: nameOf(START + 2, 'screen-'), ...second }),
+  ];
+  const oneScreen = [cut('Sam Rivera', 'screen')];
+  it('stand in for a cut screen once both screens of that guest are saved', () => {
+    const t = bad(...oneScreen);
+    expect(copyAdded(t, twoScreens({}), [one, t])).toEqual(['Sam Rivera']);
+  });
+
   it.each<[string, TakeCheck['trouble'], BackupTransfer[]]>([
     ['one of two files is saved', [...video, cut('Sam Rivera', 'audio')], [copy(), wav({ status: 'active' })]],
     ['two files of one kind have one copy', [...video, ...video], [copy()]],
@@ -219,6 +236,9 @@ describe('the copies that guests send back', () => {
     ['nobody knows whose file it is', [cut(null, 'video')], [copy({ from: 'Guest' })]],
     ['the copy of the call is wrong', [cut('Sam Rivera', 'call')], [copy()]],
     ['only the disk was full', [], [copy()]],
+    ['the other of two screens is on its way', oneScreen, twoScreens({ status: 'active' })],
+    ['the other of two screens failed', oneScreen, twoScreens({ status: 'failed' })],
+    ['the other of two screens stopped part-way', oneScreen, twoScreens({ status: 'stalled' })],
   ])('stand in for nothing when %s', (_when, trouble, transfers) => {
     const t = bad(...trouble);
     expect(copyAdded(t, transfers, [one, t])).toEqual([]);
