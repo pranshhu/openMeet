@@ -3716,7 +3716,7 @@ describe('Lobby: the host’s page', () => {
         press('Use camera');
         await ready();
         expect(onlyMic(gum().mock.calls.at(-1)![0])).toBe(false);
-        expect(button('Use microphone only')).toHaveFocus();
+        await waitFor(() => expect(button('Use microphone only')).toHaveFocus());
       } finally {
         localStorage.removeItem(`om_mic_only_${SLUG}`);
       }
