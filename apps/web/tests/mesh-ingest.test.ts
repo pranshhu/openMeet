@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { encodeChunkHeader, CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
-import { recordingErrorMessage } from '@/hooks/useRoom';
+import { problemOf, recordingErrorMessage } from '@/hooks/useRoom';
 import { buildSyncReport, fileVerdict } from '@/lib/sync-report';
 import { MAX_OFFSET_JUMP_BYTES } from '@/lib/chunk-receiver';
 import { StreamingSha256 } from '@/lib/sha256';
@@ -1171,6 +1171,7 @@ describe('a guest cannot make the host open files without end', () => {
     await bindHostGuestChannel(fakeChannel('recording#k3'), h, 'peer-a', onError);
 
     expect(recordingErrorMessage(errors[0])).toBe(REFUSAL_MESSAGE);
+    expect(problemOf(errors[0])).toBe('guest-part');
   });
 
   it('opens one file per name when several channels of one key arrive together', async () => {
@@ -2335,6 +2336,8 @@ describe('a take resumed from its journal', () => {
       });
 
       expect(errors.map((e) => (e as Error).message)).toEqual([expect.stringContaining(file)]);
+      expect(problemOf(errors[0])).toBe('guest-part');
+      expect(recordingErrorMessage(errors[0])).toBe(`Recording failed: ${(errors[0] as Error).message}`);
       expect(j.replayed).toEqual([]);
       expect(channel.onmessage).toBeNull();
 
@@ -2499,6 +2502,7 @@ describe('a take resumed from its journal', () => {
     expect(recordingErrorMessage(errors[0])).toBe(
       'A screen share was not saved here: the folder has no free file name left for it. The sharer has it in their own backup.'
     );
+    expect(problemOf(errors[0])).toBe('guest-screen-name');
   });
 
   it('reads a resumed file the guest finished without sending anything after the reload as incomplete', async () => {

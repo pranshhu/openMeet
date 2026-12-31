@@ -48,6 +48,7 @@ import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
+import { unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import type { RemoteScreen } from '@/lib/remote-screens';
 import { shareNote } from '@/lib/share-note';
 
@@ -80,6 +81,9 @@ export function CallStage({
   backupUrl,
   wavBackupUrl,
   recordingError,
+  recordingReason,
+  recordingWho,
+  unrecordedScreens,
   micWarning = null,
   recordUnavailableReason,
   syncReportUrl,
@@ -222,6 +226,10 @@ export function CallStage({
   lastTakeRecorded?: boolean | undefined;
   // Non-fatal: it does not end the call.
   recordingError: string | null;
+  recordingReason: ProblemReason | null;
+  recordingWho: string | null;
+  /** The sharers whose screen a resumed take does not record. */
+  unrecordedScreens?: readonly string[] | undefined;
   micWarning?: MicWarning | null;
   // Why Record is disabled, if it is. Computed by the caller so the capability
   // rules live in one place — and so the message names the ACTUAL cause rather
@@ -672,7 +680,7 @@ export function CallStage({
 
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing',
-    message: recordingError,
+    message: [recordingError, unrecordedScreenLine(unrecordedScreens ?? [])].filter(Boolean).join(' ') || null,
   });
 
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
@@ -1073,6 +1081,9 @@ export function CallStage({
               sendLater={sendLater}
               sendLaterOffered={sendLaterOffered}
               recordingError={recordingError}
+              recordingReason={recordingReason}
+              recordingWho={recordingWho}
+              unrecordedScreens={unrecordedScreens}
               deviceError={deviceError}
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
@@ -1296,7 +1307,7 @@ export function CallStage({
               setNoteOpen,
               isHost,
               onEnd,
-              recordingError,
+              recordingReason,
             }}
             leave={{ phase, onLeave }}
           />

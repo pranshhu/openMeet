@@ -543,6 +543,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- After **Resume recording**, the line that says whose screen share is not being recorded stays up
+  beside another problem, as an alert of its own, until that person shares again or leaves. It goes
+  when the take ends. Before, the next problem took its place, and it could stay after the save.
 - The host's own safety copy of a take that was saved well is listed under **Backups on this
   device** for seven days after the take began. The first lobby opened in that browser after that
   deletes it. Before, the next lobby deleted it before the host could see it. The list no longer

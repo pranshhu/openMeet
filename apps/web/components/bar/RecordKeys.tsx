@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
+import type { ProblemReason } from '@/lib/problem';
 import { ControlButton } from '../ControlButton';
 import { Icon, type IconName } from '../Icon';
 import { Menu } from '../ui/Menu';
@@ -31,7 +32,7 @@ export interface RecordKeysProps {
   setNoteOpen: (open: boolean) => void;
   isHost: boolean;
   onEnd: () => void;
-  recordingError: string | null;
+  recordingReason: ProblemReason | null;
 }
 
 // Each half has a fill of its own: in the second after a save only Record is off.
@@ -103,7 +104,7 @@ export function RecordKeys({
   setNoteOpen,
   isHost,
   onEnd,
-  recordingError,
+  recordingReason,
 }: RecordKeysProps) {
   const folderId = useId();
   const [lastPhase, setLastPhase] = useState(phase);
@@ -238,7 +239,8 @@ export function RecordKeys({
               onClick={onEnd}
             />
           ) : (
-            recordingError && recordingError.includes('Stop and save my recording') && (
+            // A guest whose host is gone is told to press Leave instead: the host can still come back.
+            (recordingReason === 'disconnected' || recordingReason === 'removed') && (
               <ControlButton
                 icon="stop"
                 text="Stop and save"

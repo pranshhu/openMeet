@@ -37,7 +37,15 @@ import { isPcmCaptureSupported } from '@/lib/pcm-recorder';
 import { isFsAccessSupported, pickRecordingDirectory, type FsDirectoryHandle } from '@/lib/fs-writer';
 import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
-import { asksToKeepTake, HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
+import {
+  asksToKeepTake,
+  HOST_GONE,
+  HOST_GONE_STILL_RECORDING,
+  NO_PROBLEM,
+  problem,
+  type OnWarn,
+  type ProblemReason,
+} from '@/lib/problem';
 import { journalSpaceCheck } from '@/lib/preflight';
 import { afterRunningTime } from '@/lib/running-time';
 import { presetForTrack } from '@/lib/quality';
@@ -252,8 +260,15 @@ export interface RoomState {
   // Recording-specific failure, surfaced as a notice INSIDE the call rather than
   // as phase:'error'. Switching phase unmounts CallStage, which takes the
   // "End & save" button with it and strands the file unclosed — so a recording
-  // problem must never be allowed to end the call.
+  // problem must never be allowed to end the call. The three fields are written
+  // together, by `problem` and `NO_PROBLEM` alone.
   recordingError: string | null;
+  /** Why, for code to ask: the sentence is only for people. */
+  recordingReason: ProblemReason | null;
+  /** The person whose part it is about, when it is about one. */
+  recordingWho: string | null;
+  /** The sharers whose screen a resumed take does not record, until they share again or leave. */
+  unrecordedScreens: string[];
   // Peer-connection health, surfaced non-fatally. Without this an ICE failure is
   // an eternal "Connecting to <room>…" with no explanation anywhere.
   connectionWarning: string | null;
@@ -624,6 +639,42 @@ const takeHadStarted = (dir: FsDirectoryHandle | null) =>
 /** The screens a tab does not come back from. */
 const FINAL_PHASES: RoomPhase[] = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'];
 
+/** What went wrong, as the error itself says or as its name does. The names of a lost folder say it only for a failed start. */
+export function problemOf(e: unknown): ProblemReason {
+  const { reason, name } = (e ?? {}) as { reason?: ProblemReason; name?: string };
+  if (reason) return reason;
+  switch (name) {
+    case 'DiskFullError':
+      return 'disk-full';
+    case 'UnsupportedCodecError':
+      return 'cannot-record';
+    case 'ConnectionTimeoutError':
+    case 'ChannelNeverOpenedError':
+    case 'StreamAbandonedError':
+      return 'not-reaching-host';
+    case 'ShareTurnedAwayError':
+      return 'own-screen';
+    default:
+      return 'failed';
+  }
+}
+
+/** An error as the three fields of the state. */
+const problemFrom = (e: unknown) =>
+  problem(problemOf(e), recordingErrorMessage(e), (e as { who?: string } | null)?.who);
+
+/** The same for an error on a guest's channel: one that says no more than that it failed is about that guest. */
+const guestProblem = (e: unknown, guest: string | undefined) => {
+  const p = problemFrom(e);
+  return p.recordingReason === 'failed' ? problem('guest-failed', p.recordingError, guest) : p;
+};
+
+/** A folder's alert as the screen shows it, and the problem it took the place of. */
+type FolderAlert = {
+  text: string;
+  replaced: Pick<RoomState, 'recordingError' | 'recordingReason' | 'recordingWho'>;
+};
+
 /** A share that starts during a take and gets no recording: the take itself goes on. */
 export const SCREEN_NOT_SAVED =
   'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
@@ -802,19 +853,13 @@ export const MAX_RELAYED_MARKERS = 1000;
 const MAX_ECHO_PEERS = 64;
 
 /**
- * Whether a take's warning says its crash copy is gone. The text is matched as
+ * Whether a take's warning says its crash copy is gone. The reason is asked as
  * well as the journal's flag because one file's crash copy can stop, on a
- * commit that never answers, without the whole journal dying.
+ * commit that never answers, without the whole journal dying, and because the
+ * host's own files are in no journal: their Backup is the crash copy.
  */
-/** The host's line for screen shares a resume could not take up, or null when there is none. */
-function unrecordedScreenLine(names: string[]): string | null {
-  return names.length > 0
-    ? `The screen share from ${names.join(', ')} is not being recorded until they stop sharing and share again.`
-    : null;
-}
-
-function lostCrashCopy(msg: string, journal?: { dead: boolean } | null): boolean {
-  return msg.startsWith('Crash protection stopped') || journal?.dead === true;
+function lostCrashCopy(reason: ProblemReason, journal?: { dead: boolean } | null): boolean {
+  return reason === 'no-crash-copy' || journal?.dead === true;
 }
 
 export function useRoom(slug: string) {
@@ -833,7 +878,8 @@ export function useRoom(slug: string) {
     camAfterShare: null,
     error: null,
     connectFailed: false,
-    recordingError: null,
+    ...NO_PROBLEM,
+    unrecordedScreens: [],
     connectionWarning: null,
     micWarning: null,
     hostMuted: false,
@@ -914,10 +960,9 @@ export function useRoom(slug: string) {
   // starts closes the offer, which only a new join brings back, and a join
   // rebuilds every connection.
   const idleScreensRef = useRef(new WeakMap<PeerConnection, RTCDataChannel>());
-  // The sharers a resume named as not recorded, by peer id, and the line that
-  // names them: a sharer who shares again is recorded, so the line must go.
+  // The sharers a resume named as not recorded, by peer id: `unrecordedScreens`
+  // holds their names.
   const unrecordedScreensRef = useRef(new Map<string, string>());
-  const screenLineRef = useRef<string | null>(null);
   const recordingRef = useRef<RecordingHandles | null>(null);
   /** One object for each ended take of this visit that is `backupUnsent`. */
   const unsentTakesRef = useRef(new Set<object>());
@@ -1036,7 +1081,7 @@ export function useRoom(slug: string) {
   const noticeLogRef = useRef<NoticeLog | null>(null);
   // The folder alert last shown in recordingError and the alert it replaced,
   // so a good pick puts the replaced one back and clears only its own message.
-  const folderAlertRef = useRef<{ text: string; replaced: string | null } | null>(null);
+  const folderAlertRef = useRef<FolderAlert | null>(null);
 
   /** The one writer of the folder and of its name on screen, so the two never disagree. */
   const setFolder = useCallback((dir: FsDirectoryHandle | null) => {
@@ -1047,13 +1092,14 @@ export function useRoom(slug: string) {
 
   const sayFolder = useCallback((msg: string) => {
     const prev = folderAlertRef.current;
-    const next: { text: string; replaced: string | null } = { text: msg, replaced: null };
+    const next: FolderAlert = { text: msg, replaced: NO_PROBLEM };
     folderAlertRef.current = next;
     setState((s) => {
       // Keep the first replaced alert across consecutive folder alerts; if
       // anything else changed recordingError in between, remember that instead.
-      next.replaced = prev && s.recordingError === prev.text ? prev.replaced : s.recordingError;
-      return { ...s, recordingError: msg };
+      const { recordingError, recordingReason, recordingWho } = s;
+      next.replaced = prev && recordingError === prev.text ? prev.replaced : { recordingError, recordingReason, recordingWho };
+      return { ...s, ...problem('folder', msg) };
     });
   }, []);
 
@@ -1061,7 +1107,14 @@ export function useRoom(slug: string) {
     const alert = folderAlertRef.current;
     if (!alert) return;
     folderAlertRef.current = null;
-    setState((s) => (s.recordingError === alert.text ? { ...s, recordingError: alert.replaced } : s));
+    setState((s) => (s.recordingError === alert.text ? { ...s, ...alert.replaced } : s));
+  }, []);
+
+  /** This sharer's next share is recorded, or they left: the host's line stops naming them. */
+  const forgetUnrecordedScreen = useCallback((peerId: string) => {
+    if (!unrecordedScreensRef.current.delete(peerId)) return;
+    const unrecordedScreens = [...unrecordedScreensRef.current.values()];
+    setState((s) => ({ ...s, unrecordedScreens }));
   }, []);
 
   /** A guest's `heldInTab` as it is now. A running take's own Backup counts, whatever became of an older file. */
@@ -1170,7 +1223,7 @@ export function useRoom(slug: string) {
     const recNow = recordingRef.current;
     if (recNow) {
       void stopScreenRecording(recNow).catch((e: unknown) =>
-        setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }))
+        setState((s) => ({ ...s, ...problemFrom(e) }))
       );
     }
     if (!screenSharingRef.current) return; // already stopped (avoid double presence)
@@ -1185,12 +1238,18 @@ export function useRoom(slug: string) {
   }, [state.phase, state.door]);
 
   // phase is a dep so a warning already showing when a take starts counts too.
+  // A share that is not recorded counts after its sharer shared again as well:
+  // that part of it is in no file, so the host's Backups are kept.
   useEffect(() => {
     const error = state.recordingError;
-    if ((error && error !== folderAlertRef.current?.text) || state.connectionWarning) {
+    if (
+      (error && error !== folderAlertRef.current?.text) ||
+      state.connectionWarning ||
+      state.unrecordedScreens.length > 0
+    ) {
       takeTroubleRef.current = true;
     }
-  }, [state.recordingError, state.connectionWarning, state.phase]);
+  }, [state.recordingError, state.connectionWarning, state.unrecordedScreens, state.phase]);
 
   /** The call screen saw this device fall behind, or no data on this person's own camera or microphone. Counts only while a take runs. */
   const markTakeTrouble = useCallback(() => {
@@ -1308,13 +1367,13 @@ export function useRoom(slug: string) {
     // The host set this guest as not recorded. Every way a guest's capture can
     // start comes through here, so this is the one place that decides.
     if (notRecordedRef.current) return;
-    const onWarn = (msg: string) => setState((s) => ({ ...s, recordingError: msg }));
+    const onWarn: OnWarn = (msg, reason = 'failed', who) => setState((s) => ({ ...s, ...problem(reason, msg, who) }));
     if (companionRef.current) {
       if (!peerRef.current || recordingRef.current) return;
       const recordingId = crypto.randomUUID();
       takeTroubleRef.current = false;
       fatalCloseRef.current = false;
-      setState((s) => ({ ...s, recordingError: null, markers: [] }));
+      setState((s) => ({ ...s, ...NO_PROBLEM, markers: [] }));
       const handles: RecordingHandles = { recordingId, room: slug, onWarn, guestStartMs: Date.now() };
       recordingRef.current = handles;
       const activeScreen = screenStreamRef.current;
@@ -1324,7 +1383,7 @@ export function useRoom(slug: string) {
           activeScreen,
           'guest',
           peerRef.current,
-          (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
+          (e) => setState((s) => ({ ...s, ...problemFrom(e) })),
           localNameRef.current
         );
       }
@@ -1332,8 +1391,8 @@ export function useRoom(slug: string) {
       setState((s) => ({
         ...s,
         phase: 'recording',
-        ...(hostLeftTakeRef.current
-          ? { recordingError: handles.screenRecorder ? HOST_GONE_STILL_RECORDING : (s.recordingError ?? HOST_GONE) }
+        ...(hostLeftTakeRef.current && (handles.screenRecorder || !s.recordingError)
+          ? problem('host-gone', handles.screenRecorder ? HOST_GONE_STILL_RECORDING : HOST_GONE)
           : {}),
       }));
       return;
@@ -1347,7 +1406,7 @@ export function useRoom(slug: string) {
     const recordingId = crypto.randomUUID();
     takeTroubleRef.current = false;
     fatalCloseRef.current = false;
-    setState((s) => ({ ...s, recordingError: null, markers: [] }));
+    setState((s) => ({ ...s, ...NO_PROBLEM, markers: [] }));
 
     const mimeType = pickRecordingMime();
     // RoomView's own alert already says that this browser can't record MP4.
@@ -1380,7 +1439,7 @@ export function useRoom(slug: string) {
       ...s,
       heldInTab: true,
       // The host left while this take waited for the one before it.
-      ...(hostLeftTakeRef.current ? { recordingError: HOST_GONE_STILL_RECORDING } : {}),
+      ...(hostLeftTakeRef.current ? problem('host-gone', HOST_GONE_STILL_RECORDING) : {}),
     }));
 
     try {
@@ -1461,7 +1520,7 @@ export function useRoom(slug: string) {
         ...(audioReady && audioChannel ? { audioChannel } : {}),
         backup,
         ...(wavBackup ? { wavBackup } : {}),
-        onError: (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
+        onError: (e) => setState((s) => ({ ...s, ...problemFrom(e) })),
         room: slug,
         onWarn,
         onHostTakeId: (id) => {
@@ -1478,13 +1537,13 @@ export function useRoom(slug: string) {
         if (!thisTake()) return;
         if (sendLaterRef.current && !deferGuestStreams(handles)) {
           sendLaterRef.current = false;
-          setState((s) => ({ ...s, sendLater: false, recordingError: SEND_LATER_REFUSED }));
+          setState((s) => ({ ...s, sendLater: false, ...problem('send-later-refused', SEND_LATER_REFUSED) }));
         }
       }
       if (canCapturePcm && !audioReady) {
         setState((s) => ({
           ...s,
-          recordingError: 'The uncompressed audio channel did not open — recording video only.',
+          ...problem('no-wav', 'The uncompressed audio channel did not open — recording video only.'),
         }));
       }
       // Already presenting when the host hit Record: capture the screen too, or
@@ -1496,14 +1555,14 @@ export function useRoom(slug: string) {
           activeScreen,
           'guest',
           peer,
-          (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
+          (e) => setState((s) => ({ ...s, ...problemFrom(e) })),
           localNameRef.current
         );
         if (!thisTake()) return;
       }
       setState((s) => ({ ...s, phase: 'recording' }));
     } catch (e) {
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, ...problemFrom(e) }));
     }
   }, [slug]);
 
@@ -1623,7 +1682,7 @@ export function useRoom(slug: string) {
       setState((s) => ({
         ...s,
         phase: 'connecting',
-        recordingError: null,
+        ...NO_PROBLEM,
         localStream,
         localName: displayName,
         companion: asCompanion,
@@ -1716,12 +1775,17 @@ export function useRoom(slug: string) {
                   // This tab's own capture is told by its phase.
                   peerRecording: false,
                   countdownEndsAt: null,
-                  recordingError:
-                    code === WS_CLOSE_REMOVED
-                      ? 'The host removed you from this call. Press Stop and save my recording to keep this recording.'
-                      : roleRef.current === 'guest'
-                        ? 'The connection to the room ended. Press Stop and save my recording to keep this recording.'
-                        : 'The connection to the room ended. Press End & save to keep this recording.',
+                  ...(code === WS_CLOSE_REMOVED
+                    ? problem(
+                        'removed',
+                        'The host removed you from this call. Press Stop and save my recording to keep this recording.'
+                      )
+                    : problem(
+                        'disconnected',
+                        roleRef.current === 'guest'
+                          ? 'The connection to the room ended. Press Stop and save my recording to keep this recording.'
+                          : 'The connection to the room ended. Press End & save to keep this recording.'
+                      )),
                 };
                 return code === WS_CLOSE_REMOVED
                   ? withRemoteScreens([], { ...cleared, remotePeers: [], remoteStream: null })
@@ -1947,7 +2011,8 @@ export function useRoom(slug: string) {
             // the reason why a start failed, or put a notice over the next take.
             const fail = (e: unknown) => {
               if (recordingRef.current !== recNow) return;
-              setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+              const who = remotePeersRef.current.find((r) => r.peerId === remotePeerId)?.name ?? peerName;
+              setState((s) => ({ ...s, ...guestProblem(e, who) }));
             };
             if (channel.label.startsWith(DATA_CHANNEL_RECORDING_SCREEN)) {
               // .catch matters: openIn() rejects on a full or read-only disk,
@@ -1956,19 +2021,7 @@ export function useRoom(slug: string) {
               if (recNow && roleRef.current === 'host') {
                 // This sharer was named as not recorded after a resume. A new
                 // share is recorded, so the line stops naming them.
-                if (unrecordedScreensRef.current.delete(remotePeerId)) {
-                  const old = screenLineRef.current;
-                  const next = (screenLineRef.current = unrecordedScreenLine([
-                    ...unrecordedScreensRef.current.values(),
-                  ]));
-                  if (old) {
-                    setState((s) =>
-                      s.recordingError?.includes(old)
-                        ? { ...s, recordingError: s.recordingError.replace(old, next ?? '').trim() || null }
-                        : s
-                    );
-                  }
-                }
+                forgetUnrecordedScreen(remotePeerId);
                 confirmTold();
                 void bindHostScreenChannel(
                   channel,
@@ -2034,7 +2087,7 @@ export function useRoom(slug: string) {
             peer,
             recordingRef,
             screenStreamRef.current,
-            (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }))
+            (e) => setState((s) => ({ ...s, ...problemFrom(e) }))
           );
         }
         // The host's connection is new (first join, or rebuilt after a reconnect):
@@ -2065,7 +2118,7 @@ export function useRoom(slug: string) {
         if (!h) return;
         if (missed) deferSenders(h);
         void endRecordingRef.current({ from: 'recording-stop' }).catch((e: unknown) =>
-          setState((s) => ({ ...s, phase: 'done', recordingError: recordingErrorMessage(e) }))
+          setState((s) => ({ ...s, phase: 'done', ...problemFrom(e) }))
         );
       };
       const followTake = (id: string | null, missedStop = false) => {
@@ -2178,9 +2231,7 @@ export function useRoom(slug: string) {
           // A warning about the connection to someone who is gone; with others here, the next to connect clears it.
           ...(anyoneHere ? {} : { connectionWarning: null }),
           // The host came back while this tab was away, so no `peer-joined` says so.
-          ...(s.recordingError?.startsWith(HOST_GONE) && peers.some((pp) => pp.role === 'host')
-            ? { recordingError: null }
-            : {}),
+          ...(s.recordingReason === 'host-gone' && peers.some((pp) => pp.role === 'host') ? NO_PROBLEM : {}),
           door: null,
           // The socket was opened again, which is what a restart ask wanted.
           // A device ask is about a device, which a new socket does not change.
@@ -2238,7 +2289,7 @@ export function useRoom(slug: string) {
           // checks above, which may have ended the take.
           if (capturing()) hostLeftTakeRef.current = !m.recording;
           if (capturing() && !peers.some((pp) => pp.role === 'host')) {
-            setState((s) => ({ ...s, peerRecording: true, recordingError: HOST_GONE_STILL_RECORDING }));
+            setState((s) => ({ ...s, peerRecording: true, ...problem('host-gone', HOST_GONE_STILL_RECORDING) }));
           }
         }
         // Tell every peer already in the room what THIS browser can capture.
@@ -2304,10 +2355,10 @@ export function useRoom(slug: string) {
           // 'peer-left' is recoverable: the peer may have simply reconnected.
           // Without this it was a permanent dead end even after they came back.
           phase: phaseOnPeerJoined(s.phase),
-          recordingError:
-            s.recordingError === 'The other person disconnected. Press End & save to keep this recording.'
-              ? null
-              : recordingErrorOnPeerJoined(s.phase, m.role, s.recordingError),
+          ...(s.recordingError === 'The other person disconnected. Press End & save to keep this recording.' ||
+          recordingErrorOnPeerJoined(s.phase, m.role, s.recordingError) === null
+            ? NO_PROBLEM
+            : {}),
         }));
       });
 
@@ -2460,7 +2511,7 @@ export function useRoom(slug: string) {
           // the way the host's stop ends it. What it holds so far is kept.
           if (notRecorded && roleRef.current === 'guest' && recordingRef.current) {
             void endRecordingRef.current({ from: 'recording-stop' }).catch((e: unknown) =>
-              setState((s) => ({ ...s, phase: 'done', recordingError: recordingErrorMessage(e) }))
+              setState((s) => ({ ...s, phase: 'done', ...problemFrom(e) }))
             );
           }
           return;
@@ -2590,6 +2641,7 @@ export function useRoom(slug: string) {
         if (m.peerId) {
           peersRef.current.get(m.peerId)?.close();
           peersRef.current.delete(m.peerId);
+          forgetUnrecordedScreen(m.peerId);
           // The room got smaller, so everyone left can spend more again.
           syncSendQuality();
         }
@@ -2600,7 +2652,7 @@ export function useRoom(slug: string) {
             setState((s) => ({
               ...s,
               countdownEndsAt: null,
-              ...(roleRef.current === 'guest' ? { recordingError: HOST_GONE_STILL_RECORDING } : {}),
+              ...(roleRef.current === 'guest' ? problem('host-gone', HOST_GONE_STILL_RECORDING) : {}),
             }));
           } else {
             setState((s) => ({ ...s, peerRecording: false, countdownEndsAt: null }));
@@ -2640,18 +2692,15 @@ export function useRoom(slug: string) {
             // About the connection that just ended; left set, it greeted the
             // next person to join with "Still trying. This is taking longer than usual."
             connectionWarning: null,
-            ...(recording
-              ? {
-                  recordingError:
-                    roleRef.current === 'guest'
-                      ? stillRecording
-                        ? HOST_GONE_STILL_RECORDING
-                        : s.phase === 'recording'
-                          ? HOST_GONE
-                          : s.recordingError
-                      : 'The other person disconnected. Press End & save to keep this recording.',
-                }
-              : {}),
+            ...(!recording
+              ? {}
+              : roleRef.current !== 'guest'
+                ? problem('disconnected', 'The other person disconnected. Press End & save to keep this recording.')
+                : stillRecording
+                  ? problem('host-gone', HOST_GONE_STILL_RECORDING)
+                  : s.phase === 'recording'
+                    ? problem('host-gone', HOST_GONE)
+                    : {}),
             remoteStream: null,
           });
         });
@@ -2662,7 +2711,7 @@ export function useRoom(slug: string) {
 
       signal.connect();
     },
-    [slug, beginGuestRecording, capturing, recordMarker, sendPresence, offerResume, stopLeftoverTake]
+    [slug, beginGuestRecording, capturing, forgetUnrecordedScreen, recordMarker, sendPresence, offerResume, stopLeftoverTake]
   );
 
   const setMic = useCallback(
@@ -2765,9 +2814,10 @@ export function useRoom(slug: string) {
     recoveryBusyRef.current = true;
     // Cleared here and not after the call: what the resume reports while it
     // runs is about the take that follows, and has to stay on screen.
-    setState((s) => ({ ...s, recordingError: null, takeNotice: null, recoveryBusy: true }));
+    unrecordedScreensRef.current.clear();
+    setState((s) => ({ ...s, ...NO_PROBLEM, unrecordedScreens: [], takeNotice: null, recoveryBusy: true }));
     const onError = (e: unknown) =>
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, ...problemFrom(e) }));
     // Set as not recorded since the reload: its waiting channels are closed,
     // never bound, so the resumed take writes nothing more from that guest.
     const refused = pendingChannelsRef.current.filter((p) =>
@@ -2798,7 +2848,7 @@ export function useRoom(slug: string) {
         micStream: switchableMediaRef.current?.micStream ?? localStreamRef.current ?? undefined,
         hostName: localNameRef.current,
         onError,
-        onWarn: (msg) => {
+        onWarn: (msg, reason = 'failed', who) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files. A warning for a take that has ended must not
           // put a notice over the saved take or mark the take after it. Before
@@ -2808,8 +2858,8 @@ export function useRoom(slug: string) {
           // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
-          const lost = lostCrashCopy(msg, journal);
-          setState((s) => ({ ...s, recordingError: msg, ...(lost ? { unprotectedRecording: true } : {}) }));
+          const lost = lostCrashCopy(reason, journal);
+          setState((s) => ({ ...s, ...problem(reason, msg, who), ...(lost ? { unprotectedRecording: true } : {}) }));
         },
       });
       recordingRef.current = handles = h;
@@ -2826,7 +2876,8 @@ export function useRoom(slug: string) {
         const audio = recordingChannelKind(late.channel.label).base === DATA_CHANNEL_RECORDING_AUDIO;
         if (!audio) told.add(late.peerId);
         const bind = audio ? bindHostAudioChannel : bindHostGuestChannel;
-        void bind(late.channel, h, late.peerId, onError, name).catch(onError);
+        const onGuestError = (e: unknown) => setState((s) => ({ ...s, ...guestProblem(e, name) }));
+        void bind(late.channel, h, late.peerId, onGuestError, name).catch(onGuestError);
       }
       setToldPeers([...told]);
       pendingChannelsRef.current = [];
@@ -2853,7 +2904,6 @@ export function useRoom(slug: string) {
         screen.close();
       }
       unrecordedScreensRef.current = unrecorded;
-      const screenLine = (screenLineRef.current = unrecordedScreenLine([...unrecorded.values()]));
       // The take after this one must not reuse its number: the summary lists
       // takes by it.
       takeRef.current = Math.max(takeRef.current, h.take ?? 0);
@@ -2886,14 +2936,11 @@ export function useRoom(slug: string) {
         take: takeRef.current,
         resumeOffer: null,
         markers: markersRef.current,
-        // Added to whatever the resume itself reported, never in its place.
-        ...(screenLine
-          ? { recordingError: s.recordingError ? `${s.recordingError} ${screenLine}` : screenLine }
-          : {}),
+        unrecordedScreens: [...unrecorded.values()],
       }));
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return; // the folder prompt was dismissed
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, ...problemFrom(e) }));
     } finally {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
@@ -2940,7 +2987,7 @@ export function useRoom(slug: string) {
       setState((s) => ({ ...s, resumeOffer: null, takeNotice: line }));
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, ...problemFrom(e) }));
     } finally {
       recoveryBusyRef.current = false;
       setState((s) => ({ ...s, recoveryBusy: false }));
@@ -3198,7 +3245,7 @@ export function useRoom(slug: string) {
     const h = recordingRef.current;
     if (!on && h?.deferred) return;
     if (on && h?.sender && !deferGuestStreams(h)) {
-      setState((s) => ({ ...s, recordingError: SEND_LATER_REFUSED }));
+      setState((s) => ({ ...s, ...problem('send-later-refused', SEND_LATER_REFUSED) }));
       return;
     }
     sendLaterRef.current = on;
@@ -3454,13 +3501,13 @@ export function useRoom(slug: string) {
             screen,
             rolePicker(roleRef.current),
             peer,
-            (e) => setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) })),
+            (e) => setState((s) => ({ ...s, ...problemFrom(e) })),
             localNameRef.current
           ).then(
             () => {
               // It also resolves when it started nothing.
               if (!rec.screenRecorder) return;
-              setState((s) => (s.recordingError === SCREEN_NOT_SAVED ? { ...s, recordingError: null } : s));
+              setState((s) => (s.recordingError === SCREEN_NOT_SAVED ? { ...s, ...NO_PROBLEM } : s));
             },
             () => {
               const now = recordingRef.current;
@@ -3468,7 +3515,7 @@ export function useRoom(slug: string) {
               if (now && now !== rec) return;
               const words =
                 now === rec && screenStreamRef.current === screen ? SCREEN_NOT_SAVED : EARLIER_SCREEN_NOT_SAVED;
-              setState((s) => ({ ...s, recordingError: words }));
+              setState((s) => ({ ...s, ...problem('own-screen', words) }));
             }
           );
         }
@@ -3512,7 +3559,7 @@ export function useRoom(slug: string) {
     const hasLeft = () => releasedRef.current || FINAL_PHASES.includes(phaseRef.current);
     // What the recorders and files of a failed start still report is about no take, and must not replace the reason.
     const onError = (e: unknown) => {
-      if (!failed) setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      if (!failed) setState((s) => ({ ...s, ...problemFrom(e) }));
     };
     const fail = (e: unknown) => {
       failed = true;
@@ -3521,13 +3568,15 @@ export function useRoom(slug: string) {
       if (name === 'AbortError' && !dirRef.current) return;
       if (name && LOST_FOLDER.includes(name)) setFolder(null);
       if (hasLeft()) return;
-      setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
+      const reason = name && LOST_FOLDER.includes(name) ? 'folder' : problemOf(e);
+      setState((s) => ({ ...s, ...problem(reason, folderErrorMessage(e)) }));
     };
     const stopIfLeft = () => {
       if (hasLeft()) throw new Error('left');
     };
     takeTroubleRef.current = false;
-    setState((s) => ({ ...s, recordingError: null, resumeOffer: null, takeNotice: null }));
+    unrecordedScreensRef.current.clear();
+    setState((s) => ({ ...s, ...NO_PROBLEM, unrecordedScreens: [], resumeOffer: null, takeNotice: null }));
     resumeJournalRef.current = null;
     // Every failure below used to vanish: RoomView called this as
     // `void startRecording()`, so an unsupported codec, a rejected file picker
@@ -3585,7 +3634,7 @@ export function useRoom(slug: string) {
         onError,
         onFail: fail,
         left: hasLeft,
-        onWarn: (msg) => {
+        onWarn: (msg, reason = 'failed', who) => {
           // A commit to the crash copy can give up some seconds after End &
           // save closed the files; a warning for a take that has ended must
           // not put a notice over the saved take or mark the one after it.
@@ -3593,8 +3642,8 @@ export function useRoom(slug: string) {
           // The notice is shared and the next problem replaces it, so a lost
           // crash copy is also said in the take's own status line, which stays
           // until the take ends.
-          const lost = lostCrashCopy(msg, handles?.journal);
-          setState((s) => ({ ...s, recordingError: msg, ...(lost ? { unprotectedRecording: true } : {}) }));
+          const lost = lostCrashCopy(reason, handles?.journal);
+          setState((s) => ({ ...s, ...problem(reason, msg, who), ...(lost ? { unprotectedRecording: true } : {}) }));
         },
       });
       stopIfLeft();
@@ -3676,7 +3725,7 @@ export function useRoom(slug: string) {
       if (!go) return;
       await startRecording();
     } catch (e) {
-      setState((s) => ({ ...s, recordingError: recordingErrorMessage(e) }));
+      setState((s) => ({ ...s, ...problemFrom(e) }));
     } finally {
       startingRef.current = false;
     }
@@ -3806,7 +3855,7 @@ export function useRoom(slug: string) {
         ...s,
         phase: 'finalizing',
         // Nothing records from here on, while the last of it can still be on its way.
-        ...(s.recordingError === HOST_GONE_STILL_RECORDING ? { recordingError: null } : {}),
+        ...(s.recordingError === HOST_GONE_STILL_RECORDING ? NO_PROBLEM : {}),
       }));
       try {
         if (!guest) {
@@ -3929,7 +3978,7 @@ export function useRoom(slug: string) {
             // A removed tab has no call to go back to. Its take is saved, so
             // the removed screen follows, with this backup on it.
             phase: removedRef.current ? 'removed' : 'done',
-            ...(asksToKeepTake(s.recordingError) ? { recordingError: null } : {}),
+            ...(asksToKeepTake(s.recordingReason) ? NO_PROBLEM : {}),
             drained,
             backupQueued,
             backupBlobUrl,
@@ -4143,11 +4192,13 @@ export function useRoom(slug: string) {
             guestHeldInTab() ||
             ((takeTroubleRef.current || hostFileEmpty) &&
               Boolean(backupBlobUrl || wavBackupBlobUrl || offered.lastTakeBackups.length));
+          unrecordedScreensRef.current.clear();
           setState((s) => ({
             ...s,
             phase: 'done',
+            unrecordedScreens: [],
             finalizingGuests: [],
-            ...(asksToKeepTake(s.recordingError) ? { recordingError: null } : {}),
+            ...(asksToKeepTake(s.recordingReason) ? NO_PROBLEM : {}),
             backupBlobUrl,
             wavBackupBlobUrl,
             ...offered,
@@ -4206,6 +4257,7 @@ export function useRoom(slug: string) {
             isUnsent: () => backupHeld || screenUnsent(),
           });
         const removed = removedRef.current;
+        unrecordedScreensRef.current.clear();
         // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
         if (removed) release();
         setState((s) => ({
@@ -4223,9 +4275,13 @@ export function useRoom(slug: string) {
                 ...kept,
               }
             : { ...offered, heldInTab: s.heldInTab || backupHeld }),
-          recordingError: guest
-            ? `Sending your recording didn’t finish (${reason}).`
-            : `Saving didn’t finish (${reason}). Some files in ${h.dir?.name || 'your recording folder'} may be incomplete.`,
+          unrecordedScreens: [],
+          ...(guest
+            ? problem('send-failed', `Sending your recording didn’t finish (${reason}).`)
+            : problem(
+                'save-failed',
+                `Saving didn’t finish (${reason}). Some files in ${h.dir?.name || 'your recording folder'} may be incomplete.`
+              )),
         }));
       }
     },

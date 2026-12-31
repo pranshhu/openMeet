@@ -1100,8 +1100,8 @@ describe('host backup recording', () => {
         onWarn: warn,
       });
       // There is no browser storage here, which the backups that do start say on their own.
-      const warnings = warn.mock.calls.map(([msg]) => msg as string).filter((msg) => !msg.startsWith('Local storage'));
-      return { h, warnings };
+      const own = warn.mock.calls.filter(([msg]) => !(msg as string).startsWith('Local storage'));
+      return { h, warnings: own.map(([msg]) => msg as string), reasons: own.map(([, reason]) => reason as string) };
     }
 
     /** The camera's chunks reach the folder, and nothing is there or listed for the WAV. */
@@ -1116,8 +1116,9 @@ describe('host backup recording', () => {
     it('records the camera and names both the audio file and the backup copy when neither starts', async () => {
       failsAt = [1, 2];
       const { files, dir } = folder();
-      const { h, warnings } = await resume(dir);
+      const { h, warnings, reasons } = await resume(dir);
       expect(warnings).toEqual([lost('the uncompressed audio file and the backup copy')]);
+      expect(reasons).toEqual(['no-crash-copy']);
       await cameraOnly(h, files);
       expect(h.backup).toBeDefined();
       expect(h.wavBackup).toBeUndefined();
@@ -1129,8 +1130,9 @@ describe('host backup recording', () => {
     it('names only the audio file when its backup copy starts', async () => {
       failsAt = [1];
       const { files, dir } = folder();
-      const { h, warnings } = await resume(dir);
+      const { h, warnings, reasons } = await resume(dir);
       expect(warnings).toEqual([lost('the uncompressed audio file')]);
+      expect(reasons).toEqual(['no-wav']);
       await cameraOnly(h, files);
       expect(h.wavBackup).toBeDefined();
       await endHostRecording(h);
@@ -1147,8 +1149,9 @@ describe('host backup recording', () => {
     it('names only the backup copy when both files are being recorded', async () => {
       failsAt = [2];
       const { dir } = folder();
-      const { h, warnings } = await resume(dir);
+      const { h, warnings, reasons } = await resume(dir);
       expect(warnings).toEqual([lost('the backup copy')]);
+      expect(reasons).toEqual(['no-crash-copy']);
       // No file in the folder is missing, so the summary has nothing to say.
       expect(h.shareLost).toBeUndefined();
       expect(h.hostParts?.map((p) => p.name)).toEqual(['host_rec_resumed.mp4', 'host_rec_resumed.wav']);
@@ -1160,8 +1163,9 @@ describe('host backup recording', () => {
         throw new Error('no encoder');
       };
       const { files, dir } = folder();
-      const { h, warnings } = await resume(dir);
+      const { h, warnings, reasons } = await resume(dir);
       expect(warnings).toEqual([CAMERA_FAILED]);
+      expect(reasons).toEqual(['own-tracks']);
       expect(files.size).toBe(0);
       expect(h.hostParts).toEqual([]);
       expect(h.hostWriter).toBeUndefined();

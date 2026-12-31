@@ -230,6 +230,7 @@ describe('guest fatal close hold and stop-and-save action', () => {
     expect(result.current.state.recordingError).toBe(
       'The connection to the room ended. Press Stop and save my recording to keep this recording.'
     );
+    expect(result.current.state.recordingReason).toBe('disconnected');
 
     // Call endRecording (as triggered by the "Stop and save my recording" button)
     await act(async () => {
@@ -265,6 +266,8 @@ describe('guest fatal close hold and stop-and-save action', () => {
         backupUrl={null}
         wavBackupUrl={null}
         recordingError="The connection to the room ended. Press Stop and save my recording to keep this recording."
+        recordingReason="disconnected"
+        recordingWho={null}
         recordUnavailableReason={null}
         syncReportUrl={null}
         onToggleMic={vi.fn()}
@@ -363,6 +366,7 @@ describe('a guest the host removes during a take', () => {
     expect(result.current.state.recordingError).toBe(
       'The host removed you from this call. Press Stop and save my recording to keep this recording.'
     );
+    expect(result.current.state.recordingReason).toBe('removed');
 
     await act(async () => {
       await result.current.endRecording();
@@ -579,6 +583,7 @@ describe('a guest the host removes during a take', () => {
 
       expect(result.current.state.phase).toBe('removed');
       expect(result.current.state.recordingError).toBe('Sending your recording didn’t finish (disk full).');
+      expect(result.current.state.recordingReason).toBe('send-failed');
       expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).toHaveBeenCalled();
       expect(result.current.state.screenSharing).toBe(false);
     } finally {

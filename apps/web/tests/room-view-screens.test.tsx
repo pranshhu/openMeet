@@ -922,6 +922,51 @@ describe('recording', () => {
     );
   });
 
+  /** A guest who is recorded, with these parts of the hook's state. */
+  const recordedGuest = (over: Record<string, unknown>) => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    Object.assign(state, {
+      phase: 'recording',
+      role: 'guest',
+      peerRecording: true,
+      remoteStream: null,
+      remotePeers: [],
+      remoteScreenStream: null,
+      localScreenStream: null,
+      screenSharing: false,
+      capabilities: {},
+      finalizingGuests: [],
+      messages: [],
+      markers: [],
+      takes: [],
+      summary: null,
+      recordingError: null,
+      recordingReason: null,
+      recordingWho: null,
+      unrecordedScreens: [],
+      ...over,
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    vi.unstubAllGlobals();
+    return screen.queryByRole('button', { name: 'Stop and save my recording' });
+  };
+
+  it('hands the call the reason of a problem, and whose screen share is not recorded', () => {
+    const recordingError = 'The connection to the room ended. Press Stop and save my recording to keep this recording.';
+    expect(recordedGuest({ recordingError, recordingReason: 'disconnected', unrecordedScreens: ['Sam'] })).not.toBeNull();
+    expect(notices('alert').map((n) => n.textContent)).toEqual([
+      recordingError,
+      'The screen share from Sam is not being recorded until they stop sharing and share again.',
+    ]);
+  });
+
+  // The page shows that warning in the place of a problem, but it is none.
+  it('hands the call no reason with a warning about the connection', () => {
+    const connectionWarning = 'Connection lost — retrying…';
+    expect(recordedGuest({ connectionWarning, recordingReason: 'disconnected' })).toBeNull();
+    expect(notices('alert').map((n) => n.textContent)).toEqual([connectionWarning]);
+  });
+
   it('passes low-power mode and its switch to the call', () => {
     Object.assign(state, {
       phase: 'in-call',

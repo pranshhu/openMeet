@@ -1632,6 +1632,9 @@ message on the page. The two sentences
 that send the host back to Record for a folder (or keep the old folder when a change is refused)
 come from `folderErrorMessage(e, next)`, which only `startRecording` and `chooseFolder` use; every
 other failure reads `recordingErrorMessage`.
+Beside its sentence every problem carries a reason (`recordingReason`, a `ProblemReason` of `lib/problem.ts`) and, when it is
+about one person, their name (`recordingWho`): code asks the reason and never reads the sentence, `problem()` and `NO_PROBLEM`
+are the only writers of the three fields, and `problemOf` reads the reason from an error's own `reason`, then from its name.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once):
 `CallStage`'s `askingRef` refuses a second press while a folder is being chosen, and
 `recordWithCountdown` refuses one during the count, while a take runs, or while a resume or a save
@@ -1654,7 +1657,7 @@ countdown's end and "Recording started." While `capturing()` is true, `recording
 `countdownEndsAt` (keeping `peerRecording` true), and a `recording-started` with a new `recordingId`
 bumps `peerRecordingSeq` so `RecordingNotice` remounts (repeating "Recording started.") and `Shortcuts`
 closes its open dialog. A guest that is recording goes on, keeps the badge and
-reads `HOST_GONE_STILL_RECORDING` (`lib/keep-take.ts`), alone or with others in the call, until a host
+reads `HOST_GONE_STILL_RECORDING` (`lib/problem.ts`), alone or with others in the call, until a host
 joins, a `role-assigned` lists one, or the recording ends;
 `hostLeftTakeRef` remembers the message until its own recording ends (`endRecording`), the host sets
 it as not recorded (`peer-recorded`), or a `recording-started` or `role-assigned` says anew what runs.
@@ -1854,8 +1857,9 @@ minute (`readingMinutes`).
   seven days after the start time in its name and then deletes its directory; it stays longer when no lobby is
   opened in that browser. The copy of a start that was undone gets an `undone` marker (`markUndone()`) and is deleted
   at once. The host's backups are marked only when the host ended the take, every writer in
-  `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
-  `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
+  `allWriters` closed, neither the camera file nor the WAV master is empty, and none of
+  `recordingError`, `connectionWarning` and `unrecordedScreens` was set while this page recorded the take (a share that
+  went unrecorded for a while counts after its sharer shared again too); one from
   before a reload does not count. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
   counts only while `phase` is `recording`: the verdict of `useOverloadWatch`, and "No data" on this person's own
   camera or WAV in `useTrackHealth` (`hooks/use-track-health.ts`). The own screen does not count, because the recorder that writes its file feeds
@@ -2088,9 +2092,9 @@ minute (`readingMinutes`).
   After the folder writers are open it opens that take's crash journal and hands each guest receiver
   its journal file; when storage could not take one the handles say `unprotected` and the take
   records as before. `useRoom` mirrors that into `unprotectedRecording`, and sets the same flag
-  when the take's warning callback hears the receiver's "Crash protection stopped" warning (one
-  file's crash copy can stop on a commit that never answers while the journal lives) or finds the
-  journal dead, so the take's own status line outlives the shared notice; a warning for a take
+  when the take's warning callback hears a warning with the reason `no-crash-copy` (one file's
+  crash copy can stop on a commit that never answers while the journal lives, and the host's own files are in
+  no journal: their Backup is the crash copy, and it can fall back to memory) or finds the journal dead, so the take's own status line outlives the shared notice; a warning for a take
   that has ended is ignored. In the call, Resume and Save of an interrupted take share one
   in-flight flag (`recoveryBusy`: neither runs twice or beside the other, Record waits, and the tab
   holds the take lock from the click). The channels waiting for a resume are one camera and one

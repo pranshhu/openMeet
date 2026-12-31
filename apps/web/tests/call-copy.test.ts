@@ -515,6 +515,8 @@ describe('syncCallCopies', () => {
       expect(onWarn.mock.calls).toEqual([
         [
           'The folder did not open every file for Gita in time, so a file is missing or incomplete here. They may still have it in their own backup.',
+          'guest-part',
+          'Gita',
         ],
       ]);
     });

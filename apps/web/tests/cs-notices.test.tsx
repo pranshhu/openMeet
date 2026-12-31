@@ -317,8 +317,20 @@ describe('CallStage recording-capability labels', () => {
   it('goes on showing, on the saved summary, whose file is missing, whatever that guest is called', () => {
     const missing =
       'The folder did not open every file for keep this recording in time, so a file is missing or incomplete here. They may still have it in their own backup.';
-    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} />);
+    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} recordingReason="guest-part" />);
     expect(screen.getByText(missing)).toBeInTheDocument();
+  });
+
+  it('says whose screen share is not recorded beside another problem, each in its own alert', async () => {
+    const line = 'The screen share from Sam, Ana is not being recorded until they stop sharing and share again.';
+    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'disk-full' as const };
+    const { container, rerender } = render(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
+    expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full', line]);
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...props} unrecordedScreens={[]} />);
+    expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full']);
+    rerender(<CallStage {...props} recordingError={null} recordingReason={null} unrecordedScreens={['Sam', 'Ana']} />);
+    expect(notices('alert').map((n) => n.textContent)).toEqual([line]);
   });
 
   it('never shows the disconnect banner on the saved summary', () => {
@@ -328,6 +340,7 @@ describe('CallStage recording-capability labels', () => {
         role="host"
         phase="done"
         recordingError="The other person disconnected. Press End & save to keep this recording."
+        recordingReason="disconnected"
       />
     );
     expect(

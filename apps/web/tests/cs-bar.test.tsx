@@ -80,11 +80,38 @@ describe('CallStage recording-capability labels', () => {
         role="guest"
         phase="recording"
         recordingError="The connection to the room ended. Press Stop and save my recording to keep this recording."
+        recordingReason="disconnected"
       />
     );
     const stop = screen.getByRole('button', { name: 'Stop and save my recording' });
     expect(stop).toHaveTextContent('Stop and save');
     expect(stop.querySelector('svg path')).not.toBeNull();
+  });
+
+  // Whatever the sentence says: a guest whose host is gone reads "To stop recording, press Leave."
+  it.each([
+    ['disconnected', true],
+    ['removed', true],
+    ['host-gone', false],
+    ['disk-full', false],
+    ['failed', false],
+    [null, false],
+  ] as const)('gives a recording guest Stop and save for %s: %s', (recordingReason, offered) => {
+    const onEnd = vi.fn();
+    render(
+      <CallStage
+        {...baseProps}
+        role="guest"
+        phase="recording"
+        recordingError={offered ? 'Something happened.' : 'Press Stop and save my recording.'}
+        recordingReason={recordingReason}
+        onEnd={onEnd}
+      />
+    );
+    const stop = screen.queryByRole('button', { name: 'Stop and save my recording' });
+    expect(stop !== null).toBe(offered);
+    if (stop) fireEvent.click(stop);
+    expect(onEnd).toHaveBeenCalledTimes(offered ? 1 : 0);
   });
 
   it('without getDisplayMedia the Present control offers photo/video and rear camera options', () => {

@@ -776,6 +776,9 @@ export function RoomView({ slug }: { slug: string }) {
       backupUrl={state.backupBlobUrl}
       wavBackupUrl={state.wavBackupBlobUrl}
       recordingError={state.recordingError ?? state.connectionWarning}
+      recordingReason={state.recordingError ? state.recordingReason : null}
+      recordingWho={state.recordingError ? state.recordingWho : null}
+      unrecordedScreens={state.unrecordedScreens}
       micWarning={state.micWarning}
       resumeOffer={state.resumeOffer}
       takeNotice={state.takeNotice}
