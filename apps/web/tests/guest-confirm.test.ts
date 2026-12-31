@@ -502,14 +502,15 @@ describe('the second in which the host’s word may still come', () => {
 
   // 0: before the files have left. 400: while only the word is missing.
   it.each([
-    ['the next take', 0],
-    ['the next take', 400],
-    ['Leave', 0],
-    ['Leave', 400],
-    ['a removal', 400],
-  ])('is not waited for by %s, %i ms after the stop', async (what, at) => {
-    host = { camera: { holds: true } };
-    const room = await joinedGuest();
+    ['the next take', 0, 'camera'],
+    ['the next take', 400, 'camera'],
+    ['Leave', 0, 'camera'],
+    ['Leave', 400, 'camera'],
+    ['a removal', 400, 'camera'],
+    ['a removal', 400, 'screen'],
+  ])('is not waited for by %s, %i ms after the stop (%s)', async (what, at, kind) => {
+    host = { [kind]: { holds: true } };
+    const room = await joinedGuest(kind === 'screen' ? stream(track('screen', 'video')) : undefined);
     await stop(room);
     await pass(at);
     expect(room.current.state.phase).toBe('finalizing');

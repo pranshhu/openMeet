@@ -2131,7 +2131,7 @@ minute (`readingMinutes`).
    `endGuestRecording` hands back a promise for each file whose last piece is not confirmed yet (`unconfirmed`)
    and waits for none of them. The page does, screen stretches included, for one second at most
    (`HOST_WORD_WAIT_MS`), so that a take the host confirms goes straight from `finalizing` to "Sent to the host.". A
-   next take or a Leave ends that wait (`hurryRef`), and a removal does, because it gives the streams up. A sender that still keeps pieces back when the take ends, as after a reconnect until the
+   next take or a Leave ends that wait (`hurryRef`), and so does a removal. A sender that still keeps pieces back when the take ends, as after a reconnect until the
    host answers, does not hold the end up: it counts as not drained, so the Backup is offered, and it sends the
    finish message itself behind its last piece (`finishDue`), so the host's file comes whole all the same.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its

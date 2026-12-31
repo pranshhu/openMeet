@@ -1566,6 +1566,7 @@ export function useRoom(slug: string) {
             // does not wait for it. The backup has all of it.
             const h = recordingRef.current;
             for (const s of [h?.sender, h?.wavSender, h?.screenSender]) s?.giveUp();
+            hurryRef.current();
             // This side closes too, so that nobody goes on receiving this person if their page does not.
             for (const p of peersRef.current.values()) p.close();
             peersRef.current.clear();
