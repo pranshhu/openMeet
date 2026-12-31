@@ -33,7 +33,10 @@ function windowThatIs(narrow: boolean, pointer = 'fine') {
       query.dispatchEvent(new Event('change'));
     });
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
 
 describe('CallStage: the panel at the right', () => {
   it('stands beside the stage, over the bar, and closes on the key of the panel it shows', async () => {
@@ -66,11 +69,11 @@ describe('CallStage: the panel at the right', () => {
     expect(panel('Chat')).toBeInTheDocument();
     expect(drawer()).toBe(first);
     const names = () => screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(names()).toEqual(['Chat', 'People']);
+    expect(names()).toEqual(['Chat', 'People', 'Show']);
     rerender(<CallStage {...host} phase="done" summary={doneProps.summary} />);
-    expect(names()).toEqual(['Chat', 'People', 'Summary']);
+    expect(names()).toEqual(['Chat', 'People', 'Show', 'Summary']);
     rerender(<CallStage {...host} role="guest" />);
-    expect(names()).toEqual(['Chat']);
+    expect(names()).toEqual(['Chat', 'Show']);
   });
 
   it('says on the keys of Chat and People whether their panel is open', () => {
@@ -114,7 +117,7 @@ describe('CallStage: the panel at the right', () => {
     fireEvent.keyDown(tab('People'), { key: 'c' });
     expect(tab('Chat')).toHaveFocus();
     fireEvent.keyDown(tab('Chat'), { key: 'ArrowRight' });
-    fireEvent.keyDown(tab('People'), { key: 'ArrowRight' });
+    fireEvent.keyDown(tab('People'), { key: 'ArrowLeft' });
     expect(tab('Chat')).toHaveFocus();
   });
 
@@ -179,15 +182,17 @@ describe('CallStage: the panel at the right', () => {
     expect(slides.show).toHaveBeenCalledTimes(1);
   });
 
-  it('stays open with the media board and the teleprompter in a wide window', () => {
+  it('stays open with the media board and the text on the stage in a wide window', () => {
+    localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
     render(<CallStage {...host} />);
     pressMore('Teleprompter');
+    fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
     pressMore('Sounds');
     for (const name of ['Chat', 'People']) {
       press(name);
       expect(panel(name)).toBeInTheDocument();
       expect(screen.getByLabelText('Close media board')).toBeInTheDocument();
-      expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
     }
   });
 
@@ -380,13 +385,15 @@ describe('CallStage: a window that crosses 640 px with a panel open', () => {
 
   it('leaves the focus on what is outside the panel', () => {
     const turn = windowThatIs(true);
+    localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
     render(<CallStage {...host} />);
     pressMore('Teleprompter');
+    fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
     press('Chat');
-    const script = screen.getByLabelText('Teleprompter script');
-    act(() => script.focus());
+    const stop = screen.getByRole('button', { name: 'Stop scrolling' });
+    act(() => stop.focus());
     turn(false);
-    expect(script).toHaveFocus();
+    expect(stop).toHaveFocus();
   });
 
   it('keeps the focus in the summary when it goes under the stage', () => {
@@ -427,16 +434,17 @@ describe('CallStage: the pictures and the panel', () => {
     same();
   });
 
-  it('does not mount the rundown again: the segment that runs is still the one that runs', () => {
-    localStorage.setItem(`openmeet-rundown-${baseProps.slug}`, 'Hello\nNews');
-    render(<CallStage {...host} />);
+  it('keeps the segment that runs through other tabs and a closed panel', () => {
+    localStorage.setItem(`om_rundown_${baseProps.slug}`, 'Hello\nNews');
+    render(<CallStage {...host} phase="recording" />);
     pressMore('Rundown');
-    const strip = () => screen.getByRole('region', { name: /rundown/i });
-    const before = strip();
+    fireEvent.click(screen.getByRole('button', { name: 'Start segment' }));
     press('Chat');
     press('People');
     press('People');
-    expect(strip()).toBe(before);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    pressMore('Rundown');
+    expect(document.querySelector('[aria-current="true"]')).toHaveTextContent('Hello');
   });
 });
 

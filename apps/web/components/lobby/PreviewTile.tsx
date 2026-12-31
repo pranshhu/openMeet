@@ -378,9 +378,6 @@ export function PreviewTile({
             >
               Teleprompter
             </button>
-            {/* The panel is placed against its containing block, and a drag stores
-                viewport coordinates: the wrapper starts at the viewport's top left,
-                as the call's stage does. */}
             {prompterOpen && (
               <div className="pointer-events-none fixed inset-0 z-40">
                 <Teleprompter slug={slug} onClose={() => setPrompterOpen(false)} />

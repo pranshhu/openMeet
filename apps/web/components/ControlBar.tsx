@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
 import { LevelsPanel } from './LevelsPanel';
 import { CameraSettings } from './CameraSettings';
-import { Rundown } from './Rundown';
 import { ControlButton } from './ControlButton';
 import { toolbarKeyDown } from './ui/Menu';
 import { DeviceKeys, type DeviceKeysProps } from './bar/DeviceKeys';
@@ -23,7 +22,6 @@ export interface BarStrips {
   cameraSettings: { track: MediaStreamTrack; key: string | undefined; onClose(): void } | null;
   /** A deck is shown: its strip on the stage has the arrow keys, so the bar leaves them alone. */
   slides: boolean;
-  rundown: { slug: string; open: boolean; recording: boolean; onMark(label: string): void } | null;
 }
 
 export interface LeaveKeyProps {
@@ -81,16 +79,6 @@ export function ControlBar({
           key={strips.cameraSettings.key}
           track={strips.cameraSettings.track}
           onClose={strips.cameraSettings.onClose}
-        />
-      )}
-      {/* Mounted while hidden too: its place in the show must survive
-          hiding the strip in the middle of a take. */}
-      {strips.rundown && (
-        <Rundown
-          slug={strips.rundown.slug}
-          open={strips.rundown.open}
-          recording={strips.rundown.recording}
-          onMark={strips.rundown.onMark}
         />
       )}
       {/* Below 384 px the gaps, the side padding and the buttons give up a few

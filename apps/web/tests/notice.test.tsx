@@ -315,7 +315,8 @@ describe('NoticeTray', () => {
     );
     const { rerender } = render(tray(false));
     const box = screen.getByTestId('notice-tray');
-    const room = () => box.style.getPropertyValue('--alerts');
+    // On what the tray sits in: what lies on the stage starts under the alerts too.
+    const room = () => box.parentElement!.parentElement!.style.getPropertyValue('--alerts');
     expect(room()).toBe('0px');
     expect(box).toHaveClass('min-h-[min(var(--alerts),15rem)]');
     rerender(tray(true));
@@ -379,9 +380,10 @@ describe('NoticeTray', () => {
     expect(outer().style.getPropertyValue('--kb')).toBe('300px');
     expect(outer()).toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
     expect(outer()).toHaveClass('[@media(max-height:20rem)]:bottom-[100dvh]');
-    expect(outer()).not.toHaveClass('bottom-0');
+    expect(outer()).not.toHaveClass('bottom-[var(--dock,0px)]');
     rerender(tray(false));
-    expect(outer()).toHaveClass('bottom-0');
+    // Above the teleprompter's text, when that is at the bottom.
+    expect(outer()).toHaveClass('bottom-[var(--dock,0px)]');
     expect(outer()).not.toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
   });
 
