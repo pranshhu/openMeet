@@ -930,24 +930,28 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
   through the existing `handleSwitchMic` / `handleSwitchCamera`, and no device list leaves their
   browser.
-- **`components/Stage.tsx`** — Google Meet focused layout. Derives mode from feeds:
-  `solo` (local fills), `focused` (big spotlight + tap-to-swap corner PiP), `grid` (3+ people, equal
-  tiles), `presenting` (screen spotlight + camera column on desktop, other people first and you last /
+- **`components/Stage.tsx`** — the people in the call, in tiles of one size, other people first and
+  you last. One container (key `tiles`) holds them however many there are, so somebody who joins or
+  leaves never remounts a `<video>`. `tileWidth(count)` gives the widest 16:9 tile of which that many fit the
+  container, 12 px apart, as one CSS value in container units (`cqw`, `cqh`): the browser works out
+  the rows, with no breakpoint and no measuring in script. A Present-only device has a tile for
+  itself only while nobody else has one. While a screen is shared there is another tree,
+  `presenting` (screen spotlight + camera column on desktop, other people first and you last /
   floating peer PiP on mobile; every presented screen is drawn in the spotlight, the first in
   `remoteScreen` and the rest in `otherScreens`, stacked below 768 px and side by side above; a
   desktop screen sharer sees a "You're presenting" placeholder with a
   Stop presenting button, no self-mirror (showing "Everyone in the call can see what you’re sharing."
   only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); whoever presents a rear camera or a photo/video gets that
-  feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` (not a grid),
-  keeps optimistic mic/cam + `spotlight` local state; tiles show `localName (you)` / `peerName`
+  feed back as a viewfinder via `localScreenStream`, drawn beside other people's screens). `CallStage` renders `<Stage>` and
+  keeps optimistic mic/cam local state; tiles show `localName (you)` / `peerName`
   (role fallback). Before the name the host's tile has a **Host** pill, and after it a person whose
   microphone is off has the muted mark (`micOff`), except on your own tile, where the **Mic** key says it.
   At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
-  `laneChip`, which takes that place. In a tile under 320 px wide (a phone's grid tile, a corner picture, the
+  `laneChip`, which takes that place. In a tile under 320 px wide (one of many on a phone, the
   column beside a presentation) a container query leaves out the words of the marks; their accessible
-  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the grid and in the camera
+  names stay. A tile is keyed by `StageFeed.id` (`local`, or the peer id), in the container and in the camera
   column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
-  stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
+  stream has arrived (only yours until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
   the text, or in a very low window (400 % zoom): there the stage keeps room for its notices
@@ -972,7 +976,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   says its state (**Mic** or **Muted**, **Share** or **Stop**), so a person who speaks to their
   computer can say what they see. A key that is off is `aria-disabled`, not `disabled`: it keeps
   the keyboard's place and `ControlButton` drops the press. `VideoTile` takes `fit` (cover/contain) +
-  `className` to fill the spotlight or size a PiP. A picture taller than wide (a phone held
+  `className` for its size: the width of the stage’s tiles, or filling the place of a shared screen. A picture taller than wide (a phone held
   upright) is always drawn whole, as `contain` does, whatever `fit` says: the tile reads the
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
@@ -1127,8 +1131,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   marks, say) is not a title.
   `useStageFeeds` gives each camera feed its title (`StageFeed.title`, passed on by `feedProps`);
   a screen tile has none. `VideoTile` draws it as a second line of its own inside the name
-  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (the corner
-  picture, a phone's floating picture, the narrow side column) the line is hidden by a
+  tag, smaller and lighter in weight, and the tile is a CSS container: below 320 px wide (one of many tiles
+  on a phone, a phone's floating picture, the narrow side column) the line is hidden by a
   container query, with no measuring in script. The tag's tooltip holds the name and the
   title. The title is drawn only as text, and reaches no file, the People panel, chat or the
   waiting room.
@@ -1153,10 +1157,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `CallStage` draws it as an `<img alt="">` inside `stage-main`: top left, 32 px high below
   the `sm` width and 40 px from it up, at most 96 px wide, `pointer-events-none`, at `z-10`
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
-  markup. It lies over the top left corner of the first tile, where a raised hand and a reaction
+  markup. It can lie over the top left corner of the first tile, where a raised hand and a reaction
   are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
   marks of every tile start below the logo. Without a logo they take `VideoTile`'s own distance, and
-  so does a corner picture always (`Stage` sets the property back to `initial` there): the logo is
+  so does a phone's floating picture always (`Stage` sets the property back to `initial` there): the logo is
   never over it, and it has no height to spare.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and

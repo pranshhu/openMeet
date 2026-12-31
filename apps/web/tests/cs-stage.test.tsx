@@ -283,10 +283,10 @@ describe('CallStage self-view', () => {
         remotePeers={[{ peerId: 'p-bob', name: 'Bob', stream: bob }]}
       />
     );
-    const pip = screen.getByRole('button', { name: 'Swap spotlight' }).querySelector('video')!;
-    const big = Array.from(document.querySelectorAll('video')).find((v) => !pip.isSameNode(v))!;
-    expect(pip).toHaveClass('-scale-x-100');
-    expect(big).not.toHaveClass('-scale-x-100');
+    const mine = screen.getByText(/\(you\)$/).parentElement!.querySelector('video')!;
+    const theirs = screen.getByText('Bob').parentElement!.querySelector('video')!;
+    expect(mine).toHaveClass('-scale-x-100');
+    expect(theirs).not.toHaveClass('-scale-x-100');
   });
 });
 
@@ -822,14 +822,9 @@ describe('CallStage: the host logo', () => {
     expect(box).toHaveClass('@[320px]:top-[var(--om-marks-top,0.75rem)]');
   });
 
-  it('leaves the marks of both corner pictures at their own place', () => {
+  it('leaves the marks of the picture floating over a screen at their own place', () => {
     const bob = { peerId: 'p-bob', name: 'Bob', stream: null };
-    const call = (screenStream: MediaStream | null) => (
-      <CallStage {...baseProps} remoteStream={stream()} remotePeers={[bob]} remoteScreenStream={screenStream} look={{ logo: LOGO }} />
-    );
-    const { rerender } = render(call(null));
-    expect(screen.getByRole('button', { name: 'Swap spotlight' })).toHaveClass('[--om-marks-top:initial]');
-    rerender(call(stream()));
+    render(<CallStage {...baseProps} remoteStream={stream()} remotePeers={[bob]} remoteScreenStream={stream()} look={{ logo: LOGO }} />);
     const floating = screen.getByTestId('stage-main').querySelector('.md\\:hidden video')!;
     expect(floating.closest('.md\\:hidden')).toHaveClass('[--om-marks-top:initial]');
   });

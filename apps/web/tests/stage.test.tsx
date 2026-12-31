@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { Stage, type StageFeed } from '@/components/Stage';
+import { Stage, tileWidth, type StageFeed } from '@/components/Stage';
 import { axe } from './helpers/axe';
 
 const local: StageFeed = { id: 'local', stream: null, name: 'Alice', muted: true, camOff: true };
@@ -8,57 +8,20 @@ const remote: StageFeed = { id: 'p-bob', stream: null, name: 'Bob', muted: false
 const fakeStream = Object.assign(new EventTarget(), { id: 'scr' }) as unknown as MediaStream;
 
 describe('Stage', () => {
-  it('solo: shows only the local feed, no swap PiP', () => {
+  it('alone: shows only the local feed', () => {
     render(
       <Stage
         local={local}
         remote={null}
         remoteScreen={null}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText('Alice')).toBeTruthy();
     expect(screen.queryByText('Bob')).toBeNull();
-    expect(screen.queryByLabelText('Swap spotlight')).toBeNull();
   });
 
-  it('focused: both feeds + a tap-to-swap PiP that fires onSwapSpotlight', () => {
-    const onSwap = vi.fn();
-    render(
-      <Stage
-        local={local}
-        remote={remote}
-        remoteScreen={null}
-        localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={onSwap}
-      />
-    );
-    expect(screen.getByText('Alice')).toBeTruthy();
-    expect(screen.getByText('Bob')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Swap spotlight'));
-    expect(onSwap).toHaveBeenCalledOnce();
-  });
-
-  it('focused: the spotlight tag is capped so it wraps left of the PiP; the PiP tag is not', () => {
-    render(
-      <Stage
-        local={local}
-        remote={remote}
-        remoteScreen={null}
-        localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
-      />
-    );
-    // spotlight === 'remote' -> big tile is Bob, PiP tile is Alice.
-    expect(screen.getByText('Bob').className).toContain('max-w-[calc(100%-9rem)]');
-    expect(screen.getByText('Alice').className).not.toContain('max-w-[calc(100%-9rem)]');
-  });
-
-  // A long name used to wrap to 3-4 lines and grow out of the top of the PiP.
+  // A long name used to wrap to 3-4 lines and grow out of the top of a small tile.
   it('name tags stay on one line and truncate, with the full name on hover', () => {
     const long = 'Guestopher Q. Extremely-Long-Surname (you)';
     const { unmount } = render(
@@ -67,8 +30,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={null}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     for (const name of [long, 'Bob']) {
@@ -79,7 +40,7 @@ describe('Stage', () => {
     }
     unmount();
 
-    // Grid (3+ people) tiles too.
+    // With three people too.
     render(
       <Stage
         local={{ ...local, name: long }}
@@ -87,8 +48,6 @@ describe('Stage', () => {
         others={[{ ...remote, id: 'p-carol', name: 'Carol' }]}
         remoteScreen={null}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText('Carol').className).toMatch(/\btruncate\b/);
@@ -102,8 +61,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText("Bob's screen")).toBeTruthy();
@@ -117,8 +74,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText("Bob's screen")).toBeTruthy();
@@ -132,8 +87,6 @@ describe('Stage', () => {
         remoteScreen={null}
         localScreen={fakeStream}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText(/your screen/i)).toBeTruthy();
@@ -148,8 +101,6 @@ describe('Stage', () => {
         remoteScreen={null}
         localScreen={null}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
@@ -165,8 +116,6 @@ describe('Stage', () => {
         remoteScreen={null}
         localScreen={null}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
@@ -182,8 +131,6 @@ describe('Stage', () => {
         localScreen={null}
         localPresenting={true}
         hasViewers={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.getByText(/you’re presenting/i)).toBeTruthy();
@@ -201,8 +148,6 @@ describe('Stage', () => {
         remoteScreen={null}
         localScreen={null}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         onStopPresenting={onStop}
       />
     );
@@ -216,8 +161,6 @@ describe('Stage', () => {
         remoteScreen={null}
         localScreen={null}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     expect(screen.queryByRole('button', { name: 'Stop presenting' })).toBeNull();
@@ -232,8 +175,6 @@ describe('Stage', () => {
         remoteScreen={fakeStream}
         localPresenting={false}
         screenLabel="Bob's screen"
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     const column = container.querySelector('.md\\:flex')!;
@@ -249,8 +190,6 @@ describe('Stage', () => {
       remote,
       remoteScreen: fakeStream,
       localPresenting: false,
-      spotlight: 'remote' as const,
-      onSwapSpotlight: () => {},
     };
     const { container, rerender } = render(<Stage {...props} />);
     const column = container.querySelector('.md\\:flex')!;
@@ -266,8 +205,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     const videoEls = container.querySelectorAll('video');
@@ -283,8 +220,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         screenLabel="Charlie (Presenting)"
       />
     );
@@ -300,8 +235,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
       />
     );
     const videoEls = container.querySelectorAll('video');
@@ -318,8 +251,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         screenLabel="Bob's screen"
         onShowVideo={onShow}
       />
@@ -336,8 +267,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         screenLabel="Bob's screen"
       />
     );
@@ -352,8 +281,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         onShowVideo={() => {}}
       />
     );
@@ -372,8 +299,6 @@ describe('Stage', () => {
         remote={remote}
         remoteScreen={fakeStream}
         localPresenting={false}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         screenLabel={label}
         onShowVideo={() => {}}
       />
@@ -394,13 +319,103 @@ describe('Stage', () => {
         remoteScreen={null}
         localScreen={fakeStream}
         localPresenting={true}
-        spotlight="remote"
-        onSwapSpotlight={() => {}}
         onShowVideo={() => {}}
       />
     );
     expect(screen.queryByText('Incoming video is off, so you can’t see it.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show video' })).toBeNull();
+  });
+});
+
+describe('Stage: tiles of one size', () => {
+  const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const person = (id: string, name: string): StageFeed => ({ id, stream: streamOf(id), name, muted: false, camOff: false });
+  const me: StageFeed = { ...person('local', 'Alice (you)'), muted: true };
+  const [bob, cara] = [person('p-bob', 'Bob'), person('p-cara', 'Cara')];
+  const stage = ([first, ...rest]: StageFeed[], companion = false) => (
+    <Stage local={me} remote={first ?? null} others={rest} remoteScreen={null} localPresenting={false} companion={companion} />
+  );
+  const names = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('span[title]')).map((tag) => tag.textContent);
+
+  it('keeps every <video> through one person, two, three and two again', () => {
+    const { container, rerender } = render(stage([]));
+    const videoOf = (f: StageFeed) => Array.from(container.querySelectorAll('video')).find((v) => v.srcObject === f.stream);
+    const mine = videoOf(me);
+    expect(mine).toBeDefined();
+
+    rerender(stage([bob]));
+    const bobs = videoOf(bob);
+    expect(bobs).toBeDefined();
+    expect(videoOf(me)).toBe(mine);
+
+    rerender(stage([bob, cara]));
+    expect(videoOf(cara)).toBeDefined();
+    expect(videoOf(bob)).toBe(bobs);
+    expect(videoOf(me)).toBe(mine);
+
+    rerender(stage([bob]));
+    expect(videoOf(bob)).toBe(bobs);
+    expect(videoOf(me)).toBe(mine);
+  });
+
+  it.each([
+    [1, [], ['Alice (you)']],
+    [2, [bob!], ['Bob', 'Alice (you)']],
+    [3, [bob!, cara!], ['Bob', 'Cara', 'Alice (you)']],
+  ])('%i on the stage: other people first and you last, at one width', async (count, people, order) => {
+    const { container } = render(stage(people));
+    expect(names(container)).toEqual(order);
+    const tiles = Array.from(container.querySelectorAll('video')).map((v) => v.parentElement!);
+    const box = tiles[0]!.parentElement!;
+    expect(box.style.getPropertyValue('--tile')).toBe(tileWidth(count));
+    for (const tile of tiles) {
+      expect(tile.parentElement).toBe(box);
+      expect(tile).toHaveClass('aspect-video', 'w-(--tile)', 'shrink-0');
+    }
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('a Present-only device sees its own tile only while nobody else has one', () => {
+    const { container, rerender } = render(stage([], true));
+    expect(names(container)).toEqual(['Alice (you)']);
+    rerender(stage([bob!], true));
+    expect(names(container)).toEqual(['Bob']);
+    rerender(stage([bob!, cara!], true));
+    expect(names(container)).toEqual(['Bob', 'Cara']);
+  });
+});
+
+describe('tileWidth', () => {
+  it.each([
+    [1, 'calc(max(min((100cqw - 0px) / 1, (100cqh - 0px) / 1 * 16 / 9)) - 1px)'],
+    [
+      2,
+      'calc(max(min((100cqw - 0px) / 1, (100cqh - 12px) / 2 * 16 / 9), min((100cqw - 12px) / 2, (100cqh - 0px) / 1 * 16 / 9)) - 1px)',
+    ],
+    [
+      3,
+      'calc(max(min((100cqw - 0px) / 1, (100cqh - 24px) / 3 * 16 / 9), min((100cqw - 12px) / 2, (100cqh - 12px) / 2 * 16 / 9), min((100cqw - 24px) / 3, (100cqh - 0px) / 1 * 16 / 9)) - 1px)',
+    ],
+    [
+      5,
+      'calc(max(min((100cqw - 0px) / 1, (100cqh - 48px) / 5 * 16 / 9), min((100cqw - 12px) / 2, (100cqh - 24px) / 3 * 16 / 9), min((100cqw - 24px) / 3, (100cqh - 12px) / 2 * 16 / 9), min((100cqw - 36px) / 4, (100cqh - 12px) / 2 * 16 / 9), min((100cqw - 48px) / 5, (100cqh - 0px) / 1 * 16 / 9)) - 1px)',
+    ],
+  ])('of %i is one CSS value', (count, css) => {
+    expect(tileWidth(count)).toBe(css);
+  });
+
+  // The browser puts as many tiles in a row as fit: the rows that makes must fit the height too.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9])('of %i keeps every tile inside a wide, a square and a tall stage', (count) => {
+    for (const [w, h] of [[1408, 772], [868, 772], [358, 600]] as const) {
+      const sum = tileWidth(count).replaceAll('100cqw', `${w}`).replaceAll('100cqh', `${h}`).replaceAll('px', '')
+        .replaceAll(/max|min/g, 'Math.$&').replace('calc', '');
+      const tile = new Function(`return ${sum}`)() as number;
+      const rows = Math.ceil(count / Math.floor((w + 12) / (tile + 12)));
+      expect(tile).toBeGreaterThan(60);
+      expect((rows * tile * 9) / 16 + (rows - 1) * 12).toBeLessThanOrEqual(h);
+    }
   });
 });
 
@@ -415,8 +430,6 @@ describe('Stage: a person keeps their own picture', () => {
       remoteScreen={presenting ? fakeStream : null}
       localPresenting={false}
       screenLabel="A screen"
-      spotlight="remote"
-      onSwapSpotlight={() => {}}
     />
   );
   /** Everyone's <video> by the text of their tag, in page order, without the picture that floats over a screen on a phone. */
@@ -479,8 +492,6 @@ describe('Stage: several screens', () => {
       remoteScreen={first}
       {...(otherScreens ? { otherScreens } : {})}
       localPresenting={false}
-      spotlight="remote"
-      onSwapSpotlight={() => {}}
       screenLabel="Bob's screen"
       onShowVideo={onShowVideo}
     />

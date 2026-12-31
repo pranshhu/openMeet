@@ -24,11 +24,11 @@ export function VideoTile({
   laneChip,
   camOff = false,
   fit = 'cover',
-  // Outer-box sizing. Default 16:9 (waiting room); pass 'h-full w-full' to fill
-  // a positioned parent (Stage spotlight / PiP).
+  // Outer-box sizing. Default 16:9 (waiting room); the stage passes the width of
+  // its tiles, or 'h-full w-full' for a shared screen that fills its place.
   className = 'aspect-video w-full',
-  // Width cap for the name tag, which truncates to it. Stage's focused spotlight
-  // passes a tighter one so the tag ends left of the corner PiP.
+  // Width cap for the name tag, which truncates to it. The waiting room passes a
+  // tighter one, and the lobby preview hides the tag.
   tagClassName = 'max-w-[calc(100%-0.5rem)] @[320px]:max-w-[calc(100%-1.5rem)]',
   // Flip the picture like a mirror, as a self-view should be. Display only: the
   // stream (and so the recording) is untouched.

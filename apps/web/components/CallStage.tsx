@@ -660,8 +660,6 @@ export function CallStage({
     message: recordingError,
   });
 
-  const [spotlight, setSpotlight] = useState<'local' | 'remote'>('remote');
-
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
@@ -856,7 +854,7 @@ export function CallStage({
       style={
         {
           ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
-          // The logo lies over the first tile's top left corner, where the marks are: they start below it.
+          // The logo can lie over the first tile's top left corner, where the marks are: they start below it.
           ...(look?.logo ? { '--om-marks-top': '3rem' } : {}),
         } as React.CSSProperties
       }
@@ -1061,8 +1059,6 @@ export function CallStage({
               localPresenting={screenSharing}
               hasViewers={remotePeers.length > 0}
               screenLabel={screenLabel}
-              spotlight={spotlight}
-              onSwapSpotlight={() => setSpotlight((s) => (s === 'remote' ? 'local' : 'remote'))}
               onStopPresenting={() => onToggleScreen()}
               onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
             />

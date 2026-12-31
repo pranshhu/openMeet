@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { VideoTile } from './VideoTile';
 import { Icon } from './Icon';
 
@@ -44,36 +44,7 @@ function feedProps(f: StageFeed) {
   };
 }
 
-/**
- * Google Meet-style stage. Derives the layout from the available feeds:
- *  - presenting (a screen is live): screen spotlight + cameras (desktop column /
- *    mobile floating peer PiP), other people first and yourself last. A desktop
- *    screen sharer sees a "You're presenting" placeholder with a Stop button
- *    instead of a self-mirror; whoever presents a rear camera or a file
- *    passes `localScreen` and sees what it is showing.
- *  - focused (2 cameras): one big spotlight + a tap-to-swap corner PiP.
- *  - grid (3+ people): equal tiles. Mesh calls have no natural "the other
- *    person", so the focused/PiP layout stops making sense.
- *  - solo (alone): local camera fills the stage (used by the waiting room too).
- * Pure layout — no media logic.
- */
-export function Stage({
-  local,
-  remote,
-  others = [],
-  remoteScreen,
-  otherScreens = [],
-  localScreen,
-  localPresenting,
-  hasViewers,
-  spotlight,
-  onSwapSpotlight,
-  presenterName,
-  screenLabel: screenLabelProp,
-  companion,
-  onStopPresenting,
-  onShowVideo,
-}: {
+interface StageProps {
   local: StageFeed;
   remote: StageFeed | null; // null while alone
   /** Additional remotes beyond the first. Non-empty means a mesh call. */
@@ -85,18 +56,56 @@ export function Stage({
   localPresenting: boolean;
   /** A producer, a Present-only device and somebody whose video has not arrived have no tile here, and all can see the screen. */
   hasViewers?: boolean | undefined;
-  spotlight: 'local' | 'remote';
-  onSwapSpotlight: () => void;
   presenterName?: string;
   screenLabel?: string;
   companion?: boolean | undefined;
   onStopPresenting?: () => void;
   /** Given while this viewer has incoming video off: a remote screen is covered by a note with this way back. */
   onShowVideo?: (() => void) | undefined;
-}) {
+}
+
+/** The widest 16:9 tile of which `count` fit the container, 12 px apart. */
+export function tileWidth(count: number): string {
+  const widths = Array.from({ length: count }, (_, i) => {
+    const cols = i + 1;
+    const rows = Math.ceil(count / cols);
+    return `min((100cqw - ${(cols - 1) * 12}px) / ${cols}, (100cqh - ${(rows - 1) * 12}px) / ${rows} * 16 / 9)`;
+  });
+  // 1 px less, so that a rounding error never wraps a row early.
+  return `calc(max(${widths.join(', ')}) - 1px)`;
+}
+
+/**
+ * Derives the layout from the available feeds, other people first and yourself
+ * last in both:
+ *  - presenting (a screen is live): the screen + cameras (desktop column /
+ *    mobile floating peer PiP). A desktop
+ *    screen sharer sees a "You're presenting" placeholder with a Stop button
+ *    instead of a self-mirror; whoever presents a rear camera or a file
+ *    passes `localScreen` and sees what it is showing.
+ *  - otherwise: tiles of one size in one container, however many people there
+ *    are. Another tree or a wrapper here would mount every <video> again.
+ * Pure layout — no media logic.
+ */
+export function Stage({
+  local,
+  remote,
+  others = [],
+  remoteScreen,
+  otherScreens = [],
+  localScreen,
+  localPresenting,
+  hasViewers,
+  presenterName,
+  screenLabel: screenLabelProp,
+  companion,
+  onStopPresenting,
+  onShowVideo,
+}: StageProps) {
   const presenting = !!remoteScreen || localPresenting;
-  const viewers = hasViewers ?? Boolean(remote || others.length > 0);
-  // Spotlight the peer's screen if we're viewing, else our own (self-preview).
+  const everyoneElse = [...(remote ? [remote] : []), ...others];
+  const viewers = hasViewers ?? everyoneElse.length > 0;
+  // The peer's screen if we're viewing, else our own (self-preview).
   const screen = remoteScreen ?? localScreen ?? null;
   const presenter = presenterName ?? remote?.name?.split(' — ')[0];
   const screenLabel =
@@ -105,26 +114,8 @@ export function Stage({
       ? (presenter ? `${presenter}'s screen` : 'Shared screen')
       : 'Your screen');
 
-  // 3+ people: no natural "other person", so equal tiles rather than a
-  // spotlight + PiP. Columns grow with the count so tiles stay as large as
-  // possible instead of shrinking into a fixed grid.
-  if (!presenting && others.length > 0) {
-    const all = [...(!companion ? [local] : []), ...(remote ? [remote] : []), ...others];
-    const cols = all.length <= 2 ? 1 : 2;
-    return (
-      <div
-        className="grid h-full w-full gap-2 p-2"
-        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-      >
-        {all.map((f) => (
-          <VideoTile key={f.id} {...feedProps(f)} fit="cover" className="h-full w-full" />
-        ))}
-      </div>
-    );
-  }
-
   if (presenting) {
-    const cams = [...(remote ? [remote] : []), ...others, ...(!companion ? [local] : [])];
+    const cams = [...everyoneElse, ...(!companion ? [local] : [])];
     const firstScreen = (
       <>
         {screen ? (
@@ -214,41 +205,19 @@ export function Stage({
     );
   }
 
-  if (!remote) {
-    // Solo / waiting: local camera fills the stage.
-    return (
-      <div className="relative h-full w-full p-2">
-        <VideoTile {...feedProps(local)} className="h-full w-full" />
-      </div>
-    );
-  }
-
-  if (companion) {
-    return (
-      <div className="relative h-full w-full p-2">
-        <VideoTile {...feedProps(remote)} className="h-full w-full" />
-      </div>
-    );
-  }
-
-  // Focused: spotlight one feed big, the other as a tap-to-swap corner PiP.
-  const big = spotlight === 'local' ? local : remote;
-  const pip = spotlight === 'local' ? remote : local;
+  // A Present-only device has no camera, so it sees its own tile only while nobody else has one.
+  const tiles = companion && everyoneElse.length > 0 ? everyoneElse : [...everyoneElse, local];
   return (
-    <div className="relative h-full w-full p-2">
-      <VideoTile
-        {...feedProps(big)}
-        className="h-full w-full"
-        tagClassName="max-w-[calc(100%-9rem)] sm:max-w-[calc(100%-15rem)]"
-      />
-      <button
-        type="button"
-        onClick={onSwapSpotlight}
-        aria-label="Swap spotlight"
-        className="absolute bottom-4 right-4 z-10 w-28 overflow-hidden [--om-marks-top:initial] rounded-xl shadow-lg ring-1 ring-white/15 transition-transform hover:scale-[1.03] sm:bottom-6 sm:right-6 sm:w-48"
+    <div className="absolute inset-0 p-4">
+      <div
+        key="tiles"
+        className="flex h-full flex-wrap content-center justify-center gap-3 [container-type:size]"
+        style={{ '--tile': tileWidth(tiles.length) } as CSSProperties}
       >
-        <VideoTile {...feedProps(pip)} className="aspect-video w-full" />
-      </button>
+        {tiles.map((f) => (
+          <VideoTile key={f.id} {...feedProps(f)} className="aspect-video w-(--tile) shrink-0" />
+        ))}
+      </div>
     </div>
   );
 }
