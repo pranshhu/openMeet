@@ -56,8 +56,9 @@ export function NoticeTray({
       <div
         ref={box}
         data-testid="notice-tray"
+        // A warning lies over your own tile on a phone, not over the other person's. By px, as the sheets are.
         // As high as the alerts, so that a low stage does not clip them: they lie over the bar. The limit keeps many of them scrolling.
-        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
+        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered || chatSheet ? '' : 'max-[640px]:*:data-[kind=warn]:order-5'} ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
       >
         <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
         {children}

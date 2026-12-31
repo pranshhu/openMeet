@@ -826,6 +826,24 @@ describe('the Tracks tab in the call', () => {
     expect(times()).toEqual(['00:12:36', '12:36']);
   });
 
+  it('changes with the badge, also when it was opened just before a new second', () => {
+    vi.useFakeTimers({ now: NOW });
+    render(<CallStage {...baseProps} phase="recording" readTrackHealth={growing} takeStartedAt={NOW - 754_400} />);
+    const times = () => screen.getAllByRole('timer').map((t) => t.textContent);
+    const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+    pass(600);
+    expect(times()).toEqual(['00:12:35']);
+    pass(900);
+    fireEvent.click(screen.getByRole('button', { name: /track/i, expanded: false }));
+    expect(times()).toEqual(['00:12:35', '12:35']);
+    pass(99);
+    expect(times()).toEqual(['00:12:35', '12:35']);
+    pass(1);
+    expect(times()).toEqual(['00:12:36', '12:36']);
+    pass(1000);
+    expect(times()).toEqual(['00:12:37', '12:37']);
+  });
+
   it.each([
     ['Alice', 'Alice (you)'],
     ['', 'You'],

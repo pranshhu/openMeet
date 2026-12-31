@@ -375,6 +375,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
   top bar is one row: the openMeet mark, the recording badge and the number of people. Two people
   on a phone fill the screen, one over the other, and stay in view side by side above an open chat.
+- On a phone a line above the pictures says in words how your recording does, during a take and after
+  it, and asks a guest who is recorded to keep the tab open and in front. The words were hidden there
+  behind a mark beside the clock. A warning stands above the keys, off the other person's face. The note
+  about a phone's tab that was in the background says that the phone may stop recording there.
+- The clock of the **Tracks** tab changes together with the one on the recording badge.
 - The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
   beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
   over the pictures and a strip above the bar. A sound that plays says "Playing", also after another

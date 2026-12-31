@@ -24,14 +24,23 @@ export function Elapsed({
 }): ReactNode {
   const [drawn] = useState(() => Date.now());
   const [now, setNow] = useState(drawn);
+  const since = from ?? drawn;
+  // On the take's own whole seconds, so that two clocks of one take change together.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
+    let id: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      id = setTimeout(() => {
+        setNow(Date.now());
+        wait();
+      }, 1000 - ((Date.now() - since) % 1000));
+    };
+    wait();
+    return () => clearTimeout(id);
+  }, [since]);
   // aria-live off: the bar is a live region, and a clock read out every second would drown out what matters.
   return (
     <span role="timer" aria-live="off">
-      {format(now - (from ?? drawn))}
+      {format(now - since)}
     </span>
   );
 }
@@ -74,7 +83,7 @@ export function StatusBar({
   peopleCount: number;
   markerCount: number;
   unprotectedRecording?: boolean | undefined;
-  /** How the take is going, in a few words. */
+  /** How the take is going, in a few words. On a phone it stands on the stage instead. */
   line?: ReactNode;
   spoken: readonly string[];
   invite?: ReactNode;
@@ -104,7 +113,6 @@ export function StatusBar({
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
     <div
       data-testid="status-bar"
-      data-clock={phase === 'recording' || typeof stopped?.atMs === 'number' ? '' : undefined}
       aria-live="polite"
       className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14`}
     >

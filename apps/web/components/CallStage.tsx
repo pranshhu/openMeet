@@ -947,13 +947,9 @@ export function CallStage({
     ].filter((m) => m !== null),
   });
   /** What a press on the line about a take that is not saved opens. */
-  const lineDetails = (line: string, body: ReactNode) => (
-    // aria-live off, as the bar is a live region: this is read when it is opened.
+  const lineDetails = (body: ReactNode) => (
+    // aria-live off, as the line is in a live region: this is read when it is opened.
     <div aria-live="off" className={LINE_PANEL}>
-      {/* On a phone the line itself is only its dot. */}
-      <p aria-hidden="true" className="mb-1 font-semibold sm:hidden">
-        {line}
-      </p>
       {body}
     </div>
   );
@@ -1029,12 +1025,14 @@ export function CallStage({
     const measure = () => {
       const main = stageRef.current!;
       const { style } = main;
+      // Under a phone's line, which is no part of what the stage has.
+      const top = main.offsetTop;
       style.setProperty('--dock', `${lines && low ? lines.offsetHeight - low.offsetTop : 0}px`);
       style.setProperty('--over', `${last ? last.offsetTop + last.offsetHeight : 0}px`);
       // 8 is the gap over the chip; 16 is the room under the column, the borders of both boxes and what is lost in whole pixels.
       const least =
         lines && words && keys
-          ? lines.offsetTop + parseFloat(getComputedStyle(words).minHeight) + keys.offsetHeight + (chipShown ? drawn[1]!.offsetHeight + 8 : 0) + 16
+          ? top + lines.offsetTop + parseFloat(getComputedStyle(words).minHeight) + keys.offsetHeight + (chipShown ? drawn[1]!.offsetHeight + 8 : 0) + 16
           : 0;
       // On the box around the stage and the panel: the bar comes after it.
       main.parentElement!.parentElement!.style.setProperty('--least', `${least}px`);
@@ -1235,7 +1233,8 @@ export function CallStage({
   useEffect(() => {
     const field = ['#chat-message', '#chat-to', '#teleprompter-script', '#rundown-segments'].find((id) => focused?.matches(id));
     if (field) document.querySelector<HTMLElement>(field)?.focus();
-    else if (!wasInPanel) focused?.focus();
+    // The line goes to its other place, where it is drawn anew.
+    else if (!wasInPanel) (focused?.id === STATUS_LINE ? document.getElementById(STATUS_LINE) : focused)?.focus();
     else if (!inPanel()) {
       const box = panelBox.current;
       (box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? box?.querySelector('button'))?.focus();
@@ -1425,7 +1424,6 @@ export function CallStage({
         details={
           (unsaved || copies.length > 0) &&
           lineDetails(
-            text,
             <>
               {/* No summary means the finalize threw. */}
               {saveFailure ? (
@@ -1454,8 +1452,9 @@ export function CallStage({
       : drawer
         ? 'min-h-[max(15rem,35rem_-_560px)]'
         : 'min-h-[max(0px,35rem_-_560px)]';
-  const stageLowMin =
-    screenSharing || remoteScreenStream
+  const stageLowMin = chatSheet
+    ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]'
+    : screenSharing || remoteScreenStream
       ? 'max-sm:[@media(max-height:20rem)]:min-h-96'
       : drawer
         ? ''
@@ -1481,6 +1480,50 @@ export function CallStage({
       </button>
     </div>
   ) : null;
+
+  // One node, in one of two places: a second one would be read out twice.
+  const line =
+    phase === 'finalizing' ? (
+      // Not live: `spoken` says the whole sentence.
+      <span aria-live="off" className="inline-flex min-w-0">
+        <StatusLine dot={null} text="Keep this tab open" />
+      </span>
+    ) : reached !== null ? (
+      // Not live: the notice says it.
+      <span aria-live="off" className="inline-flex min-w-0">
+        <StatusLine
+          dot={reached ? 'ok' : 'warn'}
+          text={`Your recording ${reached ? 'reached' : 'may not have reached'} ${hostName ?? 'the host'}`}
+          press={openCopies && { open: copiesOpen, onPress: openCopies }}
+        />
+      </span>
+    ) : !lineOffered ? null : phase === 'recording' && presentsFile && ownShare === null ? (
+      // A screen is judged on what this browser recorded, so its own row cannot say this.
+      <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+    ) : presents && !(hostUp && phase === 'recording' && presentsFile) ? (
+      <StatusLine
+        dot={hostUp ? 'ok' : 'wait'}
+        text={hostUp ? `Your screen is reaching ${hostName ?? 'the host'}` : `Connecting to ${hostName ?? 'the host'}…`}
+      />
+    ) : phase === 'recording' ? (
+      <RecordingHealth
+        health={health}
+        isHost={isHost}
+        hostName={hostName}
+        silent={hostMuted}
+        alone={everyoneLeft}
+        dropped={LIST.format(called(droppedNames, true))}
+        tab={isHost ? { open: shown === 'take', onToggle: togglePanel('take') } : undefined}
+      />
+    ) : resumeOffer && !resumeOffer.failed ? (
+      <StatusLine
+        dot="rec"
+        text="Not saved yet"
+        details={lineDetails(<p>{`Take ${resumeOffer.take} is kept in this browser.`}</p>)}
+      />
+    ) : (
+      isHost && phase === 'done' && !roomRecording && takeLine()
+    );
 
   return (
     <div
@@ -1510,49 +1553,7 @@ export function CallStage({
         peopleCount={1 + remotePeers.filter((p) => !p.companion).length}
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
-        line={
-          phase === 'finalizing' ? (
-            // Not live: `spoken` says the whole sentence.
-            <span aria-live="off" className="inline-flex min-w-0">
-              <StatusLine dot={null} text="Keep this tab open" />
-            </span>
-          ) : reached !== null ? (
-            // Not live: the notice says it.
-            <span aria-live="off" className="inline-flex min-w-0">
-              <StatusLine
-                dot={reached ? 'ok' : 'warn'}
-                text={`Your recording ${reached ? 'reached' : 'may not have reached'} ${hostName ?? 'the host'}`}
-                press={openCopies && { open: copiesOpen, onPress: openCopies }}
-              />
-            </span>
-          ) : !lineOffered ? null : phase === 'recording' && presentsFile && ownShare === null ? (
-            // A screen is judged on what this browser recorded, so its own row cannot say this.
-            <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
-          ) : presents && !(hostUp && phase === 'recording' && presentsFile) ? (
-            <StatusLine
-              dot={hostUp ? 'ok' : 'wait'}
-              text={hostUp ? `Your screen is reaching ${hostName ?? 'the host'}` : `Connecting to ${hostName ?? 'the host'}…`}
-            />
-          ) : phase === 'recording' ? (
-            <RecordingHealth
-              health={health}
-              isHost={isHost}
-              hostName={hostName}
-              silent={hostMuted}
-              alone={everyoneLeft}
-              dropped={LIST.format(called(droppedNames, true))}
-              tab={isHost ? { open: shown === 'take', onToggle: togglePanel('take') } : undefined}
-            />
-          ) : resumeOffer && !resumeOffer.failed ? (
-            <StatusLine
-              dot="rec"
-              text="Not saved yet"
-              details={lineDetails('Not saved yet', <p>{`Take ${resumeOffer.take} is kept in this browser.`}</p>)}
-            />
-          ) : (
-            isHost && phase === 'done' && !roomRecording && takeLine()
-          )
-        }
+        line={narrow ? undefined : line}
         shortcuts={companion && shortcuts}
         spoken={[
           // Said from the bar, a live region that is always mounted: many screen readers skip one inserted with its text.
@@ -1571,14 +1572,33 @@ export function CallStage({
           sheet is placed in, so it never covers the status bar and its Recording pill. No `z-index`, here or on the stage
           column: a red notice lies over the bar. It is as high as the stage needs at least, or the bar would lie over it. */}
       <div
-        className={`relative flex flex-1 shrink-0 basis-[var(--least,0px)] ${chatSheet ? `${stageMin} [@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]` : `${stageMin} ${stageLowMin}`}`}
+        // `auto` on a phone: as high as the line and the least the stage under it needs.
+        className={`relative flex flex-1 shrink-0 ${narrow ? 'basis-auto' : 'basis-[var(--least,0px)]'} ${stageMin} ${stageLowMin}`}
       >
         <div data-testid="stage-column" className="relative flex min-h-[var(--least,0px)] min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-[max(8rem,var(--least,0px))]">
+          {narrow && (
+            // Always there on a phone, or a screen reader would miss its first words. Outside `stage-main`, so nothing lies over
+            // it. No `z-index`: the open list goes over a red notice.
+            <div
+              key="line"
+              data-testid="stage-line"
+              aria-live="polite"
+              className={`relative flex shrink-0 flex-col items-center border-2 border-b-0 px-2 ${takeActive ? 'border-rec' : 'border-transparent'}`}
+            >
+              {line}
+              {/* Its margin is the padding under the line, which a press still reaches through it. */}
+              {ownRecording && (
+                <p className="pointer-events-none relative px-2 text-center text-sm text-fg-2 not-first:-mt-3 first:pt-3">
+                  Keep this tab open and in front.
+                </p>
+              )}
+            </div>
+          )}
           <main
             ref={stageRef}
             tabIndex={-1}
             data-testid="stage-main"
-            className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${stageMin} flex-1 ${stageLowMin}`}
+            className={`relative border-2 ${narrow ? 'border-t-0' : ''} ${takeActive ? 'border-rec' : 'border-transparent'} ${stageMin} flex-1 ${stageLowMin}`}
             style={topTaken ? ({ '--note-room': '0px' } as React.CSSProperties) : undefined}
           >
             {/* Before the notices in the page, so the recording notice is drawn

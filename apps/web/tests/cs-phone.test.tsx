@@ -1,8 +1,10 @@
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
-import { baseProps, moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { baseProps, doneProps, guestFile, moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { notices } from './helpers/notices';
 
 const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
 const maya = { peerId: 'p-maya', name: 'Maya Chen', role: 'host' as const, stream: streamOf('s-maya') };
@@ -361,5 +363,236 @@ describe('the status bar on a phone', () => {
     render(<CallStage {...guest} recordUnavailableReason={HINT} />);
     expect(within(status()).getByText('abc-defg-hij')).toBeInTheDocument();
     expect(within(status()).getByText(HINT)).not.toHaveClass('sr-only');
+  });
+});
+
+describe('the line above the pictures on a phone', () => {
+  type Props = Partial<ComponentProps<typeof CallStage>>;
+  const row = () => screen.getByTestId('stage-line');
+  const status = () => screen.getByTestId('status-bar');
+  const main = () => screen.getByTestId('stage-main');
+  const KEEP = 'Keep this tab open and in front.';
+  let n = 0;
+  const arrives = () => [{ key: 'own:camera', track: 'camera' as const, bytes: (n += 1000), acked: n }];
+  const stands = () => [{ key: 'own:camera', track: 'camera' as const, bytes: (n += 1000), acked: 5 }];
+  const kept = () => [{ key: 'own:camera', track: 'camera' as const, bytes: (n += 1000), acked: 0, stopped: true, deferred: true }];
+  const take = { hostName: 'Maya', phase: 'recording' as const, roomRecording: true, readTrackHealth: arrives };
+  const over = { hostName: 'Maya', phase: 'done' as const };
+  const gone = { ...take, remotePeers: [], readTrackHealth: stands };
+  const REACHED = 'Your recording reached Maya';
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  /** What holds these words for the eye, wherever it is. */
+  const holders = (words: string) => screen.queryAllByText(words).filter((el) => !el.closest('.sr-only'));
+
+  afterEach(() => void vi.useRealTimers());
+
+  it.each<[string, Props, string, boolean]>([
+    ['reaching the host', take, 'Your recording is reaching Maya', true],
+    ['not reaching the host', { ...take, readTrackHealth: stands }, 'Your recording isn’t reaching Maya', true],
+    ['muted by the host', { ...take, hostMuted: true }, 'Your recording is silent', true],
+    ['sent later', { ...take, readTrackHealth: kept, sendLater: true }, 'Your recording is offered to Maya after the take', true],
+    ['removed by the host while it still records', { ...gone, recordingError: 'You were removed.', recordingReason: 'removed' }, 'Your recording isn’t reaching Maya', true],
+    ['the host is gone', { ...gone, recordingError: 'The host is gone.', recordingReason: 'host-gone' }, 'Your recording isn’t reaching Maya', true],
+    ['saving', { hostName: 'Maya', phase: 'finalizing' }, 'Keep this tab open', false],
+    ['over and confirmed', over, REACHED, false],
+    ['over and not confirmed', { ...over, backupUnsent: true }, 'Your recording may not have reached Maya', false],
+  ])('says there what a computer says in the status bar, once: %s', async (_, props, words, second) => {
+    vi.useFakeTimers();
+    const turn = windowThatIs(false);
+    render(<CallStage {...guest} {...props} />);
+    pass(20_000);
+    expect(within(status()).getByText(words)).toBeInTheDocument();
+    expect(screen.queryByTestId('stage-line')).toBeNull();
+    expect(screen.queryByText(KEEP)).toBeNull();
+    turn(true);
+    pass(1000);
+    expect(holders(words)).toHaveLength(1);
+    expect(row()).toContainElement(holders(words)[0]!);
+    expect(within(row()).queryByText(KEEP) !== null).toBe(second);
+  });
+
+  const present = { ...take, companion: true, links: { 'p-maya': { up: true, lostAt: null } } };
+  it.each<[string, Props]>([
+    ['a guest set as not recorded', { phase: 'in-call', roomRecording: true, notRecorded: true }],
+    ['a producer', { role: 'producer', phase: 'in-call', roomRecording: true }],
+    ['a Present-only device that shares nothing', { ...present, readTrackHealth: () => [] }],
+    ['the host', { ...take, role: 'host', canRecord: true }],
+    ['a guest before a take', { phase: 'in-call' }],
+    ['a guest while a take is saved', { phase: 'finalizing' }],
+    ['a guest after a take', { phase: 'done' }],
+  ])('never asks %s to keep the tab in front', (_, props) => {
+    vi.useFakeTimers();
+    windowThatIs(true);
+    render(<CallStage {...guest} {...props} />);
+    pass(2000);
+    expect(row()).toBeInTheDocument();
+    expect(screen.queryByText(KEEP)).toBeNull();
+  });
+
+  it('asks it of a Present-only device whose share is recorded', () => {
+    vi.useFakeTimers();
+    windowThatIs(true);
+    const shared = () => [{ key: 'own:screen:1', track: 'screen' as const, bytes: (n += 1000), acked: 0 }];
+    render(<CallStage {...guest} {...present} screenSharing readTrackHealth={shared} />);
+    pass(2000);
+    expect(within(row()).getByText('Your screen is reaching Maya')).toBeInTheDocument();
+    expect(within(row()).getByText(KEEP)).toBeInTheDocument();
+  });
+
+  it('stands over the pictures and their notices, in one red border with them, and is there before its first words', () => {
+    windowThatIs(true);
+    const { rerender } = render(<CallStage {...guest} />);
+    const line = row();
+    expect(line).toBeEmptyDOMElement();
+    expect(line).toHaveAttribute('aria-live', 'polite');
+    expect(line.nextElementSibling).toBe(main());
+    expect(line).toHaveClass('border-transparent');
+    rerender(<CallStage {...guest} {...take} />);
+    expect(row()).toBe(line);
+    expect(line).toHaveClass('relative', 'border-2', 'border-b-0', 'border-rec');
+    // A layer of its own would hold the open list under a red notice.
+    expect(line.className).not.toMatch(/(^|\s)z-/);
+    expect(main()).toHaveClass('border-2', 'border-t-0', 'border-rec');
+  });
+
+  it('says a sentence of the bar or of a notice not once more', () => {
+    windowThatIs(true);
+    const { rerender } = render(<CallStage {...guest} {...take} phase="finalizing" />);
+    const live = (words: string) => within(row()).getByText(words).closest('[aria-live]');
+    expect(live('Keep this tab open')).toHaveAttribute('aria-live', 'off');
+    rerender(<CallStage {...guest} {...over} />);
+    expect(live(REACHED)).toHaveAttribute('aria-live', 'off');
+  });
+
+  it('keeps every picture the same through a take and across 640 px', () => {
+    const turn = windowThatIs(true);
+    const { rerender } = render(<CallStage {...guest} />);
+    const videos = () => Array.from(document.querySelectorAll('video'));
+    const before = videos();
+    expect(before).toHaveLength(2);
+    const same = () => {
+      expect(videos()).toHaveLength(2);
+      videos().forEach((v, i) => expect(v === before[i]).toBe(true));
+    };
+    rerender(<CallStage {...guest} {...take} />);
+    same();
+    rerender(<CallStage {...guest} {...take} hostMuted />);
+    same();
+    turn(false);
+    same();
+    turn(true);
+    same();
+    rerender(<CallStage {...guest} {...take} phase="finalizing" />);
+    same();
+    rerender(<CallStage {...guest} {...over} />);
+    same();
+  });
+
+  it('opens the list of files there, which the keyboard scrolls, and Escape closes it', async () => {
+    windowThatIs(true);
+    const { container } = render(<CallStage {...guest} {...take} />);
+    const list = within(row()).getByTestId('track-health') as HTMLDetailsElement;
+    const line = list.querySelector('summary')!;
+    fireEvent.click(line);
+    expect(list.open).toBe(true);
+    const files = within(row()).getByTestId('track-health-panel');
+    expect(files).toHaveAttribute('tabindex', '0');
+    expect(await axe(container)).toHaveNoViolations();
+    act(() => files.focus());
+    fireEvent.keyDown(files, { key: 'Escape' });
+    expect(list.open).toBe(false);
+    expect(line).toHaveFocus();
+  });
+
+  it('opens the safety copy after a take', () => {
+    windowThatIs(true);
+    render(<CallStage {...guest} {...over} lastTakeBackups={[guestFile()]} />);
+    fireEvent.click(within(row()).getByRole('button', { name: REACHED }));
+    expect(screen.getByRole('dialog', { name: 'Your safety copy' })).toBeInTheDocument();
+  });
+
+  it('is a key to a sheet on the host’s page, in a take and after it, and gets the focus back', async () => {
+    windowThatIs(true);
+    const own = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 1 }];
+    const host = { ...doneProps, remotePeers: [cara] };
+    const { container, rerender } = render(<CallStage {...host} phase="recording" summary={null} readTrackHealth={own} />);
+    const opens = (name: string, title: string) => {
+      const line = () => within(row()).getByRole('button', { name });
+      act(() => line().focus());
+      fireEvent.click(line());
+      const sheet = screen.getByRole('dialog', { name: title });
+      expect(line()).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      expect(line()).toHaveFocus();
+    };
+    opens('Tracks starting', 'Tracks');
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...host} />);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Take' })).getByRole('button', { name: 'Close' }));
+    opens('Take 2 saved', 'Take');
+  });
+
+  it.each([
+    ['a guest’s list', { ...guest, ...take }],
+    ['the host’s button', { ...doneProps, phase: 'recording' as const, summary: null, readTrackHealth: arrives }],
+  ])('keeps the focus that is on it across 640 px: %s', (_, props) => {
+    const turn = windowThatIs(false);
+    render(<CallStage {...props} />);
+    const line = () => {
+      const el = screen.getByTestId('track-health');
+      return el.querySelector('summary') ?? el;
+    };
+    act(() => line().focus());
+    for (const narrow of [true, false]) {
+      turn(narrow);
+      expect(line()).toHaveFocus();
+    }
+  });
+});
+
+describe('a panel that opens by itself after a take on a phone', () => {
+  it.each(['Leave call', 'End & save recording'])('takes the focus that was on a key of the bar, which it hides: %s', (name) => {
+    windowThatIs(true);
+    const recording = { ...doneProps, phase: 'recording' as const, summary: null };
+    const { rerender } = render(<CallStage {...recording} />);
+    act(() => screen.getByRole('button', { name }).focus());
+    rerender(<CallStage {...recording} phase="finalizing" />);
+    rerender(<CallStage {...doneProps} />);
+    expect(screen.getByRole('dialog', { name: 'Take' })).toHaveFocus();
+  });
+});
+
+describe('the note about the background on a phone', () => {
+  const PHONE = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'hidden');
+  });
+
+  // The words go by the device, the place by the width.
+  it.each([true, false])('says to keep the tab in front, without seconds, and can be sent away (narrow: %s)', async (narrow) => {
+    windowThatIs(narrow);
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE);
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get: () => hidden, configurable: true });
+    vi.useFakeTimers();
+    const { container } = render(<CallStage {...guest} phase="recording" />);
+    const goAway = (away: boolean) =>
+      act(() => {
+        hidden = away;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    goAway(true);
+    act(() => void vi.advanceTimersByTime(10_000));
+    goAway(false);
+    const note = notices('warn')[0]!;
+    expect(within(note).getByText('Keep this tab in front')).toBeInTheDocument();
+    expect(within(note).getByText('Your phone may stop recording while openMeet is in the background.')).toBeInTheDocument();
+    expect(note).not.toHaveTextContent(/10 s|This tab was/);
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(within(note).getByRole('button', { name: 'Dismiss' }));
+    expect(notices('warn')).toEqual([]);
   });
 });
