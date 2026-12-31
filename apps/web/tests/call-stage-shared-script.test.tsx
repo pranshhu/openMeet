@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { axe } from './helpers/axe';
-import { moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { bobPeer, moreKey, moreRow, pressMore } from './helpers/call-stage';
 
 // The starting props of tests/helpers/call-stage.ts: a host in a call, nothing recording.
 const baseProps = {
@@ -71,7 +71,7 @@ describe('CallStage: a script from the host', () => {
     rerender(<CallStage {...guest} />);
     expect(offer()).toBeNull();
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent('The host sent a script');
-    pressMore('Teleprompter');
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
     expect(screen.queryByTestId('badge')).toBeNull();
   });
 
@@ -81,25 +81,24 @@ describe('CallStage: a script from the host', () => {
     pressMore('Teleprompter');
     fireEvent.click(within(offer()!).getByRole('button', { name: 'Use it' }));
     expect(onDismissScript).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Welcome to the show')).toBeInTheDocument();
+    expect(screen.getByLabelText('Script')).toHaveValue('Welcome to the show');
   });
 
   it('gives the host, and only the host, a way to send the script', () => {
     const onSendScript = vi.fn(() => true);
-    const { unmount } = render(<CallStage {...baseProps} onSendScript={onSendScript} />);
+    const { unmount } = render(<CallStage {...baseProps} remotePeers={[bobPeer]} onSendScript={onSendScript} />);
     pressMore('Teleprompter');
     fireEvent.change(screen.getByPlaceholderText(/paste your script/i), {
       target: { value: 'Intro, then the news' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to everyone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to guests' }));
     expect(onSendScript).toHaveBeenCalledWith('Intro, then the news');
     unmount();
 
     render(<CallStage {...guest} onSendScript={onSendScript} />);
     pressMore('Teleprompter');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByPlaceholderText(/paste your script/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send to everyone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send to guests' })).toBeNull();
   });
 
   it('says nothing on a present-only device, which has no teleprompter', () => {
@@ -107,7 +106,7 @@ describe('CallStage: a script from the host', () => {
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent('The host sent a script');
     expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
     fireEvent.keyDown(document.body, { key: 't' });
-    expect(screen.queryByRole('button', { name: /teleprompter/ })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
   });
 
   it('offers a producer the script and gives them no way to send one', () => {
@@ -121,6 +120,6 @@ describe('CallStage: a script from the host', () => {
     pressMore('Teleprompter');
     expect(offer()).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/paste your script/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send to everyone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send to guests' })).toBeNull();
   });
 });

@@ -883,9 +883,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   solo page lists the takes already kept in the browser under **Backups on this device**, read once when the
   page opens, with **Download** and **Delete** and no **Send to host**; a take recorded during the
   visit is listed under the record button until the page is opened again. The page has the
-  teleprompter, the same script per room as the call's: **Teleprompter** opens it in a `fixed
-  inset-0` wrapper so its saved position means the same as in the call, and opening it asks
-  nothing of the capture.
+  teleprompter, the same script per room as the call's: **Teleprompter** opens one panel in a `fixed
+  inset-0` wrapper over the page, with the editor or, while it is read, the text in its place
+  (`Teleprompter`), and opening it asks nothing of the capture.
   `WaitingRoom` (post-join, alone, connecting, or after the peer left): self-cam (initial avatar when
   the camera is off) with mic/cam toggles + role-aware copy + host Copy invite link + Leave; a
   host the Room has sent `room-access` also sees, under those buttons, a `KnockNotice` for
@@ -1022,7 +1022,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
   other place, as long as it is still shown: the marker's note hides while a panel covers the bar. On a phone the media board is closed while a panel is open, also when a
-  wide window with one open turns narrow; the teleprompter stays. The chat sheet says "Chat is saved
+  wide window with one open turns narrow; the teleprompter's text on the stage stays, and so does the bar under the sheet of the
+  **Show** tab, because somebody who reads a script needs the Mic key. The chat sheet says "Chat is saved
   with the recording while a take runs." only while **To** is on Everyone, and not to a person the
   host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
@@ -1149,7 +1150,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
   incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
   and **Mark with a note** come first; a producer has Teleprompter, Volume and Keyboard
-  shortcuts. A present-only device has no More key. A row whose prop is `null` is not drawn, so
+  shortcuts. **Teleprompter** and **Rundown** open the **Show** tab on that tool and close the panel when the tool is
+  on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
   back to the key, except **Use in OBS**, which copies the room's address with
@@ -1216,7 +1218,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
   markup. It can lie over the top left corner of the first tile, where a raised hand and a reaction
   are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
-  marks of every tile, and the sentence over a shared screen, start below the logo. Without a logo they take `VideoTile`'s own distance.
+  marks of every tile, and the sentence over a shared screen, start below the logo. It does the same while the rundown's line is on the stage. Without either they take `VideoTile`'s own distance.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
@@ -1241,8 +1243,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   shows what is left of a reaction or nothing. The pictures are elements of the page: no
   recorder, file or crash copy holds one.
 - **The control bar's keyboard** (`components/ui/Menu.tsx`) — the row of keys is a
-  `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels, camera
-  settings and rundown strips stay outside). Every bar button stays a Tab stop, with no
+  `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels and camera
+  settings strips stay outside). Every bar button stays a Tab stop, with no
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
@@ -1283,9 +1285,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   can share a second) and changes its label in the take's list and in the crash copy's notes, so the
   chapters file has one line for it. **Save** without one calls `mark` with the moment the field
   opened, and until then there is no marker. The toast and the field go when the take ends.
-  `MarkerNote` is the field: it sits at the bottom of the stage from 640 px up, where the notices end above
-  it (`peer-data-note` in `ui/NoticeTray.tsx`), and at the top on a phone, where the keyboard covers
-  the bottom and where it hides with the control bar while chat is open; opening the field there closes chat. A note is the marker's label in `chapters_<id>.txt`,
+  `MarkerNote` is the field: it sits at the bottom of the stage from 640 px up, above the teleprompter's text when that is there
+  (`--dock`), where the notices end above it (`peer-data-note` in `ui/NoticeTray.tsx`), and at the top on a phone, under a text or
+  the rundown's line at the top (`--over`), where the keyboard covers
+  the bottom and where it hides with the control bar while chat is open; opening the field there closes the open panel. A note is the marker's label in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy's `take.json`. The field takes at most
   `MAX_MARKER_LABEL_LENGTH` characters (`packages/protocol/src/constants.ts`): the length the Room and
   the host accept from another participant, and the length the crash copy reads back.
@@ -1299,7 +1302,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   microphone, **V** camera, **C** chat), so a button that is disabled or not on
   screen has no key; one that is in the document but not displayed is skipped (`checkVisibility`). A
   letter that no visible button carries runs its entry in `actions`, while the toolbar is on
-  screen: that is **T**, because the teleprompter is a row of a closed menu; a present-only device
+  screen: that is **T**, which opens and closes the teleprompter's editor, because it is a row of a closed menu; a present-only device
   is given no `actions`. A held key, and a letter pressed with Shift, Ctrl or Cmd, is left alone.
   **Keyboard shortcuts** in the More menu and the **?** key open the list: `CallStage` holds `open`,
   and no button is drawn. A present-only device has no More key, so its `Shortcuts` is mounted
@@ -1337,24 +1340,31 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   **Page Up**) are `SlideControls`' own listener and are only listed, as one row whose key caps
   (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they are not single letters, so they stay on
   while the single keys are off.
-- **`components/Rundown.tsx`** — the host's running order for a show. **Rundown** in the
-  More menu (`hasRundown`: only for a host who can record) shows a strip between the stage and the
-  bar, where the Volume strip goes. A present-only device has no More key, so `ControlBar` draws
-  **Show rundown** in the bar for a present-only host. Outside a take
-  it is an editor: one segment per line (`parseRundown`, `lib/rundown.ts`), saved on every
-  change to `localStorage` under `om_rundown_<slug>` and never sent. During a take it shows
-  the running segment and one button, **Start** for the first segment and **Next** for each
-  following one. Starting a segment calls `onMark` with its name, the entry the marker button
+- **The Show tab** (`components/ShowTab.tsx`) — the tools a show is run with, one at a time, in the panel beside the
+  stage: `CallStage` holds which (`showTool`) and gives the list, Prompter for everyone but a present-only device and Rundown for a
+  host who can record. With one tool there is no choice to draw; without any there is no tab. `openShow` and `toggleShow` are the one
+  way in, from the More menu, **T** and a present-only host's **Show rundown** key, and closing the panel gives the focus back to that
+  key. On a phone the tab is a `Sheet` named after its tool. What lies on the stage for these tools is one column in `stage-main`,
+  beside `Stage` and never around it, so no `<video>` moves: the teleprompter's text and the rundown's line. The column lets presses
+  through and starts under the red alerts, whose height `ui/NoticeTray.tsx` writes as `--alerts` on `stage-main`. `CallStage` measures the
+  column and writes `--dock`, the height of a text at the bottom, above which the notices, the note field and the chat pop-up stay, and
+  `--over`, where the last thing at the top ends.
+- **`components/Rundown.tsx`** — the host's running order for a show. `useRundown` is called by `CallStage`
+  (`hasRundown`: only for a host who can record), so the place in the show outlives the panel, which is mounted only
+  while it is on screen; the place is dropped when the take ends. `RundownPanel` is an editor outside a take: one segment per line
+  (`parseRundown`, `lib/rundown.ts`), saved on every
+  change to `localStorage` under `om_rundown_<slug>` and never sent. During a take it lists the segments with the
+  running one marked, says which is next (a `status`, so that a press is heard) and has one button, **Start segment**.
+  Starting a segment calls `onMark` with its name, the entry the marker button
   uses, so a segment has no path of its own: it is a chapter marker in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy. Nothing starts by itself when a take
-  does. `ControlBar` keeps the component mounted while the strip is hidden, so the place in
-  the show survives hiding it; the place is dropped when the take ends.
+  does. `RundownChip` is the running segment in one line on the stage: a long name is cut short there, the time never.
   A line may end in a planned length in minutes and seconds (`Interview 20:00`), which
   `parseRundown` takes off the name, so the marker carries the name alone and the length is
-  in no file. The running segment has a clock (`SegmentClock`: one render a second, and only
-  while the strip is shown) that counts from the segment's start, kept in `Rundown`, against
-  that length and says by how much the segment is over.
-  The list beside the button chooses another segment to start next (`picked`). Choosing
+  in no file. The running segment has a clock in the list and one on the stage, each a component of its own that draws once a second
+  on the segment's whole seconds, counted from its start (`since`), against
+  that length, and says by how much the segment is over.
+  The list above the button chooses another segment to start next (`picked`). Choosing
   starts nothing, because a keyboard moves through a list one row at a time and a row passed
   on the way must not become a marker; the choice is dropped when a segment starts and when
   the take ends.
@@ -1710,11 +1720,15 @@ out. Every other tab keeps the newest one the Room passes on in `incomingScript`
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
 person took it or turned it down); nothing else in the state changes.
 
-`CallStage` hands the three to `components/Teleprompter.tsx`, each person's own script overlay
-(not on a present-only device; its text is kept in `localStorage` per room and is in no file).
-A host's editor has **Send to everyone**, with a line saying whether it went out. Everyone
+`CallStage` hands the three to `components/Teleprompter.tsx` (not on a present-only device): `usePrompter` holds each person's own
+script, kept in `localStorage` per room and in no file, read once and written only by an edit, so a second tab never puts an old script
+over a newer one; `PrompterEditor` is the Prompter tool of the **Show** tab; `PrompterStage` is the text on the stage, which scrolls from
+its first line when **Read on stage** is pressed, by a timer that writes `scrollTop` and draws nothing, and moves between the top and the bottom
+by its classes alone, so it keeps its line. With three or more people's tiles it starts at the bottom. The record-alone page's
+`Teleprompter` is made of the same three.
+A host's editor has **Send to guests**, with a line saying who gets a copy and whether it went out. Everyone
 else is offered what arrives: a **1** on the More key and a line under its Teleprompter row while
-the panel is closed, and **Use it** / **Ignore** inside it; their own text changes only on **Use
+the editor is not on screen, and **Use it** / **Ignore** first in it; their own text changes only on **Use
 it**, and either answer clears the offer. The editor shows a script's reading time at 150 words a
 minute (`readingMinutes`).
 
@@ -3013,24 +3027,24 @@ minute (`readingMinutes`).
   page still reads "Connecting to <room>…" cannot mute or remove the person it is connecting to, and a
   removal cannot be undone from the panel: the removed person opens the link in a new tab.
 - **After a host reload the rundown has lost its place.** **Resume recording** brings back the
-  take's markers, not the segment that was running: the strip is hidden and, shown, reads
-  "Rundown not started" until the host chooses the segment the show had reached in the list
-  beside the button and starts it. That start is one more marker with the segment's name,
+  take's markers, not the segment that was running: the panel has no current row and reads
+  "Next:" with the first segment until the host chooses the segment the show had reached in the list
+  above the button and starts it. That start is one more marker with the segment's name,
   and the segment's clock counts from it.
 - **A rundown is started by hand.** A take does not start its first segment, so that
-  segment's marker is where the host pressed **Start**, and the chapter list opens with
+  segment's marker is where the host pressed **Start segment**, and the chapter list opens with
   `0:00 Start` before it when the press came a second or more into the take.
 - **A rundown cannot be changed during a take.** The editor is there between takes only, and
   only in the call: the lobby and the waiting room have none, so a host alone in the room
   cannot write one until someone else has joined. When everyone else leaves between takes
-  and someone joins again, the strip is hidden; the text is kept.
+  and someone joins again, the panel is closed; the text is kept.
 - **The rundown is the host's alone, in one browser.** Guests and producers have none and
   never see the host's, and a host whose browser cannot record has none. It is in no file
   except as chapter markers. Another browser starts empty, a second tab of the same room
   reads it once, when its call screen opens, and a room's rundown stays in the browser
   after the room has expired, until the site's data is cleared or the browser deletes it.
-- **The rundown times one segment at a time.** Nothing adds the segments up against the take's
-  own clock, and a segment that runs over is said only in the strip, while it is shown: there
+- **The rundown times one segment at a time.** The planned total is not held against the take's
+  own clock, and a segment that runs over is said only in the panel and in the line on the host's stage: there
   is no sound and no notice. A length is written as minutes and seconds (`2:00`); written
   another way (`2 min`) it stays part of the segment's name, and one of an hour or more is
   shown with hours (`90:00` reads `1:30:00`). After a host reload the clock of the segment
@@ -3205,7 +3219,7 @@ minute (`readingMinutes`).
   backup is offered to the host. If everybody had left the room by then, that guest goes on
   recording into their own backup until the host is back or the next take starts.
 - **The rundown starts over with every take:** the host chooses the
-  segment the show had reached in the list beside the button and starts it, which marks
+  segment the show had reached in the list above the button and starts it, which marks
   it in the new take.
 - **A guest whose first clock estimate arrives after a resume loses it if the host's
   browser closes again.** The receivers a resume builds do not write to the crash copy's

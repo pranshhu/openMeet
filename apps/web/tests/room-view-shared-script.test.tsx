@@ -59,6 +59,7 @@ describe('shared script', () => {
 
   it('sends the host’s script through the hook', () => {
     state.role = 'host';
+    state.remotePeers = [{ peerId: 'p-bob', name: 'Bob', role: 'guest', stream: null }];
     hook.sendScript = vi.fn(() => true);
     render(<RoomView slug="abc-defg-hij" />);
 
@@ -66,7 +67,7 @@ describe('shared script', () => {
     fireEvent.change(screen.getByPlaceholderText(/paste your script/i), {
       target: { value: 'Intro, then the news' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to everyone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to guests' }));
     expect(hook.sendScript).toHaveBeenCalledWith('Intro, then the news');
   });
 });

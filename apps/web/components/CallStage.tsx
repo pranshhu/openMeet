@@ -7,7 +7,9 @@ import { ControlBar, type MenuState } from './ControlBar';
 import { Drawer, type PanelId } from './Drawer';
 import { SlideControls } from './SlideControls';
 import { Button } from './ui/Button';
-import { Teleprompter } from './Teleprompter';
+import { ShowTab, type ShowTool } from './ShowTab';
+import { PrompterEditor, PrompterStage, usePrompter } from './Teleprompter';
+import { RundownChip, RundownPanel, useRundown } from './Rundown';
 import { SessionSummary } from './SessionSummary';
 import { MediaBoardPanel } from './MediaBoardPanel';
 import { PeoplePanel } from './PeoplePanel';
@@ -62,7 +64,7 @@ const never = () => () => {};
 const EVERYONE_LEFT = 'Everyone else left. Your recording is still running.';
 
 /** The word on a panel's tab, which the name of its key in the bar starts with. */
-const PANEL_WORD: Record<PanelId, string> = { chat: 'Chat', people: 'People', take: 'Summary' };
+const PANEL_WORD: Record<PanelId, string> = { chat: 'Chat', people: 'People', show: 'Show', take: 'Summary' };
 
 export function CallStage({
   role,
@@ -517,8 +519,12 @@ export function CallStage({
 
   const summaryOffered = phase === 'done' && !!summary;
   const peopleOffered = role === 'host' && !!onMutePeer && (remotePeers.length > 0 || !!roomAccess);
-  const offered = { chat: true, people: peopleOffered, take: summaryOffered };
-  const panelTabs = (['chat', 'people', 'take'] as const)
+  // A rundown is stepped through during a take, so it is offered only where
+  // one can be started: to a host who can record.
+  const hasRundown = role === 'host' && canRecord;
+  // A present-only device reads no script, and its host still runs the show.
+  const offered = { chat: true, people: peopleOffered, show: !companion || hasRundown, take: summaryOffered };
+  const panelTabs = (['chat', 'people', 'show', 'take'] as const)
     .filter((id) => offered[id])
     .map((id) => ({ id, label: PANEL_WORD[id] }));
   // The one panel beside the stage, or on a phone over or under it.
@@ -552,7 +558,12 @@ export function CallStage({
   const chatNumbers = roomNumbers ?? ownNumbers;
   // People are numbered as they are listed, not as each one first writes.
   useEffect(() => numberPeers(remotePeers, chatNumbers), [remotePeers, chatNumbers]);
-  const keyOf = (id: PanelId) => document.querySelector<HTMLElement>(`button[aria-label^="${PANEL_WORD[id]}"]`);
+  const keyOf = (id: PanelId) =>
+    document.querySelector<HTMLElement>(
+      id === 'show'
+        ? '[role="toolbar"] button[aria-label^="More"], [role="toolbar"] button[aria-label="Show rundown"]'
+        : `button[aria-label^="${PANEL_WORD[id]}"]`
+    );
   function closePanel() {
     pressed.current = true;
     setPanel(null);
@@ -568,6 +579,10 @@ export function CallStage({
     }
   }, [shown]);
   useEffect(() => {
+    // What was pressed in the open panel, or on the stage for it, can go with the press: the focus never falls on the page.
+    if (shown && (pressed.current || wasInPanel) && document.activeElement === document.body) {
+      panelBox.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="dialog"]')?.focus();
+    }
     pressed.current = false;
   });
   // The summary opens at the end of every take, unless the host is busy in
@@ -650,8 +665,21 @@ export function CallStage({
     return () => onUnread?.(0);
   }, [unread, onUnread]);
 
-  const [prompterOpen, setPrompterOpen] = useState(false);
-  const togglePrompter = () => setPrompterOpen((o) => !o);
+  const [chosenTool, setShowTool] = useState<ShowTool>(companion ? 'rundown' : 'prompter');
+  const showTool = chosenTool === 'rundown' && !hasRundown ? 'prompter' : chosenTool;
+  const onScreen = (tool: ShowTool) => shown === 'show' && showTool === tool;
+  function openShow(tool: ShowTool) {
+    setShowTool(tool);
+    openPanel('show');
+    // With the tab open already too: the key that was pressed may be gone.
+    pressed.current = true;
+  }
+  const toggleShow = (tool: ShowTool) => (onScreen(tool) ? closePanel() : openShow(tool));
+  const prompter = usePrompter(slug);
+  // Counts the presses of Read on stage: each one starts at the first line.
+  const [readings, setReadings] = useState(0);
+  const rundown = useRundown(slug, phase === 'recording', onMark);
+  const chipShown = rundown.index !== null;
   // A present-only device has no More key to open it from, so its list keeps a button of its own in the status bar.
   const shortcuts = (
     <Shortcuts
@@ -659,14 +687,12 @@ export function CallStage({
       recording={takeActive}
       counting={countdownEndsAt !== null}
       takeSeq={roomRecordingSeq}
-      {...(!companion && { open: shortcutsOpen, onOpenChange: setShortcutsOpen, actions: { T: togglePrompter } })}
+      {...(!companion && { open: shortcutsOpen, onOpenChange: setShortcutsOpen, actions: { T: () => toggleShow('prompter') } })}
     />
   );
-  // The host's script is offered inside the teleprompter. While that is
-  // closed the More key carries a count, as Chat's does for unread messages.
-  const scriptWaiting = incomingScript !== null && !prompterOpen;
-  // The host's rundown strip, above the control bar.
-  const [rundownOpen, setRundownOpen] = useState(false);
+  // The host's script is offered inside the Prompter tool. While that is not on
+  // screen the More key carries a count, as Chat's does for unread messages.
+  const scriptWaiting = incomingScript !== null && !onScreen('prompter');
   const [ownBoard, setOwnBoard] = useState<MediaBoard | null>(null);
   const board = roomBoard ?? ownBoard;
   const setBoard = onBoard ?? setOwnBoard;
@@ -811,9 +837,6 @@ export function CallStage({
   const isHost = role === 'host';
   const waitingCount = roomAccess?.waiting.length ?? 0;
   const hostName = (remotePeers.find((p) => p.role === 'host')?.name ?? '').trim().split(/\s+/)[0] || null;
-  // A rundown is stepped through during a take, so it is offered only where
-  // one can be started: to a host who can record.
-  const hasRundown = isHost && canRecord;
   // Name tags truncate, so the one warning a host must not miss gets a notice of its own.
   const unrecordable = isHost
     ? remotePeers
@@ -865,6 +888,28 @@ export function CallStage({
       presentingRearCamera,
       health: isHost && phase === 'recording' ? health : undefined,
     });
+  // Until somebody chooses: at the top, near the camera, or with rows of tiles at the bottom, off the faces of the first.
+  const textAtBottom = prompter.dock ? prompter.dock === 'bottom' : 1 + (remote ? 1 : 0) + others.length >= 3;
+  const linesRef = useRef<HTMLDivElement>(null);
+  // Measured, never computed: how high a text is follows the browser's text size. `--dock` is what the one at the bottom
+  // takes of the stage, `--over` where the last thing at the top ends.
+  useLayoutEffect(() => {
+    const lines = linesRef.current;
+    const drawn = [...(lines?.children ?? [])] as HTMLElement[];
+    const low = prompter.reading && textAtBottom ? drawn[0] : undefined;
+    const last = drawn.filter((el) => el !== low).at(-1);
+    const measure = () => {
+      const { style } = stageRef.current!;
+      style.setProperty('--dock', `${lines && low ? lines.offsetHeight - low.offsetTop : 0}px`);
+      style.setProperty('--over', `${last ? last.offsetTop + last.offsetHeight : 0}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    for (const el of drawn) watch.observe(el);
+    return () => watch.disconnect();
+  }, [prompter.reading, readings, textAtBottom, chipShown]);
+  const topTaken = chipShown || (prompter.reading && !textAtBottom);
   const readShare = screenSharing && phase === 'recording' ? readOwnShare : undefined;
   // Undefined while nothing is asked, which leaves it to what this page knows by itself.
   const ownShare = useSyncExternalStore(readShare ? everySecond : never, () => readShare?.(), () => undefined);
@@ -986,18 +1031,19 @@ export function CallStage({
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
-  const covered = narrow && shown !== null;
-  const chatSheet = covered && shown !== 'take';
-  const underStage = covered && shown === 'take';
-  // Above a sheet or the summary nothing of the media board would show. The teleprompter stays: the host reads it. Closed
-  // while rendering, so the effect below does not give the focus back to a panel that is about to go.
-  if (covered && boardOpen) setBoardOpen(false);
-  // On a phone the note field is hidden while a panel is open, so opening it closes the panel. Closed while rendering:
-  // a field that is not displayed cannot take the focus.
+  const underStage = narrow && shown === 'take';
+  const chatSheet = narrow && shown !== null && !underStage;
+  // The bar stays under the Show sheet: somebody who reads a script needs the Mic key.
+  const covered = narrow && shown !== null && shown !== 'show';
+  // Above a sheet or the summary nothing of the media board would show. The text on the stage stays: somebody reads it.
+  // Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
+  if (narrow && shown && boardOpen) setBoardOpen(false);
+  // On a phone a panel hides the note field, or leaves it no room beside the keyboard, so opening it closes the panel.
+  // Closed while rendering: a field that is not displayed cannot take the focus.
   const [openedNote, setOpenedNote] = useState(note);
   if (note !== openedNote) {
     setOpenedNote(note);
-    if (note && covered) setPanel(null);
+    if (note && narrow) setPanel(null);
   }
   useEffect(() => {
     // One that was open under the panel is not drawn anew, so it does not take the focus itself.
@@ -1007,8 +1053,8 @@ export function CallStage({
   // while rendering: an old field is gone after it.
   const focused = document.activeElement as HTMLElement | null;
   useEffect(() => {
-    const chatField = ['#chat-message', '#chat-to'].find((field) => focused?.matches(field));
-    if (chatField) document.querySelector<HTMLElement>(chatField)?.focus();
+    const field = ['#chat-message', '#chat-to', '#teleprompter-script', '#rundown-segments'].find((id) => focused?.matches(id));
+    if (field) document.querySelector<HTMLElement>(field)?.focus();
     else if (!wasInPanel) focused?.focus();
     else if (!inPanel()) {
       const box = panelBox.current;
@@ -1067,6 +1113,48 @@ export function CallStage({
       {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
     </PeoplePanel>
   );
+  const showTools = [
+    ...(companion
+      ? []
+      : [
+          {
+            value: 'prompter' as const,
+            label: 'Prompter',
+            panel: (
+              <PrompterEditor
+                prompter={{
+                  ...prompter,
+                  setReading(on) {
+                    prompter.setReading(on);
+                    if (!on) return;
+                    setReadings((n) => n + 1);
+                    // The sheet would lie over a text at the bottom. Not closePanel(): the text takes the focus, not More.
+                    if (narrow) setPanel(null);
+                  },
+                }}
+                incoming={incomingScript}
+                onIncomingDone={onDismissScript}
+                hostName={hostName}
+                send={
+                  isHost && onSendScript
+                    ? { to: chatRecipients.map((r) => r.name.trim().split(/\s+/)[0]!), onSend: onSendScript }
+                    : undefined
+                }
+              />
+            ),
+          },
+        ]),
+    ...(hasRundown
+      ? [
+          {
+            value: 'rundown' as const,
+            label: 'Rundown',
+            panel: <RundownPanel rundown={rundown} recording={phase === 'recording'} take={take} />,
+          },
+        ]
+      : []),
+  ];
+  const showPanel = <ShowTab tools={showTools} tool={showTool} onTool={setShowTool} />;
   const summaryPanel = summary && (
     <SessionSummary
       files={summaryFiles}
@@ -1109,7 +1197,7 @@ export function CallStage({
 
   const popupEl = popup ? (
     // z-30: above the phone summary sheet, which hides the bar and its badge.
-    <div className="absolute bottom-11 left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-14 sm:left-5 sm:max-w-sm">
+    <div className="absolute bottom-[calc(var(--dock,0px)+2.75rem)] left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-[calc(var(--dock,0px)+3.5rem)] sm:left-5 sm:max-w-sm">
       <button
         type="button"
         onClick={() => {
@@ -1133,8 +1221,8 @@ export function CallStage({
       style={
         {
           ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
-          // The logo can lie over the first tile's top left corner, where the marks are: they start below it.
-          ...(look?.logo ? { '--om-marks-top': '3rem' } : {}),
+          // The logo or the rundown's chip can lie over the first tile's top left corner, where the marks are: they start below it.
+          ...(look?.logo || chipShown ? { '--om-marks-top': '3rem' } : {}),
         } as React.CSSProperties
       }
     >
@@ -1271,17 +1359,18 @@ export function CallStage({
             tabIndex={-1}
             data-testid="stage-main"
             className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${underStage ? 'min-h-0' : stageMin} flex-1 ${stageLowMin}`}
+            style={topTaken ? ({ '--note-room': '0px' } as React.CSSProperties) : undefined}
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
-                screen with the control bar, and is at the top: the keyboard covers the bottom. */}
+                screen with the control bar, and is at the top, under what lies there: the keyboard covers the bottom. */}
             {note && (
               <MarkerNote
                 key={note.openedAt}
                 at={isHost ? formatTimecode(note.marker?.atMs ?? note.openedAt - (takeStartedAt ?? note.openedAt)) : null}
                 onSave={saveNote}
                 onClose={closeNote}
-                className={`top-3 sm:top-auto sm:bottom-4 ${covered ? 'hidden' : 'flex'}`}
+                className={`${topTaken ? 'top-[calc(var(--alerts,0px)+var(--over,0px)+16px)]' : 'top-3'} sm:top-auto sm:bottom-[calc(var(--dock,0px)+1rem)] ${covered ? 'hidden' : 'flex'}`}
               />
             )}
             {/* Before the tray, so a message that arrives as a take starts never covers the recording notice. */}
@@ -1379,14 +1468,34 @@ export function CallStage({
                 className="pointer-events-none absolute left-3 top-3 z-10 h-8 w-auto max-w-24 object-contain sm:h-10"
               />
             )}
-            {prompterOpen && (
-              <Teleprompter
-                slug={slug}
-                onClose={() => setPrompterOpen(false)}
-                incoming={incomingScript}
-                onIncomingDone={onDismissScript}
-                onSend={isHost ? onSendScript : undefined}
-              />
+            {/* Over the tiles and beside the Stage, so that nothing here moves or mounts a picture again. */}
+            {(prompter.reading || chipShown) && (
+              <div
+                ref={linesRef}
+                data-testid="stage-lines"
+                className="pointer-events-none absolute inset-x-0 top-[calc(var(--alerts,0px)+8px)] bottom-0 z-20 flex flex-col gap-[8px] px-[8px] pb-[8px] sm:px-[16px]"
+              >
+                {prompter.reading && (
+                  <PrompterStage
+                    key={readings}
+                    prompter={prompter}
+                    bottom={textAtBottom}
+                    onClose={() => {
+                      prompter.setReading(false);
+                      openShow('prompter');
+                    }}
+                  />
+                )}
+                {chipShown && (
+                  <div className="flex shrink-0 flex-wrap gap-[8px]">
+                    {/* As wide as a logo can be. Where the chip has no room beside it, it goes under it. */}
+                    {look?.logo && <span className="h-9 w-24 shrink-0" />}
+                    <div className="min-w-0 flex-1 basis-44">
+                      <RundownChip rundown={rundown} />
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
             {boardOpen && (
               <MediaBoardPanel
@@ -1419,6 +1528,8 @@ export function CallStage({
                 chatPanel
               ) : shown === 'people' ? (
                 peoplePanel
+              ) : shown === 'show' ? (
+                showPanel
               ) : (
                 <div data-testid="summary-column" className="p-4">
                   {summaryPanel}
@@ -1428,8 +1539,12 @@ export function CallStage({
           )}
           {/* A key each: a sheet takes the focus as it mounts, and the chat pop-up puts one in the place of the other. */}
           {chatSheet && (
-            <Sheet key={shown} title={PANEL_WORD[shown]} onClose={closePanel}>
-              {chatOpen ? chatPanel : peoplePanel}
+            <Sheet
+              key={shown}
+              title={shown !== 'show' ? PANEL_WORD[shown] : showTool === 'rundown' ? 'Rundown' : 'Teleprompter'}
+              onClose={closePanel}
+            >
+              {chatOpen ? chatPanel : shown === 'people' ? peoplePanel : <div className="min-h-0 overflow-y-auto">{showPanel}</div>}
             </Sheet>
           )}
           {/* On a phone the summary stands under the stage, so no notice lies over its buttons. */}
@@ -1451,7 +1566,6 @@ export function CallStage({
               ? { track: cameraTrack, key: currentCamId, onClose: () => setCameraSettingsOpen(false) }
               : null,
           slides: !!slides,
-          rundown: hasRundown ? { slug, open: rundownOpen, recording: phase === 'recording', onMark } : null,
         }}
         devices={{
           role,
@@ -1500,7 +1614,7 @@ export function CallStage({
           companion,
           hostName,
           levels: { open: levelsOpen, turnedDown, onToggle: () => setLevelsOpen((o) => !o) },
-          prompter: { open: prompterOpen, scriptWaiting, onToggle: togglePrompter },
+          prompter: { open: onScreen('prompter'), scriptWaiting, onToggle: () => toggleShow('prompter') },
           board: {
             open: boardOpen,
             onToggle: () => {
@@ -1509,9 +1623,11 @@ export function CallStage({
                 setBoardMidTake(phase === 'recording');
               }
               setBoardOpen((o) => !o);
+              // The Show sheet of a phone would lie over it.
+              if (narrow) setPanel(null);
             },
           },
-          rundown: hasRundown ? { open: rundownOpen, onToggle: () => setRundownOpen((o) => !o) } : null,
+          rundown: hasRundown ? { open: onScreen('rundown'), onToggle: () => toggleShow('rundown') } : null,
           markers:
             role === 'guest' && phase === 'recording' ? { onMark: () => mark(''), onNote: () => openNote() } : null,
           hand: onSetHandRaised ? { raised: handRaised, onToggle: () => onSetHandRaised(!handRaised) } : null,

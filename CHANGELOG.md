@@ -398,6 +398,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   no longer covers a picture, and the teleprompter and the sounds stay open beside it. On a
   phone People opens as a sheet, as chat does. A summary that opens at the end of a take no longer
   replaces the People panel while you are using it.
+- The teleprompter and the rundown are in the panel at the right, on a new tab **Show**, and only what you read during
+  the call lies on the stage. **Read on stage** puts the script over the pictures, scrolling, and **Move to bottom** and
+  **Move to top** take the place of dragging it. The host's **Send to guests** says by name who gets a copy. The
+  rundown lists every segment with its length during a take, **Start segment** starts the next one, and the host
+  sees the running one with its time at the top of the stage, amber when it is over. On a phone they are a
+  sheet with the control bar still under it. A place the teleprompter was dragged to is no longer kept.
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and

@@ -137,7 +137,7 @@ describe('CallStage: a press of Marker says that it landed', () => {
     localStorage.setItem('om_rundown_abc-defg-hij', 'Intro');
     render(<CallStage {...props} />);
     pressMore('Rundown');
-    fireEvent.click(screen.getByRole('button', { name: /^Start: Intro/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start segment' }));
     expect(onMark).toHaveBeenCalledWith('Intro');
     expect(toasts()).toEqual([]);
   });
@@ -375,9 +375,8 @@ describe('CallStage: a recorded guest marks from More', () => {
 describe('CallStage: the keys while typing elsewhere, and where the field sits', () => {
   it('ignores N and M typed into the teleprompter script or into editable text', () => {
     render(<CallStage {...props} />);
-    // With no script saved for this room the teleprompter opens in its editor.
     pressMore('Teleprompter');
-    const script = screen.getByLabelText('Teleprompter script');
+    const script = screen.getByLabelText('Script');
     expect(script.tagName).toBe('TEXTAREA');
     const editable = document.body.appendChild(document.createElement('div'));
     Object.defineProperty(editable, 'isContentEditable', { value: true });
@@ -423,7 +422,7 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
     vi.stubGlobal('matchMedia', () => phone);
     render(<CallStage {...guest} roomRecording />);
     key('n');
-    expect(band()).toHaveClass('top-3', 'sm:top-auto', 'sm:bottom-4', 'flex', 'pointer-events-none');
+    expect(band()).toHaveClass('top-3', 'sm:top-auto', 'sm:bottom-[calc(var(--dock,0px)+1rem)]', 'flex', 'pointer-events-none');
     expect(field()!.closest('form')).toHaveClass('pointer-events-auto');
     // After it in the page, which a peer has to be, and drawn over it.
     const tray = screen.getByTestId('notice-tray').parentElement!;
@@ -431,7 +430,7 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
     expect(band().compareDocumentPosition(tray) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(band()).toHaveClass('peer');
     expect(band()).toHaveAttribute('data-note');
-    expect(tray).toHaveClass('max-sm:peer-data-note:top-16', 'sm:peer-data-note:bottom-18');
+    expect(tray).toHaveClass('max-sm:peer-data-note:top-[var(--note-room,4rem)]', 'sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)]');
 
     // Beside the drawer it stays: the bar is there too.
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
