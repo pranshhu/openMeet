@@ -370,6 +370,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- A guest on a phone has one row of five large keys, each with its word: **Mic**, **Camera**,
+  **Chat**, **More** and **Leave**. Sharing and **Stop sharing** are in **More**, and so is
+  **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
+  top bar is one row: the openMeet mark, the recording badge and the number of people. Two people
+  on a phone fill the screen, one over the other, and stay in view side by side above an open chat.
 - While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
   "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
   place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says

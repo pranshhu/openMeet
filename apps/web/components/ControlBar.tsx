@@ -4,7 +4,7 @@ import { useId, type ReactNode } from 'react';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
 import { LevelsPanel } from './LevelsPanel';
 import { CameraSettings } from './CameraSettings';
-import { ControlButton } from './ControlButton';
+import { ControlButton, FIVE_KEY } from './ControlButton';
 import { toolbarKeyDown } from './ui/Menu';
 import { DeviceKeys, type DeviceKeysProps } from './bar/DeviceKeys';
 import { PanelKeys, type PanelKeysProps } from './bar/PanelKeys';
@@ -35,7 +35,7 @@ function LeaveKey({ phase, onLeave }: LeaveKeyProps) {
   const saving = phase === 'finalizing';
   const why = useId();
   return (
-    <span className="group/leave inline-flex shrink-0 sm:relative">
+    <span className={`group/leave inline-flex shrink-0 sm:relative ${FIVE_KEY} group-data-five/bar:static`}>
       <ControlButton
         icon="call_end"
         text="Leave"
@@ -60,30 +60,35 @@ function LeaveKey({ phase, onLeave }: LeaveKeyProps) {
   );
 }
 
-export function ControlBar({
-  covered,
-  strips,
-  devices,
-  panels,
-  more,
-  record,
-  leave,
-}: {
+export interface ControlBarProps {
   covered: boolean;
+  /** A guest's bar on a phone: Mic, Camera, Chat, More and Leave, each with its word. What it leaves out is in More. */
+  five?: boolean | undefined;
   strips: BarStrips;
   devices: DeviceKeysProps;
   panels: PanelKeysProps;
   more: MoreMenuProps;
   record: RecordKeysProps;
   leave: LeaveKeyProps;
-}): ReactNode {
+}
+
+export function ControlBar({
+  covered,
+  five,
+  strips,
+  devices,
+  panels,
+  more,
+  record,
+  leave,
+}: ControlBarProps): ReactNode {
   // Control bar: in the flow below the stage, never over it, so the
   // stage ends where the bar begins at every width and however many
   // rows the bar wraps to. Hidden on a phone while a panel is open;
   // plain `hidden`, as `sm:` asks in rem and the panels in px.
   return (
     <div
-      className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden' : 'flex'}`}
+      className={`relative z-35 shrink-0 flex-col items-center ${five ? 'border-t border-hairline bg-surface px-[8px] pt-[8px] pb-[max(8px,env(safe-area-inset-bottom))]' : 'px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'} ${covered ? 'hidden' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
           panel, and it hides with the bar while a panel is open on a phone. */}
@@ -103,17 +108,24 @@ export function ControlBar({
       <div
         role="toolbar"
         aria-label="Call controls"
+        data-five={five || undefined}
         // SlideControls owns the arrows while a deck is shown.
         onKeyDown={strips.slides ? undefined : toolbarKeyDown}
         // On a phone the Share, Record and More menus hang from here: from the root they would clear the strips too and leave the top of the screen.
-        className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl"
+        className={
+          five
+            ? 'group/bar relative flex w-full flex-wrap gap-[4px]'
+            : 'flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[32px] border border-hairline bg-surface px-1 py-2 min-[384px]:gap-2 min-[384px]:px-3 max-sm:relative sm:w-full sm:flex-nowrap sm:gap-4 sm:rounded-2xl'
+        }
       >
         {/* From sm the keys wrap in a box of their own, so Leave keeps the far right and no key is drawn over it.
             Above Leave: older browsers stack a container on its own, and Leave would lie over an open menu. */}
-        <div className="contents sm:@container sm:z-1 sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
-          <DeviceKeys {...devices} />
+        <div
+          className={`contents ${five ? '' : 'sm:@container sm:z-1 sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:justify-center sm:gap-2'}`}
+        >
+          <DeviceKeys {...devices} five={five} />
           <PanelKeys {...panels} />
-          <RecordKeys {...record} />
+          <RecordKeys {...record} five={five} />
           <MoreMenu {...more} />
           {/* A present-only device has no More key, and its host still runs the show. */}
           {more.companion && more.rundown && (

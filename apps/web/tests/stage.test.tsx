@@ -380,6 +380,29 @@ describe('Stage: tiles of one size', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  // jsdom lays nothing out: only two people have sizes of their own on a phone, and only while nothing else is on the stage.
+  it('gives two people the whole of a narrow stage, and leaves every other stage as it was', () => {
+    const tilesOf = (container: HTMLElement) => Array.from(container.querySelectorAll('video')).map((v) => v.parentElement!);
+    const own = (container: HTMLElement) => tilesOf(container).filter((t) => t.className.includes('max-[640px]:'));
+    const { container, rerender } = render(stage([bob!]));
+    const [first, second] = tilesOf(container);
+    expect(own(container)).toEqual([first, second]);
+    expect(first!.className).toMatch(/0\.62/);
+    expect(second!.className).toMatch(/0\.38/);
+
+    const props = { local: me, remote: bob!, remoteScreen: null, localPresenting: false };
+    for (const other of [
+      stage([]),
+      stage([bob!, cara!]),
+      <Stage {...props} remoteScreen={streamOf('scr')} />,
+      <Stage {...props} localPresenting />,
+      <Stage {...props} card={<p>Everyone else left</p>} />,
+    ]) {
+      rerender(other);
+      expect(own(container)).toEqual([]);
+    }
+  });
+
   it('a Present-only device sees its own tile only while nobody else has one', () => {
     const { container, rerender } = render(stage([], true));
     expect(names(container)).toEqual(['Alice (you)']);

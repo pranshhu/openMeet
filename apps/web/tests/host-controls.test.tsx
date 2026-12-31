@@ -1086,9 +1086,10 @@ describe('the person asked to switch microphone or camera', () => {
     expect(screen.getByRole('toolbar', { name: 'Call controls' }).closest('.hidden')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
-    const arrow = screen.getByRole('button', { name: 'Mic options' });
-    expect(arrow).toHaveFocus();
-    expect(arrow.closest('.hidden')).toBeNull();
+    // A guest's bar on a phone has no arrow for the microphone, so its list has the focus.
+    const first = screen.getByRole('menuitemradio', { name: 'Desk Mic' });
+    expect(first).toHaveFocus();
+    expect(first.closest('.hidden')).toBeNull();
   });
 
   it('opens no list on Not now', async () => {

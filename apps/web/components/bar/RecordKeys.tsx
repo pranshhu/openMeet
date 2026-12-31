@@ -34,6 +34,8 @@ export interface RecordKeysProps {
   companion: boolean | undefined;
   onEnd: () => void;
   recordingReason: ProblemReason | null;
+  /** The bar has a guest's five keys, and Stop and save a line of its own above them. */
+  five?: boolean | undefined;
 }
 
 // Each half has a fill of its own: in the second after a save only Record is off.
@@ -124,6 +126,7 @@ export function RecordKeys({
   companion,
   onEnd,
   recordingReason,
+  five,
 }: RecordKeysProps) {
   const folderId = useId();
   const [lastPhase, setLastPhase] = useState(phase);
@@ -262,13 +265,15 @@ export function RecordKeys({
           ) : (
             // A guest whose host is gone is told to press Leave instead: the host can still come back.
             (recordingReason === 'disconnected' || recordingReason === 'removed') && (
-              <ControlButton
-                icon="stop"
-                text="Stop and save"
-                label="Stop and save my recording"
-                variant="active"
-                onClick={onEnd}
-              />
+              <span className={five ? 'order-first flex basis-full' : 'contents'}>
+                <ControlButton
+                  icon="stop"
+                  text="Stop and save"
+                  label="Stop and save my recording"
+                  variant="active"
+                  onClick={onEnd}
+                />
+              </span>
             )
           )}
         </>
