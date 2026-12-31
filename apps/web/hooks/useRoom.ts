@@ -234,6 +234,8 @@ export interface RoomState {
   remoteStream: MediaStream | null;
   /** Everyone else in the room. Length > 1 means a mesh call. */
   remotePeers: RemotePeer[];
+  /** Host only: who left while this take ran and is not back, in the order they left. `lost`: their connection closed without a goodbye. */
+  leftInTake: { peerId: string; name: string; recorded: boolean; lost: boolean }[];
   /** One screen per presenter, oldest first. */
   remoteScreens: RemoteScreen[];
   /** The stream of the first entry of `remoteScreens`, or null. */
@@ -824,6 +826,7 @@ export function useRoom(slug: string) {
     localStream: null,
     remoteStream: null,
     remotePeers: [],
+    leftInTake: [],
     remoteScreens: [],
     remoteScreenStream: null,
     localScreenStream: null,
@@ -2169,6 +2172,7 @@ export function useRoom(slug: string) {
             notRecorded: pp.notRecorded === true,
             audioOnly: pp.audioOnly === true,
           })),
+          leftInTake: s.leftInTake.filter((p) => !peers.some((pp) => !pp.companion && (pp.displayName ?? '') === p.name)),
           // Every connection listed here is new and no camera has arrived on it:
           // a stream still held belongs to a connection that is closed.
           remoteStream: null,
@@ -2301,13 +2305,12 @@ export function useRoom(slug: string) {
                   audioOnly: m.audioOnly === true,
                 },
               ],
+          // Back, by name: a new connection has a new id. A Present-only device is not its owner.
+          leftInTake: m.companion ? s.leftInTake : s.leftInTake.filter((p) => p.name !== (m.displayName ?? '')),
           // 'peer-left' is recoverable: the peer may have simply reconnected.
           // Without this it was a permanent dead end even after they came back.
           phase: phaseOnPeerJoined(s.phase),
-          recordingError:
-            s.recordingError === 'The other person disconnected. Press End & save to keep this recording.'
-              ? null
-              : recordingErrorOnPeerJoined(s.phase, m.role, s.recordingError),
+          recordingError: recordingErrorOnPeerJoined(s.phase, m.role, s.recordingError),
         }));
       });
 
@@ -2589,7 +2592,17 @@ export function useRoom(slug: string) {
       signal.on('peer-left', (m) => {
         if (m.peerId) {
           peersRef.current.get(m.peerId)?.close();
-          peersRef.current.delete(m.peerId);
+          const known = peersRef.current.delete(m.peerId);
+          // The last one left the host's take, so its own backup is kept. By peersRef: remotePeersRef is a render behind,
+          // and of two who leave together neither would look like the last.
+          if (
+            known &&
+            peersRef.current.size === 0 &&
+            roleRef.current === 'host' &&
+            (phaseRef.current === 'recording' || phaseRef.current === 'finalizing')
+          ) {
+            takeTroubleRef.current = true;
+          }
           // The room got smaller, so everyone left can spend more again.
           syncSendQuality();
         }
@@ -2613,19 +2626,36 @@ export function useRoom(slug: string) {
           // over the host seat, the DO announces the replaced socket's close,
           // before or after this tab's own role-assigned; read as "everyone
           // left", it stranded a host alone in the room on "The other person left".
-          if (m.peerId && !s.remotePeers.some((r) => r.peerId === m.peerId)) return s;
+          const gone = s.remotePeers.find((r) => r.peerId === m.peerId);
+          if (m.peerId && !gone) return s;
           const recording = s.phase === 'recording' || s.phase === 'finalizing';
           const remotePeers = m.peerId ? removeRemotePeer(s.remotePeers, m.peerId) : [];
           // Stale once the peer is gone — a returning peer re-announces on its
           // next role-assigned/peer-joined, same as everyone else does.
           const capabilities = { ...s.capabilities };
           if (m.peerId) delete capabilities[m.peerId];
+          const name = gone?.name ?? '';
+          // A new connection can be here before the old one's close is announced.
+          const back = remotePeers.some((r) => !r.companion && (r.name ?? '') === name);
+          const leftInTake =
+            s.role === 'host' && s.phase === 'recording' && gone && !gone.companion && !back
+              ? [
+                  ...s.leftInTake,
+                  {
+                    peerId: gone.peerId,
+                    name,
+                    recorded: gone.role === 'guest' && !gone.notRecorded && s.capabilities[gone.peerId]?.mp4 !== false,
+                    lost: m.reason === 'disconnect',
+                  },
+                ]
+              : s.leftInTake;
           // Others still present → the call continues; only an empty mesh ends it.
           const screens = m.peerId ? withoutScreen(s.remoteScreens, m.peerId) : [];
           if (remotePeers.length > 0) {
             return withRemoteScreens(screens, {
               ...s,
               remotePeers,
+              leftInTake,
               capabilities,
               // Everyone still here is connected, so the warning was about the one who left.
               ...(restConnected ? { connectionWarning: null } : {}),
@@ -2635,21 +2665,19 @@ export function useRoom(slug: string) {
           return withRemoteScreens([], {
             ...s,
             remotePeers,
+            leftInTake,
             capabilities,
             phase: phaseOnPeerLeft(s.phase),
             // About the connection that just ended; left set, it greeted the
             // next person to join with "Still trying. This is taking longer than usual."
             connectionWarning: null,
-            ...(recording
+            ...(recording && roleRef.current === 'guest'
               ? {
-                  recordingError:
-                    roleRef.current === 'guest'
-                      ? stillRecording
-                        ? HOST_GONE_STILL_RECORDING
-                        : s.phase === 'recording'
-                          ? HOST_GONE
-                          : s.recordingError
-                      : 'The other person disconnected. Press End & save to keep this recording.',
+                  recordingError: stillRecording
+                    ? HOST_GONE_STILL_RECORDING
+                    : s.phase === 'recording'
+                      ? HOST_GONE
+                      : s.recordingError,
                 }
               : {}),
             remoteStream: null,
@@ -3805,6 +3833,7 @@ export function useRoom(slug: string) {
       setState((s) => ({
         ...s,
         phase: 'finalizing',
+        leftInTake: [],
         // Nothing records from here on, while the last of it can still be on its way.
         ...(s.recordingError === HOST_GONE_STILL_RECORDING ? { recordingError: null } : {}),
       }));

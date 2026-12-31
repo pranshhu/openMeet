@@ -320,20 +320,6 @@ describe('CallStage recording-capability labels', () => {
     render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} />);
     expect(screen.getByText(missing)).toBeInTheDocument();
   });
-
-  it('never shows the disconnect banner on the saved summary', () => {
-    render(
-      <CallStage
-        {...baseProps}
-        role="host"
-        phase="done"
-        recordingError="The other person disconnected. Press End & save to keep this recording."
-      />
-    );
-    expect(
-      screen.queryByText('The other person disconnected. Press End & save to keep this recording.')
-    ).toBeNull();
-  });
 });
 
 describe('what each person is told when a take starts', () => {

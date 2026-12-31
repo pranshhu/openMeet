@@ -1,10 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { tileWidth } from '@/components/Stage';
 import { SCREEN_NOT_SAVED } from '@/hooks/useRoom';
 import { chooseTitle } from '@/lib/name-tag';
 import { baseProps, LOGO, logoImgs } from './helpers/call-stage';
 import { axe } from './helpers/axe';
+import { laterTick, spoken } from './helpers/announce';
+import { Announcer } from '@/components/Announcer';
 
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
@@ -997,5 +1000,104 @@ describe('CallStage: who shares a screen', () => {
     render(<CallStage {...baseProps} role="guest" peerName={null} remoteScreenStream={stream()} />);
     const tile = within(screen.getByText('Host’s screen').parentElement!);
     expect(tile.getByText('The host is sharing their screen')).toBeInTheDocument();
+  });
+});
+
+describe('CallStage: everyone else left during a take', () => {
+  const left = (name: string, recorded = true) => ({ peerId: `p-${name}`, name, recorded, lost: true });
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+  const health = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 1000 }];
+  const alone = {
+    ...baseProps,
+    phase: 'recording' as const,
+    roomRecording: true,
+    localStream: Object.assign(new EventTarget(), { id: 'mine', getAudioTracks: () => [], getVideoTracks: () => [], getTracks: () => [] }) as unknown as MediaStream,
+    readTrackHealth: health,
+    leftInTake: [left('Sam Rivera')],
+  };
+  const title = () => screen.queryByRole('heading', { level: 2, name: 'Everyone else left' });
+  const card = () => title()!.closest('.border-warn')!;
+  const keep = () => screen.getByRole('button', { name: 'Keep recording alone' });
+  const PICKED_UP = 'If they only lost connection, they’re picked up automatically when they come back.';
+
+  it('is the first tile, says who left, and passes the accessibility check', async () => {
+    const { container } = render(<CallStage {...alone} />);
+    const mine = container.querySelector('video')!.parentElement!;
+    const box = mine.parentElement!;
+    expect(box.firstElementChild).toContainElement(card() as HTMLElement);
+    expect(box.children).toHaveLength(2);
+    expect(box.style.getPropertyValue('--tile')).toBe(tileWidth(2));
+    expect(box.firstElementChild).toHaveClass('w-(--tile)', 'min-h-[calc(var(--tile)*9/16)]');
+    expect(card()).toHaveTextContent(`Sam Rivera left. Your recording is still running. ${PICKED_UP}`);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    [[left('Sam Rivera'), left('Ana Ortiz')], 'Sam Rivera and Ana Ortiz left.'],
+    [[left('Sam Rivera'), left('Ana Ortiz'), left('Lee Park')], 'Sam Rivera, Ana Ortiz and Lee Park left.'],
+    [[left('')], 'A guest left.'],
+    [[left('Sam Rivera'), left('')], 'Sam Rivera and a guest left.'],
+  ])('%#: %s', (leftInTake, words) => {
+    render(<CallStage {...alone} leftInTake={leftInTake} />);
+    expect(card()).toHaveTextContent(`Everyone else left${words} Your`);
+  });
+
+  it('promises to pick somebody up only when one of them was being recorded', () => {
+    const { rerender } = render(<CallStage {...alone} leftInTake={[left('Pat', false)]} />);
+    expect(card()).not.toHaveTextContent('picked up');
+    rerender(<CallStage {...alone} leftInTake={[left('Pat', false), left('Sam')]} />);
+    expect(card()).toHaveTextContent(PICKED_UP);
+  });
+
+  it.each([
+    ['a host who records alone from the start', { leftInTake: [] }],
+    ['a host with somebody still here', { remotePeers: [sam] }],
+    ['a host whose take is being saved', { phase: 'finalizing' as const }],
+    ['a guest', { role: 'guest' as const }],
+  ])('is not there for %s', (_, props) => {
+    render(<CallStage {...alone} {...props} />);
+    expect(title()).toBeNull();
+    expect(screen.queryByText('Recording alone')).toBeNull();
+  });
+
+  it('ends the take as the key in the bar does', () => {
+    const onEnd = vi.fn();
+    render(<CallStage {...alone} onEnd={onEnd} />);
+    fireEvent.click(screen.getByRole('button', { name: 'End & save' }));
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on Keep recording alone, with the focus on the stage, and comes back when somebody came and left again', () => {
+    const onEnd = vi.fn();
+    const { container, rerender } = render(<CallStage {...alone} onEnd={onEnd} />);
+    const mine = container.querySelector('video');
+    keep().focus();
+    fireEvent.click(keep());
+    expect(title()).toBeNull();
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
+    expect(screen.getByText('Recording alone')).toBeInTheDocument();
+    expect(onEnd).not.toHaveBeenCalled();
+
+    rerender(<CallStage {...alone} leftInTake={[]} remotePeers={[sam]} />);
+    expect(title()).toBeNull();
+    expect(screen.queryByText('Recording alone')).toBeNull();
+    rerender(<CallStage {...alone} />);
+    expect(card()).toHaveTextContent('Everyone else leftSam Rivera left. Your');
+    // The card came and went twice, and your own picture played on.
+    expect(container.querySelector('video')).toBe(mine);
+  });
+
+  it('is said once and moves no focus', async () => {
+    const { rerender } = render(<><Announcer /><CallStage {...alone} leftInTake={[]} remotePeers={[sam]} /></>);
+    const bar = screen.getByRole('button', { name: 'End & save recording' });
+    bar.focus();
+    await laterTick();
+    const said = spoken('assertive');
+    rerender(<><Announcer /><CallStage {...alone} /></>);
+    await laterTick();
+    rerender(<><Announcer /><CallStage {...alone} /></>);
+    await laterTick();
+    expect(said()).toEqual(['Everyone else left. Your recording is still running.']);
+    expect(bar).toHaveFocus();
   });
 });

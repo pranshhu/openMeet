@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
 import { SlideControls } from './SlideControls';
+import { Button } from './ui/Button';
 import { Teleprompter } from './Teleprompter';
 import { SessionSummary } from './SessionSummary';
 import { MediaBoardPanel } from './MediaBoardPanel';
@@ -13,7 +14,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer } from '@/hooks/useRoom';
+import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import type { SyncReportData } from '@/lib/sync-report';
@@ -56,6 +57,7 @@ function everySecond(ask: () => void): () => void {
   return () => clearInterval(id);
 }
 const never = () => () => {};
+const EVERYONE_LEFT = 'Everyone else left. Your recording is still running.';
 
 export function CallStage({
   role,
@@ -64,6 +66,7 @@ export function CallStage({
   localStream,
   remoteStream,
   remotePeers,
+  leftInTake = [],
   remoteScreens,
   remoteScreenStream,
   localScreenStream,
@@ -184,6 +187,8 @@ export function CallStage({
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   remotePeers: RemotePeer[];
+  /** Host: who left while this take ran and is not back. */
+  leftInTake?: RoomState['leftInTake'];
   /** One screen per presenter, oldest first. The first one is named after its presenter. */
   remoteScreens?: RemoteScreen[];
   remoteScreenStream: MediaStream | null;
@@ -670,9 +675,55 @@ export function CallStage({
     setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Mark with a note"]')?.focus());
   }
 
+  const everyoneLeft = role === 'host' && phase === 'recording' && remotePeers.length === 0 && leftInTake.length > 0;
+  const [aloneOk, setAloneOk] = useState(false);
+  if (aloneOk && remotePeers.length > 0) setAloneOk(false);
+  const stageRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (everyoneLeft) announce(EVERYONE_LEFT, 'assertive');
+  }, [everyoneLeft]);
+  const leftCard = everyoneLeft && !aloneOk && (
+    <div className="flex w-full items-center rounded-2xl border border-warn bg-surface p-[16px] sm:p-[24px]">
+      {/* Where the words have no room beside the triangle, they go under it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap gap-[12px]">
+        <Icon name="warning" size={24} className="mt-0.5 shrink-0 text-warn" />
+        <div className="min-w-0 flex-1 basis-64 wrap-anywhere">
+          <h2 className="text-xl/7 font-semibold text-fg">Everyone else left</h2>
+          <p className="mt-2 text-base/6 text-fg-2">
+            {leftInTake.map(({ peerId, name }, i) => (
+              <Fragment key={peerId}>
+                {i > 0 && (i === leftInTake.length - 1 ? ' and ' : ', ')}
+                {name ? <bdi>{name}</bdi> : i > 0 ? 'a guest' : 'A guest'}
+              </Fragment>
+            ))}
+            {' left. Your recording is still running.'}
+            {leftInTake.some((p) => p.recorded) &&
+              ' If they only lost connection, they’re picked up automatically when they come back.'}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button size="lg" onClick={onEnd}>
+              End & save
+            </Button>
+            <Button
+              kind="secondary"
+              size="lg"
+              onClick={() => {
+                setAloneOk(true);
+                // Never to the bar's End & save key: a second Enter there would end the take.
+                stageRef.current?.focus();
+              }}
+            >
+              Keep recording alone
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing',
-    message: recordingError,
+    message: recordingError ?? (everyoneLeft ? EVERYONE_LEFT : null),
   });
 
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
@@ -912,7 +963,7 @@ export function CallStage({
             // A screen is judged on what this browser recorded, so its own row cannot say this.
             <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
           ) : (
-            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} />
+            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
           ))
         }
         shortcuts={companion && shortcuts}
@@ -1019,6 +1070,8 @@ export function CallStage({
               While somebody shares it is never less than their picture needs, and more for your own, which has the sentence
               over it and the slide keys: a page that is too low for it scrolls. */}
           <main
+            ref={stageRef}
+            tabIndex={-1}
             data-testid="stage-main"
             className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${screenSharing ? 'min-h-[max(18rem,52rem_-_832px)]' : remoteScreenStream ? 'min-h-[max(14rem,35rem_-_560px)]' : 'min-h-[max(0px,35rem_-_560px)]'} flex-1 ${screenSharing || remoteScreenStream ? 'max-sm:[@media(max-height:20rem)]:min-h-96' : 'max-sm:[@media(max-height:20rem)]:min-h-32'} ${showSummary ? 'max-sm:min-h-0' : ''}`}
           >
@@ -1108,6 +1161,7 @@ export function CallStage({
               }
               ownNoteLive={share.recorded && share.recording && !share.later}
               slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
+              card={leftCard}
               onStopPresenting={() => onToggleScreen()}
               onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
             />

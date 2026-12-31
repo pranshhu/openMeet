@@ -3,7 +3,6 @@ import { asksToKeepTake, HOST_GONE_STILL_RECORDING } from '@/lib/keep-take';
 
 describe('asksToKeepTake', () => {
   it.each([
-    'The other person disconnected. Press End & save to keep this recording.',
     'The connection to the room ended. Press End & save to keep this recording.',
     'The connection to the room ended. Press Stop and save my recording to keep this recording.',
     'The host removed you from this call. Press Stop and save my recording to keep this recording.',

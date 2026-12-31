@@ -61,7 +61,7 @@ const bad = (r: TrackRow) => r.state === 'behind' || r.state === 'quiet' || r.st
  */
 function verdict(
   rows: readonly TrackRow[],
-  to: 'chip' | { isHost: boolean; hostName: string | null; silent: boolean }
+  to: 'chip' | { isHost: boolean; hostName: string | null; silent: boolean; alone?: boolean | undefined }
 ): { dot: 'ok' | 'warn' | 'wait'; text: string } {
   const worst = rows.reduce((w, r) => (STATES.indexOf(r.state) > STATES.indexOf(w.state) ? r : w));
   const { state } = worst;
@@ -82,6 +82,7 @@ function verdict(
       if (people.size > 1) return { dot, text: 'Check tracks' };
       return { dot, text: worst.who === undefined ? 'Check your track' : `Check ${worst.who}’s track` };
     }
+    if (to.alone) return { dot: 'warn', text: 'Recording alone' };
     return { dot, text: state === 'starting' ? 'Tracks starting' : 'All tracks receiving' };
   }
   const host = to.hostName ?? 'the host';
@@ -99,19 +100,22 @@ export function RecordingHealth({
   isHost,
   hostName,
   silent,
+  alone,
 }: {
   health: TrackHealth;
   isHost: boolean;
   hostName: string | null;
   /** The host switched this guest's microphone off. */
   silent: boolean;
+  /** Everyone else left the host during this take. */
+  alone?: boolean | undefined;
 }): ReactNode {
   const rows = useSyncExternalStore(health.subscribe, health.rows, health.rows);
   if (rows.length === 0) return null;
 
   return (
     <StatusLine
-      {...verdict(rows, { isHost, hostName, silent })}
+      {...verdict(rows, { isHost, hostName, silent, alone })}
       details={
         // aria-live off: the status bar is a live region, and byte counts read
         // out every second would drown out the announcements that matter.

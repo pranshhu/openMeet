@@ -9,4 +9,4 @@ export const HOST_GONE_STILL_RECORDING =
 /** True only while the take runs. Matched from the start: a later part can be a guest's name. */
 export const asksToKeepTake = (text: string | null | undefined): boolean =>
   (text ?? '').startsWith(HOST_GONE_STILL_RECORDING) ||
-  /^(The other person disconnected|The connection to the room ended|The host removed you from this call)\. Press /.test(text ?? '');
+  /^(The connection to the room ended|The host removed you from this call)\. Press /.test(text ?? '');

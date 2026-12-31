@@ -953,7 +953,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   you last. One container (key `tiles`) holds them however many there are, so somebody who joins or
   leaves never remounts a `<video>`. `tileWidth(count)` gives the widest 16:9 tile of which that many fit the
   container, 12 px apart, as one CSS value in container units (`cqw`, `cqh`): the browser works out
-  the rows, with no breakpoint and no measuring in script. A Present-only device has a tile for
+  the rows, with no breakpoint and no measuring in script. `card` is drawn in the same container before the tiles (key `card`) and
+  counts as one of them: at least a tile's size and never under 20rem wide, so large text makes it taller, and then the stage's outer
+  box scrolls. `CallStage` passes one, "Everyone else left", while a host's take runs, nobody is in `remotePeers` and
+  `state.leftInTake` is not empty: **End & save** is `onEnd`, and **Keep recording alone** hides it until somebody has joined and
+  left again, with the focus on `stage-main`. The same condition feeds the alarm (`useProblemAlert`), one assertive
+  `announce()` and "Recording alone" in the status bar, which a bad track of the host's own replaces. A Present-only device has a tile for
   itself only while nobody else has one and it shares nothing. While a screen is shared the tree stays the same: an
   area with the key `screens` comes before the container, which only gets other classes, so a share that starts or ends
   mounts no camera `<video>` again and each person has one. From 768 px, and from 640 px in landscape (a phone held sideways), the container is a column beside the screens, 40 %
@@ -1432,6 +1437,9 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
+`leftInTake` (host only: who left while this take ran and is not back, in order, without Present-only devices; an entry goes when
+somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends; `lost` is the Room's
+reason `disconnect`, and nothing draws it yet),
 `heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
 The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
 `sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
@@ -1856,7 +1864,9 @@ minute (`readingMinutes`).
   at once. The host's backups are marked only when the host ended the take, every writer in
   `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
-  before a reload does not count. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
+  before a reload does not count. The last other person leaving the host's page while `phase` is `recording` or `finalizing`, a
+  Present-only device included, also keeps them: the `peer-left` handler sets `takeTroubleRef` itself, judged by `peersRef`, because no
+  `recordingError` says that anybody left. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
   counts only while `phase` is `recording`: the verdict of `useOverloadWatch`, and "No data" on this person's own
   camera or WAV in `useTrackHealth` (`hooks/use-track-health.ts`). The own screen does not count, because the recorder that writes its file feeds
   its backup too. No other notice counts.
@@ -2955,7 +2965,7 @@ minute (`readingMinutes`).
   whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
   in the lobby of an ordinary room link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
-  ordinary `peer-left`; its `reason` is `removed`, and no page reads it.
+  ordinary `peer-left`; its `reason` is `removed`, and all the host's page keeps of it is that it was not a lost connection.
 - **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
   the rows for people at the door are also on the host's waiting screen, but a host whose
   page still reads "Connecting to <room>…" cannot mute or remove the person it is connecting to, and a
