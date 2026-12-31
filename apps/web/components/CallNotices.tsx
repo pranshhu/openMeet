@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
@@ -88,7 +88,18 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       {props.unrecordable.length > 0 && (
         <Notice
           kind="alert"
-          title={`${props.unrecordable.join(', ')} won’t be recorded — their browser can’t record MP4.`}
+          title={
+            <>
+              {'Won’t be recorded: '}
+              {props.unrecordable.map((name, i) => (
+                <Fragment key={`${i}-${name}`}>
+                  {i > 0 && ', '}
+                  <bdi>{name}</bdi>
+                </Fragment>
+              ))}
+            </>
+          }
+          text="Their browser can’t record video. Ask them to open the link in Chrome or Edge."
         />
       )}
       {props.notRecorded && (

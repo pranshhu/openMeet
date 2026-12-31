@@ -7149,10 +7149,22 @@ describe('the countdown before a take', () => {
     expect(result.current.state).toBe(before);
   });
 
-  it.each(['NotAllowedError', 'SecurityError'])('forgets the folder when the picker is refused (%s)', async (name) => {
+  it.each(['NotAllowedError', 'SecurityError'])('keeps the folder when the picker for a new one is refused (%s)', async (name) => {
     const { result } = await hostWithFolder();
     expect(result.current.state.folderName).toBe('your folder');
     vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named(name));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('your folder');
+    expect(result.current.state.recordingError).toBe(
+      'Permission to write to that folder was denied. Still using your folder.'
+    );
+  });
+
+  it('keeps today’s refusal sentence when no folder has been chosen yet', async () => {
+    const { result } = await hostInCall();
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
     await act(async () => {
       await result.current.chooseFolder();
     });
@@ -7160,6 +7172,77 @@ describe('the countdown before a take', () => {
     expect(result.current.state.recordingError).toBe(
       'Permission to write to that folder was denied. Press Record again and choose a folder you own.'
     );
+  });
+
+  it.each(['NotFoundError', 'InvalidStateError'])('keeps the folder when the picker fails with %s', async (name) => {
+    const { result } = await hostWithFolder();
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named(name));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('your folder');
+    expect(result.current.state.recordingError).toBe(
+      'That folder is not there any more. Still using your folder.'
+    );
+  });
+
+  it('keeps the folder and uses the general error message on other picker failures', async () => {
+    const { result } = await hostWithFolder();
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(new Error('picker exploded'));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('your folder');
+    expect(result.current.state.recordingError).toContain('picker exploded');
+  });
+
+  it('leaves recordingError null when the picker is dismissed with a folder already chosen', async () => {
+    const { result } = await hostWithFolder();
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('AbortError'));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('your folder');
+    expect(result.current.state.recordingError).toBeNull();
+  });
+
+  it('clears its own folder alert on a later good pick, without clearing an unrelated alert', async () => {
+    const { result } = await hostWithFolder();
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.recordingError).toBe(
+      'Permission to write to that folder was denied. Still using your folder.'
+    );
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce({ ...fakeDirectory().dir, name: 'Folder B' } as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('Folder B');
+    expect(result.current.state.recordingError).toBeNull();
+
+    // A refused pick followed by an unrelated error keeps the unrelated error after a good pick.
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    vi.mocked(startHostRecording).mockRejectedValueOnce(named('DiskFullError'));
+    vi.useFakeTimers();
+    const { done } = await pressRecord(result, 3000);
+    await act(async () => {
+      await done;
+    });
+    vi.useRealTimers();
+    const unrelated = result.current.state.recordingError;
+    expect(unrelated).not.toBeNull();
+    expect(unrelated).not.toContain('Still using');
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce({ ...fakeDirectory().dir, name: 'Folder C' } as never);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    expect(result.current.state.folderName).toBe('Folder C');
+    expect(result.current.state.recordingError).toBe(unrelated);
   });
 
   const GONE = 'That folder is not there any more. Press Record and choose a folder.';

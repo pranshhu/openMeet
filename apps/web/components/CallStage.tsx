@@ -241,7 +241,7 @@ export function CallStage({
   markerCount: number;
   chaptersUrl: string | null;
   summary: SyncReportData | null;
-  takes: { take: number; durationMs: number; discarded: boolean }[];
+  takes: { take: number; durationMs: number; discarded: boolean; folder?: string }[];
   onNewTake: () => void;
   onDiscardTake: (take: number) => void;
   onOpenMediaBoard: () => MediaBoard | null;
@@ -909,7 +909,7 @@ export function CallStage({
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
             {isHost && summary ? (
               <span className={savedWithWarnings ? 'text-[#fdd663]' : 'text-[#81c995]'}>
-                {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in your recording folder.`}
+                {`${savedWithWarnings ? 'Saved with warnings' : 'Saved'} — ${fileCount} file${fileCount === 1 ? '' : 's'} in ${takes[takes.length - 1]?.folder ?? 'your recording folder'}.`}
               </span>
             ) : isHost ? (
               // No summary means the finalize threw; the notice says why.

@@ -1529,3 +1529,107 @@ describe('undoHostStart', () => {
     }
   });
 });
+
+describe('late folder picks and per-take folder names', () => {
+  const folderNamed = (name: string) => {
+    const base = folderThatRefuses();
+    return { ...base, dir: { ...base.dir, name } };
+  };
+
+  it('starts the take in a folder whose picker resolved during the countdown', async () => {
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder();
+    let pick!: (d: unknown) => void;
+    vi.mocked(pickRecordingDirectory).mockReturnValueOnce(new Promise((r) => (pick = r)) as never);
+    const picking = room.current.chooseFolder();
+
+    vi.useFakeTimers();
+    try {
+      let counting!: Promise<void>;
+      await act(async () => {
+        counting = room.current.recordWithCountdown();
+      });
+      const next = folderNamed('Folder B');
+      await act(async () => {
+        pick(next.dir);
+        await picking;
+      });
+      expect(room.current.state.folderName).toBe('Folder B');
+      expect(room.current.state.recordingError).toBeNull();
+      await wait(3000);
+      await act(async () => {
+        await counting;
+      });
+      expect(room.current.state.phase).toBe('recording');
+      expect(room.current.state.folderName).toBe('Folder B');
+      expect(room.current.state.recordingError).toBeNull();
+      expect(next.files.size).toBeGreaterThan(0);
+      expect(folder.files.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the take’s folder and tells the host when a picker resolves while a take starts or runs', async () => {
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder({ presenting: true });
+    let pick!: (d: unknown) => void;
+    vi.mocked(pickRecordingDirectory).mockReturnValueOnce(new Promise((r) => (pick = r)) as never);
+    const picking = room.current.chooseFolder();
+
+    const finishStart = await startThatWaits(room);
+    await act(async () => {
+      pick(folderNamed('Folder B').dir);
+      await picking;
+    });
+    await finishStart();
+    expect(room.current.state.folderName).toBe('Recordings');
+    expect(room.current.state.recordingError).toBe(
+      'This take had already started, so it is saved in Recordings. Choose the new folder again after the take.'
+    );
+
+    // Also during a running take.
+    await end(room);
+    vi.mocked(pickRecordingDirectory).mockReturnValueOnce(new Promise((r) => (pick = r)) as never);
+    const pickingInTake = room.current.chooseFolder();
+    await record(room);
+    expect(room.current.state.phase).toBe('recording');
+    await act(async () => {
+      pick(folderNamed('Folder C').dir);
+      await pickingInTake;
+    });
+    expect(room.current.state.folderName).toBe('Recordings');
+    expect(room.current.state.recordingError).toBe(
+      'This take had already started, so it is saved in Recordings. Choose the new folder again after the take.'
+    );
+  });
+
+  it('records each finished take’s folder and keeps it when the host changes folders later', async () => {
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder();
+    await record(room);
+    await end(room);
+    expect(room.current.state.takes[0]?.folder).toBe('Recordings');
+
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(folderNamed('Folder B').dir as never);
+    await act(async () => {
+      await room.current.chooseFolder();
+    });
+    expect(room.current.state.folderName).toBe('Folder B');
+    expect(room.current.state.takes[0]?.folder).toBe('Recordings');
+  });
+
+  it('names the take’s folder when saving throws, leaving earlier takes untouched', async () => {
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder();
+    await record(room);
+    await end(room);
+    expect(room.current.state.takes[0]?.folder).toBe('Recordings');
+
+    await record(room);
+    folder.mode.gone = true;
+    await end(room);
+    expect(room.current.state.recordingError).toContain('Some files in Recordings may be incomplete.');
+    expect(room.current.state.takes[0]?.folder).toBe('Recordings');
+  });
+});

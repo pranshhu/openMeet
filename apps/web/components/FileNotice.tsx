@@ -138,19 +138,22 @@ export function FileNotice(props: {
   }
 
   if (saved.length > 0) {
-    rows.push(
-      <Notice
-        key="saved"
-        kind="toast"
-        tone="ok"
-        title={
-          host
-            ? `Saved to your recording folder and verified: ${namesOf(saved)}.`
-            : `The host saved ${namesOf(saved)}.`
-        }
-        onDismiss={() => dismiss(saved, false)}
-      />
-    );
+    for (const folder of new Set(saved.map((t) => t.folderName))) {
+      const group = saved.filter((t) => t.folderName === folder);
+      rows.push(
+        <Notice
+          key={`saved-${folder ?? ''}`}
+          kind="toast"
+          tone="ok"
+          title={
+            host
+              ? `Saved to ${folder ?? 'your recording folder'} and verified: ${namesOf(group)}.`
+              : `The host saved ${namesOf(group)}.`
+          }
+          onDismiss={() => dismiss(group, false)}
+        />
+      );
+    }
   }
 
   return rows.length > 0 ? <>{rows}</> : null;

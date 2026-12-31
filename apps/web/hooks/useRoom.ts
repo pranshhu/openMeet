@@ -290,7 +290,7 @@ export interface RoomState {
   chaptersUrl: string | null;
   summary: SyncReportData | null;
   /** Finished takes in this session, newest last. */
-  takes: { take: number; startedAt: number; durationMs: number; discarded: boolean }[];
+  takes: { take: number; startedAt: number; durationMs: number; discarded: boolean; folder?: string }[];
   /**
    * The host has a recording running. Drives the "this call is being recorded"
    * notice — everyone in the room is entitled to know, whether or not their own
@@ -586,16 +586,19 @@ const LOST_FOLDER = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'Inval
  * choice of one, fails. Everywhere else these names are not about a folder, or
  * pressing Record is not the way on.
  */
-function folderErrorMessage(e: unknown): string {
+function folderErrorMessage(e: unknown, next?: string): string {
   const name = (e as { name?: string })?.name;
   if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return 'Permission to write to that folder was denied. Press Record again and choose a folder you own.';
+    return `Permission to write to that folder was denied. ${next ?? 'Press Record again and choose a folder you own.'}`;
   }
   if (name === 'NotFoundError' || name === 'InvalidStateError') {
-    return 'That folder is not there any more. Press Record and choose a folder.';
+    return `That folder is not there any more. ${next ?? 'Press Record and choose a folder.'}`;
   }
   return recordingErrorMessage(e);
 }
+
+const takeHadStarted = (dir: FsDirectoryHandle | null) =>
+  `This take had already started, so it is saved in ${dir?.name || 'your folder'}. Choose the new folder again after the take.`;
 
 /** The screens a tab does not come back from. */
 const FINAL_PHASES: RoomPhase[] = ['full', 'replaced', 'removed', 'refused', 'not-found', 'error'];
@@ -994,12 +997,26 @@ export function useRoom(slug: string) {
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
+  // The folder alert last shown in recordingError, so a good pick clears only its own message.
+  const folderAlertRef = useRef<string | null>(null);
 
   /** The one writer of the folder and of its name on screen, so the two never disagree. */
   const setFolder = useCallback((dir: FsDirectoryHandle | null) => {
     dirRef.current = dir;
     const folderName = dir && (dir.name || 'your folder');
     setState((s) => (s.folderName === folderName ? s : { ...s, folderName }));
+  }, []);
+
+  const sayFolder = useCallback((msg: string) => {
+    folderAlertRef.current = msg;
+    setState((s) => ({ ...s, recordingError: msg }));
+  }, []);
+
+  const clearFolderAlert = useCallback(() => {
+    const shown = folderAlertRef.current;
+    if (!shown) return;
+    folderAlertRef.current = null;
+    setState((s) => (s.recordingError === shown ? { ...s, recordingError: null } : s));
   }, []);
 
   /** A guest's `heldInTab` as it is now. A running take's own Backup counts, whatever became of an older file. */
@@ -1037,15 +1054,22 @@ export function useRoom(slug: string) {
   const chooseFolder = useCallback(async () => {
     if (startingRef.current || recoveryBusyRef.current || takeRuns()) return;
     try {
-      setFolder(await pickRecordingDirectory());
+      const picked = await pickRecordingDirectory();
+      // A take keeps the folder it began in. A count has not taken one yet.
+      const h = recordingRef.current;
+      if (h) {
+        sayFolder(takeHadStarted(h.dir ?? dirRef.current));
+        return;
+      }
+      setFolder(picked);
+      clearFolderAlert();
     } catch (e) {
-      const name = (e as { name?: string })?.name;
       // Dismissing the folder prompt is a normal outcome, not a failure.
-      if (name === 'AbortError') return;
-      if (name === 'NotAllowedError' || name === 'SecurityError') setFolder(null);
-      setState((s) => ({ ...s, recordingError: folderErrorMessage(e) }));
+      if ((e as { name?: string })?.name === 'AbortError') return;
+      const old = dirRef.current;
+      sayFolder(folderErrorMessage(e, old ? `Still using ${old.name || 'your folder'}.` : undefined));
     }
-  }, [setFolder, takeRuns]);
+  }, [clearFolderAlert, sayFolder, setFolder, takeRuns]);
 
   const sendPresence = useCallback(() => {
     signalRef.current?.send({
@@ -3380,6 +3404,7 @@ export function useRoom(slug: string) {
         /* estimate() failed; the take records without the crash copy */
       }
       stopIfLeft();
+      const dir = dirRef.current;
       recordingRef.current = handles = await startHostRecording({
         recordingId,
         localStream: withBoardAudio(localStream, boardRef.current),
@@ -3388,7 +3413,7 @@ export function useRoom(slug: string) {
         journal,
         room: slug,
         hostName: localNameRef.current,
-        ...(dirRef.current ? { dir: dirRef.current } : {}),
+        ...(dir ? { dir } : {}),
         // Deliberately NOT phase:'error'. That unmounts CallStage, removing the
         // only button that closes the file handle — so a transient disk error
         // used to destroy the whole recording.
@@ -3408,7 +3433,10 @@ export function useRoom(slug: string) {
         },
       });
       stopIfLeft();
-      setFolder(recordingRef.current?.dir ?? dirRef.current);
+      const taken = recordingRef.current?.dir ?? dir ?? dirRef.current;
+      // Another folder was picked after this take had taken its own.
+      if (dir && dirRef.current && dirRef.current !== dir) sayFolder(takeHadStarted(taken));
+      setFolder(taken);
       hostStartRef.current = recordingRef.current?.hostStartMs ?? Date.now();
     }
     // Already presenting when Record was pressed: start the screen file too,
@@ -3458,7 +3486,7 @@ export function useRoom(slug: string) {
       if (FINAL_PHASES.includes(phaseRef.current)) release();
       if (handles) await undoHostStart(handles, hasLeft());
     }
-  }, [beginGuestRecording, setFolder, slug]);
+  }, [beginGuestRecording, sayFolder, setFolder, slug]);
 
   /** The Record click. With no folder it does nothing, so nobody sits through a count while the host looks for one. */
   const recordWithCountdown = useCallback(async () => {
@@ -3948,6 +3976,7 @@ export function useRoom(slug: string) {
                 startedAt: h.hostStartMs ?? Date.now(),
                 durationMs: stoppedAtMs - (h.hostStartMs ?? stoppedAtMs),
                 discarded: false,
+                ...(h.dir ? { folder: h.dir.name || 'your folder' } : {}),
               },
             ],
           }));
@@ -3993,7 +4022,7 @@ export function useRoom(slug: string) {
         if (removed) release();
         setState((s) => ({
           ...s,
-          phase: 'done',
+          phase: removed ? 'removed' : 'done',
           finalizingGuests: [],
           ...(removed ? NOT_PRESENTING : {}),
           backupBlobUrl,
@@ -4008,7 +4037,7 @@ export function useRoom(slug: string) {
             : { heldInTab: s.heldInTab || backupHeld }),
           recordingError: guest
             ? `Sending your recording didn’t finish (${reason}).`
-            : `Saving didn’t finish (${reason}). Some files in your recording folder may be incomplete.`,
+            : `Saving didn’t finish (${reason}). Some files in ${h.dir?.name || 'your recording folder'} may be incomplete.`,
         }));
       }
     },

@@ -229,6 +229,22 @@ describe('BackupNotice', () => {
     expect(screen.getByRole('button', { name: 'Save to folder' })).toBeTruthy();
   });
 
+  it('names the folder on a saved backup and separates two folders so dismissing one leaves the other', () => {
+    show({
+      transfers: [
+        item({ id: 'a', status: 'saved', percent: 100, folderName: 'Folder A' }),
+        item({ id: 'b', status: 'saved', percent: 100, folderName: 'Folder B' }),
+      ],
+    });
+    expect(screen.getByText('1 backup file saved to Folder A and verified.')).toBeTruthy();
+    expect(screen.getByText('1 backup file saved to Folder B and verified.')).toBeTruthy();
+
+    const firstRow = screen.getByText('1 backup file saved to Folder A and verified.').closest('[data-kind="toast"]')!;
+    fireEvent.click(firstRow.querySelector('button')!);
+    expect(screen.queryByText('1 backup file saved to Folder A and verified.')).toBeNull();
+    expect(screen.getByText('1 backup file saved to Folder B and verified.')).toBeTruthy();
+  });
+
   it('names the sender of a stalled row and lets the host dismiss it', () => {
     const transfer = item({ status: 'stalled', percent: 30 });
     const { container } = show({ transfers: [transfer] });

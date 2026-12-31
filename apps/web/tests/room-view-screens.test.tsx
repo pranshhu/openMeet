@@ -174,6 +174,20 @@ describe('removed', () => {
     expect(screen.queryByText('Download your WAV backup')).toBeNull();
   });
 
+  it('shows why sending failed when set, along with the download links', () => {
+    Object.assign(state, {
+      phase: 'removed',
+      role: 'guest',
+      localName: 'Sam Lee',
+      backupBlobUrl: 'blob:backup',
+      recordingError: 'Sending your recording didn’t finish (disk full).',
+    });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
+    expect(screen.getByText('Sending your recording didn’t finish (disk full).')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:backup');
+  });
+
   it('with no backup in this tab, draws no link and says where one would be', () => {
     Object.assign(state, { phase: 'removed', role: 'guest' });
     render(<RoomView slug="abc-defg-hij" />);

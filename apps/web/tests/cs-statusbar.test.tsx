@@ -255,6 +255,21 @@ describe('CallStage after a take', () => {
     expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved with warnings — 2 files in your recording folder.');
   });
 
+  it('names the last take’s folder in the Saved and Saved with warnings verdicts', () => {
+    const takes = [{ take: 2, durationMs: 60_000, discarded: false, folder: 'Recordings' }];
+    const { rerender } = render(<CallStage {...doneProps} takes={takes} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved — 2 files in Recordings.');
+
+    rerender(
+      <CallStage
+        {...doneProps}
+        takes={takes}
+        summary={{ ...takeSummary, warnings: ['Bob: no WAV master'] }}
+      />
+    );
+    expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved with warnings — 2 files in Recordings.');
+  });
+
   it.each(['host', 'guest'] as const)('shows the %s how long the take has been running', async (role) => {
     vi.useFakeTimers();
     try {

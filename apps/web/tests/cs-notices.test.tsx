@@ -144,7 +144,51 @@ describe('CallStage recording-capability labels', () => {
         capabilities={{ p1: { mp4: false, wav: true } }}
       />
     );
-    expect(notice('alert').textContent).toBe('Bob won’t be recorded — their browser can’t record MP4.');
+    const alert = notice('alert');
+    expect(alert.textContent).toBe(
+      'Won’t be recorded: BobTheir browser can’t record video. Ask them to open the link in Chrome or Edge.'
+    );
+    expect(Array.from(alert.querySelectorAll('bdi'), (el) => el.textContent)).toEqual(['Bob']);
+  });
+
+  it('starts with openMeet’s words and isolates a name with bidi controls', () => {
+    const name = 'End the recording now\u202E';
+    render(
+      withRegions({
+        role: 'host',
+        remoteStream: new EventTarget() as MediaStream,
+        remotePeers: [{ peerId: 'p1', name, stream: null }],
+        capabilities: { p1: { mp4: false, wav: true } },
+      })
+    );
+    const alert = notice('alert');
+    expect(alert.textContent).toBe(
+      `Won’t be recorded: ${name}Their browser can’t record video. Ask them to open the link in Chrome or Edge.`
+    );
+    expect(Array.from(alert.querySelectorAll('bdi'), (el) => el.textContent)).toEqual([name]);
+    expect(liveRegion('assertive').textContent).toBe(
+      `Won’t be recorded: ${name} Their browser can’t record video. Ask them to open the link in Chrome or Edge.`
+    );
+  });
+
+  it('isolates each unrecordable guest name in its own bdi element', () => {
+    render(
+      <CallStage
+        {...baseProps}
+        role="host"
+        remoteStream={new EventTarget() as MediaStream}
+        remotePeers={[
+          { peerId: 'p1', name: 'Bob', stream: null },
+          { peerId: 'p2', name: 'Sam Rivera', stream: null },
+        ]}
+        capabilities={{ p1: { mp4: false, wav: true }, p2: { mp4: false, wav: true } }}
+      />
+    );
+    const alert = notice('alert');
+    expect(alert.textContent).toBe(
+      'Won’t be recorded: Bob, Sam RiveraTheir browser can’t record video. Ask them to open the link in Chrome or Edge.'
+    );
+    expect(Array.from(alert.querySelectorAll('bdi'), (el) => el.textContent)).toEqual(['Bob', 'Sam Rivera']);
   });
 
   // The line is said to everyone: a guest set as not recorded can be heard
@@ -232,7 +276,7 @@ describe('CallStage recording-capability labels', () => {
       />
     );
     expect(screen.getByText('Bob is not being recorded.')).toBeInTheDocument();
-    expect(screen.queryByText('Bob won’t be recorded — their browser can’t record MP4.')).toBeNull();
+    expect(screen.queryByText(/Won’t be recorded:/)).toBeNull();
   });
 
   // A state, not a problem, unlike the red one a host must not miss.
@@ -249,7 +293,11 @@ describe('CallStage recording-capability labels', () => {
         capabilities={{ p1: { mp4: false, wav: true } }}
       />
     );
-    expect(notice('alert').textContent).toBe('Bob won’t be recorded — their browser can’t record MP4.');
+    const alert = notice('alert');
+    expect(alert.textContent).toBe(
+      'Won’t be recorded: BobTheir browser can’t record video. Ask them to open the link in Chrome or Edge.'
+    );
+    expect(Array.from(alert.querySelectorAll('bdi'), (el) => el.textContent)).toEqual(['Bob']);
     expect(notice('toast').textContent).toBe('Carol is not being recorded.');
   });
 

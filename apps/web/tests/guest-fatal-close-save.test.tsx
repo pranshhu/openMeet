@@ -517,7 +517,7 @@ describe('a guest the host removes during a take', () => {
     expect(result.current.state.countdownEndsAt).toBeNull();
   });
 
-  it('keeps the call screen with the error when its save fails', async () => {
+  it('shows the removed screen with the error when its save fails', async () => {
     const screenTrack = Object.assign(new EventTarget(), { id: 'scr1', kind: 'video', enabled: true, stop: vi.fn() });
     const screenStream = Object.assign(new EventTarget(), {
       id: 'screen-stream',
@@ -577,7 +577,7 @@ describe('a guest the host removes during a take', () => {
         await result.current.endRecording();
       });
 
-      expect(result.current.state.phase).toBe('done');
+      expect(result.current.state.phase).toBe('removed');
       expect(result.current.state.recordingError).toBe('Sending your recording didn’t finish (disk full).');
       expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).toHaveBeenCalled();
       expect(result.current.state.screenSharing).toBe(false);

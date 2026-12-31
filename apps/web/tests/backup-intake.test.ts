@@ -2386,5 +2386,25 @@ describe('BackupIntake saving a take a guest recorded alone', () => {
     const note = JSON.parse(new TextDecoder().decode(folder.files.get(name.replace('.mp4', '.json'))!.bytes));
     expect(note).toMatchObject({ file: name, recordedAlone: true, from: 'Alice' });
     expect(state.items[0]!.status).toBe('saved');
+    expect(state.items[0]!.folderName).toBe('your folder');
+  });
+
+  it('records the destination folder name on a saved backup, or falls back to "your folder"', async () => {
+    const payload = payloadOf(1000, 7);
+    const { frames, sha256 } = await framesFor(payload);
+    const { state, intake } = setup();
+    const ch = fakeChannel(validLabel(1700000000000, ROOM, 'mp4'));
+    intake.offer(ch, { peerId: 'p1', name: 'Alice' });
+    ch.deliver(offerMsg(payload.byteLength, 'key-named'));
+    await flush();
+    const folder = { ...fakeFolder(), name: 'Folder B' };
+    await intake.accept(folder, state.items);
+
+    for (const f of frames) ch.deliver(f);
+    ch.deliver(finalized(payload.byteLength, sha256));
+    await settle();
+
+    expect(state.items[0]!.status).toBe('saved');
+    expect(state.items[0]!.folderName).toBe('Folder B');
   });
 });

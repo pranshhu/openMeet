@@ -163,15 +163,18 @@ export function BackupNotice(props: {
     }
 
     if (saved.length > 0) {
-      rows.push(
-        <Notice
-          key="saved"
-          kind="toast"
-          tone="ok"
-          title={`${files(saved.length)} saved to your recording folder and verified.`}
-          onDismiss={() => dismiss(saved, false)}
-        />
-      );
+      for (const folder of new Set(saved.map((t) => t.folderName))) {
+        const group = saved.filter((t) => t.folderName === folder);
+        rows.push(
+          <Notice
+            key={`saved-${folder ?? ''}`}
+            kind="toast"
+            tone="ok"
+            title={`${files(group.length)} saved to ${folder ?? 'your recording folder'} and verified.`}
+            onDismiss={() => dismiss(group, false)}
+          />
+        );
+      }
     }
   } else {
     if (active.length > 0 && props.takeActive) {

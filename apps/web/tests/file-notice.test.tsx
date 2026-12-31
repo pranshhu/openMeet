@@ -152,6 +152,20 @@ describe('FileNotice, on the host', () => {
     expect(notices('alert')).toEqual([]);
   });
 
+  it('names the folder on saved files and separates two folders so dismissing one leaves the other', () => {
+    show({
+      transfers: [
+        file({ id: 'a', status: 'saved', percent: 100, name: 'one.jpg', folderName: 'Folder A' }),
+        file({ id: 'b', status: 'saved', percent: 100, name: 'two.jpg', folderName: 'Folder B' }),
+      ],
+    });
+    const rowA = screen.getByText('Saved to Folder A and verified: one.jpg.').closest<HTMLElement>('[data-kind="toast"]')!;
+    expect(screen.getByText('Saved to Folder B and verified: two.jpg.')).toBeInTheDocument();
+    fireEvent.click(within(rowA).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('Saved to Folder A and verified: one.jpg.')).toBeNull();
+    expect(screen.getByText('Saved to Folder B and verified: two.jpg.')).toBeInTheDocument();
+  });
+
   it('asks with an offer, and passes axe with a notice in every state', async () => {
     const { container } = show({
       transfers: (['failed', 'offered', 'active', 'stalled', 'saved'] as const).map((status) => file({ id: status, status })),
