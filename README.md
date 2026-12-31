@@ -84,8 +84,11 @@ metadata are kept, with no end date, and the
   (9:16) shape for vertical video
 - Raw audio — echo cancellation, noise suppression and AGC are all **off**, unless
   someone ticks **I’m on speakers (reduce echo)** in the lobby, which turns echo
-  cancellation on for their own microphone
-  (see [Headphones](#headphones-really))
+  cancellation on for their own microphone (see [Headphones](#headphones-really)).
+  A shared tab or screen's sound is stereo and untouched in Chrome, Edge or another
+  Chromium browser, version 141 or newer, on Windows 11 or a Mac; everywhere else
+  shared sound is recorded as before: one channel, with echo and noise removal and
+  automatic volume
 - Host-driven: the host presses Record once and everyone in the room is captured,
   except anyone the host has set as not recorded
 - A three-second countdown on everyone's screen before each take, which the host can cancel
@@ -489,6 +492,13 @@ control are all **off**. That processing is baked irreversibly into the master a
 exactly what a studio recorder exists to avoid. The trade is that anyone listening on
 speakers is echoed into the other person's file. Every serious remote-recording tool
 makes the same trade.
+
+A shared tab or screen is recorded in stereo and untouched only in Chrome, Edge or
+another Chromium browser, version 141 or newer, on Windows 11 or a Mac, where the
+browser can leave the call's own sound out of an entire-screen share with system
+audio. Everywhere else, shared sound is recorded as before: one channel, with echo
+and noise removal and automatic volume, and the voices of the call can still end up
+in a shared screen's sound.
 
 Someone on speakers can tick **I’m on speakers (reduce echo)** in the lobby: the
 browser then takes the other voices out of that one person's microphone, for the call
