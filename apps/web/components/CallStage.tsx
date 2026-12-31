@@ -17,7 +17,7 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
+import { type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
 import { formatTimecode, type ChapterMarker, type SyncReportData } from '@/lib/sync-report';
@@ -56,7 +56,7 @@ import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
-import { asksToKeepTake, CANNOT_CONNECT, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
+import { asksToKeepTake, SCREEN_NOT_SAVED, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import type { RemoteScreen } from '@/lib/remote-screens';
 import { shareNote } from '@/lib/share-note';
 
@@ -369,7 +369,7 @@ export function CallStage({
   /** Every Backup of the running take is whole on this browser's disk. */
   safeCopy?: boolean;
   /** One line after an interrupted take was saved from inside the call. */
-  takeNotice?: string | null;
+  takeNotice?: RoomState['takeNotice'];
   /** A Resume or a Save of the interrupted take is running, so neither can be pressed, nor Record. */
   recoveryBusy?: boolean;
   /** The host set this viewer as not recorded. */
@@ -891,10 +891,14 @@ export function CallStage({
   const lostAt = hostLink?.lostAt ?? null;
   const longLost = useLongerThan(lostAt, LOST_MS);
   const [dismissedLoss, setDismissedLoss] = useState<number | null>(null);
-  const blocked = hostLink?.blocked ?? remotePeers.map((p) => links[p.peerId]?.blocked).find(Boolean);
-  const connection = blocked
-    ? { title: CANNOT_CONNECT[blocked], red: true }
-    : lostAt === null
+  const blocked = remotePeers.flatMap((p) => {
+    const cause = links[p.peerId]?.blocked;
+    const name = p.name?.trim() || (p.role === 'host' ? 'the host' : 'a guest');
+    return cause ? [{ peerId: p.peerId, name, cause, isHost: p.role === 'host' }] : [];
+  });
+  // Of a host who cannot be reached at all the notice about that says it.
+  const connection =
+    lostAt === null || hostLink?.blocked
       ? null
       : longLost
         ? { title: 'Connection lost', red: true }
@@ -930,18 +934,26 @@ export function CallStage({
       : undefined;
   const stillRecording = phase === 'recording' && !filesStopped;
   const failedSave = resumeOffer?.failed ? offerWords(resumeOffer) : null;
+  const guestInTake = isHost && remotePeers.some((p) => p.role === 'guest' && !p.notRecorded);
+  // As long as the bar has its key for it.
+  const onSaveMine =
+    role === 'guest' && phase === 'recording' && (recordingReason === 'disconnected' || recordingReason === 'removed')
+      ? onEnd
+      : undefined;
   const problemNow = drawnProblem({
-    phase, resumeOffer, recordingError, recordingReason, role, safeCopy, hostName,
+    phase, resumeOffer, recordingError, recordingReason, role, safeCopy, hostName, guestInTake, onSaveMine, ownCopy: null,
     recording: stillRecording, who: recordingWho, folderName: folderName ?? null,
   });
+  // The alarm sounds again at each new sentence. What these say changes with the copy on disk and with who is here.
+  const titleAlone = role === 'guest' || recordingReason === 'own-tracks';
+  const screenLine = unrecordedScreenLine(unrecordedScreens ?? []);
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing' || failedSave !== null,
     messages: [
       failedSave && `${failedSave.title} ${failedSave.text}`,
-      // It sounds again at each new sentence, and the second one about a host who is gone comes and goes.
-      problemNow &&
-        [problemNow.title, recordingReason === 'host-gone' ? undefined : problemNow.text].filter(Boolean).join(' '),
-      unrecordedScreenLine(unrecordedScreens ?? []),
+      problemNow && [problemNow.title, titleAlone ? undefined : problemNow.text].filter(Boolean).join(' '),
+      screenLine && `${screenLine.title} ${screenLine.text}`,
+      ...blocked.map((p) => `Can’t connect to ${p.name}`),
       connection?.red ? connection.title : null,
       dropped.length > 0 ? `${LIST.format(called(droppedNames))} lost connection` : null,
       behind && `${behind.name}’s recording isn’t reaching you`,
@@ -1081,7 +1093,7 @@ export function CallStage({
         : sendLater && sendLaterOffered
           ? 'Your recording is safe in this browser. Keep this tab open.'
           : 'Your recording is safe in this browser. Keep this tab open: sending goes on when you’re back.';
-  const connectionText = connection?.red && hostLink && (hostLink.blocked || !blocked) ? ownRecording : undefined;
+  const connectionText = connection?.red ? ownRecording : undefined;
   const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
@@ -1111,6 +1123,10 @@ export function CallStage({
     ...(wavBackupUrl ? [{ url: wavBackupUrl, name: downloadNames.wav, label: 'Download your WAV backup' }] : []),
     ...guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers }),
   ];
+  const copyOf = (id: string) => {
+    const file = [...(lastTakeBackups ?? []), ...(earlierTakeBackups ?? [])].find((f) => f.transferId === id);
+    return copies.find((c) => c.url === file?.url) ?? null;
+  };
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
@@ -1604,6 +1620,7 @@ export function CallStage({
               chatSheet={chatSheet}
               role={role}
               phase={phase}
+              localName={localName}
               companion={companion}
               canRecord={canRecord}
               recordBlocked={recordBlocked}
@@ -1643,6 +1660,12 @@ export function CallStage({
               recordingWho={recordingWho}
               recording={stillRecording}
               safeCopy={safeCopy}
+              guestInTake={guestInTake}
+              onEnd={onEnd}
+              onSaveMine={onSaveMine}
+              ownCopy={copies[0] ?? null}
+              onBackupDownloaded={onBackupDownloaded}
+              copyOf={copyOf}
               unrecordedScreens={unrecordedScreens}
               deviceError={deviceError}
               finalizingCopy={finalizingCopy}
@@ -1660,6 +1683,7 @@ export function CallStage({
               onAdmit={onAdmit}
               heardKnocks={heardKnocks}
               knocksListed={shown === 'people'}
+              blocked={blocked.map((p) => ({ ...p, recording: p.isHost && hostLink ? ownRecording : undefined }))}
               connection={connection && { ...connection, ...(connectionText && { text: connectionText }) }}
               dropped={
                 dropped.length > 0

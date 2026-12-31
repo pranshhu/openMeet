@@ -210,7 +210,7 @@ describe('CallStage after a take', () => {
 
     // Saved from its crash copy.
     const whole = [{ take: 1, startedAt: 0, durationMs: 751_000, discarded: false, files: 2, verdict: 'saved' as const, trouble: [] }];
-    rerender(<CallStage {...props} takes={whole} recordingError={null} recordingReason={null} takeNotice="Saved 2 files to your folder." />);
+    rerender(<CallStage {...props} takes={whole} recordingError={null} recordingReason={null} takeNotice={{ take: 1, saved: 2, total: 2, missing: [], syncSaved: true }} />);
     expect(within(bar).queryByText('Not fully saved')).toBeNull();
     expect(within(bar).getByText('Take 1 saved', { selector: 'summary *' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();

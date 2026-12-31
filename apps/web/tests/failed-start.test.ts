@@ -1637,7 +1637,7 @@ describe('a save that failed', () => {
       resumeOffer: null,
       recordingError: null,
       recordingReason: null,
-      takeNotice: 'Saved 2 files to your folder.',
+      takeNotice: { take: 1, saved: 2, total: 2, missing: [], syncSaved: true },
       heldInTab: true,
     });
     const saved = (name: RegExp) => [...folder.files].find(([n]) => name.test(n))?.[1];
@@ -1653,7 +1653,7 @@ describe('a save that failed', () => {
     folder.mode.gone = true;
     await save(room);
     expect(room.current.state).toMatchObject({ resumeOffer: OFFER, recordingReason: 'save-failed' });
-    expect(room.current.state.takeNotice).toContain('Not saved:');
+    expect(room.current.state.takeNotice).toMatchObject({ take: 1, missing: expect.arrayContaining([expect.stringMatching(/^guest-gita_/)]) });
   });
 
   it('rebuilds no file before the ones of the failed save have closed', async () => {

@@ -1108,10 +1108,12 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen. A guest reads that the backup may be
   deleted only when the latest send of every backup is saved, dismissed rows included, and
-  `state.backupUnsent` is false. A guest whose send failed or was turned down is told to rejoin and
-  send it again only while every such file is whole in browser storage; one that is only in this tab
+  `state.backupUnsent` is false. The failed row names whose safety copy it is and whom to ask (`sendersOf`), and has
+  **Dismiss** on both sides; the host's press tells the engine (`onDismiss`), which frees the file's name. A guest reads
+  that the copy is still on this device while every failed file is whole in browser storage; one that is only in this tab
   (`tabOnlyIds`) is to be downloaded, or, while the bar shows no links (`downloadsHidden`: a take runs
-  or is being saved), after the take.
+  or is being saved), after the take. **Download my copy** there is the failed file itself, which `CallStage`'s `copyOf`
+  finds by its transfer id among the files of this tab: a copy sent from the lobby has no link, and no other file stands in.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
   the name is empty, with " (Producer)" or " · Present only"), **Let
@@ -1133,7 +1135,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`kind: 'file'`), in words of its own: the host's question names the senders, each file as
   it will be called in the folder and the total size, and its Save to folder and Not now
   answer only the files that notice shows; the sender's notices say waiting, sending, paused while
-  its own take records, saved or not saved. `BackupNotice` skips those items.
+  its own take records, saved or not saved. For a file that was not saved the host reads whose it is, that nothing of it was
+  kept or that the disk is full, and whom to ask again. `BackupNotice` skips those items.
   `components/SendFile.tsx` is **Send a file to the host**, above the message box in
   `ChatPanel` on every page but the host's: it picks one file and refuses, with the reason
   under the button, a type that is not on the list, an empty file and one over 100 MB
@@ -1499,15 +1502,15 @@ starts), `capabilities` (per-peer MP4/WAV from `recording-capability`), `backupT
 backups, shown as offers on the host), `remoteScreens` (one screen per presenter, oldest
 first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
-null; `CallStage` shows it as a note that can be dismissed until the next take starts),
+null; `CallNotices` shows `'silent'` in red with **Choose microphone**, `'clipping'` in amber, and each can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
 `leftInTake` (host only: who left while this take ran and is not back, in order, without Present-only devices; an entry goes when
 somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends or the Room closes this tab for good; `lost` is the Room's
 reason `disconnect`),
 `links` (one `PeerLink` for each person in `remotePeers`, by peer id: whether the live connection is `up`, when it was first
 lost (`lostAt`, kept over `disconnected`, `failed`, a restart and a rebuild, and null until it has been up once), and why it
-cannot be made (`blocked`, after a second `failed` in a row or a negotiation that failed; `CANNOT_CONNECT` in `lib/problem.ts` has
-the sentences). `connectionWarning` stays beside it: one sentence for the whole page, which any connection that connects
+cannot be made (`blocked`, after a second `failed` in a row or a negotiation that failed: the call screen draws one red notice for each such
+person, with **Try again**, which is `restartConnection` and runs only on that press). `connectionWarning` stays beside it: one sentence for the whole page (`CANNOT_CONNECT` in `lib/problem.ts` has the ones by cause), which any connection that connects
 clears. The connecting screen and the trouble of a take read that one, the call screen draws `links`),
 `heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
 The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
@@ -1712,6 +1715,11 @@ other failure reads `recordingErrorMessage`.
 Beside its sentence every problem carries a reason (`recordingReason`, a `ProblemReason` of `lib/problem.ts`) and, when it is
 about one person, their name (`recordingWho`): code asks the reason and never reads the sentence, `problem()` and `NO_PROBLEM`
 are the only writers of the three fields, and `problemOf` reads the reason from an error's own `reason`, then from its name.
+What people read is chosen by that reason in `problemWords` (`lib/problem.ts`), for a guest and for the host, and says that a
+safety copy stays in the browser only with `safeCopy`. Where one reason has several causes the sentence is compared with a whole
+constant of the same file (`EARLIER_SCREEN_NOT_SAVED`, `NO_NAME_FOR_SCREEN`), never with a part of one. The raw sentence of a guest's
+`failed` or `send-failed` is on no screen: **Copy a message for Maya** puts it on the clipboard (`hostMessage('went-wrong')`, with
+the address of the room without its query and its `#` part). The host opens it with **Show details**.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once):
 `CallStage`'s `askingRef` refuses a second press while a folder is being chosen, and
 `recordWithCountdown` refuses one during the count, while a take runs, or while a resume or a save
@@ -2585,9 +2593,9 @@ minute (`readingMinutes`).
   switching phase unmounts `CallStage`, which takes "End & save" with it, and that button is the
   only thing that closes the file handle. CallStage plays two short beeps and, if the tab is
   hidden and notifications are permitted, shows a system notification so the problem is noticed
-  right away. The sentence of `useRoom` is the raw detail. For a full disk, a folder that is lost in a take and a save
-  that failed, the notice and the alarm both show the words of `drawnProblem` (`CallNotices`, from `problemWords` in
-  `lib/problem.ts`). The first two ask for End & save, so they show only while `phase` is `recording`; a resume that
+  right away. The sentence of `useRoom` is the raw detail. The notice and the alarm both show the words of `drawnProblem`
+  (`CallNotices`, from `problemWords` in `lib/problem.ts`), and the alarm the title alone where the text follows the copy on
+  disk or who is in the call, because it sounds again at each new sentence. A full disk and a folder that is lost in a take ask for End & save, so they show only while `phase` is `recording`; a resume that
   fails before that shows the raw sentence. `diskFullTakes` keeps the number of every take that met a full disk, for the
   rest of the visit.
 - Worker tests run on `@cloudflare/vitest-plugin`, which gives each test file its own storage
@@ -2643,7 +2651,8 @@ minute (`readingMinutes`).
     sample above -80 dBFS for 10 s while the mic is on in the app (the raw track's `enabled`), reports
     `'clipping'` once three polls have seen a sample above 0.98 on any channel with no clean 10 s between
     them (0.98 is the level the lobby's preview uses for its microphone line, `MIC_CLIP_PEAK`), and `null` again when sound returns,
-    the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
+    the clipping clears or the mic is turned off (a silent microphone is a red notice that sounds no alarm: `MIC_WARNING_TEXT.silent` is
+    its title); and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
   - Camera changes run one at a time and so do microphone changes; the two do not wait for each

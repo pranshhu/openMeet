@@ -1168,10 +1168,21 @@ describe('a guest cannot make the host open files without end', () => {
 
     await bindHostGuestChannel(fakeChannel('recording#k1'), h, 'peer-a', onError);
     await bindHostGuestChannel(fakeChannel('recording#k2'), h, 'peer-a', onError);
-    await bindHostGuestChannel(fakeChannel('recording#k3'), h, 'peer-a', onError);
+    await bindHostGuestChannel(fakeChannel('recording#k3'), h, 'peer-a', onError, 'Sam Rivera');
 
     expect(recordingErrorMessage(errors[0])).toBe(REFUSAL_MESSAGE);
     expect(problemOf(errors[0])).toBe('guest-part');
+    expect(errors[0]).toMatchObject({ who: 'Sam Rivera' });
+  });
+
+  it('names the guest whose audio file is refused too', async () => {
+    const h = await hostHandles([], [], []);
+    const { errors, onError } = errorLog();
+    for (const key of ['k1', 'k2', 'k3']) {
+      await bindHostAudioChannel(fakeChannel(`recording-audio#${key}`), h, 'peer-a', onError, 'Sam Rivera');
+    }
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ reason: 'guest-part', who: 'Sam Rivera' });
   });
 
   it('opens one file per name when several channels of one key arrive together', async () => {
@@ -2489,8 +2500,8 @@ describe('a take resumed from its journal', () => {
 
     const first = fakeChannel('recording-screen-1');
     const second = fakeChannel('recording-screen-2');
-    await bindHostScreenChannel(first, h, (e) => errors.push(e), 'peer-a');
-    await bindHostScreenChannel(second, h, (e) => errors.push(e), 'peer-a');
+    await bindHostScreenChannel(first, h, (e) => errors.push(e), 'peer-a', 'Sam Rivera');
+    await bindHostScreenChannel(second, h, (e) => errors.push(e), 'peer-a', 'Sam Rivera');
 
     // Fifty names asked for each share, none opened, nothing bound.
     expect(lookups).toHaveLength(100);
@@ -2503,6 +2514,35 @@ describe('a take resumed from its journal', () => {
       'A screen share was not saved here: the folder has no free file name left for it. The sharer has it in their own backup.'
     );
     expect(problemOf(errors[0])).toBe('guest-screen-name');
+    expect(errors[0]).toMatchObject({ who: 'Sam Rivera' });
+  });
+
+  it.each<[string, Error, object]>([
+    ['says no more than that it failed', new Error('no'), { reason: 'guest-failed', who: 'Sam Rivera' }],
+    // A full disk is nobody's own trouble.
+    ['is for a full disk', Object.assign(new Error('full'), { name: 'QuotaExceededError' }), { name: 'DiskFullError' }],
+  ])('names whose resumed file cannot be written when the error %s', async (_, refusal, told) => {
+    let resumedYet = false;
+    const folder = swapFolder({}, {
+      refuseWrite: () => {
+        if (resumedYet) throw refusal;
+        return false;
+      },
+    });
+    const errors: unknown[] = [];
+    const j = resumeJournal([{ ...r1Note, who: 'Sam Rivera' }], r1Position, r1Parts);
+    const channel = fakeChannel('recording#R1');
+    await resumeHostRecording({
+      localStream: emptyFakeStream(),
+      journal: j.journal,
+      dir: folder.dir,
+      channels: [{ channel, peerId: 'peer-a' }],
+      onError: (e) => errors.push(e),
+    });
+    resumedYet = true;
+    await sendChunk(channel, 2, 200, 100);
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(errors[0]).toMatchObject(told);
   });
 
   it('reads a resumed file the guest finished without sending anything after the reload as incomplete', async () => {

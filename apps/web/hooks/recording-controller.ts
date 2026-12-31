@@ -17,7 +17,7 @@ import { ChunkReceiver, oncePerTimeslice } from '@/lib/chunk-receiver';
 import { afterRunningTime } from '@/lib/running-time';
 import { BackupRecorder, deleteBackup, markDelivered, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
-import type { OnWarn, ProblemReason } from '@/lib/problem';
+import { NO_NAME_FOR_SCREEN, type OnWarn, type ProblemReason } from '@/lib/problem';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
   DATA_CHANNEL_RECORDING,
@@ -35,6 +35,12 @@ import { roleWithName } from '@/lib/file-names';
 
 /** An error that says itself what went wrong, and whose part it is about. Its name still decides its words. */
 const withReason = (e: Error, reason: ProblemReason | undefined, who?: string): Error => Object.assign(e, { reason, who });
+
+/** An error on one guest's file, with whose it is. A full disk or a lost folder is nobody's own trouble. */
+const ofGuest = (e: unknown, who: string | undefined): unknown =>
+  !(e instanceof Error) || 'reason' in e || e.name === 'DiskFullError' || e.name === 'FolderLostError'
+    ? e
+    : withReason(e, 'guest-failed', who);
 
 /** Where a take's warnings go: a caller that takes only errors gets them as errors, with their reason. */
 const warnOf = ({ onWarn, onError }: { onWarn?: OnWarn; onError?: (err: unknown) => void }): OnWarn | undefined =>
@@ -146,6 +152,8 @@ interface ScreenOpening {
   /** Settles once the file is open and fed, or the share was turned away. */
   over: Promise<void>;
   onError: ((err: unknown) => void) | undefined;
+  /** The sharer's name, once it is known. */
+  who?: string;
 }
 
 export interface RecordingHandles {
@@ -427,7 +435,8 @@ function claimGuestSlot(
   h: RecordingHandles,
   key: string,
   peerId: string,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  who?: string
 ): number | null {
   const existing = h.guestSlots?.get(key);
   if (existing !== undefined) return existing;
@@ -443,7 +452,7 @@ function claimGuestSlot(
       // Named so the notice can show this as the plain statement it is:
       // nothing on this browser failed.
       refusal.name = 'GuestLimitError';
-      onError?.(withReason(refusal, 'guest-part'));
+      onError?.(withReason(refusal, 'guest-part', who));
     }
     return null;
   }
@@ -534,17 +543,18 @@ async function freeNumber(
 function refuseScreenSegment(
   h: RecordingHandles,
   role: 'host' | 'guest',
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  who?: string
 ): void {
   if (h.screenRefused) return;
   h.screenRefused = true;
   const refusal = new Error(
     role === 'host'
-      ? 'Your screen is not being recorded: the folder has no free file name left for it.'
+      ? NO_NAME_FOR_SCREEN
       : 'A screen share was not saved here: the folder has no free file name left for it. The sharer has it in their own backup.'
   );
   refusal.name = 'GuestLimitError';
-  onError?.(withReason(refusal, role === 'host' ? 'own-screen' : 'guest-screen-name'));
+  onError?.(withReason(refusal, role === 'host' ? 'own-screen' : 'guest-screen-name', who));
 }
 
 /** A file as the folder holds it now, or null when there is none or the handle cannot hand it over. */
@@ -1277,7 +1287,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
       },
       ...(resumeFrom ? { resumeFrom } : {}),
       ...(wavHead ? { wavHead } : {}),
-      ...(args.onError ? { onError: args.onError } : {}),
+      onError: (e) => args.onError?.(ofGuest(e, note.who)),
       ...(args.onWarn ? { onWarn: args.onWarn } : {}),
       journalFile: args.journal.file(note.file),
       // The estimate the crashed session accepted stays the first one, so the
@@ -1380,7 +1390,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     } catch (err) {
       // One channel that will not take the announcement must not lose the
       // whole take: the other guests still get their files and handles.
-      args.onError?.(err);
+      args.onError?.(ofGuest(err, h.slotNames?.get(slot)));
     }
   }
 
@@ -1420,7 +1430,7 @@ export async function bindHostAudioChannel(
   // whole take, so one of another shape is not a key.
   if (!GUEST_KEY_RE.test(key)) return;
   if (!h.dir || h.filesClosed) return;
-  const slot = claimGuestSlot(h, key, peerId, onError);
+  const slot = claimGuestSlot(h, key, peerId, onError, name);
   if (slot === null) return;
   h.slotPeerIds ??= new Map();
   h.slotPeerIds.set(slot, peerId);
@@ -1448,7 +1458,7 @@ export async function bindHostGuestChannel(
   // Same bound as bindHostAudioChannel — see there.
   if (!GUEST_KEY_RE.test(key)) return;
   if (!h.dir || h.filesClosed) return;
-  const slot = claimGuestSlot(h, key, peerId, onError);
+  const slot = claimGuestSlot(h, key, peerId, onError, name);
   if (slot === null) return;
   h.slotPeerIds ??= new Map();
   h.slotPeerIds.set(slot, peerId);
@@ -2012,7 +2022,7 @@ function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   if (o.replaced || !openOrBegun) return;
   const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
-  o.onError?.(withReason(lost, 'guest-part'));
+  o.onError?.(withReason(lost, 'guest-part', o.who));
   (h.shareLost ??= new Set()).add(SHARE_LOST_TEXT);
 }
 
@@ -2201,7 +2211,7 @@ export async function endHostRecording(
     if (r.bytesWritten > 0 || r.isAbandoned) continue;
     const lost = new Error('A screen share was not saved here: it did not arrive in time. The sharer may still have it in their own backup.');
     lost.name = 'GuestLimitError';
-    tell?.(withReason(lost, 'guest-part'));
+    tell?.(withReason(lost, 'guest-part', h.screenSharersByFile?.get(r.fileName)));
     (h.shareLost ??= new Set()).add(lost.message);
   }
   // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
@@ -2859,6 +2869,7 @@ async function openScreenSegment(
     (sharerPeerIdOrName ? slotNameForPeer(h, sharerPeerIdOrName) : undefined) ||
     ''
   ).slice(0, 200);
+  opening.who = who;
   // A number is claimed before anything is awaited, so two shares arriving
   // together never hold the same one.
   const claim = () =>
@@ -2877,7 +2888,7 @@ async function openScreenSegment(
     );
   }
   if (segment === null) {
-    if (h.screenOpenings?.has(opening)) refuseScreenSegment(h, 'guest', onError);
+    if (h.screenOpenings?.has(opening)) refuseScreenSegment(h, 'guest', onError, who);
     return false;
   }
   const writer = new FileWriter();

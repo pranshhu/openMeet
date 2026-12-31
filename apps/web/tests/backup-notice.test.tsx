@@ -32,6 +32,9 @@ function show(props: {
   unsent?: boolean;
   tabOnlyIds?: string[];
   downloadsHidden?: boolean;
+  hostName?: string;
+  copyOf?: (id: string) => { url: string; name: string } | null;
+  onBackupDownloaded?: (url: string) => void;
   onAccept?: () => void;
   onDecline?: () => void;
   onDismiss?: (id: string) => void;
@@ -39,6 +42,9 @@ function show(props: {
 }) {
   return render(
     <BackupNotice
+      hostName={props.hostName ?? null}
+      copyOf={props.copyOf ?? (() => null)}
+      onBackupDownloaded={props.onBackupDownloaded}
       role={props.role === undefined ? 'host' : props.role}
       transfers={props.transfers}
       takeActive={props.takeActive ?? false}
@@ -318,6 +324,8 @@ describe('BackupNotice', () => {
 
     view.rerender(
       <BackupNotice
+        hostName={null}
+        copyOf={() => null}
         role="host"
         transfers={[item({ id: saved.id, status: 'saved', percent: 100 })]}
         takeActive={false}
@@ -334,7 +342,7 @@ describe('BackupNotice', () => {
     expect(notice('toast').textContent).toContain('1 backup file saved');
 
     view.rerender(
-      <BackupNotice role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice hostName={null} copyOf={() => null} role="host" transfers={[saved, item({ id: 'next' })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(screen.queryByText(/backup file saved/)).toBeNull();
     expect(screen.getByText(/wants to send you 1 backup file/)).toBeTruthy();
@@ -345,19 +353,21 @@ describe('BackupNotice', () => {
     const view = show({ role: 'guest', transfers: [saved] });
     expect(notice('toast').textContent).toContain('The host saved your backup');
 
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} downloadsHidden={false} />);
-    view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} downloadsHidden={false} />);
+    view.rerender(<BackupNotice hostName={null} copyOf={() => null} role="guest" transfers={[saved]} takeActive={true} unsent={false} downloadsHidden={false} />);
+    view.rerender(<BackupNotice hostName={null} copyOf={() => null} role="guest" transfers={[saved]} takeActive={false} unsent={false} downloadsHidden={false} />);
     expect(notices()).toEqual([]);
   });
 
   it('reports a failed arrival, and a full disk in its own words', () => {
     const view = show({ transfers: [item({ status: 'failed', percent: 10 })] });
     expect(notice('alert').textContent).toContain(
-      '1 backup file from Asha didn’t arrive intact. Ask them to send it again.'
+      'Asha’s safety copy didn’t arrive intactAsk Asha to send it again.'
     );
 
     view.rerender(
       <BackupNotice
+        hostName={null}
+        copyOf={() => null}
         role="host"
         transfers={[item({ status: 'failed', percent: 10, diskFull: true })]}
         takeActive={false}
@@ -366,7 +376,7 @@ describe('BackupNotice', () => {
       />
     );
     expect(notice('alert').textContent).toContain(
-      'Your disk is full, so a backup wasn’t saved. Free up space, then ask Asha to send it again.'
+      'Asha’s safety copy wasn’t savedYour disk is full. Free up space, then ask Asha to send it again.'
     );
   });
 
@@ -381,6 +391,8 @@ describe('BackupNotice', () => {
 
     view.rerender(
       <BackupNotice
+        hostName={null}
+        copyOf={() => null}
         role="guest"
         transfers={[item({ status: 'active', percent: 60 })]}
         takeActive={false}
@@ -393,19 +405,19 @@ describe('BackupNotice', () => {
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} downloadsHidden={false} />
+      <BackupNotice hostName={null} copyOf={() => null} role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} downloadsHidden={false} />
     );
     expect(screen.getByText('Sending your backup is paused while this take records.')).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice hostName={null} copyOf={() => null} role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(notice('warn').textContent).toContain(
       'Lost the connection to the host at 15%. Sending continues when it’s back.'
     );
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice hostName={null} copyOf={() => null} role="guest" transfers={[item({ status: 'saved', percent: 100 })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(
       screen.getByText(
@@ -414,21 +426,21 @@ describe('BackupNotice', () => {
     ).toBeTruthy();
 
     view.rerender(
-      <BackupNotice role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
+      <BackupNotice hostName={null} copyOf={() => null} role="guest" transfers={[item({ status: 'failed', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} />
     );
     expect(notice('alert').textContent).toContain(
-      'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
+      'Your safety copy wasn’t saved on the host’s computerIt’s still on this device.'
     );
   });
 
   describe('a guest’s backup that was not saved and is whole only in this tab', () => {
     const failed = item({ status: 'failed', percent: 15 });
     const VISIBLE =
-      'Your backup wasn’t saved on the host’s computer. It exists only in this tab — download it before you close the tab.';
+      'Your safety copy wasn’t saved on the host’s computerIt exists only in this tab. Download it before you close the tab.';
     const HIDDEN =
-      'Your backup wasn’t saved on the host’s computer. It exists only in this tab. Keep the tab open; you can download it after the take.';
+      'Your safety copy wasn’t saved on the host’s computerIt exists only in this tab. Keep the tab open; you can download it after the take.';
     const REJOIN =
-      'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.';
+      'Your safety copy wasn’t saved on the host’s computerIt’s still on this device.';
 
     it.each([
       ['is to be downloaded, never sent again after a rejoin', { tabOnlyIds: [BACKUP] }, VISIBLE],
@@ -444,6 +456,66 @@ describe('BackupNotice', () => {
       expect(notices('alert')).toHaveLength(1);
       expect(notice('alert').textContent).toContain(line);
       expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  describe('the failed row', () => {
+    const lost = (id: string, from?: string, over: Partial<BackupTransfer> = {}) =>
+      from === undefined ? nameless({ id, status: 'failed', ...over }) : item({ id, from, status: 'failed', ...over });
+    const buttons = () => Array.from(notice('alert').querySelectorAll('button, a'), (b) => b.textContent);
+
+    it.each<[string, BackupTransfer[], string, string]>([
+      ['one person, by first name', [lost('a', 'Sam Rivera'), lost('b', 'Sam Rivera')], 'Sam’s safety copy didn’t arrive intact', 'Ask Sam to send it again.'],
+      ['several', [lost('a', 'Sam Rivera'), lost('b', 'Ana')], 'Safety copies from Sam and Ana didn’t arrive intact', 'Ask them to send it again.'],
+      ['nobody known', [lost('a')], 'A guest’s safety copy didn’t arrive intact', 'Ask them to send it again.'],
+      ['one known, one not', [lost('a', 'Sam'), lost('b')], 'Safety copies from Sam and a guest didn’t arrive intact', 'Ask them to send it again.'],
+      [
+        'several on a full disk',
+        [lost('a', 'Sam', { diskFull: true }), lost('b', 'Ana')],
+        'Safety copies from Sam and Ana weren’t saved',
+        'Your disk is full. Free up space, then ask them to send it again.',
+      ],
+    ])('names whose copy it was, and whom to ask: %s', async (_, transfers, title, text) => {
+      const onDismiss = vi.fn();
+      const { container } = show({ transfers, onDismiss });
+      expect(notice('alert').textContent).toBe(`${title}${text}Dismiss`);
+      expect(await axe(container)).toHaveNoViolations();
+      // The engine hears of each, which frees its name.
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(onDismiss.mock.calls).toEqual(transfers.map((t) => [t.id]));
+    });
+
+    const url = (id: string) => ({ url: `blob:${id}`, name: `${id}.mp4` });
+
+    it.each<[string, { tabOnlyIds?: string[]; copyOf?: (id: string) => { url: string; name: string } | null; downloadsHidden?: boolean }, string | null]>([
+      ['the first', { copyOf: url }, 'blob:cam'],
+      ['the one that is only in this tab', { tabOnlyIds: ['wav'], copyOf: url }, 'blob:wav'],
+      ['the first that this tab holds', { copyOf: (id) => (id === 'wav' ? url(id) : null) }, 'blob:wav'],
+      ['none that was sent from the lobby', { copyOf: () => null }, null],
+      ['none while a take records or saves', { tabOnlyIds: ['wav'], copyOf: url, downloadsHidden: true }, null],
+    ])('gives a guest one failed file to download: %s', async (_, props, href) => {
+      const onBackupDownloaded = vi.fn();
+      const onDismiss = vi.fn();
+      const { container } = show({
+        role: 'guest',
+        hostName: 'Maya',
+        transfers: [lost('cam'), lost('wav')],
+        onBackupDownloaded,
+        onDismiss,
+        ...props,
+      });
+      expect(notice('alert')).toHaveTextContent('Your safety copy wasn’t saved on Maya’s computer');
+      expect(buttons()).toEqual(href ? ['Download my copy', 'Dismiss'] : ['Dismiss']);
+      expect(await axe(container)).toHaveNoViolations();
+      if (href) {
+        const link = screen.getByRole('link', { name: 'Download my copy' });
+        expect([link.getAttribute('href'), link.getAttribute('download')]).toEqual([href, `${href.slice(5)}.mp4`]);
+        fireEvent.click(link);
+        expect(onBackupDownloaded.mock.calls).toEqual([[href]]);
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(notices()).toEqual([]);
+      expect(onDismiss).not.toHaveBeenCalled();
     });
   });
 
@@ -471,6 +543,8 @@ describe('BackupNotice', () => {
 
     view.rerender(
       <BackupNotice
+        hostName={null}
+        copyOf={() => null}
         role="guest"
         transfers={[
           item({ id: 'c', status: 'offered' }),
@@ -494,7 +568,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notice('alert').textContent).toContain(
-      'Your disk is full, so a backup wasn’t saved. Free up space, then ask Asha to send it again.'
+      'Asha’s safety copy wasn’t savedYour disk is full. Free up space, then ask Asha to send it again.'
     );
   });
 
@@ -520,7 +594,7 @@ describe('BackupNotice', () => {
   it('keeps a failure alert up while a take records', () => {
     show({ transfers: [item({ status: 'failed', percent: 10 })], takeActive: true });
     expect(notice('alert').textContent).toContain(
-      '1 backup file from Asha didn’t arrive intact. Ask them to send it again.'
+      'Asha’s safety copy didn’t arrive intactAsk Asha to send it again.'
     );
   });
 
@@ -532,6 +606,8 @@ describe('BackupNotice', () => {
 
     view.rerender(
       <BackupNotice
+        hostName={null}
+        copyOf={() => null}
         role="host"
         transfers={[nameless({ status: 'stalled', percent: 30 })]}
         takeActive={false}
@@ -547,7 +623,7 @@ describe('BackupNotice', () => {
   it('tells a guest the host said no, in words that stay true', () => {
     show({ role: 'guest', transfers: [item({ status: 'failed', percent: 10 })] });
     expect(notice('alert').textContent).toContain(
-      'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
+      'Your safety copy wasn’t saved on the host’s computerIt’s still on this device.'
     );
     expect(screen.queryByText(/The host didn’t get your backup/)).toBeNull();
   });
@@ -555,7 +631,7 @@ describe('BackupNotice', () => {
   it('tells a tab with no role yet that the backup was not saved', () => {
     show({ role: null, transfers: [item({ status: 'failed', percent: 10 })] });
     expect(notice('alert').textContent).toContain(
-      'Your backup wasn’t saved on the host’s computer. It’s still on this device — rejoin to send it again.'
+      'Your safety copy wasn’t saved on the host’s computerIt’s still on this device.'
     );
   });
 

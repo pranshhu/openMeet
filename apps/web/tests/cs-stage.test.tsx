@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { tileWidth } from '@/components/Stage';
-import { SCREEN_NOT_SAVED } from '@/hooks/useRoom';
+import { SCREEN_NOT_SAVED } from '@/lib/problem';
 import { chooseTitle } from '@/lib/name-tag';
 import { baseProps, LOGO, logoImgs } from './helpers/call-stage';
 import { axe } from './helpers/axe';

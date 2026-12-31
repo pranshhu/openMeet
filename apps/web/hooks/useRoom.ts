@@ -40,10 +40,12 @@ import { getHostToken } from '@/lib/host-token';
 import {
   asksToKeepTake,
   CANNOT_CONNECT,
+  EARLIER_SCREEN_NOT_SAVED,
   HOST_GONE,
   HOST_GONE_STILL_RECORDING,
   NO_PROBLEM,
   problem,
+  SCREEN_NOT_SAVED,
   type OnWarn,
   type ProblemReason,
 } from '@/lib/problem';
@@ -414,8 +416,8 @@ export interface RoomState {
   diskFullTakes: number[];
   /** Every Backup of the running take, or of the last one, is whole on this browser's disk. False until its first piece is. */
   safeCopy: boolean;
-  /** One line after an interrupted take was saved from inside the call. */
-  takeNotice: string | null;
+  /** What a save of an interrupted take from inside the call came to: `missing` are the names of the files that are not in the folder. */
+  takeNotice: { take: number; saved: number; total: number; missing: string[]; syncSaved: boolean } | null;
   /** A Resume or a Save of the interrupted take is running: its buttons wait, and this tab holds the take lock. */
   recoveryBusy: boolean;
   /**
@@ -727,12 +729,6 @@ type FolderAlert = {
   replaced: Pick<RoomState, 'recordingError' | 'recordingReason' | 'recordingWho'>;
 };
 
-/** A share that starts during a take and gets no recording: the take itself goes on. */
-export const SCREEN_NOT_SAVED =
-  'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
-
-/** The same for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
-const EARLIER_SCREEN_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
 
 /** How far a screen's file may be behind its recorder: more than two pieces at the highest bitrate. */
 const MAX_BYTES_BEHIND = 16 * 1024 * 1024;
@@ -3044,7 +3040,7 @@ export function useRoom(slug: string) {
         const screen = idleScreensRef.current.get(connection);
         // A share that has stopped closed its channel.
         if (!screen || screen.readyState === 'closed') continue;
-        unrecorded.set(id, remotePeersRef.current.find((r) => r.peerId === id)?.name || 'a participant');
+        unrecorded.set(id, remotePeersRef.current.find((r) => r.peerId === id)?.name ?? '');
         // The close is what tells the sharer's page, too.
         screen.close();
       }
@@ -3114,18 +3110,15 @@ export function useRoom(slug: string) {
         : journal;
       const result = await saveRecoveredTake(now, folder);
       const failed = result.unsaved ?? [];
-      const saved = result.files.filter((f) => f.source !== 'failed').length;
-      const line =
-        `Saved ${saved} file${saved === 1 ? '' : 's'} to your folder.` +
-        (failed.length > 0
-          ? ` Not saved: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}.`
-          : '') +
-        (result.json === null ? ' The sync file could not be written.' : '');
+      const missing = result.files.filter((f) => f.source === 'failed').map((f) => f.name);
+      const total = result.files.length;
+      const saved = total - missing.length;
+      const takeNotice = { take: journal.notes.take, saved, total, missing, syncSaved: result.json !== null };
       // The save says when the crash copy was left in browser storage: a file
       // is not in the folder in full, or the sync file was not written. Until
       // it is removed the take is still here, to resume or to save again.
       if (result.kept) {
-        setState((s) => ({ ...s, takeNotice: line }));
+        setState((s) => ({ ...s, takeNotice }));
         return;
       }
       resumeJournalRef.current = null;
@@ -3144,7 +3137,7 @@ export function useRoom(slug: string) {
         ...s,
         ...(s.recordingReason === 'save-failed' ? NO_PROBLEM : {}),
         resumeOffer: null,
-        takeNotice: line,
+        takeNotice,
         takes: s.takes.map((t) => (whole(t) ? { ...t, files: saved, verdict: 'saved' } : t)),
       }));
     } catch (e) {

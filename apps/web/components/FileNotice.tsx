@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { formatBytes } from '@/lib/sync-report';
-import { pct, whoOf } from './BackupNotice';
+import { pct, sendersOf, whoOf } from './BackupNotice';
+import { isolate } from './isolate';
 import { Notice } from './ui/Notice';
 
 const count = (row: BackupTransfer[]) => (row.length === 1 ? 'a file' : `${row.length} files`);
@@ -19,6 +20,8 @@ const bytesOf = (row: BackupTransfer[]) => formatBytes(row.reduce((sum, t) => su
  */
 export function FileNotice(props: {
   role: Role | null;
+  /** The host's first name, on everybody else's page. */
+  hostName: string | null;
   transfers: BackupTransfer[];
   /** A take is recording or saving in this tab. */
   takeActive: boolean;
@@ -53,16 +56,27 @@ export function FileNotice(props: {
   const rows: ReactNode[] = [];
 
   if (failed.length > 0) {
+    const { several, names, owner, list, them } = sendersOf(failed);
+    const one = failed.length === 1;
+    const lost = one ? 'file wasn’t saved' : 'files weren’t saved';
+    const it = one ? 'it' : 'them';
     rows.push(
       <Notice
         key="failed"
         kind="alert"
         title={
-          !host
-            ? `The host didn’t save ${namesOf(failed)}. You can send it again.`
-            : failed.some((t) => t.diskFull)
-              ? `Your disk is full: ${count(failed)} from ${whoOf(failed)} could not be saved. Free up space, then ask them to send it again.`
-              : `Not saved: ${count(failed)} from ${whoOf(failed)}. Nothing of it was kept, so ask them to send it again.`
+          host
+            ? isolate(several ? `Files from ${list} weren’t saved` : `${owner}’s ${lost}`, names)
+            : isolate(`${props.hostName ?? 'The host'} didn’t save ${namesOf(failed)}. You can send it again.`, [props.hostName])
+        }
+        text={
+          host &&
+          isolate(
+            failed.some((t) => t.diskFull)
+              ? `Your disk is full. Free up space, then ask ${them} to send ${it} again.`
+              : `Nothing of ${it} was kept, so ask ${them} to send ${it} again.`,
+            names
+          )
         }
         actions={[{ label: 'Dismiss', onClick: () => dismiss(failed, host) }]}
       />

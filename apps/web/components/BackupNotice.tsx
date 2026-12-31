@@ -4,14 +4,40 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from '@/lib/backup-recorder';
+import { firstName } from '@/lib/problem';
 import { formatBytes } from '@/lib/sync-report';
-import { Notice } from './ui/Notice';
+import { isolate } from './isolate';
+import { Notice, type NoticeAction } from './ui/Notice';
 
 /** The names of a row's senders, or a stand-in when the offer carried none. */
 export function whoOf(row: BackupTransfer[]): string {
   const names = [...new Set(row.map((t) => t.from).filter((n): n is string => Boolean(n)))];
   return names.length > 0 ? names.join(', ') : 'A guest';
 }
+
+/** Whose files came to nothing, for the host: `owner` starts a sentence about one person, `list` ends one about several, `them` is whom to ask again. */
+export function sendersOf(row: BackupTransfer[]) {
+  const names = [...new Set(row.map((t) => firstName(t.from ?? '')))];
+  const several = names.length > 1;
+  return {
+    several,
+    names,
+    owner: names[0] || 'A guest',
+    list: new Intl.ListFormat('en-GB').format(names.map((name) => name || 'a guest')),
+    them: (!several && names[0]) || 'them',
+  };
+}
+
+/** The button of a notice for a copy that this tab holds. */
+export const downloadCopy = (
+  copy: { url: string; name: string },
+  onDownload: ((url: string) => void) | undefined
+): NoticeAction => ({
+  label: 'Download my copy',
+  href: copy.url,
+  download: copy.name,
+  onClick: () => onDownload?.(copy.url),
+});
 
 /** The size-weighted whole percent of the bytes in a row that are moving. */
 export function pctOf(row: BackupTransfer[]): number {
@@ -39,6 +65,8 @@ function files(n: number): string {
  */
 export function BackupNotice(props: {
   role: Role | null;
+  /** The host's first name, on everybody else's page. */
+  hostName: string | null;
   transfers: BackupTransfer[];
   /** A take is recording or saving. */
   takeActive: boolean;
@@ -48,6 +76,9 @@ export function BackupNotice(props: {
   tabOnlyIds?: readonly string[] | undefined;
   /** The status bar shows no download links now: a take runs or is being saved. */
   downloadsHidden: boolean;
+  /** Guest: the file with this id, when this tab holds it, under the name its link in the bar has. */
+  copyOf: (id: string) => { url: string; name: string } | null;
+  onBackupDownloaded?: ((url: string) => void) | undefined;
   onAccept?: (() => void) | undefined;
   onDecline?: (() => void) | undefined;
   /** The host gave up on a dead transfer: drop it so its name can come back. */
@@ -91,28 +122,41 @@ export function BackupNotice(props: {
 
   const rows: ReactNode[] = [];
 
-  if (failed.length > 0) {
-    const who = whoOf(failed);
-    // A rejoin reloads the page, and the lobby then lists no whole copy of such a file.
-    const failedOnlyInTab = failed.some((t) => props.tabOnlyIds?.includes(t.id));
+  if (failed.length > 0 && props.role === 'host') {
+    const { several, names, owner, list, them } = sendersOf(failed);
+    const diskFull = failed.some((t) => t.diskFull);
+    const lost = diskFull ? (several ? 'weren’t saved' : 'wasn’t saved') : 'didn’t arrive intact';
     rows.push(
       <Notice
         key="failed"
         kind="alert"
-        title={
-          props.role !== 'host'
-            ? `Your backup wasn’t saved on the host’s computer. ${
-                !failedOnlyInTab
-                  ? 'It’s still on this device — rejoin to send it again.'
-                  : props.downloadsHidden
-                    ? 'It exists only in this tab. Keep the tab open; you can download it after the take.'
-                    : 'It exists only in this tab — download it before you close the tab.'
-              }`
-            : failed.some((t) => t.diskFull)
-              ? `Your disk is full, so a backup wasn’t saved. Free up space, then ask ${who} to send it again.`
-              : `${files(failed.length)} from ${who} didn’t arrive intact. Ask them to send it again.`
+        title={isolate(several ? `Safety copies from ${list} ${lost}` : `${owner}’s safety copy ${lost}`, names)}
+        text={isolate(
+          `${diskFull ? 'Your disk is full. Free up space, then ask' : 'Ask'} ${them} to send it again.`,
+          names
+        )}
+        actions={[{ label: 'Dismiss', onClick: () => dismiss(failed, true) }]}
+      />
+    );
+  } else if (failed.length > 0) {
+    // A rejoin reloads the page, and the lobby then lists no whole copy of such a file.
+    const inTab = failed.find((t) => props.tabOnlyIds?.includes(t.id));
+    const shown = inTab ?? failed.find((t) => props.copyOf(t.id));
+    const copy = shown && !props.downloadsHidden ? props.copyOf(shown.id) : null;
+    const dismissIt = { label: 'Dismiss', onClick: () => dismiss(failed, false) };
+    rows.push(
+      <Notice
+        key="failed"
+        kind="alert"
+        title={isolate(`Your safety copy wasn’t saved on ${props.hostName ?? 'the host'}’s computer`, [props.hostName])}
+        text={
+          !inTab
+            ? 'It’s still on this device.'
+            : props.downloadsHidden
+              ? 'It exists only in this tab. Keep the tab open; you can download it after the take.'
+              : 'It exists only in this tab. Download it before you close the tab.'
         }
-        actions={[{ label: 'Dismiss', onClick: () => dismiss(failed, props.role === 'host') }]}
+        actions={copy ? [downloadCopy(copy, props.onBackupDownloaded), dismissIt] : [dismissIt]}
       />
     );
   }

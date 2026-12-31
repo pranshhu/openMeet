@@ -3,14 +3,16 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
-import { useCopy } from '@/hooks/use-copy';
+import { useCopy, type CopyState } from '@/hooks/use-copy';
 import { formatHiddenDuration } from '@/hooks/use-take-guard';
 import type { CallPhase, RoomState } from '@/hooks/useRoom';
 import { announce } from '@/lib/announce';
-import { asksToKeepTake, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
+import { hostMessage } from '@/lib/host-message';
+import { asksToKeepTake, firstName, problemWords, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
-import { BackupNotice } from './BackupNotice';
+import { BackupNotice, downloadCopy } from './BackupNotice';
 import { FileNotice } from './FileNotice';
+import { isolate } from './isolate';
 import { HelpAsk } from './HelpAsk';
 import { KnockNotice } from './KnockNotice';
 import { NOTICE_MS, RecordingNotice } from './RecordingNotice';
@@ -27,13 +29,17 @@ export function drawnProblem({
   resumeOffer,
   recordingError,
   recordingReason,
+  guestInTake,
+  ownCopy,
+  onSaveMine,
   ...rest
 }: {
   phase: CallPhase;
   resumeOffer?: RoomState['resumeOffer'] | undefined;
   recordingError: string | null;
   recordingReason: ProblemReason | null;
-} & Omit<Parameters<typeof problemWords>[0], 'reason' | 'raw'>): { title: string; text?: string | undefined } | null {
+} & Pick<CallNoticesProps, 'guestInTake' | 'ownCopy' | 'onSaveMine'> &
+  Omit<Parameters<typeof problemWords>[0], 'reason' | 'raw'>): { title: string; text?: string | undefined } | null {
   if (!recordingError) return null;
   const over = phase === 'finalizing' || phase === 'done';
   // Both ask for End & save, which only a running take has. Before one they say why it did not go on.
@@ -43,7 +49,12 @@ export function drawnProblem({
   if (phase === 'done' && asksToKeepTake(recordingReason)) return null;
   if (recordingReason === 'save-failed' && resumeOffer?.failed) return null;
   if (!recordingReason || (inTake && phase !== 'recording')) return { title: recordingError };
-  return problemWords({ ...rest, reason: recordingReason, raw: recordingError });
+  const recording = recordingReason === 'disk-full' ? rest.recording : phase === 'recording';
+  const { title, text } = problemWords({ ...rest, recording, reason: recordingReason, raw: recordingError });
+  // The words ask for a press, and the button for it is not on this page.
+  const savesHere = recordingReason === 'disconnected' || recordingReason === 'removed';
+  if (rest.role === 'guest' && ((savesHere && !onSaveMine) || (recordingReason === 'send-failed' && !ownCopy))) return { title };
+  return { title, text: recordingReason === 'own-tracks' && guestInTake ? `${text} The guests’ files are not affected.` : text };
 }
 
 /** The words of an offer to save a take, or to go on with it. */
@@ -55,7 +66,13 @@ export function offerWords(offer: NonNullable<RoomState['resumeOffer']>): { titl
 
 const ASKED_MS = 8000;
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
+const TRY_ANOTHER_NETWORK = 'This often happens on work or school Wi-Fi. Try a phone hotspot or another network.';
+/** For the host, who can have one set up. */
+const NO_RELAY = 'This server has no relay (TURN).';
+
+const copyLabel = (state: CopyState, idle: string) =>
+  state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : idle;
+
 /** "Sam, Ana and Leo". */
 export const LIST = new Intl.ListFormat('en-GB');
 /** What people are called in a list: several by their first names. */
@@ -68,6 +85,8 @@ export interface CallNoticesProps {
   chatSheet?: boolean | undefined;
   role: Role | null;
   phase: CallPhase;
+  /** The name of the person at this page. */
+  localName: string;
   companion?: boolean | undefined;
   canRecord: boolean;
   recordBlocked: boolean;
@@ -92,7 +111,7 @@ export interface CallNoticesProps {
   onResumeRecording?: (() => void) | undefined;
   onSaveRecording?: (() => void) | undefined;
   onLeaveForLater?: (() => void) | undefined;
-  takeNotice?: string | null | undefined;
+  takeNotice?: RoomState['takeNotice'] | undefined;
   micNote: MicWarning | null;
   onDismissMicNote: () => void;
   overloaded: boolean;
@@ -108,6 +127,17 @@ export interface CallNoticesProps {
   /** A take runs, and at least one of its files has not stopped. */
   recording: boolean;
   safeCopy: boolean;
+  /** Host: somebody else is recorded in this take. */
+  guestInTake: boolean;
+  /** The End & save of the bar. */
+  onEnd: () => void;
+  /** Guest: the press behind the bar's Stop and save, while the bar has it. */
+  onSaveMine?: (() => void) | undefined;
+  /** The first copy this tab can give, under the name its link in the bar has. */
+  ownCopy: { url: string; name: string } | null;
+  onBackupDownloaded?: ((url: string) => void) | undefined;
+  /** The failed file itself, when this tab holds it. */
+  copyOf: (id: string) => { url: string; name: string } | null;
   unrecordedScreens?: readonly string[] | undefined;
   deviceError: string | null;
   finalizingCopy: string;
@@ -127,7 +157,9 @@ export interface CallNoticesProps {
   heardKnocks?: Set<string> | undefined;
   /** The People panel is shown and lists who waits. */
   knocksListed?: boolean | undefined;
-  /** The connection to the host, or one to anybody that cannot be made. */
+  /** Everybody whose connection cannot be made. `recording` is what becomes of this guest's own recording meanwhile. */
+  blocked: readonly { peerId: string; name: string; cause: 'relay' | 'no-relay' | 'negotiation'; recording?: string | undefined }[];
+  /** The connection to the host. */
   connection: { title: string; text?: string; red: boolean; onDismiss?: () => void } | null;
   /** Host: the names of those who dropped out of the running take. */
   dropped: { names: readonly string[]; onDismiss: () => void } | null;
@@ -142,7 +174,8 @@ export interface CallNoticesProps {
 /** Every notice of the call. The tray sorts them by kind; within a kind they keep the order they have here. */
 export function CallNotices(props: CallNoticesProps): ReactNode {
   const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, marked } = props;
-  const problemNow = drawnProblem({ ...props, who: props.recordingWho, folderName: props.folderName ?? null });
+  const { recordingError, recordingReason, recordingWho, takeNotice, ownCopy } = props;
+  const problemNow = drawnProblem({ ...props, who: recordingWho, folderName: props.folderName ?? null });
   const { connection, dropped, behind, onAskRestart } = props;
   const [asked, setAsked] = useState<{ peerId: string; failed: boolean } | null>(null);
   useEffect(() => {
@@ -160,10 +193,69 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
   }
   const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
+  const message = useCopy();
+  // Without what follows the path: that part of an address can be private.
+  const roomLink = () => location.origin + location.pathname;
+  const copyLink = {
+    label: copyLabel(address.state, 'Copy link'),
+    onClick: () => void address.copy(roomLink()),
+  };
+  // The error whose details are open: the next one starts closed.
+  const [detailsOf, setDetailsOf] = useState<string | null>(null);
+  const detailsOpen = recordingError !== null && detailsOf === recordingError;
+  function problemActions(): NoticeActions | undefined {
+    const end = { label: 'End & save', onClick: props.onEnd };
+    const details = {
+      label: detailsOpen ? 'Hide details' : 'Show details',
+      onClick: () => setDetailsOf(detailsOpen ? null : recordingError),
+    };
+    if (role === 'guest') {
+      switch (recordingReason) {
+        case 'disconnected':
+        case 'removed':
+          return props.onSaveMine && [{ label: 'Save my recording', onClick: props.onSaveMine }];
+        case 'send-failed':
+          return ownCopy ? [downloadCopy(ownCopy, props.onBackupDownloaded)] : undefined;
+        case 'cannot-record':
+          return [copyLink];
+        case 'failed': {
+          const said = recordingError?.replace(/^Recording failed: /, '');
+          return [
+            {
+              label: copyLabel(message.state, `Copy a message for ${props.hostName ?? 'the host'}`),
+              onClick: () => void message.copy(hostMessage('went-wrong', props.localName, roomLink(), said)),
+            },
+          ];
+        }
+      }
+      return undefined;
+    }
+    switch (recordingReason) {
+      case 'disconnected':
+      case 'own-tracks':
+        return phase === 'recording' ? [end] : undefined;
+      case 'failed':
+        return phase === 'recording' ? [end, details] : [details];
+      case 'guest-failed':
+        return [details];
+    }
+    return undefined;
+  }
   const saveRecording = {
     label: 'Save what was recorded',
     onClick: () => props.onSaveRecording?.(),
     disabled: props.recoveryBusy,
+  };
+  const notAllSaved = takeNotice && (takeNotice.missing.length > 0 || !takeNotice.syncSaved) ? takeNotice : null;
+  // Only the take that was saved in part is still here with this offer: an older one can have an offer of its own.
+  const partOfOffer = notAllSaved?.take === resumeOffer?.take ? notAllSaved : null;
+  const partWords = notAllSaved && {
+    title: `Saved ${notAllSaved.saved} of ${notAllSaved.total} file${notAllSaved.total === 1 ? '' : 's'}`,
+    text: [
+      ...notAllSaved.missing.map((name) => `${name} wasn’t saved.`),
+      ...(notAllSaved.syncSaved ? [] : ['The sync file wasn’t saved.']),
+      ...(partOfOffer ? [`This browser still has Take ${partOfOffer.take}. ${RECORD_IS_OFF}`] : []),
+    ].join(' '),
   };
 
   return (
@@ -239,18 +331,20 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
             text={props.recordUnavailableReason}
             actions={[
               {
-                label:
-                  address.state === 'copied'
-                    ? 'Copied'
-                    : address.state === 'failed'
-                      ? 'Couldn’t copy'
-                      : 'Copy openMeet address',
+                label: copyLabel(address.state, 'Copy openMeet address'),
                 onClick: () => void address.copy(location.origin),
               },
             ]}
           />
         ) : (
-          <Notice kind="alert" title={props.recordUnavailableReason} />
+          // The error of a recording that could not start says the same.
+          recordingReason !== 'cannot-record' && (
+            <Notice
+              kind="alert"
+              {...problemWords({ ...props, role: 'guest', reason: 'cannot-record', raw: '', who: null, folderName: null })}
+              actions={[copyLink]}
+            />
+          )
         ))}
       {props.backgroundNote && (
         <Notice kind="warn" title={props.backgroundNote} onDismiss={props.onDismissBackgroundNote} />
@@ -260,7 +354,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         <Notice
           kind="alert"
           busy={props.recoveryBusy}
-          {...offerWords(resumeOffer)}
+          {...((partOfOffer && partWords) ?? offerWords(resumeOffer))}
           textId={OFFER_TEXT_ID}
           actions={
             resumeOffer.failed
@@ -285,10 +379,28 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           }
         />
       )}
-      {/* Never green: the same line also carries what could not be saved. */}
-      {props.takeNotice && <Notice kind="warn" title={props.takeNotice} />}
-      {props.micNote && (
-        <Notice kind="warn" title={MIC_WARNING_TEXT[props.micNote]} onDismiss={props.onDismissMicNote} />
+      {partWords && !partOfOffer && <Notice kind="alert" {...partWords} />}
+      {takeNotice && !notAllSaved && (
+        <Notice
+          kind="toast"
+          tone="ok"
+          title={`Saved ${takeNotice.saved} file${takeNotice.saved === 1 ? '' : 's'} to your folder.`}
+        />
+      )}
+      {props.micNote === 'silent' && (
+        <Notice
+          kind="alert"
+          pickerContainer
+          title={MIC_WARNING_TEXT.silent}
+          text={`${phase === 'recording' ? 'Your recording has no sound. ' : ''}Check it’s plugged in and not muted, or choose another one.`}
+          actions={[
+            { label: 'Choose microphone', onClick: () => props.onChooseDevice('microphone') },
+            { label: 'Dismiss', onClick: props.onDismissMicNote },
+          ]}
+        />
+      )}
+      {props.micNote === 'clipping' && (
+        <Notice kind="warn" title={MIC_WARNING_TEXT.clipping} onDismiss={props.onDismissMicNote} />
       )}
       {(overloaded || lowPower) && (
         <Notice
@@ -321,7 +433,40 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           title="Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes."
         />
       )}
-      {problemNow && <Notice kind="alert" {...problemNow} />}
+      {problemNow && (
+        <Notice
+          kind="alert"
+          title={isolate(problemNow.title, [recordingWho, props.hostName])}
+          text={
+            (problemNow.text || detailsOpen) && (
+              <>
+                {problemNow.text && isolate(problemNow.text, [recordingWho && firstName(recordingWho), props.hostName])}
+                {detailsOpen && <span className="block"> {recordingError}</span>}
+              </>
+            )
+          }
+          actions={problemActions()}
+        />
+      )}
+      {props.blocked.map((p) => (
+        <Notice
+          key={p.peerId}
+          kind="alert"
+          title={
+            <>
+              Can’t connect to <bdi>{p.name}</bdi>
+            </>
+          }
+          text={[
+            p.cause === 'negotiation' ? 'Press Try again.' : TRY_ANOTHER_NETWORK,
+            p.cause === 'no-relay' && role === 'host' && NO_RELAY,
+            p.recording,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          actions={props.onRestartConnection && [{ label: 'Try again', onClick: props.onRestartConnection }]}
+        />
+      ))}
       {connection && (
         <Notice
           kind={connection.red ? 'alert' : 'warn'}
@@ -380,7 +525,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           }
         />
       )}
-      {screenLine && <Notice kind="alert" title={screenLine} />}
+      {screenLine && <Notice kind="alert" {...screenLine} />}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
       {helpAsk && phase !== 'finalizing' && (
         <HelpAsk
@@ -393,6 +538,9 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       )}
       <BackupNotice
         role={role}
+        hostName={props.hostName}
+        copyOf={props.copyOf}
+        onBackupDownloaded={props.onBackupDownloaded}
         transfers={props.backupTransfers}
         takeActive={props.isTakeActive}
         unsent={props.backupUnsent}
@@ -405,6 +553,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
       />
       <FileNotice
         role={role}
+        hostName={props.hostName}
         transfers={props.backupTransfers}
         takeActive={props.isTakeActive}
         onAccept={props.onAcceptFiles}

@@ -227,17 +227,19 @@ describe('removed', () => {
     expect(await axe(document.body)).toHaveNoViolations();
   });
 
-  it('shows why sending failed when set, along with the download links', async () => {
+  it('says that sending failed, without what the browser said of it, along with the download links', async () => {
     Object.assign(state, {
       phase: 'removed',
       role: 'guest',
       localName: 'Sam Lee',
       backupBlobUrl: 'blob:backup',
       recordingError: 'Sending your recording didn’t finish (disk full).',
+      recordingReason: 'send-failed',
     });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
-    expect(screen.getByText('Sending your recording didn’t finish (disk full).')).toBeInTheDocument();
+    expect(screen.getByText('Part of your recording may not have reached the host.')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('disk full');
     expect(screen.getByRole('link', { name: 'Download my copy' })).toHaveAttribute('href', 'blob:backup');
     expect(await axe(document.body)).toHaveNoViolations();
   });
@@ -616,9 +618,14 @@ describe('a call that somebody else ended', () => {
   });
 
   it('removed: keeps the line about a recording that did not finish', async () => {
-    Object.assign(state, { phase: 'removed', role: 'guest', recordingError: 'Sending your recording didn’t finish (disk full).' });
+    Object.assign(state, {
+      phase: 'removed',
+      role: 'guest',
+      recordingError: 'Sending your recording didn’t finish (disk full).',
+      recordingReason: 'send-failed',
+    });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(said()).toContain('Sending your recording didn’t finish (disk full).');
+    expect(said()).toContain('Part of your recording may not have reached the host.');
     expect(await axe(document.body)).toHaveNoViolations();
   });
 });
@@ -956,8 +963,8 @@ describe('recording', () => {
     const recordingError = 'The connection to the room ended. Press Stop and save my recording to keep this recording.';
     expect(recordedGuest({ recordingError, recordingReason: 'disconnected', unrecordedScreens: ['Sam'] })).not.toBeNull();
     expect(notices('alert').map((n) => n.textContent)).toEqual([
-      recordingError,
-      'The screen share from Sam is not being recorded until they stop sharing and share again.',
+      expect.stringMatching(/^You were disconnected from the room/),
+      'Sam’s screen isn’t being recordedAsk Sam to stop sharing, then share again.',
     ]);
   });
 
@@ -1127,8 +1134,7 @@ const inCall = {
   summary: null,
   recordingError: null,
 };
-const copy =
-  'No sound from your microphone for 10 seconds. Check it’s plugged in and not muted, or select another microphone.';
+const copy = 'Your microphone has been silent for 10 seconds';
 
 describe('closing the tab in a call', () => {
   it.each(['host', 'guest'])('asks while a %s records', (role) => {
@@ -1244,12 +1250,14 @@ describe('a guest’s call screen after a take', () => {
       ['Download your screen backup', 'blob:s1'],
       ['Download your backup of the earlier take', 'blob:ec'],
     ]);
+    links.push(within(notice('alert')).getByRole('link', { name: 'Download my copy' }));
+    expect(links[2]).toHaveAttribute('href', 'blob:ec');
     for (const link of links) {
       link.addEventListener('click', (e) => e.preventDefault());
       fireEvent.click(link);
     }
-    expect(vi.mocked(hook.markBackupDownloaded as () => void).mock.calls).toEqual([['blob:s1'], ['blob:ec']]);
-    expect(notice('alert')).toHaveTextContent('It exists only in this tab — download it before you close the tab.');
+    expect(vi.mocked(hook.markBackupDownloaded as () => void).mock.calls).toEqual([['blob:s1'], ['blob:ec'], ['blob:ec']]);
+    expect(notice('alert')).toHaveTextContent('It exists only in this tab. Download it before you close the tab.');
   });
 
   it.each([
@@ -1490,8 +1498,8 @@ describe('mic warning', () => {
     Object.assign(state, inCall, { micWarning: 'silent' });
     const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText(copy)).toBeInTheDocument();
-    expect(notice('warn')).toHaveTextContent(copy);
-    expect(within(notice('warn')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    const silent = screen.getByText(copy).closest<HTMLElement>('[data-kind="alert"]')!;
+    expect(within(silent).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
     unmount();
 
@@ -1503,7 +1511,7 @@ describe('mic warning', () => {
   it('shows no mic warning when state.micWarning is null', () => {
     Object.assign(state, inCall, { micWarning: null });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText(/No sound from your microphone for 10 seconds/)).toBeNull();
+    expect(screen.queryByText(/Your microphone has been silent/)).toBeNull();
   });
 
   it('does not show the mic warning on other screens', () => {
@@ -1515,7 +1523,7 @@ describe('mic warning', () => {
       });
       const { unmount } = render(<RoomView slug="abc-defg-hij" />);
       expect(
-        screen.queryByText(/No sound from your microphone for 10 seconds/)
+        screen.queryByText(/Your microphone has been silent/)
       ).toBeNull();
       unmount();
     }
@@ -1638,7 +1646,7 @@ describe('interrupted take', () => {
     Object.assign(state, inCall, {
       role: 'host',
       resumeOffer: null,
-      takeNotice: 'Saved 1 file to your folder.',
+      takeNotice: { take: 1, saved: 1, total: 1, missing: [], syncSaved: true },
     });
     render(<RoomView slug="abc-defg-hij" />);
 

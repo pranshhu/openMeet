@@ -15,6 +15,7 @@ import { parseViewLink, viewName } from '@/lib/view-link';
 import { hostMessage, type HostMessageKind } from '@/lib/host-message';
 import { useCopy } from '@/hooks/use-copy';
 import type { MediaBoard } from '@/lib/media-board';
+import { problemWords } from '@/lib/problem';
 import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
@@ -483,7 +484,23 @@ export function RoomView({ slug }: { slug: string }) {
                 ? 'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
                 : 'If you were being recorded, your safety copy stays in this browser. The lobby lists it.'}
           </p>
-          {state.recordingError && <p className="text-fg">{state.recordingError}</p>}
+          {/* The title alone: the lines above say where the copy is. */}
+          {state.recordingError && state.recordingReason && (
+            <p className="text-fg">
+              {`${
+                problemWords({
+                  reason: state.recordingReason,
+                  raw: state.recordingError,
+                  role: state.role,
+                  recording: false,
+                  who: null,
+                  hostName: null,
+                  folderName: null,
+                  safeCopy: state.safeCopy,
+                }).title
+              }.`}
+            </p>
+          )}
         </div>
       </StatusScreen>
     );
