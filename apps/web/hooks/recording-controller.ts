@@ -2223,11 +2223,12 @@ export async function endGuestRecording(
   if (wavBackup.status === 'rejected') throw wavBackup.reason;
   if (screen.status === 'rejected') throw screen.reason;
   // Asked last, and not awaited: the word on most files has come by now, and a missing one must not keep the take from ending.
+  // Also of a sender that was stopped after it had drained: what the host did not confirm by then is not at the host.
   const unconfirmed = ([
     ['camera', drained, h.sender, h.channel],
     ['wav', wavDrained, h.wavSender, h.wavChannel],
   ] as const).flatMap(([file, left, sender, channel]) =>
-    left && channel && sender && !sender.isAbandoned && !sender.hasQueuedChunks && sender.lastAckedIdx < sender.lastSentIdx
+    left && channel && sender && sender.lastAckedIdx < sender.lastSentIdx
       ? [{ file, all: hostHasAll(sender, channel) }]
       : []
   );

@@ -481,8 +481,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   them as not recorded while they were away, offers a stored backup to the host unless left out, and
   follows a new take started while they were offline. A host whose connection dropped at **End &
   save** resends the stop when it reconnects, and re-announces a newer take if the room still holds
-  an older one. A guest no longer reads "Sent to the host." for a part that the host's page never
-  confirmed after a reconnect: a stored backup is offered instead.
+  an older one.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.

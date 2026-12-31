@@ -129,6 +129,7 @@ vi.mock('@/hooks/recording-controller', async () => {
         rebind: vi.fn(),
         hold: vi.fn(),
         giveUp: vi.fn(),
+        defer: vi.fn(),
       },
       screenBackups: screens,
       screenUnsent,
@@ -291,14 +292,15 @@ describe('a guest whose take did not all reach the host', () => {
     expect(backupChannels()).toEqual([]);
   });
 
-  it('offers nothing when a new take, not the host’s stop, ended the take', async () => {
+  it('offers the backup of a take whose stop was missed and that a new take ended', async () => {
     ended = { drained: false, backup: backupFile(CAMERA) };
     const result = await recordingGuest();
     await hostStarts('rec-host-2');
 
     expect(result.current.state.phase).toBe('recording');
-    expect(result.current.state.backupQueued).toBe(false);
-    expect(result.current.state.backupTransfers).toEqual([]);
+    expect(result.current.state.backupQueued).toBe(true);
+    expect(result.current.state.backupTransfers.map((t) => t.id)).toEqual([CAMERA]);
+    expect(result.current.state.backupUnsent).toBe(false);
   });
 
   it('offers nothing when the host set this guest as not recorded', async () => {
@@ -550,20 +552,11 @@ describe('a guest whose take did not all reach the host', () => {
     expect(result.current.state.backupUnsent).toBe(true);
   });
 
-  it.each([
-    ['a new take, not the host’s stop, ended it', () => hostStarts('rec-host-2')],
-    [
-      'it did not end cleanly',
-      () => {
-        held = backupFile(CAMERA);
-        ended = new Error('storage');
-        return hostStops('rec-host-1');
-      },
-    ],
-  ])('remembers that a take’s backup was not offered because %s', async (_why, end) => {
-    ended = { drained: false, backup: backupFile(CAMERA) };
+  it('remembers that a take’s backup was not offered because it did not end cleanly', async () => {
+    held = backupFile(CAMERA);
     const result = await recordingGuest();
-    await end();
+    ended = new Error('storage');
+    await hostStops('rec-host-1');
     expect(result.current.state.backupTransfers).toEqual([]);
     expect(result.current.state.backupUnsent).toBe(true);
   });
