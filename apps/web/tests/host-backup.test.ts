@@ -1033,7 +1033,7 @@ describe('host backup recording', () => {
     let tracks = 0;
     /** The page's nth capture of the uncompressed audio throws; the WAV file asks first, its backup second. */
     let failsAt: number[] = [];
-    let finalized: { mockRestore(): void; mock: { calls: unknown[] } };
+    let undone: { mockRestore(): void; mock: { calls: unknown[] } };
 
     beforeEach(() => {
       tracks = 0;
@@ -1045,12 +1045,12 @@ describe('host backup recording', () => {
           if (failsAt.includes(tracks)) throw new Error('no capture');
         }
       };
-      finalized = vi.spyOn(BackupRecorder.prototype, 'markFinalized');
+      undone = vi.spyOn(BackupRecorder.prototype, 'markUndone');
     });
     afterEach(() => {
       delete (globalThis as { MediaStreamTrackProcessor?: unknown }).MediaStreamTrackProcessor;
       FakeMediaRecorder.prototype.start = start;
-      finalized.mockRestore();
+      undone.mockRestore();
     });
     const start = FakeMediaRecorder.prototype.start;
 
@@ -1122,7 +1122,7 @@ describe('host backup recording', () => {
       expect(h.backup).toBeDefined();
       expect(h.wavBackup).toBeUndefined();
       // Its storage was opened for nothing, so the lobby must not offer it.
-      await vi.waitFor(() => expect(finalized.mock.calls).toHaveLength(1));
+      await vi.waitFor(() => expect(undone.mock.calls).toHaveLength(1));
       await endHostRecording(h);
     });
 

@@ -505,6 +505,31 @@ describe('Lobby', () => {
     }
   });
 
+  it.each([
+    ['openMeet or the browser', true],
+    ['The browser', false],
+  ])('says that %s can delete the copies in the list', async (who, finalized) => {
+    const backupMod = await import('@/lib/backup-recorder');
+    const files = ['openmeet-backup-host-1700000000000-a.mp4', 'openmeet-backup-host-1700000000001-a.mp4'].map(
+      (name) => new File(['content'], name)
+    );
+    const spies = [
+      vi.spyOn(backupMod, 'findBackups').mockResolvedValue(files),
+      vi.spyOn(backupMod, 'isFinalized').mockImplementation(async (name) => finalized && name === files[1]!.name),
+    ];
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      asHost();
+      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+      const heading = await screen.findByRole('heading', { name: 'Backups on this device' });
+      const sentence = `. ${who} can delete them, so download what you need soon.`;
+      expect(heading.nextElementSibling!.textContent!.slice(-sentence.length)).toBe(sentence);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
   it('keeps a backup’s row and says so when it could not be deleted', async () => {
     const file = new File(['content'], 'openmeet-backup.mp4', { lastModified: 1700000000000 });
     const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([file]);
@@ -562,7 +587,7 @@ describe('Lobby', () => {
     notesOk = true,
     ended = false
   ): TakeJournal {
-    return { dirName, notes: { take: 1, recordingId: 'rec-1', ...notes }, notesOk, bytes, ended } as unknown as TakeJournal;
+    return { dirName, notes: { take: 1, recordingId: 'rec-1', backups: [], ...notes }, notesOk, bytes, ended } as unknown as TakeJournal;
   }
 
   const UNSAVED = 'Your last recording wasn’t saved';
@@ -1013,6 +1038,37 @@ describe('Lobby', () => {
       pickSpy.mockRestore();
       saveSpy.mockRestore();
       findJournalsSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['listed', 'openmeet-backup-host-1759824000001-xyz-abcd-pqr', ' Your own backup is under “Backups on this device”.'],
+    ['not listed', 'openmeet-backup-host-1759824000002-xyz-abcd-pqr', ''],
+  ])('points at the host’s own backup only while it is on the page: %s', async (_case, dir, pointer) => {
+    const listed = new File(['content'], 'openmeet-backup-host-1759824000001-xyz-abcd-pqr.mp4');
+    const spies = [
+      vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([listed]),
+      vi.spyOn(await import('@/lib/fs-writer'), 'pickRecordingDirectory').mockResolvedValue({} as FsDirectoryHandle),
+      vi.spyOn(await import('@/lib/take-recovery'), 'saveRecoveredTake').mockResolvedValue({
+        files: [{ name: 'host_r.mp4', bytes: 0, source: 'failed', reason: 'backup could not be written' }],
+        json: 'sync_rec-1.json',
+        chapters: false,
+        unsaved: ['host_r.mp4'],
+      }),
+    ];
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:x');
+    URL.revokeObjectURL = vi.fn();
+    asHost();
+    const { journal, when, findJournalsSpy } = await renderUnsaved();
+    journal.notes.backups = [{ dir, file: 'host_r.mp4', kind: 'camera' }];
+    try {
+      await screen.findByRole('heading', { name: 'Backups on this device' });
+      fireEvent.click(saveButton(when));
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        `Saved 0 files to your folder. Not saved: host_r.mp4.${pointer}`
+      );
+    } finally {
+      for (const spy of [...spies, findJournalsSpy]) spy.mockRestore();
     }
   });
 

@@ -360,6 +360,157 @@ describe('a host taking returned backups', () => {
     expect(result.current.state.recordingError).toBeNull();
   });
 
+  describe('when the chosen folder is gone', () => {
+    const refusal = (name: string) => Object.assign(new Error(name), { name });
+    const GONE = 'That folder is not there any more. Press Save to folder again and choose a folder.';
+
+    /** A host whose folder was deleted after one backup went into it, with a second backup on offer. */
+    async function folderGone(why = 'NotFoundError') {
+      const old = fakeFolder();
+      const picker = usePicker(old);
+      const { result, opts } = await joined('host', [GUEST]);
+      await offerBackup(opts);
+      await act(async () => {
+        await result.current.acceptBackups();
+      });
+      old.getFileHandle = async () => {
+        throw refusal(why);
+      };
+      const channel = await offerBackup(opts, BACKUP_2);
+      const save = () =>
+        act(async () => {
+          await result.current.acceptBackups();
+        });
+      return { result, picker, channel, save, old };
+    }
+    const second = (result: { current: ReturnType<typeof useRoom> }) =>
+      result.current.state.backupTransfers.find((t) => t.id === BACKUP_2)?.status;
+
+    it('asks for another one in the same press and saves the backup there', async () => {
+      const { result, picker, channel, save } = await folderGone();
+      const next = fakeFolder();
+      picker.mockResolvedValueOnce(next);
+      await save();
+      expect(picker).toHaveBeenCalledTimes(2);
+      expect(second(result)).toBe('active');
+      expect([...next.files.keys()]).toEqual(['backup_asha_camera_20231114T221320001Z.mp4']);
+      expect(channel.sent.map((s) => JSON.parse(s as string).type)).toEqual(['resume_offset']);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('keeps the offer and says so when the browser does not allow the question, and the next press asks', async () => {
+      const { result, picker, channel, save } = await folderGone();
+      picker.mockRejectedValueOnce(refusal('SecurityError'));
+      await save();
+      expect(second(result)).toBe('offered');
+      expect(channel.sent).toEqual([]);
+      expect(result.current.state.folderName).toBeNull();
+      expect(result.current.state.recordingError).toBe(GONE);
+
+      const next = fakeFolder();
+      picker.mockResolvedValueOnce(next);
+      await save();
+      expect(second(result)).toBe('active');
+      expect(next.files.size).toBe(1);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('asks once a press when the folder chosen instead cannot be used either', async () => {
+      const { result, picker, save, old } = await folderGone();
+      picker.mockResolvedValue(old);
+      await save();
+      expect(picker).toHaveBeenCalledTimes(2);
+      expect(second(result)).toBe('offered');
+      expect(result.current.state.folderName).toBeNull();
+      expect(result.current.state.recordingError).toBe(GONE);
+    });
+
+    it('says that writing was refused when that is the reason', async () => {
+      const { result, picker, save } = await folderGone('NotAllowedError');
+      picker.mockRejectedValueOnce(refusal('AbortError'));
+      await save();
+      expect(second(result)).toBe('offered');
+      expect(result.current.state.recordingError).toBe(
+        'Permission to write to that folder was denied. Press Save to folder again and choose a folder.'
+      );
+    });
+
+    it('asks for another one when its listing fails too', async () => {
+      const { result, picker, save, old } = await folderGone('InvalidStateError');
+      old.values = async function* () {
+        throw refusal('NotFoundError');
+      };
+      const next = fakeFolder();
+      picker.mockResolvedValueOnce(next);
+      await save();
+      expect(picker).toHaveBeenCalledTimes(2);
+      expect(second(result)).toBe('active');
+      expect(next.files.size).toBe(1);
+    });
+
+    /** A folder that is there and lists what it holds, on a disk that refuses every name over 60 characters with `why`. */
+    function shortNamesOnly(why: string) {
+      const folder = fakeFolder();
+      const real = folder.getFileHandle.bind(folder);
+      folder.getFileHandle = async (name, o) => {
+        if (name.length > 60) throw refusal(why);
+        return real(name, o);
+      };
+      folder.values = async function* () {
+        yield* folder.files.keys();
+      };
+      return folder;
+    }
+    const LONG_NAME = { ...GUEST, displayName: 'L'.repeat(40) };
+
+    it.each(['InvalidStateError', 'NotFoundError'])(
+      'keeps a folder that is there when one name is too long for the disk (%s), and saves the other offers',
+      async (why) => {
+        const folder = shortNamesOnly(why);
+        folder.files.set('notes.txt', { bytes: new Uint8Array([1]), closed: true });
+        const picker = usePicker(folder);
+        const { result } = await joined('host', [LONG_NAME, OTHER_GUEST]);
+        const long = await offerBackup(optsFor(LONG_NAME.peerId));
+        await offerBackup(optsFor(OTHER_GUEST.peerId), BACKUP_2);
+        await act(async () => {
+          await result.current.acceptBackups();
+        });
+        expect(result.current.state.backupTransfers.map((t) => t.status)).toEqual(['failed', 'active']);
+        expect([...folder.files.keys()]).toEqual(['notes.txt', 'backup_bo_camera_20231114T221320001Z.mp4']);
+        expect(long.readyState).toBe('closed');
+        expect(picker).toHaveBeenCalledTimes(1);
+        expect(result.current.state.folderName).toBe('your folder');
+        expect(result.current.state.recordingError).toBeNull();
+      }
+    );
+
+    it('keeps an empty folder that is there when the only name is too long for the disk', async () => {
+      const picker = usePicker(shortNamesOnly('InvalidStateError'));
+      const { result, opts } = await joined('host', [LONG_NAME]);
+      await offerBackup(opts);
+      await act(async () => {
+        await result.current.acceptBackups();
+      });
+      expect(result.current.state.backupTransfers.map((t) => t.status)).toEqual(['failed']);
+      expect(picker).toHaveBeenCalledTimes(1);
+      expect(result.current.state.folderName).toBe('your folder');
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
+    it('drops the offer of a guest who left meanwhile and asks nothing', async () => {
+      const { result, picker, channel, save, old } = await folderGone();
+      old.getFileHandle = async () => {
+        channel.close();
+        throw refusal('NotFoundError');
+      };
+      await save();
+      expect(second(result)).toBeUndefined();
+      expect(picker).toHaveBeenCalledTimes(1);
+      expect(result.current.state.folderName).toBeNull();
+      expect(result.current.state.recordingError).toBeNull();
+    });
+  });
+
   it('declineBackups drops the offer and tells the sender', async () => {
     usePicker(fakeFolder());
     const { result, opts } = await joined('host', [GUEST]);
@@ -1044,6 +1195,33 @@ describe('a host answering picked files and backups apart', () => {
     expect([...folder.files.keys()]).toEqual(['shared_asha_headshot.jpg']);
     expect(backup.sent).toEqual([]);
     expect(file.sent.map((s) => JSON.parse(s as string).type)).toEqual(['resume_offset']);
+  });
+
+  it('Save on the files asks for another folder when the chosen one is gone, for those files alone', async () => {
+    const gone = Object.assign(fakeFolder(), {
+      getFileHandle: async () => {
+        throw Object.assign(new Error('gone'), { name: 'NotFoundError' });
+      },
+    });
+    const next = fakeFolder();
+    const picker = usePicker(gone);
+    const { result, opts } = await joined('host', [GUEST]);
+    await act(async () => {
+      await result.current.chooseFolder();
+    });
+    picker.mockResolvedValueOnce(next);
+    await offerBackup(opts);
+    await offerFile(opts);
+
+    await act(async () => {
+      await result.current.acceptBackups(filesOf(result));
+    });
+
+    expect(kinds(result)).toEqual([
+      ['camera', 'offered'],
+      ['file', 'active'],
+    ]);
+    expect([...next.files.keys()]).toEqual(['shared_asha_headshot.jpg']);
   });
 
   it('Save on the backups leaves an offered file waiting', async () => {

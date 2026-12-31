@@ -576,7 +576,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
   **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
   to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
-  call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
+  call's status bar too (for a host it makes the links to its own shared screens, also in the summary);
+  `tabFiles` collects them and `FileLinks` draws them, as on the `left`
   screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
   says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
@@ -774,16 +775,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   of the take's camera or audio copy was written, so not one of a later take that the host has, and not one shared after
   those copies had stopped early: it stays in the list) stand in a warn `Callout`, **Part of your last
   recording may not have reached the host**, with a box that starts ticked. **Safety copies in this browser**
-  opens a dialog with every copy, each **Delivered** or **Not confirmed**. One that is not confirmed and is of
+  opens a dialog with every copy, each **Delivered** or **Not confirmed**, or neither when it is marked `finalized`: that one is this person's
+  own as the host, and has no **Send to host**. One that is not confirmed and is of
   this room can be chosen there with **Send to host**, eight at most; the choice is handed to the hook on join.
   Only the ordinary guest lobby chooses by itself: Present only sends a choice too, but shows none.
   A row goes only when its files are gone: `deleteBackup` rejects when storage is unavailable or refuses, and
   the row then stays, with an alert. **Delete delivered copies** deletes only those marked `delivered`.
+  Both lists say "openMeet or the browser can delete them, so download what you need soon." when one of the
+  copies is marked `finalized` (`markFinalized()`, below), and name the browser alone when none is.
+  The record-alone page says so too, and says how to send a copy only when the list has one that can be sent (`sendable`).
   A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
   ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
   "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
   to folder and Delete; both are `aria-disabled` while a save runs, and a save that left something out
-  says so in an alert and keeps the row.
+  says so in an alert and keeps the row. When the host's own file is among what was left out and its backup is
+  listed on the page, the alert ends "Your own backup is under “Backups on this device”."
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
   "and a red REC badge shows while recording.").
@@ -1391,7 +1397,10 @@ The writers are `beginGuestRecording`, the three `endRecording` setStates, `newT
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A guest's is worked out from two lists of `GuestBackupFile`,
+last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
+`lastTakeBackups`. A Present-only page with the host's key can be a guest first and the host after it reconnects to
+an empty room: what is still at risk of its takes as a guest then moves into `earlierTakeBackups` too (`offerBackups`)
+and keeps `heldInTab` true. A guest's is worked out from two lists of `GuestBackupFile`,
 `lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
 the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
 chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
@@ -1487,7 +1496,8 @@ its screen file is written to the folder, so only a guest needs the connection t
 `BackupIntake` before the camera fall-through; accepting reuses or sets the session's recording folder.
 `acceptBackups` saves the offered backups, or, handed the picked files a row showed, those
 files; `declineBackups` turns down the backups and `declineFiles` the files it is handed, so
-one answer never covers the other kind.
+one answer never covers the other kind. When the folder is gone or refuses the write, `acceptBackups` clears it
+and asks for another one, once per press; when that gives no folder, the offers stay and `sayFolder` says why.
 `sendBackups` queues one `BackupSend` per leftover backup file the lobby handed over and `startPeer` attaches every
 unfinished send to each new connection to the host.
 A guest's `endRecording` calls it too, with the backups of the take that just ended
@@ -1795,11 +1805,16 @@ minute (`readingMinutes`).
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
   that got no directory is a `Blob` with no name.
-  `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
-  directory. The host's backups are marked only when the host ended the take, every writer in
+  `markFinalized()` drops a `finalized` marker. `findBackups()`, which every lobby runs, lists such a backup until
+  seven days after the start time in its name and then deletes its directory; it stays longer when no lobby is
+  opened in that browser. The copy of a start that was undone gets an `undone` marker (`markUndone()`) and is deleted
+  at once. The host's backups are marked only when the host ended the take, every writer in
   `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
-  before a reload does not count. No other notice counts. The backup of the part before a resume is
+  before a reload does not count. The call screen reports two more kinds of trouble through `markTakeTrouble`, which
+  counts only while `phase` is `recording`: the verdict of `useOverloadWatch`, and "No data" on this person's own
+  camera or WAV in `RecordingHealth`. The own screen does not count, because the recorder that writes its file feeds
+  its backup too. No other notice counts. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
@@ -2105,7 +2120,10 @@ minute (`readingMinutes`).
   the part that arrived. Nothing is written until the
   host accepts, and a Save covers only the offers that were on screen when it was clicked; each
   accepted file is opened under a free name that never replaces an existing file in the folder
-  (`…_2.<ext>`). An accepted
+  (`…_2.<ext>`). When opening fails because the folder is gone or refuses the write (`folderGone`), the
+  offer waits again and `accept` hands it back; its sender hears nothing. An offer whose channel has closed is
+  dropped. A name too long for the disk gives the errors of a folder that is gone, so the folder's listing is
+  read first: when it answers, only that transfer fails and the folder stays. An accepted
   transfer is written through a `ChunkReceiver` bounded to the size its sender declared, and answers a
   `resume_query` only with the key of the offer that holds it. On the sender's finalize the file is
   closed first, then its digest and byte count are compared with the sender's, and a saved transfer
@@ -2131,7 +2149,7 @@ minute (`readingMinutes`).
   offer away before it is listed unless `sharedFileName` (`lib/shared-file.ts`) accepts the name
   (a string of at most 255 characters whose extension is on a fixed list of pictures, documents,
   slides, sound and video) and the size is at most `MAX_SHARED_FILE_BYTES` (100 MB). The file is
-  opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart`, and the host is
+  opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart` and to 96 bytes, and the host is
   shown that name, never the one the sender gave. It gets no note, and one that is stopped, cut
   off or fails its check is removed from the folder whole. `decline` takes the offers to turn
   down, so backups and picked files can be answered apart.

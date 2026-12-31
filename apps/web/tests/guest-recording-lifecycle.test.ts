@@ -1481,6 +1481,34 @@ describe('host backup after a take in useRoom', () => {
     expect(screenBackup.markFinalized).not.toHaveBeenCalled();
   });
 
+  it('keeps the host’s backups, and asks before the tab closes, after trouble the call screen reported during the take', async () => {
+    vi.mocked(endHostRecording).mockResolvedValueOnce({ backup: new Blob(['b']) });
+    const { backup, wavBackup, screenBackup, result } = await hostTake((_onError, hook) => hook.current.markTakeTrouble(), {
+      dir: fakeDirectory().dir,
+    });
+    for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
+    expect(result.current.state.sidecarsSaved).toBe(true);
+    expect(result.current.state.heldInTab).toBe(true);
+  });
+
+  it('does not count trouble reported while the take is being saved', async () => {
+    let saved!: (v: { backup: Blob }) => void;
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
+    const { result, backup } = await startHostTake();
+    let ended!: Promise<void>;
+    act(() => {
+      ended = result.current.endRecording();
+    });
+    expect(result.current.state.phase).toBe('finalizing');
+    result.current.markTakeTrouble();
+    await act(async () => {
+      saved({ backup: new Blob(['b']) });
+      await ended;
+    });
+    expect(result.current.state.phase).toBe('done');
+    expect(backup.markFinalized).toHaveBeenCalled();
+  });
+
   it('marks backups when a silent-mic warning was shown during the take', async () => {
     const { backup, wavBackup, screenBackup, result } = await hostTake(() => mediaOptions.onMicWarning('silent'));
     expect(result.current.state.micWarning).toBe('silent');
@@ -1497,6 +1525,31 @@ describe('host backup after a take in useRoom', () => {
     const { result } = await hostTake();
     expect(result.current.state.backupBlobUrl).toBe('blob:mock-url');
     expect(result.current.state.wavBackupBlobUrl).toBe('blob:mock-url');
+  });
+
+  it.each([
+    ['saved', () => {}],
+    ['failed to save', () => vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'))],
+  ])('links the host’s own shared screens after a take that %s, until the next take', async (_how, given) => {
+    vi.mocked(URL.createObjectURL).mockImplementation((b) => `blob:${(b as Blob).size}`);
+    given();
+    const whole = { markFinalized: vi.fn(), wholeOnDisk: true };
+    const partly = { markFinalized: vi.fn(), wholeOnDisk: false };
+    const { result } = await hostTake(undefined, {
+      screenBackups: [whole, partly],
+      screenStops: new Map<unknown, unknown>([
+        [whole, Promise.resolve(new Blob(['s'.repeat(11)]))],
+        [partly, Promise.resolve(new Blob(['s'.repeat(22)]))],
+      ]),
+    });
+    expect(result.current.state.lastTakeBackups).toMatchObject([
+      { url: 'blob:11', kind: 'screen', tabOnly: false, notArrived: false },
+      { url: 'blob:22', kind: 'screen', tabOnly: true, notArrived: false },
+    ]);
+    act(() => result.current.newTake());
+    expect(result.current.state.lastTakeBackups).toEqual([]);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:11');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:22');
   });
 
   it('the row gets the host file’s size and no digest', async () => {
@@ -2145,6 +2198,17 @@ describe('host backup after a take in useRoom', () => {
       withBackup();
       const { result } = await hostTake(undefined, { dir: folder(), hostWriter: { size: 0 } });
       expect(result.current.state.sidecarsSaved).toBe(true);
+      expect(result.current.state.heldInTab).toBe(true);
+    });
+
+    it('is held when the take had trouble and the shared screen’s Backup is the only one', async () => {
+      const sb = { markFinalized: vi.fn(), wholeOnDisk: true };
+      const { result } = await hostTake(diskWentAway, {
+        dir: folder(),
+        screenBackups: [sb],
+        screenStops: new Map([[sb, Promise.resolve(new Blob(['s']))]]),
+      });
+      expect(result.current.state.backupBlobUrl).toBeNull();
       expect(result.current.state.heldInTab).toBe(true);
     });
 

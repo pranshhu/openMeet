@@ -47,6 +47,7 @@ export function StatusBar({
   markerCount,
   unprotectedRecording,
   readTrackHealth,
+  onTakeTrouble,
   spoken,
   invite,
   verdict,
@@ -66,6 +67,7 @@ export function StatusBar({
   markerCount: number;
   unprotectedRecording?: boolean | undefined;
   readTrackHealth?: (() => TrackReading[]) | undefined;
+  onTakeTrouble?: (() => void) | undefined;
   spoken: readonly string[];
   invite?: ReactNode;
   verdict?: ReactNode;
@@ -135,7 +137,7 @@ export function StatusBar({
             This take isn’t protected if the browser crashes.
           </span>
         )}
-        {phase === 'recording' && readTrackHealth && <RecordingHealth read={readTrackHealth} />}
+        {phase === 'recording' && readTrackHealth && <RecordingHealth read={readTrackHealth} onStall={onTakeTrouble} />}
         <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-fg-2">
           <Icon name="people" size={20} />
           {peopleCount}

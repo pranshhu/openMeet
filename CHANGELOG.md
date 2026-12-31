@@ -490,6 +490,25 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- The host's own safety copy of a take that was saved well is listed under **Backups on this
+  device** for seven days after the take began. The first lobby opened in that browser after that
+  deletes it. Before, the next lobby deleted it before the host could see it. The list no longer
+  says that copies stay until you delete them, because openMeet or the browser can delete them.
+  "You left the call" no longer tells the host that these files exist only there, unless one does.
+  In a guest's **Safety copies in this browser** such a copy no longer reads **Not confirmed** and
+  cannot be sent to a host.
+- **Save to folder** on a guest's offered backup or file asks for another folder when the chosen one
+  is gone or may not be written to any more, and saves there. When the browser does not ask, the
+  offer stays, the page says what is wrong with the folder, and the next press asks. Before, every
+  such save failed, and the host read that the backup did not arrive intact.
+- A take in which the page said "This device is struggling to keep up…", or "No data" on the host's own
+  camera or microphone, keeps the host's safety copy until the host deletes it, and closing the tab
+  asks first. Before, the copy went although it could be better than the file in the folder.
+- After a take the host can also download the safety copy of a screen they shared, and of the
+  uncompressed audio when there is no camera copy.
+- When **Save to folder** in the lobby cannot write the host's own file, the page says that its
+  copy is under **Backups on this device**. A present-only device that the host removed reads
+  where a backup of its screen may be.
 - A host who presses **Leave call** during a take has their camera, microphone and shared screen
   turned off as soon as the last piece of their own recording is there. Before, the others still
   saw and heard the host until every guest's file had arrived, which could take two minutes. The
