@@ -364,6 +364,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The host chooses who can join from one list, **Room access** in **People** and on the waiting
+  page: **Anyone with the link**, **Ask me first** or **Nobody new**. It replaces the boxes
+  **Lock the room** and **Waiting room**. Choosing **Anyone with the link** while somebody waits
+  first asks "Let everyone in?". The passcode is under **Advanced**, behind the switch **Ask
+  guests for a passcode**, which says that nobody is asked until **Set passcode** is pressed;
+  what the host types can be hidden with **Hide**.
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and
