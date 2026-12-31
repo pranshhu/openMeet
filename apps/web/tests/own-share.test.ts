@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { SCREEN_NOT_SAVED, useRoom } from '@/hooks/useRoom';
 import { getScreenStream } from '@/lib/screen';
+import { SignalClient } from '@/lib/signal';
 import { FakeDirectoryHandle } from './fake-opfs';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
@@ -263,6 +264,21 @@ describe('whether what a guest shares is being saved', () => {
     expect(room.current.state.sendLater).toBe(true);
     expect(read(room)).toBe('saved');
   });
+});
+
+it('does not say that the files of a guest whom the host removed are sent later', async () => {
+  const room = await sharingGuest({ sendLater: true });
+  const own = () => room.current.readTrackHealth().map(({ track, stopped, deferred }) => ({ track, stopped, deferred }));
+  expect(own()).toEqual([
+    { track: 'camera', stopped: true, deferred: true },
+    { track: 'screen', stopped: true, deferred: true },
+  ]);
+  act(() => vi.mocked(SignalClient).mock.calls.at(-1)![0].onFatalClose!(4007, 'removed'));
+  expect(room.current.state.phase).toBe('recording');
+  expect(own()).toEqual([
+    { track: 'camera', stopped: true, deferred: undefined },
+    { track: 'screen', stopped: true, deferred: undefined },
+  ]);
 });
 
 describe('a guest who shares while the host drops out', () => {

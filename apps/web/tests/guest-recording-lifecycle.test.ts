@@ -3674,7 +3674,7 @@ describe('track panel readings in useRoom', () => {
     const result = await hostTakeWith(takeHandles);
     expect(result.current.readTrackHealth()).toEqual([
       { key: 'own:camera', track: 'camera', bytes: 2048 },
-      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 512 },
+      { key: 'g0:mp4', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 512 },
     ]);
   });
 
@@ -3694,7 +3694,7 @@ describe('track panel readings in useRoom', () => {
       ]
     );
     expect(result.current.readTrackHealth()).toEqual([
-      { key: 'p:p-guest', who: 'Bob', track: 'camera', bytes: 0 },
+      { key: 'p:p-guest', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 0 },
     ]);
     const says = (mp4: unknown, wav: boolean) =>
       act(() => {
@@ -3711,7 +3711,7 @@ describe('track panel readings in useRoom', () => {
     for (const mp4 of [true, 0, null, 'no']) {
       says(mp4, false);
       expect(result.current.readTrackHealth()).toEqual([
-        { key: 'p:p-guest', who: 'Bob', track: 'camera', bytes: 0 },
+        { key: 'p:p-guest', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 0 },
       ]);
     }
     says(false, true);
@@ -3725,7 +3725,7 @@ describe('track panel readings in useRoom', () => {
     ]);
     expect(result.current.readTrackHealth()).toEqual([
       { key: 'own:camera', track: 'camera', bytes: 2048 },
-      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 512 },
+      { key: 'g0:mp4', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 512 },
     ]);
   });
 
@@ -3785,7 +3785,7 @@ describe('track panel readings in useRoom', () => {
       [{ peerId: 'p-deck', ordinal: 4, role: 'guest', displayName: 'Deck', companion: true }]
     );
     expect(result.current.readTrackHealth()).toEqual([
-      { key: 's1', who: 'Deck', track: 'screen', bytes: 64 },
+      { key: 's1', who: 'Deck', peerId: 'p-deck', track: 'screen', bytes: 64 },
     ]);
   });
 
@@ -3806,6 +3806,7 @@ describe('track panel readings in useRoom', () => {
       expect(result.current.readTrackHealth()).toContainEqual({
         key: 's1',
         who: 'Bob',
+        peerId: 'p-guest',
         track: 'screen',
         bytes: 0,
       })

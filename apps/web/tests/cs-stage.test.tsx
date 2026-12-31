@@ -866,18 +866,23 @@ describe('CallStage: whether what you share is recorded', () => {
 
   const LIVE = 'Maya is recording. Your screen is saved on Maya’s computer.';
   it.each([
-    ['no save, and no alert says so', { ...guest, ...recording }, null, IDLE, false],
-    ['no save, under an alert about something else', { ...guest, ...recording, recordingError: 'Something else.' }, null, IDLE, false],
+    ['no save, and no alert says so', { ...guest, ...recording }, null, null, false],
+    ['no save, under an alert about something else', { ...guest, ...recording, recordingError: 'Something else.' }, null, null, false],
+    ['no save, under the alert that says so', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, null, null, false],
+    ['no save of a share that no take has', { ...guest, ...recording, notRecorded: true }, null, 'Your screen isn’t recorded.', false],
     ['a save, under an alert about something else', { ...guest, ...recording, recordingError: 'Something else.' }, 'saved' as const, LIVE, true],
-    ['a save, under the alert that denies it', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, 'saved' as const, IDLE, false],
+    ['a save, under the alert that denies it', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, 'saved' as const, null, false],
     ['a save now of a guest who sends later', { ...guest, ...recording, sendLater: true }, 'saved' as const, LIVE, true],
     ['a guest who sends later', { ...guest, ...recording, sendLater: true }, 'later' as const, 'Your screen is offered to Maya after the take.', false],
-    ['no save of a guest who sends later', { ...guest, ...recording, sendLater: true }, null, 'If Maya is recording, your screen is offered to Maya after the take.', false],
-    ['no save on the host’s page', { ...host, ...recording }, null, 'If you’re recording, your screen is saved on this computer too.', false],
+    ['no save of a guest who sends later', { ...guest, ...recording, sendLater: true }, null, null, false],
+    ['no save on the host’s page', { ...host, ...recording }, null, null, false],
     ['a save on the host’s page', { ...host, ...recording }, 'saved' as const, 'You’re recording. Your screen is saved on this computer.', true],
   ])('goes by the recorder: %s', (_, props, saves, note, live) => {
-    render(<CallStage {...props} readOwnShare={() => saves} />);
-    expect(dotOf(note) !== null).toBe(live);
+    const { container } = render(<CallStage {...props} readOwnShare={() => saves} />);
+    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    if (note) expect(dotOf(note) !== null).toBe(live);
+    // Beside the alert every sentence about a save would be untrue.
+    else expect(container).not.toHaveTextContent(/is saved on|is offered to|isn’t recorded/);
   });
 
   it('asks the recorder at once and then every second, only while a share can be in a take', () => {
@@ -893,7 +898,7 @@ describe('CallStage: whether what you share is recorded', () => {
       expect(dotOf(LIVE)).not.toBeNull();
       saves = null;
       act(() => void vi.advanceTimersByTime(1000));
-      expect(dotOf(IDLE)).toBeNull();
+      expect(screen.queryByText(/is saved on/)).toBeNull();
       saves = 'saved';
       act(() => void vi.advanceTimersByTime(1000));
       expect(dotOf(LIVE)).not.toBeNull();

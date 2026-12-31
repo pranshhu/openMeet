@@ -154,14 +154,9 @@ export function VideoTile({
         )}
         {title && <span className="hidden truncate pb-1.5 text-xs/4 font-normal @[320px]:block">{title}</span>}
       </span>
-      {/* It wraps for a wide but low tile, where a reaction under the hand would reach the name tag. */}
-      {presence && (
-        <div className="absolute left-1 top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
-          {presence}
-        </div>
-      )}
+      {/* Before the marks, which are painted over it where a narrow tile has no room for both. */}
       {(laneChip || notRecorded) && (
-        <div className="absolute right-1 top-1 @[320px]:right-3 @[320px]:top-3">
+        <div className="absolute right-1 top-1 max-w-[calc(100%-0.5rem)] @[320px]:right-3 @[320px]:top-3 @[320px]:max-w-[calc(100%-1.5rem)]">
           {laneChip || (
             <span
               role="img"
@@ -173,6 +168,12 @@ export function VideoTile({
               <span className="hidden @[320px]:inline">Not recorded</span>
             </span>
           )}
+        </div>
+      )}
+      {/* It wraps for a wide but low tile, where a reaction under the hand would reach the name tag. */}
+      {presence && (
+        <div className="absolute left-1 top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
+          {presence}
         </div>
       )}
     </div>

@@ -25,7 +25,9 @@ import { CallNotices } from './CallNotices';
 import { CountdownOverlay } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
+import { RecordingHealth } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
+import { StatusLine } from './StatusLine';
 import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
@@ -41,6 +43,7 @@ import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
+import { useTrackHealth } from '@/hooks/use-track-health';
 import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
@@ -278,7 +281,7 @@ export function CallStage({
   slides?: PresentedSlides | null;
   /** One reading of how this device is coping; polled only while a take records. */
   readLoad?: () => Promise<LoadSample>;
-  /** Read on a timer by the track panel; it must keep its identity between renders. */
+  /** Read once a second while a take runs; it must keep its identity between renders. */
   readTrackHealth?: () => TrackReading[];
   /** What the recorder does now with what this person shares: null is neither. Left out, the call screen goes by who is here. */
   readOwnShare?: (() => 'saved' | 'later' | null) | undefined;
@@ -426,6 +429,7 @@ export function CallStage({
   useEffect(() => {
     if (overloaded) onTakeTrouble?.();
   }, [overloaded, onTakeTrouble]);
+  const health = useTrackHealth(readTrackHealth, phase === 'recording', onTakeTrouble);
 
   // The invite link is only in the waiting room otherwise, and the host leaves
   // that as soon as the first guest arrives. origin+pathname drops ?producer=1
@@ -727,6 +731,7 @@ export function CallStage({
       remoteScreenStream,
       localScreenStream,
       presentingRearCamera,
+      health: isHost && phase === 'recording' ? health : undefined,
     });
   const readShare = screenSharing && phase === 'recording' ? readOwnShare : undefined;
   // Undefined while nothing is asked, which leaves it to what this page knows by itself.
@@ -738,8 +743,12 @@ export function CallStage({
       phase === 'recording' &&
       recordingError !== SCREEN_NOT_SAVED &&
       (ownShare === undefined ? isHost || remotePeers.some((p) => p.role === 'host') : ownShare !== null),
-    later: sendLater && sendLaterOffered && ownShare !== 'saved',
+    later: sendLater && sendLaterOffered && (ownShare === undefined || ownShare === 'later'),
   };
+  // The take runs without this share. The alert says so, and "If you’re recording, …" beside it would be untrue.
+  const shareMissed = ownShare !== undefined && share.recorded && !share.recording && !share.later;
+  // A Present-only device records nothing but its share, and has no file until the channel of that share is open.
+  const presentsFile = useSyncExternalStore(health.subscribe, () => !!companion && health.rows().length > 0, () => false);
   const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
@@ -897,8 +906,15 @@ export function CallStage({
         peopleCount={1 + remotePeers.filter((p) => !p.companion).length}
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
-        readTrackHealth={readTrackHealth}
-        onTakeTrouble={onTakeTrouble}
+        line={
+          phase === 'recording' &&
+          (presentsFile && ownShare === null ? (
+            // A screen is judged on what this browser recorded, so its own row cannot say this.
+            <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+          ) : (
+            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} />
+          ))
+        }
         shortcuts={companion && shortcuts}
         spoken={[
           // Said from the bar, a live region that is always mounted: many screen readers skip one inserted with its text.
@@ -1004,7 +1020,7 @@ export function CallStage({
               over it and the slide keys: a page that is too low for it scrolls. */}
           <main
             data-testid="stage-main"
-            className={`relative ${screenSharing ? 'min-h-[max(18rem,52rem_-_832px)]' : remoteScreenStream ? 'min-h-[max(14rem,35rem_-_560px)]' : 'min-h-[max(0px,35rem_-_560px)]'} flex-1 ${screenSharing || remoteScreenStream ? 'max-sm:[@media(max-height:20rem)]:min-h-96' : 'max-sm:[@media(max-height:20rem)]:min-h-32'} ${showSummary ? 'max-sm:min-h-0' : ''}`}
+            className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${screenSharing ? 'min-h-[max(18rem,52rem_-_832px)]' : remoteScreenStream ? 'min-h-[max(14rem,35rem_-_560px)]' : 'min-h-[max(0px,35rem_-_560px)]'} flex-1 ${screenSharing || remoteScreenStream ? 'max-sm:[@media(max-height:20rem)]:min-h-96' : 'max-sm:[@media(max-height:20rem)]:min-h-32'} ${showSummary ? 'max-sm:min-h-0' : ''}`}
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
@@ -1086,7 +1102,7 @@ export function CallStage({
               screenLabel={screenLabel}
               sharingNote={sharingNote}
               ownNote={
-                screenSharing
+                screenSharing && !shareMissed
                   ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, ...share })
                   : undefined
               }

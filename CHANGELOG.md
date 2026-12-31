@@ -388,6 +388,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   and leads with **Back to home**; **Use this tab instead** stays beside it.
 - "Can’t reach openMeet" says that openMeet itself may be down for a moment when the
   connection works.
+- While a take runs the stage has a red border, and on the host's page each recorded person's
+  tile shows how large their recording is, or "Behind 15 s", "Not arriving" or "Stopped"; a
+  small tile shows only the dot with its mark. The status bar says it in one line: the host
+  reads "All tracks receiving" or whose track to check, "Check Sam’s track", and a guest
+  "Your recording is reaching Maya" or "Your recording isn’t reaching Maya". The list of files
+  is still behind that line. A guest who chose **Send my recording later** reads "Your
+  recording is offered to Maya after the take", no longer "Stopped".
+- While a take runs that is not saving what you share, no sentence beside the red message
+  says any more where the share is saved.
 - While somebody shares a screen, everyone still sees everyone: the people are a column beside
   the screen on a computer and on a phone held sideways, and one row of small pictures under it
   on a phone held upright, where only one person was shown before and was heard twice. No

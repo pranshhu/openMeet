@@ -191,8 +191,10 @@ metadata are kept, with no end date, and the
   to the browser (Linux has none), and it is in your recording as well. In the lobby, the
   host has it on the gear on the preview; guests and the check page have it in the closed
   **Trouble with camera or mic?** row
-- A live track panel during a take: every camera, WAV and screen file with its size
-  growing, and a warning when one stops getting data
+- During a take a red border around the stage, the size of each person's recording on their
+  tile on the host's page, and one line that says whose recording is not arriving; behind it
+  the list of every camera, WAV and screen file with its size. A guest reads whether their own
+  recording is reaching the host
 
 **Afterwards**
 - A session summary beside the stage, with one-click **Record another take**
