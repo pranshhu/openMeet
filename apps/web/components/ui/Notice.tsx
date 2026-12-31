@@ -20,7 +20,7 @@ const BOXES: Record<NoticeKind, string> = {
   // The house ring is blue, too close to the red fill to be seen on it.
   alert: 'w-full max-w-160 border-transparent bg-rec-fill text-on-fill [--ring:var(--on-fill)]',
   warn: 'w-full border-warn bg-float text-fg',
-  toast: 'min-w-70 max-w-140 border-hairline bg-float text-fg',
+  toast: 'min-w-[min(100%,17.5rem)] max-w-140 border-hairline bg-float text-fg',
   knock: 'w-full max-w-130 border-hairline bg-float text-fg',
   offer: 'w-full max-w-140 border-hairline bg-float text-fg',
 };

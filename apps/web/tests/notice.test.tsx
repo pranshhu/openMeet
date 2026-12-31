@@ -149,6 +149,11 @@ describe('Notice draws', () => {
     expect(screen.getByRole('button', { name: 'Refuse' })).toHaveClass('bg-transparent');
   });
 
+  it('never wider than its place, whatever the text size', () => {
+    render(notice());
+    expect(boxOf('Saved')).toHaveClass('min-w-[min(100%,17.5rem)]');
+  });
+
   it('a check for something that worked, and no icon on another toast', () => {
     const { container } = render(<Icon name="check_circle" />);
     const check = container.querySelector('path')!.getAttribute('d');

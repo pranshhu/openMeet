@@ -35,6 +35,12 @@ describe('RecBadge', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  // At 200 % text REC, the clock and the take are wider than a phone, and one row would push them off the page.
+  it('recording: goes on a second row where the page is too narrow', () => {
+    const { container } = draw(<RecBadge state="recording" time="00:12:31" take={2} />);
+    expect(container.firstElementChild!.firstElementChild).toHaveClass('flex-wrap', 'max-w-full');
+  });
+
   it('watching: says what is not recorded of a producer, behind the ring of a badge that waits', async () => {
     const { container } = draw(<RecBadge state="watching" />);
     expect(container).toHaveTextContent(/^You’re watching · camera and voice not recorded$/);
