@@ -41,6 +41,19 @@ describe('CallStage layout', () => {
     expect(screen.getByTestId('stage-column').parentElement).toHaveClass('max-sm:[@media(max-height:20rem)]:min-h-56');
   });
 
+  // The bars grow with the text, so at 200 % they left the stage no height and hid Cancel. At normal size this is 0.
+  it('keeps the stage a height that grows with larger text', () => {
+    render(<CallStage {...baseProps} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]');
+  });
+
+  it('does not push the summary down by that height where it stands under the stage', () => {
+    render(<CallStage {...doneProps} />);
+    expect(screen.getByTestId('stage-main')).toHaveClass('min-h-[max(0px,35rem_-_560px)]', 'max-sm:min-h-0');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+    expect(screen.getByTestId('stage-main')).not.toHaveClass('max-sm:min-h-0');
+  });
+
   // Laid over the stage, its buttons were under the notices, which stay there while what they say is true.
   it('stands the summary under the stage in a narrow window, so no notice lies over its buttons', () => {
     render(<CallStage {...doneProps} lowPower incomingVideoOff />);

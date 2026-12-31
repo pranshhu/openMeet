@@ -98,9 +98,9 @@ export function CountdownOverlay({
   return (
     <div
       role={host ? 'status' : 'alert'}
-      className="absolute inset-0 z-20 flex items-center justify-center bg-scrim p-4"
+      className="absolute inset-0 z-20 flex overflow-y-auto bg-scrim p-4"
     >
-      <div className="flex flex-col items-center gap-4 text-center">
+      <div className="m-auto flex flex-col items-center gap-4 text-center">
         <div
           aria-hidden="true"
           className="flex size-30 items-center justify-center rounded-full border-2 border-rec text-[3.5rem]/[3.75rem] font-semibold tabular-nums text-fg"

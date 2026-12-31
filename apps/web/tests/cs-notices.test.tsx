@@ -1291,6 +1291,10 @@ describe('countdown before a take', () => {
     );
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     expect(cancel).not.toHaveFocus();
+    // A stage lower than the count scrolls to it: centred, it would run on under the control bar.
+    expect(cancel.closest('[role="status"]')).toHaveClass('overflow-y-auto');
+    expect(cancel.closest('[role="status"]')).not.toHaveClass('items-center');
+    expect(cancel.parentElement).toHaveClass('m-auto');
     fireEvent.click(cancel);
     expect(onCancelCountdown).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();

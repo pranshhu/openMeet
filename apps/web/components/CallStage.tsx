@@ -980,7 +980,11 @@ export function CallStage({
         className={`relative flex min-h-0 flex-1 ${showSummary ? 'max-sm:flex-col' : ''} ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
       >
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
-          <main data-testid="stage-main" className="relative min-h-0 flex-1 max-sm:[@media(max-height:20rem)]:min-h-32">
+          {/* The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it. */}
+          <main
+            data-testid="stage-main"
+            className={`relative min-h-[max(0px,35rem_-_560px)] flex-1 max-sm:[@media(max-height:20rem)]:min-h-32 ${showSummary ? 'max-sm:min-h-0' : ''}`}
+          >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
                 screen with the control bar, whose button opened it. */}

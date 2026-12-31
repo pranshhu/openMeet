@@ -932,7 +932,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   column, so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (`solo` until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
-  only when the bars do not fit, as in a very low window (400 % zoom): there the stage keeps room for its notices
+  only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
+  the text, or in a very low window (400 % zoom): there the stage keeps room for its notices
   and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
   and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
