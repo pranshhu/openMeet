@@ -164,7 +164,7 @@ export function Shortcuts({
             aria-label="Keyboard shortcuts"
             title={singleKeys ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
             aria-expanded={open}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-base font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-base font-medium text-fg-2 transition-colors hover:bg-hover hover:text-fg"
           >
             ?
           </button>

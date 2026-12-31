@@ -1521,13 +1521,13 @@ export function CallStage({
           openPanel('chat');
           setPopup(null);
         }}
-        className="w-full rounded-xl bg-[#202124]/95 p-3 text-left shadow-2xl ring-1 ring-white/10 backdrop-blur transition hover:bg-[#2d2f34] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
+        className="w-full rounded-xl border border-hairline bg-float p-3 text-left shadow-elev transition-colors hover:bg-hover"
       >
-        <span className="block text-xs font-medium text-white/70">
+        <span className="block text-xs font-medium text-fg-2">
           {popup.privateDetail ? <PrivateMark detail={popup.privateDetail} /> : <PublicMark />}
           <bdi>{popup.sender}</bdi>
         </span>
-        <span className="block text-sm text-white/95 wrap-anywhere">{popup.text}</span>
+        <span className="block text-sm text-fg wrap-anywhere">{popup.text}</span>
       </button>
     </div>
   ) : null;
@@ -1580,7 +1580,7 @@ export function CallStage({
 
   return (
     <div
-      className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden overflow-y-auto bg-[#202124] text-white [color-scheme:dark]"
+      className="theme-dark relative flex h-[100dvh] flex-col overflow-hidden overflow-y-auto bg-bg text-fg"
       style={
         {
           ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),

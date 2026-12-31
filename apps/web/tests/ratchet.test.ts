@@ -3,13 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * The redesign moves screens from bracketed hex classes (`bg-[#202124]`) and `outline-none` to the token
- * utilities, a few files at a time. This counts both per file and compares them with `ratchet-baseline.json`,
- * which sits outside tests/ so a pure move can carry counts without touching it. A count may only fall: above
- * its entry fails, and so does below it, so no slack is left to spend.
- */
-export type RatchetBaseline = Record<string, [hexClasses: number, outlineNoneLines: number]>;
+/** Keeps bracketed hex classes (`bg-[#202124]`) and `outline-none` out of every screen: a colour is a role, and the house focus ring shows. */
 type Counts = [hexClasses: number, outlineNoneLines: number];
 
 export function countFile(source: string): Counts {
@@ -19,33 +13,17 @@ export function countFile(source: string): Counts {
   ];
 }
 
-export function ratchetFailures(found: RatchetBaseline, baseline: RatchetBaseline): string[] {
-  const failures: string[] = [];
-  for (const file of [...new Set([...Object.keys(found), ...Object.keys(baseline)])].sort()) {
-    const [hex, outline] = found[file] ?? [0, 0];
-    const [wantHex, wantOutline] = baseline[file] ?? [0, 0];
-    if (hex === wantHex && outline === wantOutline) continue;
-    const rises = hex > wantHex || outline > wantOutline;
-    const falls = hex < wantHex || outline < wantOutline;
-    failures.push(
-      `${file} has ${hex} bracketed hex classes and ${outline} lines with outline-none; ratchet-baseline.json says ${wantHex} and ${wantOutline}. ` +
-        [
-          rises &&
-            'A count may only fall: use a token utility (bg-surface, text-fg, border-hairline) instead of a hex class and a focus ring instead of outline-none, and if you moved code here from another file, move its counts in ratchet-baseline.json too.',
-          falls &&
-            `Lower its entry to [${hex}, ${outline}] in apps/web/ratchet-baseline.json${hex + outline === 0 ? ' (delete the line)' : ''}.`,
-        ]
-          .filter(Boolean)
-          .join(' '),
-    );
-  }
-  return failures;
+export function ratchetFailures(found: Record<string, [hexClasses: number, outlineNoneLines: number]>): string[] {
+  return Object.entries(found).flatMap(([file, [hex, outline]]) => [
+    ...(hex ? [`${file} has bracketed hex classes (${hex}): use a role utility instead, such as bg-surface, text-fg or border-hairline.`] : []),
+    ...(outline ? [`${file} has lines with outline-none (${outline}): take it out, so the house focus ring shows.`] : []),
+  ]);
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function countTree(): RatchetBaseline {
-  const found: RatchetBaseline = {};
+function countTree(): Record<string, Counts> {
+  const found: Record<string, Counts> = {};
   for (const dir of ['components', 'app']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true }) as string[]) {
       if (!/\.tsx?$/.test(entry)) continue;
@@ -58,9 +36,8 @@ function countTree(): RatchetBaseline {
 }
 
 describe('ratchet', () => {
-  it('holds every file in components/ and app/ at its entry in ratchet-baseline.json', () => {
-    const baseline = JSON.parse(readFileSync(join(root, 'ratchet-baseline.json'), 'utf8')) as RatchetBaseline;
-    const failures = ratchetFailures(countTree(), baseline);
+  it('finds no bracketed hex class and no outline-none in components/ and app/', () => {
+    const failures = ratchetFailures(countTree());
     expect(failures, failures.join('\n')).toEqual([]);
   });
 
@@ -76,41 +53,27 @@ describe('ratchet', () => {
   });
 
   describe('comparing', () => {
-    it('passes when every file sits at its entry', () => {
-      expect(ratchetFailures({ 'components/A.tsx': [2, 1] }, { 'components/A.tsx': [2, 1] })).toEqual([]);
+    it('passes when no file holds either', () => {
+      expect(ratchetFailures({})).toEqual([]);
+      expect(ratchetFailures({ 'components/A.tsx': [0, 0] })).toEqual([]);
     });
 
-    it('fails a file above its entry, naming the file, both counts and the fix', () => {
-      const [failure, ...rest] = ratchetFailures({ 'components/A.tsx': [3, 1] }, { 'components/A.tsx': [2, 1] });
+    it('fails a file with a hex class, naming the file and a role utility', () => {
+      const [failure, ...rest] = ratchetFailures({ 'components/A.tsx': [1, 0] });
       expect(rest).toEqual([]);
-      expect(failure).toContain('components/A.tsx has 3 bracketed hex classes and 1 lines with outline-none');
-      expect(failure).toContain('says 2 and 1');
-      expect(failure).toContain('A count may only fall');
+      expect(failure).toContain('components/A.tsx has bracketed hex classes (1)');
+      expect(failure).toContain('use a role utility');
     });
 
-    it('fails a file below its entry and says to lower the entry', () => {
-      const [failure] = ratchetFailures({ 'components/A.tsx': [1, 1] }, { 'components/A.tsx': [2, 1] });
-      expect(failure).toContain('Lower its entry to [1, 1] in apps/web/ratchet-baseline.json');
-      expect(failure).not.toContain('A count may only fall');
+    it('fails a file with outline-none, naming the file and the house focus ring', () => {
+      const [failure, ...rest] = ratchetFailures({ 'components/A.tsx': [0, 1] });
+      expect(rest).toEqual([]);
+      expect(failure).toContain('components/A.tsx has lines with outline-none (1)');
+      expect(failure).toContain('the house focus ring');
     });
 
-    it('fails both files when a hex class moves without its entry', () => {
-      const failures = ratchetFailures(
-        { 'components/A.tsx': [1, 0], 'components/B.tsx': [1, 0] },
-        { 'components/A.tsx': [2, 0] },
-      );
-      expect(failures).toHaveLength(2);
-      expect(failures[0]).toContain('components/A.tsx has 1 ');
-      expect(failures[1]).toContain('components/B.tsx has 1 ');
-    });
-
-    it('counts a file with no entry as 0, so a new file holding either fails', () => {
-      expect(ratchetFailures({ 'components/New.tsx': [0, 1] }, {})).toHaveLength(1);
-    });
-
-    it('fails an entry whose file is gone or clean, and says to delete the line', () => {
-      const [failure] = ratchetFailures({}, { 'components/Gone.tsx': [1, 0] });
-      expect(failure).toContain('(delete the line)');
+    it('names every file, and both faults of one file', () => {
+      expect(ratchetFailures({ 'components/A.tsx': [2, 1], 'app/b.tsx': [0, 3] })).toHaveLength(3);
     });
   });
 });
