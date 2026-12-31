@@ -287,6 +287,7 @@ describe('a host with a take in trouble', () => {
     expect(text()).toContain('Sam’s studio audio for Take 1 was cut short: your disk ran out of space.');
     expect(text()).toContain('Free up some space, then download this browser’s safety copy.');
     expect(choices()[0]).toBe('primary: Download recording (4 MB)');
+    expect(text()).not.toContain('Everything else is in');
   });
 
   it('is never offered another take’s copy as the one of the take that failed', () => {

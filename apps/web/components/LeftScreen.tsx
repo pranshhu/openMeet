@@ -241,6 +241,8 @@ export function LeftScreen({
                 </p>
               )
             : onlyHere.length === 0 &&
+              // A full disk can have cut a file that nobody named.
+              !troubled.some((t) => state.diskFullTakes.includes(t.take)) &&
               troubled.some((t) => t.trouble.some((f) => f.kind)) && (
                 <p>
                   Everything else is in <Folders of={kept} />.
