@@ -248,6 +248,8 @@ export function ChatPanel({
             if (to) onSend(t, to);
             else onSend(t);
             setText('');
+            // Send switches itself off now and would drop the focus on the page, where a letter is a shortcut.
+            if (!sheet) inputRef.current?.focus();
           }
         }}
         // One block at the sheet's end. Where even that has no room it scrolls by itself, from its end: a reversed column starts there.
