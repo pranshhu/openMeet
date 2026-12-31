@@ -378,8 +378,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   `guestRecordingGuidance` helpers are removed.
 - The guest's lobby is dark, like the host's. Above **Your name** it says what a recording
   saves and where, and what is missing when this browser can't record, beside a sample of the
-  red REC badge. The check page says the same, and the **Present only** page says it for the
-  shared screen and the chat. The preview says why the browser asks for the camera and the
+  red REC badge. The **Present only** page says it for the shared screen and the chat. The preview says why the browser asks for the camera and the
   microphone. **Join now** can be pressed without a name and then points at the field. The
   invite message and the calendar entry end with "and a red REC badge shows while recording."
 - The host's lobby folds what is not needed every time into three closed rows:

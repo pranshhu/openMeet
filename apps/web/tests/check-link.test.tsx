@@ -491,7 +491,7 @@ describe('check page verdict and summary', () => {
     expect(liveRegion('assertive').textContent).toBe(FAILED);
   });
 
-  it('says camera is off in mic-only mode and updates when a live camera track ends', async () => {
+  it('says camera is off in mic-only mode, when its button turns it off, and when a live camera track ends', async () => {
     localStorage.setItem(`om_mic_only_${SLUG}`, '1');
     const { writeText } = stubSetup();
     const { unmount } = renderCheck();
@@ -506,8 +506,13 @@ describe('check page verdict and summary', () => {
     localStorage.removeItem(`om_mic_only_${SLUG}`);
     const live = mediaStream();
     const setup = stubSetup({ getUserMedia: vi.fn().mockResolvedValue(live.stream) });
-    renderCheck();
+    const { container } = renderCheck();
     await waitFor(() => expect(screen.getByText('Your camera, microphone and connection all work.')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off camera' }));
+    expect(screen.getByText('Your microphone and connection work. Your camera is off.')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
+    expect(await screen.findByText('Your camera, microphone and connection all work.')).toBeInTheDocument();
     act(() => {
       live.video!.readyState = 'ended';
       live.video!.dispatchEvent(new Event('ended'));
