@@ -14,7 +14,7 @@ export function RecordingDisclosure({
   return (
     <div className="flex w-full items-start gap-3 rounded-2xl border border-hairline bg-control p-4 text-left">
       <Icon name={presenting ? 'present' : 'videocam'} size={24} className="shrink-0 text-fg-2" />
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
+      <div className="@container flex min-w-0 flex-1 flex-col items-start gap-3">
         <p className="text-base/6 text-fg">
           {isHost ? (
             <>
@@ -34,7 +34,7 @@ export function RecordingDisclosure({
           )}
         </p>
         {!isHost && (
-          <span aria-hidden="true" className="inline-flex">
+          <span aria-hidden="true" className="hidden @min-[10rem]:inline-flex">
             <RecBadge state="recording" time="00:12:31" />
           </span>
         )}

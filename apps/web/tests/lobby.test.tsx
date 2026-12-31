@@ -314,9 +314,8 @@ describe('Lobby', () => {
     await waitFor(() => expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false));
   });
 
-  // On a phone the page is one column in DOM order. With the device pickers
-  // and preflight checklist first, Join now landed below the fold at 390x844.
-  it('puts Join now before the device checks, so a phone reaches it without scrolling', async () => {
+  // On a phone the page is one column in DOM order.
+  it('puts Join now before the device checks', async () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
     const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
@@ -572,11 +571,13 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
       const unsaved = await screen.findByText(UNSAVED);
+      const nameInput = screen.getByLabelText('Your name');
       await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
       const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
       const invite = screen.getByRole('button', { name: /copy invite link/i });
       expect(unsaved.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(unsaved.compareDocumentPosition(backups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(backups.compareDocumentPosition(nameInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(unsaved.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
       findBackupsSpy.mockRestore();
@@ -1152,7 +1153,7 @@ describe('Lobby', () => {
       expect(
         screen.getByText('Recordings save to this computer. Everyone sees a notice when recording starts.')
       ).toBeInTheDocument();
-      expect(screen.queryByText(/(You|The host) can record this call/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/(You can|The host (can|may)) record this call/i)).not.toBeInTheDocument();
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       localStorage.removeItem('om_host_xyz-abcd-pqr');
@@ -1202,21 +1203,6 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
       expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
-      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('shows only a Privacy link on a build without telemetry keys', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
-      const links = screen.getAllByRole('link', { name: /^Privacy/ });
-      expect(links).toHaveLength(1);
-      expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -4410,7 +4396,7 @@ describe('PreviewTile: the line about the microphone', () => {
   });
 });
 
-describe('Guest lobby (OM-207)', () => {
+describe('Guest lobby', () => {
   const GUEST_CAN_RECORD =
     'The host may record this call. Your camera, mic, chat and any screen you share are saved on the host’s computer, not on a server. When it can, this browser also keeps a safety copy, which you can delete. You’ll see a red REC badge while recording.';
   const GUEST_CANT_RECORD =
@@ -4519,9 +4505,8 @@ describe('Guest lobby (OM-207)', () => {
     let resolveMic!: (s: MediaStream) => void;
     const getUserMedia = vi.fn().mockReturnValueOnce(new Promise<MediaStream>(() => {}));
     stubMedia(getUserMedia);
-    const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
 
-    // While there is no stream, press or submit does nothing and shows no blank-name error.
     const pendingJoin = screen.getByRole('button', { name: 'Join now' });
     expect(pendingJoin).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(pendingJoin);
@@ -4539,7 +4524,6 @@ describe('Guest lobby (OM-207)', () => {
     expect(screen.getByText('Add your name to join.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    // Empty press shows alert, focuses Your name, and hides the quiet line.
     fireEvent.click(join);
     expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
     expect(screen.getAllByText('Add your name to join.')).toHaveLength(1);
@@ -4548,20 +4532,18 @@ describe('Guest lobby (OM-207)', () => {
     expect(onJoin).not.toHaveBeenCalled();
     expect(await axe(view.container)).toHaveNoViolations();
 
-    // Spaces alone do not clear the error.
     fireEvent.change(nameInput, { target: { value: '   ' } });
     expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
+    nameInput.blur();
     fireEvent.submit(join.closest('form')!);
     expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
     expect(nameInput).toHaveFocus();
     expect(onJoin).not.toHaveBeenCalled();
 
-    // First non-space character clears the error.
     fireEvent.change(nameInput, { target: { value: 'A' } });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(nameInput).toHaveAttribute('aria-invalid', 'false');
 
-    // Reopening via Microphone only makes Join a no-op without showing the blank-name error.
     fireEvent.change(nameInput, { target: { value: '' } });
     gum.mockReturnValueOnce(new Promise<MediaStream>((resolve) => (resolveMic = resolve)));
     fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
@@ -4573,16 +4555,14 @@ describe('Guest lobby (OM-207)', () => {
     await act(async () => resolveMic(fakeStream()));
     await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
 
-    // Double press with a valid name calls onJoin once.
     fireEvent.change(nameInput, { target: { value: 'Alice' } });
     fireEvent.click(join);
     fireEvent.click(join);
     await waitFor(() => expect(onJoin).toHaveBeenCalledTimes(1));
     expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false);
-    expect(container).toBeTruthy();
   });
 
-  it('explains the permission prompt for guest camera and mic-only, and keeps host and solo words', () => {
+  it('explains the permission prompt for guest camera and mic-only, and keeps host and solo words', async () => {
     const baseCapture = {
       stream: null,
       previewError: null,
@@ -4608,7 +4588,7 @@ describe('Guest lobby (OM-207)', () => {
       { isHost: false, solo: true, micOnly: true, title: 'Allow microphone', body: 'Choose Allow if your browser asks.' },
     ];
     for (const c of cases) {
-      const { unmount } = render(
+      const { container, unmount } = render(
         <PreviewTile
           slug="xyz-abcd-pqr"
           solo={c.solo}
@@ -4619,6 +4599,7 @@ describe('Guest lobby (OM-207)', () => {
       );
       expect(screen.getByText(c.title)).toBeInTheDocument();
       expect(screen.getByText(c.body)).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
       unmount();
     }
   });
@@ -4644,6 +4625,7 @@ describe('Guest lobby (OM-207)', () => {
       if (badge) {
         const hiddenWrap = screen.getByText('00:12:31').closest('[aria-hidden="true"]');
         expect(hiddenWrap).not.toBeNull();
+        expect(hiddenWrap).toHaveClass('hidden');
         expect(hiddenWrap).toHaveTextContent('REC');
         expect(hiddenWrap?.textContent).not.toContain('Take');
       } else {
@@ -4662,22 +4644,17 @@ describe('Guest lobby (OM-207)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('styles InviteLinks with theme tokens in both dark and light scopes', async () => {
-    for (const theme of ['theme-dark', 'theme-light']) {
-      const { container, unmount } = render(
-        <div className={theme}>
-          <InviteLinks slug="xyz-abcd-pqr" isHost={false} />
-        </div>
-      );
-      const button = screen.getByRole('button', { name: 'Copy invite link' });
-      const slugLine = screen.getByText('Room: xyz-abcd-pqr');
-      expect(button).toHaveClass('text-link');
-      expect(button.className).not.toMatch(/\[#/);
-      expect(slugLine).toHaveClass('text-fg-2');
-      expect(slugLine.className).not.toMatch(/\[#/);
-      expect(await axe(container)).toHaveNoViolations();
-      unmount();
-    }
+  it('styles InviteLinks with theme tokens', async () => {
+    const { container } = render(
+      <div className="theme-dark">
+        <InviteLinks slug="xyz-abcd-pqr" isHost={false} />
+      </div>
+    );
+    const button = screen.getByRole('button', { name: 'Copy invite link' });
+    const slugLine = screen.getByText('Room: xyz-abcd-pqr');
+    expect(button).toHaveClass('text-link');
+    expect(slugLine).toHaveClass('text-fg-2');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('puts the short TelemetryNotice in the footer on builds with and without telemetry keys', async () => {

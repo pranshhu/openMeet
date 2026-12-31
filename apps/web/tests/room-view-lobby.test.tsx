@@ -2,11 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 
-/**
- * RoomView's lobby screens, separated from room-view-screens.test.tsx so lobby
- * and call changes do not share a test file. The hook is replaced by a fixed state.
- */
-
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 

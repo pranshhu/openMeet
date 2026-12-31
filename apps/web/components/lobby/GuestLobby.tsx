@@ -88,8 +88,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
           onMicStatus={setMicStatus}
         />
 
-        {/* Join column. Top-aligned with the preview, so it stays put while the
-            column under the preview fills in. */}
+        {/* Top-aligned with the preview, so it stays put while the column under the preview fills in. */}
         <div className="flex w-full max-w-100 min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <p className="flex items-center gap-2 text-sm/5 text-fg-2">
             <Chip kind="role">You’re joining {slug}</Chip>
@@ -100,8 +99,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
           <p className="text-base/6 text-fg-2">
             Open this link early to test. You join the call only when you press Join now.
           </p>
-          {/* Disclosure BEFORE joining and before the name field, not gated on stream:
-              consent has to be read while declining still costs nothing. */}
+          {/* Consent has to be read while declining still costs nothing. */}
           <RecordingDisclosure isHost={isHost} />
           <UnsavedRecordings kept={kept} />
           <BackupsPanel slug={slug} isHost={isHost} solo={false} kept={kept} />
@@ -153,9 +151,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
               )}
             </div>
           </form>
-          {/* A quiet alternative, not a twin of Join: picked by mistake, it
-              joins a guest unrecorded. What it does is said on screen, not
-              only in a tooltip a phone never shows. */}
+          {/* Quiet on purpose: picked by mistake, it joins a guest unrecorded. */}
           {canShareScreen && (
             <div className="flex flex-col items-center text-center">
               <Button
@@ -186,9 +182,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
           </div>
         </div>
 
-        {/* Devices + preflight. After the Join panel in the DOM, so a phone's
-            single column reaches Join without scrolling past the checklist; on
-            desktop the grid puts it back under the preview. */}
+        {/* After the join column in the DOM, so a phone's single column reaches Join before the checklist. */}
         <div className="w-full max-w-2xl lg:col-start-1 lg:row-start-2">
           <DevicePickers solo={false} capture={capture} />
           {actual && (

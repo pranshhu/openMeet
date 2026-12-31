@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { CallStage } from '@/components/CallStage';
 import { clearHostToken, storeHostToken } from '@/lib/host-token';

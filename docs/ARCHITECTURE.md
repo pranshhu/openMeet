@@ -634,7 +634,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
   already the host's; the effect after it copies a token that an old version left in session storage
   into local storage (`lib/host-token.ts`). `HostLobby` and `GuestLobby` are
-  `theme-dark` and share `LobbyHeader` (with `CheckLobby` joining later); `CheckLobby`, `SoloLobby`,
+  `theme-dark` and share `LobbyHeader`; `CheckLobby`, `SoloLobby`,
   `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
   `DevicePickers`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;

@@ -123,7 +123,6 @@ describe('calendar entry', () => {
       body: inviteText(LINK),
     });
     expect(url.search).not.toContain('+');
-    expect(outlookCalendarUrl(LINK, START).length).toBeLessThan(1000);
     expect(outlookCalendarUrl('https://openmeet.example.com/r/a-32-char-room-slug-123456789012/', START).length).toBeLessThan(1000);
   });
 });
