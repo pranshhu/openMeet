@@ -997,8 +997,9 @@ export function useRoom(slug: string) {
   // The host's record of who was told that the take in progress was being
   // recorded. Made when a take is announced, so no other tab ever has one.
   const noticeLogRef = useRef<NoticeLog | null>(null);
-  // The folder alert last shown in recordingError, so a good pick clears only its own message.
-  const folderAlertRef = useRef<string | null>(null);
+  // The folder alert last shown in recordingError and the alert it replaced,
+  // so a good pick puts the replaced one back and clears only its own message.
+  const folderAlertRef = useRef<{ text: string; replaced: string | null } | null>(null);
 
   /** The one writer of the folder and of its name on screen, so the two never disagree. */
   const setFolder = useCallback((dir: FsDirectoryHandle | null) => {
@@ -1008,15 +1009,22 @@ export function useRoom(slug: string) {
   }, []);
 
   const sayFolder = useCallback((msg: string) => {
-    folderAlertRef.current = msg;
-    setState((s) => ({ ...s, recordingError: msg }));
+    const prev = folderAlertRef.current;
+    const next: { text: string; replaced: string | null } = { text: msg, replaced: null };
+    folderAlertRef.current = next;
+    setState((s) => {
+      // Keep the first replaced alert across consecutive folder alerts; if
+      // anything else changed recordingError in between, remember that instead.
+      next.replaced = prev && s.recordingError === prev.text ? prev.replaced : s.recordingError;
+      return { ...s, recordingError: msg };
+    });
   }, []);
 
   const clearFolderAlert = useCallback(() => {
-    const shown = folderAlertRef.current;
-    if (!shown) return;
+    const alert = folderAlertRef.current;
+    if (!alert) return;
     folderAlertRef.current = null;
-    setState((s) => (s.recordingError === shown ? { ...s, recordingError: null } : s));
+    setState((s) => (s.recordingError === alert.text ? { ...s, recordingError: alert.replaced } : s));
   }, []);
 
   /** A guest's `heldInTab` as it is now. A running take's own Backup counts, whatever became of an older file. */
@@ -1121,7 +1129,10 @@ export function useRoom(slug: string) {
 
   // phase is a dep so a warning already showing when a take starts counts too.
   useEffect(() => {
-    if (state.recordingError || state.connectionWarning) takeTroubleRef.current = true;
+    const error = state.recordingError;
+    if ((error && error !== folderAlertRef.current?.text) || state.connectionWarning) {
+      takeTroubleRef.current = true;
+    }
   }, [state.recordingError, state.connectionWarning, state.phase]);
 
   useEffect(() => {

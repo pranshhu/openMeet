@@ -1632,4 +1632,109 @@ describe('late folder picks and per-take folder names', () => {
     expect(room.current.state.recordingError).toContain('Some files in Recordings may be incomplete.');
     expect(room.current.state.takes[0]?.folder).toBe('Recordings');
   });
+
+  it('ends a good take with heldInTab false and finalized backup after a late folder pick', async () => {
+    // The uncompressed audio here is never fed, and an empty file also keeps the spare copies.
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder();
+    let pick!: (d: unknown) => void;
+    vi.mocked(pickRecordingDirectory).mockReturnValueOnce(new Promise((r) => (pick = r)) as never);
+    const picking = room.current.chooseFolder();
+
+    await record(room);
+    expect(room.current.state.phase).toBe('recording');
+    await act(async () => {
+      pick(folderNamed('Folder B').dir);
+      await picking;
+    });
+    expect(room.current.state.recordingError).toBe(
+      'This take had already started, so it is saved in Recordings. Choose the new folder again after the take.'
+    );
+    await end(room);
+    expect(room.current.state.phase).toBe('done');
+    expect(room.current.state.heldInTab).toBe(false);
+    expect(stored().some((n) => n.startsWith('openmeet-backup-host-') && n !== EARLIER_COPY)).toBe(true);
+    expect((await findBackups()).map((f) => f.name)).toEqual([`${EARLIER_COPY}.mp4`]);
+  });
+
+  it('restores the alert a refused pick replaced once a good pick clears it', async () => {
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder();
+    await record(room);
+    folder.mode.gone = true;
+    await end(room);
+    const saveWarning = room.current.state.recordingError;
+    expect(saveWarning).toContain('Some files in Recordings may be incomplete.');
+
+    // Two refused picks in a row keep the first replaced alert.
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => {
+      await room.current.chooseFolder();
+    });
+    expect(room.current.state.recordingError).toBe(
+      'Permission to write to that folder was denied. Still using Recordings.'
+    );
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotFoundError'));
+    await act(async () => {
+      await room.current.chooseFolder();
+    });
+    expect(room.current.state.recordingError).toBe(
+      'That folder is not there any more. Still using Recordings.'
+    );
+
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(folderNamed('Folder B').dir as never);
+    await act(async () => {
+      await room.current.chooseFolder();
+    });
+    expect(room.current.state.folderName).toBe('Folder B');
+    expect(room.current.state.recordingError).toBe(saveWarning);
+
+    // A take starting clears recordingError; a later good pick must not bring the old alert back.
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => {
+      await room.current.chooseFolder();
+    });
+    folder.mode.gone = false;
+    await record(room);
+    expect(room.current.state.recordingError).toBeNull();
+    await end(room);
+    expect(room.current.state.recordingError).toBeNull();
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(folderNamed('Folder C').dir as never);
+    await act(async () => {
+      await room.current.chooseFolder();
+    });
+    expect(room.current.state.folderName).toBe('Folder C');
+    expect(room.current.state.recordingError).toBeNull();
+  });
+
+  it('keeps the take’s folder and tells the host when a picker resolves while the host’s own file opens', async () => {
+    folder.dir.name = 'Recordings';
+    const room = await hostWithFolder();
+    const other = folderNamed('Folder B');
+    let pick!: (d: unknown) => void;
+    vi.mocked(pickRecordingDirectory).mockReturnValueOnce(new Promise((r) => (pick = r)) as never);
+    const picking = room.current.chooseFolder();
+
+    const fileAnswers = holdBack(/^host.*mp4$/);
+    let started = Promise.resolve();
+    await act(async () => {
+      started = room.current.startRecording();
+      await flush();
+    });
+    await act(async () => {
+      pick(other.dir);
+      await picking;
+    });
+    expect(room.current.state.folderName).toBe('Folder B');
+    await act(async () => {
+      fileAnswers();
+      await started;
+    });
+    expect(room.current.state.folderName).toBe('Recordings');
+    expect(room.current.state.recordingError).toBe(
+      'This take had already started, so it is saved in Recordings. Choose the new folder again after the take.'
+    );
+    expect(other.files.size).toBe(0);
+  });
 });

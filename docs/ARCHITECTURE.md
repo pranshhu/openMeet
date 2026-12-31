@@ -1469,10 +1469,12 @@ looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecor
 recovery save runs. A pick that resolves after a take has started (or while `startHostRecording`
 holds the folder it captured as `dir`) leaves the take's folder untouched and tells the host via
 `sayFolder` (`takeHadStarted`); a pick that resolves during the countdown becomes the folder the
-take starts in. Refusing or failing to pick a new folder keeps the old one and appends
-`Still using <old>.` through `folderErrorMessage(e, next)`. `folderAlertRef` remembers the last
-folder alert so `clearFolderAlert` clears only its own message after a good pick, never an
-unrelated alert.
+take starts in. Failing to pick a new folder keeps the old one, and appends `Still using <old>.`
+through `folderErrorMessage(e, next)` only for a refused or missing folder (`NotAllowedError`,
+`SecurityError`, `NotFoundError`, `InvalidStateError`). `folderAlertRef` remembers the last folder
+alert and the alert it replaced, so `clearFolderAlert` puts the replaced one back after a good pick
+and never clears an unrelated alert (a second folder alert in a row keeps the first replaced one).
+A folder alert matching `folderAlertRef` does not set `takeTroubleRef`.
 `setFolder` is the one writer of `dirRef` and `folderName` (the folder's own name, or "your folder"
 when it has none); a resume and an accepted backup set the folder through it too. Each finished
 take stores the folder it wrote to (`takes[].folder`), and an incomplete-save message names that
