@@ -1272,7 +1272,10 @@ export function CallStage({
   // On a phone warnings stand at the bottom of the stage, where the preview of a message is: it goes into their column.
   const popupDocked = narrow && !sheetOpen;
   const popupRef = useRef<HTMLDivElement>(null);
-  useEffect(() => popupRef.current?.scrollIntoView?.({ block: 'nearest' }), [popup, popupDocked]);
+  useEffect(() => {
+    // In braces: some browsers answer with a promise, and React would call that as the clean-up.
+    popupRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [popup, popupDocked]);
   // On a phone a panel hides the note field, or leaves it no room beside the keyboard, so opening it closes the panel.
   // Closed while rendering: a field that is not displayed cannot take the focus.
   const [openedNote, setOpenedNote] = useState(note);

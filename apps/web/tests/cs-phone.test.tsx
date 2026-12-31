@@ -578,8 +578,10 @@ describe('the preview of a chat message on a phone', () => {
   const tray = () => screen.getByTestId('notice-tray');
   const seen = vi.fn();
   beforeEach(() => {
+    // Newer browsers answer with a promise, which is no clean-up for an effect.
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
       seen(this, how);
+      return Promise.resolve();
     };
   });
   afterEach(() => void Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'));
