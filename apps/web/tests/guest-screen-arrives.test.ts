@@ -28,6 +28,8 @@ const ROOM = 'abc-defg-hij';
 const DELAY = 40;
 const NOT_IN_TIME =
   'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
+const NOT_ARRIVED =
+  'A screen share was not saved here: it did not arrive in time. The sharer may still have it in their own backup.';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -265,7 +267,8 @@ function byHand(x: Awaited<ReturnType<typeof call>>, label = 'recording-screen-1
     say(JSON.stringify({ idx, offset: idx * 100, size: 100, ts: 0 }));
     say(new ArrayBuffer(100));
   };
-  const finish = () => say(JSON.stringify({ type: 'recording-finalized', recordingId: 'g-2', totalBytes: 0, sha256: '' }));
+  const finish = (lastIdx?: number) =>
+    say(JSON.stringify({ type: 'recording-finalized', recordingId: 'g-2', totalBytes: 0, sha256: '', lastIdx }));
   const confirmed = () => got.filter((m) => m.type === 'ack').at(-1)?.uptoIdx;
   return { channel, got, say, piece, finish, confirmed };
 }
@@ -677,6 +680,134 @@ describe('what the host keeps of shares whose files are opening', () => {
       await x.end();
       await x.expectWhole(p);
       expect(x.told).toEqual([]);
+    })
+  );
+});
+
+describe('a share that is sent again once its file is open', () => {
+  /** No room is left for any other share until the file of this one is open; it is gone, and nothing of it is worth a word. */
+  const fill = (x: Awaited<ReturnType<typeof call>>) => {
+    const s = byHand(x, 'recording-screen-1');
+    for (let i = 0; i < 64 * 1024; i += 1) s.say('');
+    s.channel.drop();
+  };
+
+  it(
+    'is saved whole when End & save is pressed just before its file is open, and its finish message comes first',
+    plays(async () => {
+      const x = await call({ opens: [3000, 6000], bytesPerMs: 100 });
+      fill(x);
+      const p = await x.share();
+      // The guest hears of the end some 125 ms before the file is open; the finish message comes some 25 ms after.
+      await sleep(6000 - DELAY - 85 - DELAY);
+      await x.end();
+      await x.expectWhole(p);
+      expect(made.get(p)!.length / p.pieceBytes).toBeGreaterThanOrEqual(3);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  // With no room left and an end before the file is open the share is lost, and both sides are told: see above.
+  it.each([
+    { endsAfter: 5000, full: false },
+    { endsAfter: 6000, full: false },
+    { endsAfter: 7000, full: false },
+    { endsAfter: 7000, full: true },
+  ])('is saved whole when the connection was rebuilt before the first file was open (ends $endsAfter ms later, no room left: $full)', ({ endsAfter, full }) =>
+    played(async () => {
+      const x = await call({ opens: full ? [3000, 4000, 7000] : [4000, 7000], bytesPerMs: 100 });
+      if (full) fill(x);
+      const p = await x.share();
+      await sleep(2500);
+      void x.reconnect(p);
+      await sleep(endsAfter);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.g.screenUnsent?.size).toBe(0);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it.each([{ comes: true }, { comes: false }])('keeps End & save waiting for the piece that is still missing when it is pressed (it comes: $comes)', ({ comes }) =>
+    played(async () => {
+      const x = await call({ opens: 2 });
+      const s = byHand(x);
+      await sleep(50);
+      s.piece(0);
+      s.finish(1);
+      await sleep(50);
+      let saved = false;
+      const ended = endHostRecording(x.h).then(() => (saved = true));
+      await sleep(2000);
+      expect(saved).toBe(false);
+      if (comes) s.piece(1);
+      await ended;
+      expect(x.files().map(([, f]) => f.bytes.length)).toEqual([comes ? 200 : 100]);
+      expect(collectScreenSegments(x.h)[0]?.endedEarly).toBe(comes ? undefined : true);
+    })
+  );
+
+  it(
+    'has its channel open until the host has confirmed the last piece, however long that takes, while it goes on',
+    plays(async () => {
+      const x = await call({ opens: [3000, 24_000] });
+      fill(x);
+      const p = await x.share();
+      await sleep(24_000 - DELAY - 90);
+      const ended = stopScreenRecording(x.g);
+      await sleep(100);
+      // Twelve pieces, 5 s each, all of them behind the finish message.
+      const guest = x.guestEnds.at(-1)!;
+      guest.bytesPerMs = 1;
+      await ended;
+      await sleep(50_000);
+      expect(guest.readyState).toBe('open');
+      await x.settled();
+      expect(x.g.screenUnsent?.size).toBe(0);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it(
+    'is not told as lost when a rebuilt connection brought all of it on a newer channel',
+    plays(async () => {
+      const x = await call({ opens: [3000, 6000, 100] });
+      fill(x);
+      const p = await x.share();
+      await sleep(3000);
+      // The page rebuilds before the old channel is known to be gone.
+      void rebindGuestRecordingWhenConnected(x.peer as never, { current: x.g }, asStream(p));
+      await sleep(5000);
+      setTimeout(() => x.guestEnds[0]!.drop(), 60_000);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.told).toEqual([]);
+    })
+  );
+
+  it.each([
+    { how: 'nothing of it came in time', told: [`GuestLimitError: ${NOT_ARRIVED}`] },
+    { how: 'its sharer gave it up', told: [] },
+  ])('is told as lost once, or not at all, when $how', ({ how, told }) =>
+    played(async () => {
+      const x = await call({ opens: [300, 500] });
+      fill(x);
+      const s = byHand(x);
+      s.piece(0);
+      await sleep(600);
+      if (how === 'its sharer gave it up') s.say(JSON.stringify({ type: 'stream-abandoned', recordingId: 'g-2', lastIdx: 0 }));
+      else s.finish(0);
+      const receiver = x.h.screenReceivers!.get(2)!;
+      const at = Date.now();
+      await endHostRecording(x.h);
+      expect(receiver.endedEarly).toBe(true);
+      expect(receiver.isTimedOut).toBe(told.length > 0);
+      expect(Date.now() - at).toBeLessThan(told.length ? 46_000 : 100);
+      expect(x.told.map((e) => `${e.name}: ${e.message}`)).toEqual(told);
+      expect([...(x.h.shareLost ?? [])]).toEqual(told.length ? [NOT_ARRIVED] : []);
     })
   );
 });

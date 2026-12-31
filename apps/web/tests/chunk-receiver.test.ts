@@ -2192,6 +2192,80 @@ describe('ChunkReceiver — host-driven stop hard cap', () => {
     expect(r.isTimedOut).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  describe('with a finish message that names the last piece', () => {
+    const upTo = (lastIdx: number) =>
+      JSON.stringify({ type: 'recording-finalized', recordingId: 'r1', sha256: 'abc', lastIdx });
+    /** The wait of End & save, and whether it is over. */
+    const awaited = (r: ChunkReceiver) => {
+      const wait = { over: false };
+      void r.whenFinalized(45_000, 120_000).then(() => (wait.over = true));
+      return wait;
+    };
+
+    it('waits for a piece that is still missing, also when the message came before the wait', async () => {
+      const r = receiver();
+      await deliver(r, 0);
+      await r.handleMessage(upTo(1));
+      const wait = awaited(r);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect([wait.over, r.allArrived]).toEqual([false, false]);
+      await deliver(r, 1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([wait.over, r.allArrived, r.isTimedOut]).toEqual([true, true, false]);
+    });
+
+    it('waits past the piece that fills a gap for the one behind it', async () => {
+      const r = receiver();
+      const wait = awaited(r);
+      await deliver(r, 1);
+      await r.handleMessage(upTo(1));
+      await deliver(r, 0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wait.over).toBe(false);
+      await deliver(r, 1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([wait.over, r.isTimedOut]).toEqual([true, false]);
+    });
+
+    it.each(['before', 'after'])('does not wait for a gap that was given up %s the message', async (when) => {
+      const r = receiver();
+      const wait = awaited(r);
+      if (when === 'after') await r.handleMessage(upTo(5));
+      for (let i = 0; i < 5; i += 1) {
+        await deliver(r, 5);
+        await vi.advanceTimersByTimeAsync(RESUME_ASK_INTERVAL_MS);
+      }
+      if (when === 'before') await r.handleMessage(upTo(5));
+      await vi.advanceTimersByTimeAsync(0);
+      expect([wait.over, r.gaveUpOnGap, r.isTimedOut]).toEqual([true, true, false]);
+    });
+
+    it('calls the file cut short when its channel closed before the last piece came', async () => {
+      const r = receiver();
+      await r.handleMessage(upTo(2));
+      await deliver(r, 0);
+      r.resolveEarly();
+      expect(r.endedEarly).toBe(true);
+    });
+
+    it('stays timed out until the missing piece has come', async () => {
+      const r = receiver();
+      const wait = awaited(r);
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect([wait.over, r.isTimedOut]).toEqual([true, true]);
+      await r.handleMessage(upTo(0));
+      expect(r.isTimedOut).toBe(true);
+      await deliver(r, 0);
+      expect(r.isTimedOut).toBe(false);
+    });
+
+    it.each([-1, 1.5, '3', null])('waits for nothing when it names no real piece (%s)', async (lastIdx) => {
+      const r = receiver();
+      await r.handleMessage(upTo(lastIdx as number));
+      expect(r.allArrived).toBe(true);
+    });
+  });
 });
 
 describe('ChunkReceiver — a final WAV header whose write has not finished', () => {

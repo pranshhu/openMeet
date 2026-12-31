@@ -14,6 +14,7 @@ import {
   bindHostScreenChannel,
   collectFileChecks,
   collectGuestReports,
+  rebindGuestRecordingWhenConnected,
   type RecordingHandles,
 } from '@/hooks/recording-controller';
 import { fileVerdict } from '@/lib/sync-report';
@@ -26,6 +27,10 @@ let backups: { running: boolean }[] = [];
 let backupStopMs = 0;
 let backupOpenMs = 0;
 let backupDir: string | null = null;
+let backupFile: Blob | null = null;
+let recordingChannelsCreated = 0;
+/** When the connections are up; 0 is from the start. */
+let connectAt = 0;
 let cam: Pair;
 let wav: Pair;
 let screenPair: Pair;
@@ -68,11 +73,18 @@ vi.mock('@/lib/peer', () => ({
     addTransceiver: vi.fn(),
     restartIce: vi.fn(),
     addTrack: vi.fn(),
-    connectionState: 'connected',
+    get connectionState() {
+      return Date.now() >= connectAt ? 'connected' : 'connecting';
+    },
     rawConnection: null,
     setPeerCount: vi.fn(),
-    whenConnected: vi.fn().mockResolvedValue(undefined),
-    createRecordingChannel: vi.fn(() => cam.guest),
+    whenConnected: vi.fn(async () => {
+      if (Date.now() < connectAt) await new Promise((r) => setTimeout(r, connectAt - Date.now()));
+    }),
+    createRecordingChannel: vi.fn(() => {
+      recordingChannelsCreated++;
+      return cam.guest;
+    }),
     createRecordingAudioChannel: vi.fn(() => wav.guest),
     createRecordingScreenChannel: vi.fn(() => screenPair.guest),
   })),
@@ -95,11 +107,13 @@ vi.mock('@/lib/backup-recorder', async () => {
           return backupDir;
         },
         wroteToDisk: true,
-        wholeOnDisk: true,
+        get wholeOnDisk() {
+          return backupDir !== null;
+        },
         stop: vi.fn(async () => {
           own.running = false;
           await new Promise((r) => setTimeout(r, host ? 0 : backupStopMs));
-          return null;
+          return host ? null : backupFile;
         }),
         markFinalized: vi.fn().mockResolvedValue(undefined),
       };
@@ -204,7 +218,7 @@ let folder: ReturnType<typeof fakeFolder>;
 let hostTake: RecordingHandles | null;
 
 /** Record on the host: its files open, and channels of its own for this take. */
-async function hostStarts(id: string) {
+async function hostStarts(id: string, opts: { signal?: boolean } = {}) {
   const take = (hostTake = await startHostRecording({
     recordingId: id,
     localStream: stream(track('hv', 'video')),
@@ -220,10 +234,12 @@ async function hostStarts(id: string) {
   screenPair = pair(`recording-screen#guest-${id}`, (ch) => {
     if (hostTake === take) void bindHostScreenChannel(ch, take, undefined, 'p-guest');
   });
-  await act(async () => {
-    emitSignal('recording-started', { recordingId: id });
-    await vi.advanceTimersByTimeAsync(0);
-  });
+  if (opts.signal !== false) {
+    await act(async () => {
+      emitSignal('recording-started', { recordingId: id });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
   return take;
 }
 
@@ -295,6 +311,9 @@ describe('a stop that lands while a guest’s recording is still starting', () =
     backupStopMs = 0;
     backupOpenMs = 0;
     backupDir = null;
+    backupFile = null;
+    recordingChannelsCreated = 0;
+    connectAt = 0;
     folder = fakeFolder();
     hostTake = null;
     FakeMediaRecorder.all = [];
@@ -708,6 +727,472 @@ describe('a stop that lands while a guest’s recording is still starting', () =
       expect(room.current.state.peerRecording).toBe(true);
       act(() => emitSignal('peer-recorded', { peerId: 'p-guest', recorded: false }));
       expect(room.current.state.peerRecording).toBe(false);
+    });
+  });
+
+  describe('a guest returning after a missed stop, start or not-recorded choice', () => {
+    const hostPeer = [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Hana' }];
+    const reassign = (over: Record<string, unknown> = {}) =>
+      act(async () => {
+        emitSignal('role-assigned', {
+          role: 'guest',
+          peerId: 'p-guest',
+          ordinal: 2,
+          peers: hostPeer,
+          ...over,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+    /** Record every message delivered to a host DataChannel from this point on. */
+    function spyHost(host: any) {
+      const prev = host.onmessage;
+      const seen: { abandoned: boolean; chunks: number } = { abandoned: false, chunks: 0 };
+      host.onmessage = (ev: any) => {
+        if (typeof ev.data === 'string') {
+          try {
+            if (JSON.parse(ev.data).type === 'stream-abandoned') seen.abandoned = true;
+          } catch {}
+        } else {
+          seen.chunks++;
+        }
+        prev?.(ev);
+      };
+      return seen;
+    }
+
+    it.each(['open', 'closed'] as const)(
+      'ends a running take when role-assigned says the take ended (channel %s)',
+      async (readyState) => {
+        const room = await joined();
+        await hostStarts('take-1');
+        await open(cam, wav);
+        await tick(2000);
+        expect(room.current.state.phase).toBe('recording');
+
+        const host = cam.host;
+        cam.guest.readyState = readyState;
+        if (readyState === 'closed') await tick(2500);
+        const seen = spyHost(host);
+
+        await reassign({ recording: false, take: { id: 'take-1', ended: true } });
+        await tick(1000);
+
+        expect(room.current.state.phase).toBe('done');
+        expect(running('v1')).toBe(0);
+        expect(seen.chunks).toBe(0);
+        if (readyState === 'open') expect(seen.abandoned).toBe(true);
+      }
+    );
+
+    it('follows a missed new take behind an ending one without creating channels early', async () => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      backupStopMs = 10_000;
+      await endAndSave();
+      await hostStarts('take-2', { signal: false });
+
+      const before = recordingChannelsCreated;
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      expect(recordingChannelsCreated).toBe(before);
+
+      await tick(12_000);
+      await open(cam, wav);
+      await tick(1000);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(backups.filter((b) => b.running)).toHaveLength(2);
+    });
+
+    it('defers a stalled ending drain and starts the missed new take promptly', async () => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+
+      const oldCam = cam;
+      oldCam.guest.bufferedAmount = 64 * 1024 * 1024;
+      await endAndSave();
+      await hostStarts('take-2', { signal: false });
+
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(1000);
+      await open(cam, wav);
+      await tick(1000);
+
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(backups.filter((b) => b.running)).toHaveLength(2);
+    });
+
+    it.each([
+      { recording: true, take: { id: 'take-1', ended: false } },
+      { recording: false },
+    ])('ends and defers a running take when role-assigned sets notRecorded (recording=$recording)', async ({ recording, take }) => {
+      backupDir = 'openmeet-backup-1';
+      backupFile = new File([new Uint8Array(8)], 'openmeet-backup-1700000000000-abc-defg-hij.mp4', { type: 'video/mp4' });
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const seen = spyHost(cam.host);
+
+      await reassign({ recording, notRecorded: true, ...(take ? { take } : {}) });
+      await tick(1000);
+
+      expect(seen.chunks).toBe(0);
+      expect(seen.abandoned).toBe(true);
+      expect(room.current.state.phase).toBe('done');
+      expect(running('v1')).toBe(0);
+      expect(room.current.state.notRecorded).toBe(true);
+      expect(room.current.state.backupQueued).toBe(false);
+      expect(room.current.state.peerRecording).toBe(recording);
+    });
+
+    it('switches an active guest to a new take, defers the old one, bumps peerRecordingSeq and offers the backup', async () => {
+      backupDir = 'openmeet-backup-1';
+      backupFile = new File([new Uint8Array(8)], 'openmeet-backup-1700000000000-abc-defg-hij.mp4', { type: 'video/mp4' });
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const oldSeen = spyHost(cam.host);
+      const seqBefore = room.current.state.peerRecordingSeq;
+
+      await hostStarts('take-2', { signal: false });
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(1000);
+
+      expect(oldSeen.abandoned).toBe(true);
+      expect(oldSeen.chunks).toBe(0);
+      expect(room.current.state.peerRecordingSeq).toBe(seqBefore + 1);
+      expect(room.current.state.backupQueued).toBe(true);
+
+      await open(cam, wav);
+      await tick(1000);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+    });
+
+    it('starts one new take for a guest who hears of it only from recording-started, and offers the old backup', async () => {
+      backupDir = 'openmeet-backup-1';
+      backupFile = new File([new Uint8Array(8)], 'openmeet-backup-1700000000000-abc-defg-hij.mp4', { type: 'video/mp4' });
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const seen = [spyHost(cam.host), spyHost(wav.host)];
+      const seqBefore = room.current.state.peerRecordingSeq;
+
+      await hostStarts('take-2');
+      await tick(1000);
+      expect(seen).toEqual([{ abandoned: true, chunks: 0 }, { abandoned: true, chunks: 0 }]);
+      expect(room.current.state.peerRecordingSeq).toBe(seqBefore + 1);
+      expect(room.current.state.backupQueued).toBe(true);
+
+      await open(cam, wav);
+      await tick(1000);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(backups.map((b) => b.running)).toEqual([false, false, true, true]);
+    });
+
+    it('keeps the new take’s id when the old take is acknowledged late', async () => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const old = cam.guest;
+      await hostStarts('take-2', { signal: false });
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(1000);
+      old.onmessage({ data: JSON.stringify({ type: 'ack', recordingId: 'take-1', uptoIdx: 0, uptoOffset: 8 }) });
+
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(1000);
+      expect(room.current.state.peerRecordingSeq).toBe(1);
+      expect(backups).toHaveLength(4);
+    });
+
+    const CAMERA = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+    function backupOn(stored: boolean) {
+      if (stored) backupDir = 'openmeet-backup-1';
+      backupFile = stored ? new File([new Uint8Array(80)], CAMERA, { type: 'video/mp4' }) : new Blob([new Uint8Array(80)]);
+    }
+    const offered = (room: Room) => room.current.state.backupTransfers.map((t) => t.id);
+
+    /** The host's network drops in take 1 and is back 20 s later; `arrives` is what its page does with the new channels, open 1.2 s after that. */
+    async function hostComesBack(arrives: { cam: (ch: any) => void; wav: (ch: any) => void }, stopped: boolean) {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(4000);
+      await act(async () => {
+        cam.guest.close();
+        wav.guest.close();
+        emitSignal('peer-left', { role: 'host', peerId: 'p-host', reason: 'disconnect', recordingEnded: true });
+      });
+      await tick(20_000);
+      cam = pair('recording#guest-take-1', arrives.cam);
+      wav = pair('recording-audio#guest-take-1', arrives.wav);
+      connectAt = Date.now() + 1000;
+      await act(async () => {
+        emitSignal('peer-joined', { peerId: 'p-host2', ordinal: 3, role: 'host', displayName: 'Hana' });
+        if (stopped) emitSignal('recording-stop', { recordingId: 'take-1' });
+      });
+      await tick(1200);
+      await open(cam, wav);
+      return room;
+    }
+
+    /** The host pressed End & save while offline. Its page is back and idle, so it reads nothing. */
+    async function endsBeforeIdleHost() {
+      const got = { unread: 0 };
+      const idle = (ch: any) => {
+        ch.onmessage = (ev: any) => {
+          if (typeof ev.data !== 'string') got.unread++;
+        };
+      };
+      return { room: await hostComesBack({ cam: idle, wav: idle }, true), got };
+    }
+
+    it.each([{ stored: true }, { stored: false }])(
+      'does not count what an idle host never answered as sent (backup on disk: $stored)',
+      async ({ stored }) => {
+        backupOn(stored);
+        const { room, got } = await endsBeforeIdleHost();
+        // Five seconds for the answer, three for the last clock round, one for the word on the files.
+        await tick(9500);
+        expect(got.unread).toBeGreaterThan(0);
+        expect(room.current.state).toMatchObject({ phase: 'done', backupUnsent: true });
+
+        await tick(31_000);
+        expect(offered(room)).toEqual(stored ? [CAMERA] : []);
+        expect(room.current.state).toMatchObject({ phase: 'done', backupUnsent: !stored, heldInTab: !stored });
+      }
+    );
+
+    // The guest waits five seconds for the idle host's answer, from 0.2 s before the channels open.
+    it.each([
+      { announced: 'after the wait for an answer ran out', by: 'recording-started', after: 6000, startsWithin: 1000, stored: true },
+      { announced: 'after the wait for an answer ran out', by: 'recording-started', after: 6000, startsWithin: 1000, stored: false },
+      { announced: 'after the wait for an answer ran out', by: 'role-assigned', after: 6000, startsWithin: 1000, stored: true },
+      { announced: 'during the wait for an answer', by: 'recording-started', after: 1000, startsWithin: 4800, stored: true },
+      { announced: 'during the wait for an answer', by: 'recording-started', after: 1000, startsWithin: 4800, stored: false },
+    ])(
+      'starts the next take without waiting for a host that never answered ($by $announced, backup on disk: $stored)',
+      async ({ by, after, startsWithin, stored }) => {
+        backupOn(stored);
+        const { room } = await endsBeforeIdleHost();
+        await tick(after);
+
+        await hostStarts('take-2', { signal: by === 'recording-started' });
+        if (by === 'role-assigned') await reassign({ recording: true });
+        await tick(startsWithin);
+        expect(backups.map((b) => b.running)).toEqual([false, false, true, true]);
+        // A new connection to the host closes the old channel, so there the offer is made at once.
+        expect(offered(room)).toEqual(by === 'role-assigned' ? [CAMERA] : []);
+        expect(room.current.state.backupUnsent).toBe(by !== 'role-assigned');
+        expect(room.current.state.lastTakeBackups.find((f) => f.kind === 'camera')!.notArrived).toBe(true);
+
+        await open(cam, wav);
+        await tick(32_000);
+        expect(room.current.state.phase).toBe('recording');
+        expect(running('v1')).toBe(1);
+        expect(offered(room)).toEqual(stored ? [CAMERA] : []);
+        expect(room.current.state.backupUnsent).toBe(!stored);
+      }
+    );
+
+    it('offers what an idle host never confirmed once, when the next take overtakes an ending that waits for its backups', async () => {
+      backupOn(true);
+      backupStopMs = 12_000;
+      const { room } = await endsBeforeIdleHost();
+      await tick(6000);
+      expect(room.current.state.phase).toBe('finalizing');
+
+      await hostStarts('take-2', { signal: false });
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(8000);
+      await open(cam, wav);
+      await tick(32_000);
+      expect(room.current.state.phase).toBe('recording');
+      expect(offered(room)).toEqual([CAMERA]);
+      expect(room.current.state.backupUnsent).toBe(false);
+    });
+
+    it('still sends the end of a take to a host that answered, when the next take is announced meanwhile', async () => {
+      backupOn(true);
+      const room = await hostComesBack(
+        {
+          cam: (ch) => void bindHostGuestChannel(ch, hostTake!, 'p-host2'),
+          wav: (ch) => void bindHostAudioChannel(ch, hostTake!, 'p-host2'),
+        },
+        false
+      );
+      await tick(6000);
+      const old = cam;
+      const seen = spyHost(old.host);
+      old.guest.bufferedAmount = 64 * 1024 * 1024;
+      await endAndSave();
+      await hostStarts('take-2');
+      await tick(2000);
+      expect(room.current.state.phase).toBe('finalizing');
+      old.guest.bufferedAmount = 0;
+      await tick(1000);
+
+      expect(seen.abandoned).toBe(false);
+      expect(seen.chunks).toBeGreaterThan(0);
+      expect(room.current.state).toMatchObject({ drained: true, backupUnsent: false });
+      expect(offered(room)).toEqual([]);
+      expect(backups.map((b) => b.running)).toEqual([false, false, true, true]);
+    });
+
+    it('does not rebind an overtaken recording handle', async () => {
+      const createRecordingChannel = vi.fn();
+      const peer = {
+        whenConnected: vi.fn().mockResolvedValue(undefined),
+        createRecordingChannel,
+      } as any;
+      const recordingRef = {
+        current: { recordingId: 'take-1', overtaken: true as const, sender: {} } as RecordingHandles,
+      };
+      await rebindGuestRecordingWhenConnected(peer, recordingRef);
+      expect(createRecordingChannel).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { label: 'same take id', over: { recording: true, take: { id: 'take-1', ended: false } } },
+      { label: 'absent take', over: { recording: true } },
+      { label: 'empty take id', over: { recording: true, take: { id: '', ended: false } } },
+      { label: '65-char take id', over: { recording: true, take: { id: 'x'.repeat(65), ended: false } } },
+      { label: 'missing id field', over: { recording: true, take: { ended: true } } },
+      { label: 'non-object take', over: { recording: true, take: true } },
+      { label: 'host crash without take', over: { recording: false } },
+      { label: 'host crash with open take', over: { recording: false, take: { id: 'take-1', ended: false } } },
+    ])('keeps the running take on reconnect: $label', async ({ over }) => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const seen = spyHost(cam.host);
+      const backupsBefore = backups.length;
+
+      await reassign(over);
+      await tick(500);
+
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(seen.abandoned).toBe(false);
+      expect(backups).toHaveLength(backupsBefore);
+    });
+
+    it('does not split a mid-take joiner whose local take id is unknown yet', async () => {
+      const room = await joined();
+      await hostStarts('take-1', { signal: false });
+      await reassign({ recording: true });
+      await open(cam, wav);
+      await tick(2000);
+      const backupsBefore = backups.length;
+
+      await reassign({ recording: true, take: { id: 'take-1', ended: false } });
+      await tick(500);
+
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(backups).toHaveLength(backupsBefore);
+    });
+
+    it('does not defer on a normal recording-stop or when reconnecting during ending with ended true', async () => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const seen = spyHost(cam.host);
+
+      backupStopMs = 5000;
+      await endAndSave();
+      await reassign({ recording: false, take: { id: 'take-1', ended: true } });
+      await tick(6000);
+
+      expect(seen.abandoned).toBe(false);
+      expect(seen.chunks).toBeGreaterThan(0);
+      expect(room.current.state.phase).toBe('done');
+    });
+
+    it('avoids duplicate start when ending with nextTakeRef set, and queues behind ending when null', async () => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      const seen = spyHost(cam.host);
+
+      backupStopMs = 5000;
+      await endAndSave();
+      await hostStarts('take-2');
+      await tick(1000);
+      // nextTakeRef is set for take-2: repeat must not duplicate or defer.
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(6000);
+      await open(cam, wav);
+      await tick(1000);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(backups.filter((b) => b.running)).toHaveLength(2);
+      expect(seen.abandoned).toBe(false);
+
+      // nextTakeRef is null while ending the same take-2: queues behind rec without deferring.
+      const seen2 = spyHost(cam.host);
+      await endAndSave();
+      await tick(500);
+      await reassign({ recording: true, take: { id: 'take-2', ended: false } });
+      await tick(6000);
+      await open(cam, wav);
+      await tick(1000);
+      expect(seen2.abandoned).toBe(false);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+    });
+
+    // Proves the one start, not the check of nextTakeRef in role-assigned: without it the second wait replaces the first.
+    it('starts the waiting take once when role-assigned names no take', async () => {
+      const room = await joined();
+      await hostStarts('take-1');
+      await open(cam, wav);
+      await tick(2000);
+      backupStopMs = 5000;
+      await endAndSave();
+      await hostStarts('take-2');
+      await reassign({ recording: true });
+      await tick(6000);
+      await open(cam, wav);
+      await tick(1000);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('v1')).toBe(1);
+      expect(backups.map((b) => b.running)).toEqual([false, false, true, true]);
+    });
+
+    it.each([
+      { label: 'take ended', over: { recording: false, take: { id: 'take-1', ended: true } } },
+      { label: 'notRecorded', over: { recording: true, notRecorded: true, take: { id: 'take-1', ended: false } } },
+    ])('defers screenSender and ends a Present-only device on $label', async ({ over }) => {
+      const room = await joined({ companion: true });
+      await hostStarts('take-1');
+      await open(screenPair);
+      await tick(2500);
+      expect(room.current.state.phase).toBe('recording');
+      expect(running('s1')).toBe(1);
+      const seen = spyHost(screenPair.host);
+
+      await reassign(over);
+      await tick(1000);
+
+      expect(seen.abandoned).toBe(true);
+      expect(seen.chunks).toBe(0);
+      expect(running('s1')).toBe(0);
+      expect(room.current.state.phase).toBe('done');
     });
   });
 

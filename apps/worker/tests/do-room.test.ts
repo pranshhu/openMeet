@@ -4564,3 +4564,62 @@ describe('Room DO — a producer address never takes the host seat by cookie', (
     second.close();
   });
 });
+
+describe('Room DO — role-assigned take field', () => {
+  it('sends take during a take, ended after host stop, open after drop, and omits when none or cleared', async () => {
+    const slug = 'tak-feld-aaa';
+    const hostToken = 'tok-take-field-a';
+    const rec = crypto.randomUUID();
+    await seedRoom(slug, hostToken);
+    const cookie = `host_token__${slug}=${hostToken}`;
+
+    const enterRole = async (name: string, extraCookie?: string) => {
+      const ws = await openWs(slug, extraCookie);
+      const assigned = waitForRoleAssigned(ws);
+      ws.send(JSON.stringify({ type: 'join', displayName: name, userAgent: 'ua' }));
+      return { ws, me: await assigned };
+    };
+
+    const h = await enterRole('H', cookie);
+    expect((h.me as { take?: unknown }).take).toBeUndefined();
+
+    h.ws.send(JSON.stringify({ type: 'recording-started', recordingId: rec, kind: 'camera', filename: `host_${rec}.mp4` }));
+    await new Promise((r) => setTimeout(r, 50));
+
+    const g1 = await enterRole('G1');
+    expect((g1.me as { take?: unknown }).take).toEqual({ id: rec, ended: false });
+
+    // A guest's recording-stop never marks take.ended true.
+    g1.ws.send(JSON.stringify({ type: 'recording-stop', recordingId: rec }));
+    await new Promise((r) => setTimeout(r, 50));
+    const g2 = await enterRole('G2');
+    expect((g2.me as { take?: unknown }).take).toEqual({ id: rec, ended: false });
+
+    // Everyone drops during the take: recording is false, take stays open.
+    h.ws.close();
+    g1.ws.close();
+    g2.ws.close();
+    await new Promise((r) => setTimeout(r, 200));
+
+    const gBack = await enterRole('G-back');
+    expect(gBack.me.recording).toBe(false);
+    expect((gBack.me as { take?: unknown }).take).toEqual({ id: rec, ended: false });
+
+    // Host comes back, ends the take: take.ended becomes true.
+    const h2 = await enterRole('H2', cookie);
+    h2.ws.send(JSON.stringify({ type: 'recording-stop', recordingId: rec }));
+    await new Promise((r) => setTimeout(r, 50));
+    const g3 = await enterRole('G3');
+    expect((g3.me as { take?: unknown }).take).toEqual({ id: rec, ended: true });
+
+    // Everyone leaves after the ended take: take is cleared.
+    h2.ws.close();
+    gBack.ws.close();
+    g3.ws.close();
+    await new Promise((r) => setTimeout(r, 200));
+
+    const gAfter = await enterRole('G-after');
+    expect((gAfter.me as { take?: unknown }).take).toBeUndefined();
+    gAfter.ws.close();
+  }, 15_000);
+});

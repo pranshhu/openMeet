@@ -128,7 +128,7 @@ vi.mock('@/hooks/recording-controller', async () => {
     startGuestRecording: vi.fn().mockReturnValue({
       recordingId: 'rec-test-1',
       guestRecorder: { totalBytes: 100, stopAndFlush: vi.fn() },
-      sender: { lastAckedIdx: 5, drain: vi.fn().mockResolvedValue(true), rebind: vi.fn(), hold: vi.fn() },
+      sender: { lastAckedIdx: 5, drain: vi.fn().mockResolvedValue(true), rebind: vi.fn(), hold: vi.fn(), defer: vi.fn() },
     }),
     endGuestRecording: vi.fn().mockImplementation(async () => {
       endGuestRecordingCalled = true;
@@ -261,7 +261,7 @@ function handlesWithBackup(sender: Record<string, unknown> = {}) {
       ({
         recordingId: 'rec-x',
         guestRecorder: { totalBytes: 100, stopAndFlush: vi.fn() },
-        sender: { lastAckedIdx: 5, drain: vi.fn().mockResolvedValue(true), rebind: vi.fn(), hold: vi.fn(), ...sender },
+        sender: { lastAckedIdx: 5, drain: vi.fn().mockResolvedValue(true), rebind: vi.fn(), hold: vi.fn(), defer: vi.fn(), ...sender },
         backup: args.backup,
       }) as never
   );
@@ -568,7 +568,7 @@ describe('guest recording lifecycle in useRoom', () => {
       return {
         recordingId: 'rec-x',
         guestRecorder: { totalBytes: 100, stopAndFlush: vi.fn() },
-        sender: { lastAckedIdx: 5, drain: vi.fn().mockResolvedValue(true), rebind: vi.fn(), hold: vi.fn() },
+        sender: { lastAckedIdx: 5, drain: vi.fn().mockResolvedValue(true), rebind: vi.fn(), hold: vi.fn(), defer: vi.fn() },
       } as never;
     });
 
@@ -596,6 +596,47 @@ describe('guest recording lifecycle in useRoom', () => {
     expect(result.current.state.phase).toBe('recording');
     expect(vi.mocked(endGuestRecording)).not.toHaveBeenCalled();
     expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(1);
+  });
+
+  it('learns the host take id from role-assigned before any ack, ignores its repeat, and splits on a new id', async () => {
+    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    const fakeStream = {
+      getTracks: () => [],
+      getAudioTracks: () => [{ kind: 'audio' }],
+      getVideoTracks: () => [{ kind: 'video' }],
+    } as unknown as MediaStream;
+    await act(async () => {
+      await result.current.join(fakeStream, 'Guest Alice');
+    });
+
+    await act(async () => {
+      emitSignal('role-assigned', {
+        type: 'role-assigned',
+        role: 'guest',
+        peerId: 'p-guest',
+        ordinal: 2,
+        peers: [{ peerId: 'p-host', ordinal: 1, role: 'host', displayName: 'Host' }],
+        recording: true,
+        take: { id: 'take-1', ended: false },
+      });
+    });
+    expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId: 'take-1', kind: 'camera', filename: 'host_take-1.mp4' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(vi.mocked(endGuestRecording)).not.toHaveBeenCalled();
+    expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(1);
+
+    const seqBefore = result.current.state.peerRecordingSeq;
+    await act(async () => {
+      emitSignal('recording-started', { type: 'recording-started', from: 'host', recordingId: 'take-2', kind: 'camera', filename: 'host_take-2.mp4' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(vi.mocked(endGuestRecording)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(startGuestRecording)).toHaveBeenCalledTimes(2);
+    expect(result.current.state.peerRecordingSeq).toBe(seqBefore + 1);
   });
 
   it('follows the take when the host id is not a short string, so its repeat still follows', async () => {
@@ -4832,6 +4873,129 @@ describe('resuming a crashed take from inside the call', () => {
     });
     expect(result.current.state.phase).not.toBe('recording');
     expect(result.current.state.recoveryBusy).toBe(false);
+  });
+
+  it('resends a lost recording-stop on reconnect and skips ended, unknown, empty, absent, or failed-with-journal takes', async () => {
+    const { result } = await hostAfterReload();
+    await assignHost();
+
+    let rec1 = '';
+    vi.mocked(startHostRecording).mockImplementationOnce(async (args) => {
+      rec1 = args.recordingId;
+      return { recordingId: rec1, backup: { markFinalized: vi.fn().mockResolvedValue(undefined) }, hostStartMs: Date.now() } as never;
+    });
+    await act(async () => { await result.current.startRecording(); });
+
+    let releaseEnd!: () => void;
+    vi.mocked(endHostRecording).mockImplementationOnce(
+      () => new Promise((resolve) => { releaseEnd = () => resolve({ sha256: 'a', totalBytes: 1, backup: null } as never); }) as never
+    );
+    let ending!: Promise<void>;
+    await act(async () => {
+      ending = result.current.endRecording();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    // Still ending (`mine.ending === true`): resends stop when Room says take is still open.
+    signalSent.length = 0;
+    await assignHost({ recording: true, take: { id: rec1, ended: false } });
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([{ type: 'recording-stop', recordingId: rec1 }]);
+    expect(result.current.state.peerRecording).toBe(false);
+
+    await act(async () => {
+      releaseEnd();
+      await ending;
+    });
+
+    // After end, both recording true and false resend stop.
+    for (const recording of [true, false]) {
+      signalSent.length = 0;
+      await assignHost({ recording, take: { id: rec1, ended: false } });
+      expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([{ type: 'recording-stop', recordingId: rec1 }]);
+      expect(result.current.state.peerRecording).toBe(false);
+    }
+
+    // Ended, other id, empty id, or absent take send nothing.
+    for (const over of [
+      { recording: false, take: { id: rec1, ended: true } },
+      { recording: true, take: { id: 'other-take', ended: false } },
+      { recording: true, take: { id: '', ended: false } },
+      { recording: false },
+    ]) {
+      signalSent.length = 0;
+      await assignHost(over);
+      expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([]);
+    }
+
+    // Take 2 recorded and ended offline: Room still holding rec-1 resends for rec-1.
+    let rec2 = '';
+    vi.mocked(startHostRecording).mockImplementationOnce(async (args) => {
+      rec2 = args.recordingId;
+      return { recordingId: rec2, backup: { markFinalized: vi.fn().mockResolvedValue(undefined) }, hostStartMs: Date.now() } as never;
+    });
+    await act(async () => {
+      result.current.newTake();
+      await result.current.startRecording();
+    });
+    await act(async () => { await result.current.endRecording(); });
+    signalSent.length = 0;
+    await assignHost({ recording: true, take: { id: rec1, ended: false } });
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([{ type: 'recording-stop', recordingId: rec1 }]);
+
+    // While Take 3 runs, Room still holding rec-1 (ended offline) sends no stop and re-announces Take 3.
+    let rec3 = '';
+    vi.mocked(startHostRecording).mockImplementationOnce(async (args) => {
+      rec3 = args.recordingId;
+      return { recordingId: rec3, backup: { markFinalized: vi.fn().mockResolvedValue(undefined) }, hostStartMs: Date.now() } as never;
+    });
+    await act(async () => {
+      result.current.newTake();
+      await result.current.startRecording();
+    });
+    signalSent.length = 0;
+    await assignHost({ recording: true, take: { id: rec1, ended: false } });
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([]);
+    expect(signalSent.filter((m) => m.type === 'recording-started')).toEqual([
+      { type: 'recording-started', recordingId: rec3, kind: 'camera', filename: `host_${rec3}.mp4` },
+    ]);
+    // Same id or empty id sends no re-announcement.
+    for (const id of [rec3, '']) {
+      signalSent.length = 0;
+      await assignHost({ recording: true, take: { id, ended: false } });
+      expect(signalSent.filter((m) => m.type === 'recording-started')).toEqual([]);
+    }
+    await act(async () => { await result.current.endRecording(); });
+
+    // A take whose endHostRecording rejected with a journal removes its id so it is not stopped.
+    let rec4 = '';
+    vi.mocked(startHostRecording).mockImplementationOnce(async (args) => {
+      rec4 = args.recordingId;
+      return { recordingId: rec4, journal: {}, backup: { stop: vi.fn().mockResolvedValue(null), markFinalized: vi.fn() }, hostStartMs: Date.now() } as never;
+    });
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    await act(async () => {
+      result.current.newTake();
+      await result.current.startRecording();
+    });
+    await act(async () => { await result.current.endRecording(); });
+    signalSent.length = 0;
+    await assignHost({ recording: true, take: { id: rec4, ended: false } });
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([]);
+  });
+
+  it('resends a lost stop for a take saved via saveRecordingFromCall when not kept', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal()]);
+    await assignHost();
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    vi.mocked(saveRecoveredTake).mockResolvedValue({ files: [saved('journal')], json: 'sync_rec-1.json', chapters: false });
+
+    await act(async () => {
+      await result.current.saveRecordingFromCall();
+    });
+    signalSent.length = 0;
+    await assignHost({ recording: true, take: { id: 'rec-1', ended: false } });
+    expect(signalSent.filter((m) => m.type === 'recording-stop')).toEqual([{ type: 'recording-stop', recordingId: 'rec-1' }]);
   });
 
   it('lets the host try again after a resume that failed or whose folder prompt was dismissed', async () => {

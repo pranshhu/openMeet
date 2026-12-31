@@ -321,7 +321,8 @@ describe.each(KINDS)('the shared screen of a guest %s', (kind) => {
     heldConfirmations = [];
     const at = Date.now();
     await act(() => room.current.leave());
-    expect(Date.now() - at).toBeLessThan(1000);
+    // These channels never report that they closed, so this is the limit on that wait.
+    expect(Date.now() - at).toBeLessThan(4000);
     expect(guestTracks.map((t) => t.stop.mock.calls.length > 0)).toEqual(kind === 'who only presents' ? [true] : [true, true]);
     expect(room.current.state.phase).toBe('left');
     expect(room.current.state.backupUnsent).toBe(true);

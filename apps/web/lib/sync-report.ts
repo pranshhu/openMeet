@@ -152,6 +152,8 @@ export interface SyncReportInput {
   recordingNotice?: NoticeRecord | undefined;
   /** Guests of whom a file is not in the folder at all, so no row can say so. */
   missingFor?: readonly string[] | undefined;
+  /** What the host was told about shared screens that are not in the folder, each sentence once. */
+  shareLost?: readonly string[] | undefined;
 }
 
 export interface SummaryFile {
@@ -819,6 +821,7 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
     ...(flagged > 0
       ? [`Not every file is complete and verified (${flagged} of ${fileList.length}). Each file's verdict says why.`]
       : []),
+    ...(input.shareLost ?? []),
     ...(missing.length > 0 ? [lateFilesText(missing)] : []),
     ...(input.missingHostCamera && flagged === 0 ? [HOST_MISSING_TEXT] : []),
   ];

@@ -563,3 +563,74 @@ describe('ChunkSender — a failing send must not escape', () => {
     }
   });
 });
+
+describe('ChunkSender: the finish message, when the host asks where to go on', () => {
+  const FINISH = '{"type":"recording-finalized"}';
+  /** What went over the channel: the pieces by number, and the finish message. */
+  const order = (ch: FakeChannel) =>
+    ch.sent.filter((m): m is string => typeof m === 'string').map((m) => (m === FINISH ? 'finish' : decodeChunkHeader(m)!.idx));
+  const finished = (ch: FakeChannel) => {
+    const s = new ChunkSender({ recordingId: 'r1', channel: ch as unknown as RTCDataChannel });
+    for (let i = 0; i < 3; i++) s.sendChunk(chunk(i, i * 8, 8));
+    s.finishMessage = FINISH;
+    ch.sent.length = 0;
+    return s;
+  };
+
+  it('is sent again behind the last piece that is sent again, once for each question', () => {
+    const ch = new FakeChannel();
+    const s = finished(ch);
+    s.drainQueue();
+    expect(order(ch)).toEqual([]);
+    s.resume(-1);
+    expect(order(ch)).toEqual([0, 1, 2, 'finish']);
+    s.resume(1);
+    s.drainQueue();
+    expect(order(ch)).toEqual([0, 1, 2, 'finish', 2, 'finish']);
+    s.resume(2);
+    expect(order(ch).slice(6)).toEqual(['finish']);
+  });
+
+  it('waits for the pieces that a full channel or a hold keeps back', () => {
+    vi.useFakeTimers();
+    try {
+      const ch = new FakeChannel();
+      const s = finished(ch);
+      ch.bufferedAmount = 17 * 1024 * 1024;
+      s.resume(-1);
+      expect(order(ch)).toEqual([]);
+      ch.bufferedAmount = 0;
+      s.drainQueue();
+      expect(order(ch)).toEqual([0, 1, 2, 'finish']);
+
+      ch.sent.length = 0;
+      s.hold();
+      s.resume(1);
+      expect(order(ch)).toEqual([]);
+      s.release();
+      expect(order(ch)).toEqual([2, 'finish']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes over the channel that replaced a closed one, behind the pieces, and only once', () => {
+    const dead = new FakeChannel();
+    const s = finished(dead);
+    dead.readyState = 'closed';
+    s.resume(-1);
+    const next = new FakeChannel();
+    s.rebind(next as unknown as RTCDataChannel);
+    s.resume(-1);
+    expect(order(dead)).toEqual([]);
+    expect(order(next)).toEqual([0, 1, 2, 'finish']);
+  });
+
+  it.each(['giveUp', 'defer'] as const)('is not sent for a stream that ended with %s()', (how) => {
+    const ch = new FakeChannel();
+    const s = finished(ch);
+    s[how]();
+    s.resume(-1);
+    expect(ch.sent).not.toContain(FINISH);
+  });
+});

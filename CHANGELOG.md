@@ -477,6 +477,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   (including if someone else joins first while chat is closed). It shows **Not available** and
   waits until the sender chooses **Everyone** or the newcomer, so a later arrival never receives
   it unseen.
+- A guest whose connection dropped now stops when they reconnect if the host ended the take or set
+  them as not recorded while they were away, offers a stored backup to the host unless left out, and
+  follows a new take started while they were offline. A host whose connection dropped at **End &
+  save** resends the stop when it reconnects, and re-announces a newer take if the room still holds
+  an older one.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is
   listed in that room's lobby with **Delete**. A Delete that fails now says so and keeps the row.
@@ -485,9 +490,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   folder fills the gap and leaves the take's other files as they are. **Save to folder** also
   keeps the crash copy when the browser could not read all of it.
 - A guest no longer reads "Sent to the host." while the host has not confirmed a shared screen
-  or the backup of an earlier take of the visit. For the camera and the microphone the line
-  still means that everything left this device, not that the host wrote it. A device that
-  recorded nothing in a take no longer reads it either.
+  or the backup of an earlier take of the visit. A device that recorded nothing in a take no
+  longer reads it either.
 - Every screen that ends a visit offers the files the tab still holds, also "This room is full",
   "Room not found or expired", "You joined from another tab or device" and a refused join. A
   guest who is offered such files, all of them whole in the browser, reads that the browser can
@@ -848,6 +852,27 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - On Windows, a local install (`install.sh --local`) says at the start that the folder's
   path is too long. It used to download everything and then fail at the database with
   "internal error".
+- A guest's WAV that has reached the host is called complete at once. On a slow connection it
+  waited for the guest's camera file, and after 45 seconds the host marked it as incomplete.
+- **End & save** waits for the pieces of a guest's file that are still being sent again after the
+  guest's page said that this was all. A shared screen whose file was slow to open could be cut
+  short, or saved empty. A long one gets up to two minutes to arrive while it goes on, and the
+  page says so when nothing of it came in time.
+- A guest reads "Sent to the host." only when the host has confirmed the last piece of the camera
+  and the microphone files too. When the host does not confirm one, because its folder refused a
+  piece, opened the file too late or its page was reloaded, the guest's backup of that file is
+  offered to the host by itself, about 30 seconds after the take.
+- After a take that arrived whole, a guest's page no longer says for a moment that the host has not
+  confirmed everything. It goes straight to "Sent to the host.".
+- When a guest's file opened in the host's folder only after the guest had finished sending, the
+  host waited about 45 seconds longer and called that file incomplete although all of it was
+  there. The guest's page now says again that it has finished. The same goes for a take that ended
+  within five seconds of a guest's reconnect.
+- The session summary and the sync file no longer say "Every file is complete." when the page
+  said that a shared screen was not saved. They repeat that sentence.
+- A guest on a slow connection who pressed **Leave call** during a recording could cut off its last
+  moment, or the message that it is complete. Their page now lets what it has sent arrive first,
+  for 3 seconds at most. The camera and the microphone are off before that.
 
 ### Security
 

@@ -55,6 +55,10 @@ export class ChunkSender {
   // The far end is told that this stream stopped, and told again whenever it
   // says where its file stands. Not set by giveUp(), which has nobody to tell.
   private announced = false;
+  /** What told the host that this file is final. Sent again behind what resume() replays: said before the host listened, it was lost. */
+  finishMessage: string | undefined;
+  /** The finish message goes out once the queue is empty. */
+  finishDue = false;
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
   // Wire-level index. Independent of the recorder's, because one recorded chunk
   // becomes several frames on the wire.
@@ -102,6 +106,11 @@ export class ChunkSender {
 
   get lastSentIdx(): number {
     return this._lastSentIdx;
+  }
+
+  /** The last piece there is, sent or still queued. */
+  get lastIdx(): number {
+    return this.outIdx - 1;
   }
 
   get isAbandoned(): boolean {
@@ -258,6 +267,14 @@ export class ChunkSender {
       // rawSend puts the chunk back on failure, so stop rather than spin.
       if (!this.rawSend(this.queue.shift()!)) break;
     }
+    if (this.finishDue && this.finishMessage && this.queue.length === 0 && this.channel.readyState === 'open') {
+      try {
+        this.channel.send(this.finishMessage);
+        this.finishDue = false;
+      } catch {
+        // Still due: the next drain or channel sends it.
+      }
+    }
     if (this.paused && this.channel.bufferedAmount <= DC_BUFFERED_LOW_WATERMARK) {
       this.setPaused(false);
     }
@@ -309,6 +326,7 @@ export class ChunkSender {
     const replay = [...byIdx.values()].sort((a, b) => a.header.idx - b.header.idx);
     this.queue = [];
     for (const c of replay) this.enqueueOrSend(c);
+    this.finishDue = true;
     // enqueueOrSend only un-pauses via onbufferedamountlow, which fires on a
     // threshold CROSSING — a replay that never pushes bufferedAmount above the
     // low watermark never crosses it, so the recorder would stay paused for

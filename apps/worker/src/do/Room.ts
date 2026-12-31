@@ -796,6 +796,7 @@ export class Room implements DurableObject {
           peerId: p.peerId,
           ordinal: p.ordinal,
           recording: this.recording,
+          ...(this.take ? { take: this.take } : {}),
           ...(this.isNotRecorded(p) ? { notRecorded: true } : {}),
           peers: others.map(({ p: pp }) => ({
             peerId: pp.peerId,
