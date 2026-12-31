@@ -113,7 +113,7 @@ metadata are kept, with no end date, and the
   or to switch microphone or camera (they decide on their own screen), or remove
   someone from the room
 - Teleprompter, chapter markers, and a media board (**Sounds**) for stingers, ad reads and
-  looping music beds, side by side in the call's **Show** tab with a volume for each person
+  looping music beds, one at a time in the call's **Show** tab, with a volume for each person
 - A typed note on a chapter marker: press **N** during a take, or **Add note** after a
   marker, type a few words and press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
@@ -174,8 +174,7 @@ metadata are kept, with no end date, and the
   name tag in the call carries a bar in it; the host can also add a logo, which sits in
   the top left corner of the call for everyone and is not drawn into any recording
 - Quick reactions (thumbs up, clap, laugh, heart) under **Raise hand** in the same menu:
-  the picture shows on your tile for a few seconds, silently, for everyone (a phone held
-  upright shows them and has none to send)
+  the picture shows on your tile for a few seconds, silently, for everyone
 - Screen kept awake during a take, REC badge when the tab is hidden, and
   warnings if the tab was in the background or the battery is low
 - A notice during a take when this device is struggling to keep up, with a low-power
@@ -519,7 +518,7 @@ The host sees a ticked box on that person's name tag in the call: "on speakers, 
 cancelled", or "on speakers" when their browser did not turn echo cancellation on. An
 unticked box shows nothing. Nobody else's screen shows the answer.
 
-After a take, the session summary marks that person's camera and audio files with "echo
+After a take, the **Take** panel marks that person's camera and audio files with "echo
 cancellation on", and `sync.json` lists them under `echoCancellation`. A microphone
 switched during the call is opened the same way as the one chosen in the lobby.
 
@@ -692,8 +691,8 @@ the screen that follows offers them too.
    ignores it still needs the offset. Call-audio copies are listed under
    `callCopies.files`, each with its own `offsetMs`; they were recorded on the host, so
    no clock sync applies.
-   Or run the one program command (`program` in `sync.json`, the last row under Editor
-   commands, for a take with two or more people): it writes a single `_program.mp4` with
+   Or run the one program command (`program` in `sync.json`, the last row under **Commands
+   for ffmpeg**, for a take with two or more people): it writes a single `_program.mp4` with
    every camera in a grid and everyone's audio mixed, each file placed by its offset. It
    re-encodes, so it is slow. It leaves out screen recordings, call-audio copies and a
    person whose start is unknown; `program.leftOut` lists each file it does not read. A
@@ -774,7 +773,7 @@ screen share that was already running when the host reloaded is recorded again o
 that person stops sharing and shares again; the host is told whose it is. The host's own
 camera and WAV master become a second file after a resume, `host-<name>_<id>_resumed.mp4` and
 `host-<name>_<id>_resumed.wav` (`_resumed_2` after a second one, and so on); the part before the crash is copied into the folder from the take's
-backup in the background and listed in the summary once it is there; it comes from the host's
+backup in the background and listed in the **Take** panel once it is there; it comes from the host's
 own backup, so its camera file can end a few seconds before the reload. If the host presses
 **Save what was recorded** instead, the guests' recording stops and each is pointed to the
 backup their own browser kept; after a save or a delete from the lobby that happens when the
@@ -851,8 +850,7 @@ a relay forwards, it doesn't keep.
 
 ## Status and limitations
 
-Working and verified end-to-end with a real two-browser recording (see
-`apps/web/e2e/two-browser-recording.mjs`): the call, host-driven recording, per-person
+Working and verified end-to-end with a real two-browser recording: the call, host-driven recording, per-person
 MP4 and WAV files, chunk transport with a matching SHA-256 on both sides, and clock
 sync between tracks. Screen-share recording, three- and four-person calls with
 producers, and a guest's recording resuming after a full reconnect have also been
@@ -863,12 +861,12 @@ Known gaps, listed below:
 - **Some screen shares still end their file early.** A share that is being recorded
   continues in the same file when its connection drops and comes back. One stopped while the
   connection is down, one on a page that reloads, one that is being sent later, and one
-  whose file the host no longer holds end the file there; the session summary marks it
+  whose file the host no longer holds end the file there; the **Take** panel marks it
   incomplete and the sharer's screen backup holds all of it.
 - **Taking the call over in a second tab during a take ends the first tab's files.**
   A second tab in the host's browser asks before it joins while a recording is running.
-  If you join there anyway, the first tab's files end at the takeover (it shows "Press
-  End & save to keep this recording"), and the rest of each guest's part exists only in
+  If you join there anyway, the first tab's files end at the takeover (it still asks you to
+  press **End & save**), and the rest of each guest's part exists only in
   that guest's in-browser backup. The new tab records only from its own new take.
 - **A pad played with your microphone off isn't recorded in a take that was already
   running when you first chose Sounds.** It is heard in the call and drops its
@@ -909,23 +907,9 @@ pnpm -r typecheck
 pnpm -r test
 ```
 
-CI runs both plus a build on every pull request. Note that **a green check does not
-mean the call works** — `getUserMedia` and `RTCPeerConnection` can't run headless, so
-the media paths are covered only by the two-browser test, which needs real Chrome.
-To run it from the repo root (Playwright is not a workspace dependency, so this
-installs it into `apps/web/e2e` without touching any `package.json`):
-
-```bash
-npm i --prefix apps/web/e2e --no-save playwright
-apps/web/e2e/node_modules/.bin/playwright install chrome   # skip if Google Chrome is installed
-pnpm --filter @openmeet/worker db:migrate:local
-pnpm --filter @openmeet/worker dev   # terminal 2
-pnpm --filter @openmeet/web dev      # terminal 3
-node apps/web/e2e/two-browser-recording.mjs
-```
-
-It exits non-zero on failure and leaves the recordings in `apps/web/e2e/recordings/`.
-[MANUAL-TESTING.md](MANUAL-TESTING.md) covers what it doesn't.
+CI runs both plus a build on every pull request. A green check does not mean the call works:
+cameras and connections can’t run in the tests, so the media paths are checked by hand in real
+Chrome ([MANUAL-TESTING.md](MANUAL-TESTING.md)).
 
 ---
 
