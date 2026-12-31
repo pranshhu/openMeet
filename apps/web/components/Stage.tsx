@@ -181,7 +181,7 @@ export function Stage({
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-2 overflow-y-auto p-4 text-center">
                     <Icon name="present" size={64} className="mb-2 shrink-0 text-fg-2" />
-                    <span className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-fg">You’re sharing your screen{companion && ' from this device'}</span>
+                    <span className="-mx-2 text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-fg">You’re sharing your screen{companion && ' from this device'}</span>
                     {companion ? (
                       <span className="text-base/6 text-fg-2">{viewers && 'Everyone in the call can see it. '}This device has no camera or microphone.</span>
                     ) : (
