@@ -90,7 +90,8 @@ export function MenuRow({
           {children}
         </span>
         {under && (
-          <span id={`${id}-under`} className={unavailable ? 'block text-xs/4' : `mt-1 block ${disabled ? '' : 'text-fg-2'}`}>
+          // Hidden, it is still the row's description, and it no longer counts as words that the row's name leaves out.
+          <span id={`${id}-under`} aria-hidden="true" className={unavailable ? 'block text-xs/4' : `mt-1 block ${disabled ? '' : 'text-fg-2'}`}>
             {under}
           </span>
         )}

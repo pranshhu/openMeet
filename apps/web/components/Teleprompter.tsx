@@ -337,7 +337,7 @@ export function PrompterStage({
 
 // As high as half the window leaves beside the sheet's title, Show tools and the keys, so that those stay in view.
 const SHEET_TEXT =
-  'h-[clamp(88px,50dvh-242px,216px)] overflow-y-auto leading-[1.3] tracking-[-0.012em] whitespace-pre-wrap wrap-anywhere focus-visible:-outline-offset-2';
+  'h-[clamp(88px,50dvh-268px,216px)] overflow-y-auto leading-[1.3] tracking-[-0.012em] whitespace-pre-wrap wrap-anywhere focus-visible:-outline-offset-2';
 const SHEET_KEYS = 'flex flex-wrap gap-[8px] [&_button]:min-h-[48px] [&>button]:grow';
 
 /** The text in the sheet, scrolling at once. */
