@@ -678,8 +678,6 @@ describe('Room DO: recreating a room under a used name', () => {
     });
     const oldSessionId = (await stored(slug, 'session'))?.sessionId as string;
     expect(typeof oldSessionId).toBe('string');
-    const alarm = await objectOf(slug, (state) => state.storage.getAlarm());
-    expect(typeof alarm).toBe('number');
 
     sendRaw(oldHost.ws, { type: 'room-access', waitingRoom: false, passcode: 'tuesday7' });
     await until(() => {
@@ -690,8 +688,20 @@ describe('Room DO: recreating a room under a used name', () => {
     await until(() => bad.heard.some((m) => m.type === 'door'));
     await until(async () => ((await stored(slug, 'passFails'))?.count as number) === 1);
     bad.ws.close();
+    const oldGuest = await enter(slug, 'OldG', { clientId: 'tab-g-old', passcode: 'tuesday7' });
+    sendRaw(oldHost.ws, { type: 'peer-recorded', peerId: oldGuest.me.peerId, recorded: false });
+    await until(() => ofType(oldGuest.heard, 'peer-recorded').length > 0);
+    sendRaw(oldHost.ws, {
+      type: 'recording-started',
+      recordingId: 'rec-old',
+      kind: 'camera',
+      filename: 'host_rec-old.mp4',
+    });
+    await until(() => ofType(oldGuest.heard, 'recording-started').length > 0);
     sendRaw(oldHost.ws, { type: 'room-access', locked: true });
     await until(() => lastAccess(oldHost.heard).locked === true);
+    const alarm = await objectOf(slug, (state) => state.storage.getAlarm());
+    expect(typeof alarm).toBe('number');
 
     await deleteRoomRows(slug);
     await seedRoom(slug, 'tok-new');
@@ -742,7 +752,13 @@ describe('Room DO: recreating a room under a used name', () => {
     await until(() => cookieHeard.length > 0);
     expect(cookieHeard).toEqual([{ type: 'door', state: 'waiting' }]);
 
-    [nextWs, oldJoin.ws, cookieWs].forEach((x) => x.close());
+    const newGuest = await knock(slug, 'NewG', { clientId: 'tab-g-old' });
+    await until(() => waitingNames(heard).includes('NewG'));
+    admit(nextWs, lastAccess(heard).waiting.find((w) => w.displayName === 'NewG')!.peerId);
+    await until(() => ofType(newGuest.heard, 'role-assigned').length > 0);
+    expect(ofType(newGuest.heard, 'role-assigned')[0]!.notRecorded).toBeUndefined();
+
+    [nextWs, oldJoin.ws, cookieWs, newGuest.ws].forEach((x) => x.close());
   });
 
   it('does not let a room-access handler still waiting from the old room overwrite the new room', async () => {
