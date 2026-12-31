@@ -85,7 +85,7 @@ export interface TakeJournal {
   readonly dead: boolean;
   /** The take ended with a short guest file; kept only for Save to folder, never offered for Resume. */
   readonly ended: boolean;
-  /** Change the notes; the next commit of any file or `markEnded` writes them to take.json. */
+  /** Change the notes; the next commit of any file, `flushNotes` or `markEnded` writes them to take.json. */
   note(change: (n: TakeNotes) => void): void;
   /** The journal file for a folder file name. A name that is not a plain file name gets a dead no-op: `dead` true, `position()` null, `parts()` empty, `commit()` resolves without writing. */
   file(name: string): JournalFile;
@@ -93,6 +93,8 @@ export interface TakeJournal {
   fileNames(): Promise<string[]>;
   /** Write every committed part of `name`, in order, at its own offset. Resolves with the file's end offset; a part it cannot read ends the walk. Never rejects. */
   replay(name: string, into: { write(position: number, data: Blob): Promise<void> }): Promise<number>;
+  /** Write the notes that are not on disk yet: a take with no guest has no commit that does. False when this write failed. Never rejects. */
+  flushNotes(): Promise<boolean>;
   /** Flush notes and mark the take ended without deleting the copy. Never rejects. */
   markEnded(): Promise<void>;
   /** Mark finished and remove the journal, trying for up to 20 s while the browser holds the directory. Never rejects. */

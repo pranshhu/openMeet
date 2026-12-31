@@ -40,6 +40,7 @@ describe('a problem', () => {
       recordingError: 'A file is missing.',
       recordingReason: 'guest-part',
       recordingWho: 'Sam',
+      recordingFolder: null,
     });
   });
 
@@ -47,11 +48,12 @@ describe('a problem', () => {
     expect(problem('failed', 'It failed.', who).recordingWho).toBeNull();
   });
 
-  it('that is over leaves none of the three behind', () => {
-    expect({ ...problem('removed', 'Gone.', 'Sam'), ...NO_PROBLEM }).toEqual({
+  it('that is over leaves none of the four behind', () => {
+    expect({ ...problem('save-failed', 'Gone.', 'Sam', 'Podcast'), ...NO_PROBLEM }).toEqual({
       recordingError: null,
       recordingReason: null,
       recordingWho: null,
+      recordingFolder: null,
     });
   });
 });

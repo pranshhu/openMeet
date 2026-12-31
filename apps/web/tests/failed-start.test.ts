@@ -108,7 +108,8 @@ class FakeMediaRecorder {
     FakeMediaRecorder.all.push(this);
   }
   emit() {
-    this.ondataavailable?.({ data: { size: 8, arrayBuffer: async () => new ArrayBuffer(8) } });
+    // A Blob, for the Backup that keeps it in memory; its bytes come at once, as no timer brings them.
+    this.ondataavailable?.({ data: Object.assign(new Blob([new ArrayBuffer(8)]), { arrayBuffer: async () => new ArrayBuffer(8) }) });
   }
   start() {
     if (FakeMediaRecorder.all.length > FakeMediaRecorder.allowed) throw named('NotSupportedError');
@@ -1524,6 +1525,7 @@ const words = ({ current: { state } }: Room) =>
     role: state.role,
     recording: false,
     who: state.recordingWho,
+    recordingFolder: state.recordingFolder,
     hostName: null,
     folderName: state.folderName,
     safeCopy: state.safeCopy,
@@ -1711,6 +1713,125 @@ describe('a save that failed', () => {
     expect(signalSent.filter((m) => m.type === 'recording-stop')).toHaveLength(1);
     expect((await findTakeJournals()).some((j) => j.notes.room === ROOM)).toBe(true);
     await nextTakeWorks(room);
+  });
+
+  const OWN = /^host-hana_[^_]+\.mp4$/;
+  const QUOTA = { files: OWN, error: named('QuotaExceededError') };
+  const ownFile = () => [...folder.files].find(([n]) => OWN.test(n))?.[1];
+  const ownBytesInReport = () => {
+    const sync = [...folder.files].find(([n]) => n.startsWith('sync_'))![1];
+    const { verification } = JSON.parse(new TextDecoder().decode(sync.bytes)) as { verification: { file: string; bytes: number }[] };
+    return verification.find((v) => OWN.test(v.file))?.bytes;
+  };
+  const takeStored = async () => (await findTakeJournals()).find((j) => j.notes.room === ROOM);
+  /** A take of the host alone, or one with Gita's three bytes. */
+  async function takeWith(guest: boolean) {
+    if (guest) return takeWithGuest();
+    const room = await hostWithFolder();
+    await record(room);
+    await act(flush);
+    return room;
+  }
+
+  describe.each([{ guest: false }, { guest: true }])('and the host’s own file (guest: $guest)', ({ guest }) => {
+    const SAVED = `Saved ${guest ? 2 : 1} file${guest ? 's' : ''} to your folder.`;
+
+    it('is saved with every piece when browser storage filled up in the take as well', async () => {
+      // Removal that must fail this test: handing the Backup's own Blob to saveRecoveredTake.
+      const room = await takeWith(guest);
+      folder.mode.refuseWrites = QUOTA;
+      const copies = [...storage.entries].filter(([n]) => n.startsWith('openmeet-backup-host-') && n !== EARLIER_COPY);
+      for (const [, dir] of copies) (dir as FakeDirectoryHandle).getFileHandle = () => Promise.reject(named('QuotaExceededError'));
+      await morePieces();
+      await morePieces();
+      await end(room);
+      const offer = room.current.state.resumeOffer;
+      folder.mode.refuseWrites = undefined;
+      await save(room);
+      // The first, two more and the last.
+      expect(ownFile()).toEqual({ closed: true, bytes: new Uint8Array(32) });
+      expect(ownBytesInReport()).toBe(32);
+      expect(offer).toEqual({ ...OFFER, failed: expect.any(String), tabOnly: true });
+      expect(room.current.state).toMatchObject({ resumeOffer: null, recordingError: null, takeNotice: SAVED });
+    });
+
+    it('is saved from this tab when browser storage never opened for it', async () => {
+      const open = storage.getDirectoryHandle.bind(storage);
+      storage.getDirectoryHandle = (name, o) =>
+        name.startsWith('openmeet-backup-') ? Promise.reject(named('QuotaExceededError')) : open(name, o);
+      const room = await takeWith(guest);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      const offer = room.current.state.resumeOffer;
+      // No space at first: the only copy stays on offer.
+      folder.mode.refuseWrites = QUOTA;
+      await save(room);
+      expect(room.current.state.resumeOffer).toEqual(offer);
+      folder.mode.refuseWrites = undefined;
+      await save(room);
+      expect(offer).toMatchObject({ tabOnly: true });
+      expect(ownFile()).toEqual({ closed: true, bytes: new Uint8Array(16) });
+      expect(ownBytesInReport()).toBe(16);
+      expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: SAVED });
+    });
+
+    it('keeps the offer, the problem and the crash copy when the folder takes all but that file', async () => {
+      // Removal that must fail this test: asking, in saveRecoveredTake, whether a host file could not be written.
+      const room = await takeWith(guest);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      folder.mode.refuseWrites = QUOTA;
+      await save(room);
+      expect([...folder.files].find(([n]) => n.startsWith('sync_'))?.[1].closed).toBe(true);
+      expect(room.current.state).toMatchObject({ resumeOffer: OFFER, recordingReason: 'save-failed' });
+      expect(room.current.state.takeNotice).toMatch(/Not saved: host-hana_/);
+      expect(await takeStored()).toBeDefined();
+
+      folder.mode.refuseWrites = undefined;
+      await save(room);
+      expect(ownFile()).toEqual({ closed: true, bytes: new Uint8Array(16) });
+      expect(ownBytesInReport()).toBe(16);
+      expect(room.current.state).toMatchObject({ resumeOffer: null, recordingError: null, takeNotice: SAVED });
+      expect(await takeStored()).toBeUndefined();
+    });
+  });
+
+  it.each([{ full: false }, { full: true }])('of a host alone stays in this browser once it was left for later (storage full at the save: $full)', async ({ full }) => {
+    // Removals that must fail this test: writing the notes as the save fails, and again as the take is left.
+    const room = await takeWith(false);
+    const [, dir] = [...storage.entries].find(([n]) => n.startsWith('openmeet-take-') && n !== OTHER_ROOM)! as [string, FakeDirectoryHandle];
+    const open = dir.getFileHandle;
+    if (full) dir.getFileHandle = () => Promise.reject(named('QuotaExceededError'));
+    folder.mode.gone = true;
+    await end(room);
+    dir.getFileHandle = open;
+    // A reload here finds it too, unless there was no space.
+    if (!full) expect(await takeStored()).toBeDefined();
+    await act(async () => {
+      room.current.leaveRecordingForLater();
+      await flush();
+    });
+    const left = await takeStored();
+    expect(left?.notes.backups).toEqual([{ dir: expect.any(String), file: expect.stringMatching(OWN), kind: 'camera' }]);
+    // Without the mark: the call may offer it after a reload.
+    expect(left?.ended).toBe(false);
+  });
+
+  it('goes on naming its own folder when the host chooses another one afterwards', async () => {
+    const room = await failedSave();
+    act(() => room.current.leaveRecordingForLater());
+    vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(named('NotAllowedError'));
+    await act(async () => void (await room.current.chooseFolder()));
+    expect(room.current.state.recordingFolder).toBeNull();
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce({ ...folder.dir, name: 'Folder B' } as never);
+    await act(async () => void (await room.current.chooseFolder()));
+    expect(room.current.state.folderName).toBe('Folder B');
+    expect(words(room)).toEqual(PART_WAY);
+    await record(room);
+    expect(room.current.state.recordingFolder).toBeNull();
+    await end(room);
   });
 
   it.each(['DiskFullError', 'QuotaExceededError'])('notes a take whose save met a full disk (%s)', async (name) => {

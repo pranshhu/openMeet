@@ -105,6 +105,7 @@ export function CallStage({
   recordingError,
   recordingReason,
   recordingWho,
+  recordingFolder,
   unrecordedScreens,
   micWarning = null,
   recordUnavailableReason,
@@ -255,6 +256,8 @@ export function CallStage({
   recordingError: string | null;
   recordingReason: ProblemReason | null;
   recordingWho: string | null;
+  /** The folder of the take whose save failed. */
+  recordingFolder?: string | null;
   /** The sharers whose screen a resumed take does not record. */
   unrecordedScreens?: readonly string[] | undefined;
   micWarning?: MicWarning | null;
@@ -930,7 +933,7 @@ export function CallStage({
   const failedSave = resumeOffer?.failed ? offerWords(resumeOffer) : null;
   const problemNow = drawnProblem({
     phase, resumeOffer, recordingError, recordingReason, role, safeCopy, hostName,
-    recording: stillRecording, who: recordingWho, folderName: folderName ?? null,
+    recording: stillRecording, who: recordingWho, folderName: folderName ?? null, recordingFolder,
   });
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing' || failedSave !== null,
@@ -1248,18 +1251,23 @@ export function CallStage({
   }, [five]);
   // A save takes away what the focus can be on: the card's keys as it starts, the bar's pill and Marker as it ends. On the page
   // itself one letter would switch the microphone. The stage, where a narrow window hides the bar under the summary.
+  const focusRecord = () => {
+    const record = document.querySelector<HTMLElement>('button[aria-label="Start recording"]');
+    (record ?? document.querySelector<HTMLElement>('button[aria-label^="Chat"]'))?.focus();
+    if (document.activeElement === document.body) stageRef.current?.focus();
+  };
   useLayoutEffect(() => {
     if (!focused || focused.isConnected) return;
     const pill = 'button[aria-keyshortcuts="Alt+S"]';
     if (phase === 'finalizing') document.querySelector<HTMLElement>(pill)?.focus();
-    else if (focused.matches(`${pill}, button[aria-label^="Marker"]`)) {
-      const record = document.querySelector<HTMLElement>('button[aria-label="Start recording"]');
-      (record ?? document.querySelector<HTMLElement>('button[aria-label^="Chat"]'))?.focus();
-      if (document.activeElement === document.body) stageRef.current?.focus();
-    }
+    else if (focused.matches(`${pill}, button[aria-label^="Marker"]`)) focusRecord();
     // A count takes Invite and its popover away.
     else if (countdownEndsAt !== null) stageRef.current?.focus();
   }, [phase, countdownEndsAt]);
+  // An offer that is answered takes the pressed button with it.
+  useLayoutEffect(() => {
+    if (!resumeOffer && phase !== 'recording' && focused && !focused.isConnected) focusRecord();
+  }, [resumeOffer]);
   const stageBox = useRef<HTMLDivElement>(null);
   useKeyboardInset(stageBox);
   const present = { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu };
@@ -1637,6 +1645,7 @@ export function CallStage({
               recordingError={recordingError}
               recordingReason={recordingReason}
               recordingWho={recordingWho}
+              recordingFolder={recordingFolder}
               recording={stillRecording}
               safeCopy={safeCopy}
               unrecordedScreens={unrecordedScreens}

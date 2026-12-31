@@ -50,7 +50,14 @@ export function drawnProblem({
 /** The words of an offer to save a take, or to go on with it. */
 export function offerWords(offer: NonNullable<RoomState['resumeOffer']>): { title: string; text: string } {
   return offer.failed
-    ? { title: 'Saving stopped part-way', text: `Your recording is still kept in this browser. ${RECORD_IS_OFF}` }
+    ? {
+        title: 'Saving stopped part-way',
+        text: `${
+          offer.tabOnly
+            ? 'Some of your recording exists only in this tab. Keep this tab open.'
+            : 'Your recording is still kept in this browser.'
+        } ${RECORD_IS_OFF}`,
+      }
     : { title: 'Recording was interrupted', text: `This browser still has Take ${offer.take}. ${RECORD_IS_OFF}` };
 }
 
@@ -105,6 +112,7 @@ export interface CallNoticesProps {
   recordingError: string | null;
   recordingReason: ProblemReason | null;
   recordingWho: string | null;
+  recordingFolder?: string | null | undefined;
   /** A take runs, and at least one of its files has not stopped. */
   recording: boolean;
   safeCopy: boolean;

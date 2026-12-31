@@ -718,7 +718,9 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
 /**
  * Name one of the host's backups in the crash notes, with the start of its part
  * when that is not the take's. The backups' storage probe must not hold up the
- * take's start, so the name lands there once the probe settles.
+ * take's start, so the name lands there once the probe settles. One that storage
+ * refused has no directory: only this page can save it, and take.json reads back
+ * without its note.
  */
 function recordBackup(
   h: RecordingHandles,
@@ -730,18 +732,15 @@ function recordBackup(
   const { journal } = h;
   if (!journal || !b || !file) return;
   void b.whenOpen().then(() => {
-    const dirName = b.dirName;
-    if (dirName) {
-      journal.note((n) =>
-        n.backups.push({
-          dir: dirName,
-          file,
-          kind,
-          ...(h.audioOnly && kind === 'camera' ? { audioOnly: true } : {}),
-          ...(offsetMs !== undefined ? { offsetMs } : {}),
-        })
-      );
-    }
+    journal.note((n) =>
+      n.backups.push({
+        dir: b.dirName ?? '',
+        file,
+        kind,
+        ...(h.audioOnly && kind === 'camera' ? { audioOnly: true } : {}),
+        ...(offsetMs !== undefined ? { offsetMs } : {}),
+      })
+    );
   });
 }
 
