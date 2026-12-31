@@ -23,14 +23,15 @@ export function StatusDot({ dot }: { dot: keyof typeof DOT }): ReactNode {
 
 /** The box of what a press on the line opens, on the edge of the bar or, on a phone, of the line's own row. Over a red notice: there both are at the top. */
 export const LINE_PANEL =
-  'absolute top-full right-4 max-[640px]:left-4 max-[640px]:mx-auto z-60 max-h-[60dvh] max-[640px]:max-h-[45dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[861px]:right-14';
+  'absolute top-full right-4 max-[640px]:left-4 max-[640px]:mx-auto z-60 max-h-[60dvh] max-[640px]:max-h-[45dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-hairline bg-float p-3 text-sm text-fg shadow-elev min-[53.8125rem]:right-14';
 
 /** The id of the line that can be pressed: the panel it opened gives the focus back to it, and it keeps the focus where it moves. */
 export const STATUS_LINE = 'status-line';
 
-/** The dot and the words, which wrap beside it. The padding makes one line of them 44px to tap on a phone. */
+/** The dot and the words, which wrap beside it. The padding makes one line of them 44px to tap on a phone; the
+    focus ring is inside it there, or it would cross the sentence under the line. */
 const LINE = 'inline-flex min-w-0 items-start gap-2 text-left text-sm font-semibold text-fg max-[640px]:py-3';
-const KEY = `${LINE} min-h-11 min-w-11 cursor-pointer justify-center rounded-lg px-2 py-3 hover:bg-hover min-[640px]:min-h-8 min-[640px]:px-3 min-[640px]:py-1.5`;
+const KEY = `${LINE} min-h-11 min-w-11 cursor-pointer justify-center rounded-lg px-3 py-3 hover:bg-hover min-[640px]:min-h-8 min-[640px]:py-1.5 max-[640px]:focus-visible:-outline-offset-[0.7rem]`;
 
 /** The one line at the right of the status bar, or on a phone above the pictures. With `details` a press opens them under it; with `press` it opens a panel elsewhere. */
 export function StatusLine({
