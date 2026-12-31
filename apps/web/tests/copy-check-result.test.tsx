@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
@@ -298,5 +298,34 @@ describe('PreflightPanel', () => {
     expect(lines).toContain(`Problem: ${NO_MP4}`);
     expect(lines).toContain('Microphone: USB Mic');
     expect(lines).toContain('Camera: 1280x720 @ 30fps');
+  });
+
+  it('hides Copy result when copyResult is false and reports checks without mic or looping', async () => {
+    browser({ mp4: false, wav: false });
+    const spy = vi.fn();
+    function Harness() {
+      const [, setChecks] = useState<readonly Check[]>([]);
+      return panel({
+        micStatus: 'waiting',
+        copyResult: false,
+        onChecks: (c) => {
+          spy(c);
+          setChecks(c);
+        },
+      });
+    }
+    const { container } = render(<Harness />);
+    await waitFor(() => {
+      const last = spy.mock.lastCall?.[0] as readonly Check[] | undefined;
+      expect(last?.some((c) => c.id === 'disk')).toBe(true);
+      expect(last?.some((c) => c.id === 'connection')).toBe(true);
+    });
+    expect(screen.queryByRole('button', { name: 'Copy result' })).toBeNull();
+    expect(callouts()).toHaveLength(2);
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(3);
+    for (const [list] of spy.mock.calls as [readonly Check[]][]) {
+      expect(list.some((c) => c.id === 'mic')).toBe(false);
+    }
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

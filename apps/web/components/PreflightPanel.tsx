@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { getTurnCred } from '@/lib/api';
 import { buildIceServers } from '@/lib/ice';
 import { pickRecordingMime } from '@/lib/recorder';
@@ -43,6 +43,8 @@ export function PreflightPanel({
   onLevel,
   recording = true,
   micStatus,
+  copyResult = true,
+  onChecks,
 }: {
   slug: string;
   stream: MediaStream | null;
@@ -57,6 +59,8 @@ export function PreflightPanel({
   /** Off where this browser cannot save a recording and the page says so: only the connection is checked on screen; a missing MP4 recorder is still named in the copied result. */
   recording?: boolean | undefined;
   micStatus: MicStatus;
+  copyResult?: boolean | undefined;
+  onChecks?: ((checks: readonly Check[]) => void) | undefined;
 }) {
   const host = isHost ?? (typeof window !== 'undefined' ? !!getHostToken(slug) : false);
   const [disk, setDisk] = useState<Check | null>(null);
@@ -85,11 +89,19 @@ export function PreflightPanel({
     return () => { cancelled = true; };
   }, [slug]);
 
-  const checks: Check[] = [
-    ...(recording ? [codecCheck(pickRecordingMime()), wavCheck(isPcmCaptureSupported())] : []),
-    ...(disk ? [disk] : []),
-    ...(conn ? [conn] : []),
-  ];
+  // Memoized so an inline onChecks that stores the list never loops.
+  const checks = useMemo<Check[]>(
+    () => [
+      ...(recording ? [codecCheck(pickRecordingMime()), wavCheck(isPcmCaptureSupported())] : []),
+      ...(disk ? [disk] : []),
+      ...(conn ? [conn] : []),
+    ],
+    [recording, disk, conn]
+  );
+  const reportChecks = useEffectEvent((next: readonly Check[]) => onChecks?.(next));
+  useEffect(() => {
+    reportChecks(checks);
+  }, [checks]);
   const codec = recording ? null : codecCheck(pickRecordingMime());
   const resultChecks: Check[] = [
     micResultCheck(micStatus),
@@ -118,7 +130,7 @@ export function PreflightPanel({
             )
         )}
       </div>
-      <CopyCheckResult checks={resultChecks} stream={stream} />
+      {copyResult && <CopyCheckResult checks={resultChecks} stream={stream} />}
     </div>
   );
 }
