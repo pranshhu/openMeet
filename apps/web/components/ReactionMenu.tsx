@@ -8,7 +8,7 @@ import type { Reaction } from '@/lib/reactions';
 /** The four reactions as one row of items of the menu it sits in, which owns its keys. `onReact` closes that menu. */
 export function ReactionMenu({ onReact }: { onReact: (reaction: Reaction) => void }): ReactNode {
   return (
-    <div className="hidden gap-1 px-2 py-1 sm:flex">
+    <div className="flex gap-1 px-2 py-1">
       {REACTIONS.map((r) => (
         <button
           key={r}
@@ -17,7 +17,7 @@ export function ReactionMenu({ onReact }: { onReact: (reaction: Reaction) => voi
           aria-label={REACTION_FACE[r].label}
           title={REACTION_FACE[r].label}
           onClick={() => onReact(r)}
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-xl leading-none transition-colors hover:bg-hover focus-visible:-outline-offset-2"
+          className="inline-flex h-12 min-w-0 flex-1 items-center justify-center rounded-lg border border-hairline text-xl leading-none transition-colors hover:bg-hover focus-visible:-outline-offset-2 sm:h-11 sm:w-11 sm:flex-none sm:border-0"
         >
           <span aria-hidden="true">{REACTION_FACE[r].emoji}</span>
         </button>

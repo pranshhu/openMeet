@@ -145,13 +145,14 @@ describe('ReactionBadge', () => {
 });
 
 describe('ReactionMenu', () => {
-  it('is a row of the four reactions by name, shown from sm up, with no button to open it', () => {
+  it('is a row of the four reactions by name at every width, 48 px high on a phone, with no button to open it', () => {
     const { container } = render(<ReactionMenu onReact={vi.fn()} />);
     const choices = screen.getAllByRole('menuitem');
     expect(choices.map((b) => b.getAttribute('aria-label'))).toEqual(['Thumbs up', 'Clap', 'Laugh', 'Heart']);
     expect(choices.map((b) => b.textContent)).toEqual(['👍', '👏', '😂', '❤️']);
-    for (const choice of choices) expect(choice).toHaveClass('h-11', 'w-11');
-    expect(container.firstElementChild).toHaveClass('hidden', 'sm:flex');
+    for (const choice of choices) expect(choice).toHaveClass('h-12', 'sm:h-11', 'sm:w-11');
+    expect(container.firstElementChild).toHaveClass('flex');
+    expect(container.firstElementChild).not.toHaveClass('hidden');
     expect(screen.queryByRole('button')).toBeNull();
   });
 

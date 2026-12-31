@@ -24,6 +24,20 @@ export function MenuSection({ title, children }: { title: string; children: Reac
   );
 }
 
+/** A switch that is only drawn, as a menu may not hold one: the row's `aria-checked` says it. The knob is a border, so forced colours keep it. */
+export function DrawnSwitch({ on }: { on: boolean }): ReactNode {
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative h-[24px] w-[44px] shrink-0 rounded-full border-2 ${on ? 'border-fg bg-fg' : 'border-edge bg-hover'}`}
+    >
+      <span
+        className={`absolute top-[2px] rounded-full border-8 ${on ? 'left-[22px] border-bg' : 'left-[2px] border-fg-2'}`}
+      />
+    </span>
+  );
+}
+
 export function MenuRow({
   role = 'menuitem',
   checked,
@@ -65,13 +79,14 @@ export function MenuRow({
       onClick={() => {
         if (!unavailable) onClick();
       }}
-      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm/5 ${danger ? 'text-rec hover:text-fg' : 'text-fg'} transition-colors focus-visible:-outline-offset-2 hover:not-disabled:not-aria-disabled:bg-hover disabled:cursor-not-allowed disabled:text-fg-3 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 sm:min-h-10`}
+      // The gaps in px: with large text the room is for the words.
+      className={`flex min-h-12 w-full items-center gap-[12px] rounded-lg px-[12px] py-2 text-left text-sm/5 ${danger ? 'text-rec hover:text-fg' : 'text-fg'} transition-colors focus-visible:-outline-offset-2 hover:not-disabled:not-aria-disabled:bg-hover disabled:cursor-not-allowed disabled:text-fg-3 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 sm:min-h-10`}
     >
-      <span className="flex w-5 shrink-0 justify-center">
+      <span className="flex w-[20px] shrink-0 justify-center">
         {icon ? <Icon name={icon} size={20} className={danger ? 'text-rec' : 'text-fg-2'} /> : checked && <Icon name="check" size={20} />}
       </span>
       <span className="min-w-0 flex-1">
-        <span id={`${id}-label`} className="block truncate">
+        <span id={`${id}-label`} className="block truncate max-[640px]:whitespace-normal max-[640px]:wrap-anywhere">
           {children}
         </span>
         {under && (
