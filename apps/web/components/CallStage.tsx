@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
@@ -400,6 +400,7 @@ export function CallStage({
   // The test plays out of the speakers, where anybody recorded in this room would record it again.
   const micTestBlocked = isTakeActive || roomRecording || countdownEndsAt !== null;
   const [micTestOpen, setMicTestOpen] = useState(false);
+  const micTestNoteId = useId();
   const micTestRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (micTestBlocked) micTestRef.current?.closest('dialog')?.close();
@@ -1302,6 +1303,7 @@ export function CallStage({
       {micTestOpen && (
         <Dialog
           title="Test your mic"
+          describedBy={micTestNoteId}
           dismissible
           onClose={() => {
             setMicTestOpen(false);
@@ -1310,7 +1312,10 @@ export function CallStage({
         >
           {/* MicTest's colours are made for white. */}
           <div ref={micTestRef} className="theme-light rounded-xl bg-surface px-4 pb-1 pt-3 text-fg">
-            <MicTest stream={localStream} />
+            <p id={micTestNoteId} className="mb-1 text-sm/5 text-fg-2">
+              Everyone in the call can hear you while you test.
+            </p>
+            <MicTest stream={localStream} inCall />
           </div>
         </Dialog>
       )}

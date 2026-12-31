@@ -17,6 +17,7 @@ export function Dialog({
   title,
   onClose,
   role,
+  describedBy,
   dismissible,
   width,
   children,
@@ -24,6 +25,7 @@ export function Dialog({
   title: string;
   onClose: (returnValue: string) => void;
   role?: 'alertdialog' | undefined;
+  describedBy?: string | undefined;
   dismissible?: boolean | undefined;
   width?: number | undefined;
   children: ReactNode;
@@ -47,6 +49,7 @@ export function Dialog({
       ref={ref}
       role={role}
       aria-labelledby={titleId}
+      aria-describedby={describedBy}
       onClose={(e) => {
         const value = e.currentTarget.returnValue;
         // Escape sets no value, and browsers differ on clearing the last one.

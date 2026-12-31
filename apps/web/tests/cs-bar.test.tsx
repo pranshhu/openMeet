@@ -1344,6 +1344,24 @@ describe('CallStage: test your mic', () => {
     expect(document.activeElement).toBe(chevron());
   });
 
+  it('says everyone hears it before it starts, and does not say afterwards that it stayed in this browser', async () => {
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:mic-test');
+    URL.revokeObjectURL = vi.fn();
+    vi.mocked(recordMicSample).mockResolvedValueOnce(new Blob(['sound']));
+    const { container } = render(<CallStage {...guest} />);
+    fireEvent.click(chevron());
+    fireEvent.click(row());
+    const heard = 'Everyone in the call can hear you while you test.';
+    expect(dialog()).toHaveAccessibleDescription(heard);
+    const start = within(dialog()!).getByRole('button', { name: 'Test mic' });
+    expect(within(dialog()!).getByText(heard).compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(start);
+    fireEvent.ended(await screen.findByLabelText('Your microphone test'));
+    expect(within(dialog()!).getByRole('status')).toHaveTextContent(/^Test deleted\.$/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it.each(recorded)('opens nothing during %s, says when it can, and works again after', async (_, during) => {
     const { container, rerender } = render(<CallStage {...guest} {...during} />);
     fireEvent.click(chevron());

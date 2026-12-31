@@ -21,7 +21,7 @@ const NOTE: Record<Step, string> = {
  * recorded in this tab, played back once and dropped. Memoized because the
  * page around it renders on every key typed in the name field.
  */
-export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream | null }) {
+export const MicTest = memo(function MicTest({ stream, inCall = false }: { stream: MediaStream | null; inCall?: boolean | undefined }) {
   const [step, setStep] = useState<Step>('idle');
   const [clip, setClip] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
@@ -68,6 +68,7 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
   }
 
   if (!track) return null;
+  const note = inCall && step === 'done' ? 'Test deleted.' : NOTE[step];
 
   return (
     <div className="flex flex-col items-start gap-2">
@@ -90,10 +91,10 @@ export const MicTest = memo(function MicTest({ stream }: { stream: MediaStream |
       {/* Room for the longest line, so what is below does not move. */}
       <div className="min-h-10 sm:min-h-6">
         {/* Inserted on the first press, not rendered empty: a screen reader announces it. */}
-        {NOTE[step] && (
+        {note && (
           <p role="status" className="flex items-center gap-2 text-sm/5 text-fg-2">
             {step === 'done' && <Icon name="check_circle" size={20} className="shrink-0 text-ok" />}
-            {NOTE[step]}
+            {note}
           </p>
         )}
       </div>

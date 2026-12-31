@@ -761,7 +761,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   microphone for five seconds, played back from an object URL that is revoked when the clip
   ends; a green check then stands beside the line that says so. Leaving the lobby aborts it, so that recorder never runs into the call. The call's
   microphone menu (**Test your mic**) opens the same test in a modal `Dialog` that `CallStage` mounts beside the
-  control bar. The clip plays out of the speakers, where a person being recorded would record it
+  control bar. The dialog says that everyone in the call can hear you while you test and ends with "Test deleted.";
+  the lobby keeps its own sentence. The clip plays out of the speakers, where a person being recorded would record it
   again, so it is offered only while nobody is: `blocked` is this page's own take (being saved
   too), `roomRecording` or a countdown. While it is true the row is `aria-disabled` and reads
   "Available between takes", and an open dialog closes as it turns true, which unmounts
