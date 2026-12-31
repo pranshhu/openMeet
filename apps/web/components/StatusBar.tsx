@@ -14,7 +14,13 @@ function clock(ms: number): string {
 }
 
 /** How long this take has run: since `from`, or else since this was drawn, which is as the take starts. */
-export function Elapsed({ from }: { from?: number | undefined }) {
+export function Elapsed({
+  from,
+  format = clock,
+}: {
+  from?: number | undefined;
+  format?: ((ms: number) => string) | undefined;
+}): ReactNode {
   const [drawn] = useState(() => Date.now());
   const [now, setNow] = useState(drawn);
   useEffect(() => {
@@ -24,7 +30,7 @@ export function Elapsed({ from }: { from?: number | undefined }) {
   // aria-live off: the bar is a live region, and a clock read out every second would drown out what matters.
   return (
     <span role="timer" aria-live="off">
-      {clock(now - (from ?? drawn))}
+      {format(now - (from ?? drawn))}
     </span>
   );
 }

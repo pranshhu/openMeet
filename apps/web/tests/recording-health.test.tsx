@@ -1,7 +1,9 @@
+import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { DC_BUFFERED_HIGH_WATERMARK } from '@openmeet/protocol';
-import { RecordingHealth } from '@/components/RecordingHealth';
+import { CallStage } from '@/components/CallStage';
+import { LaneChip, RecordingHealth, TracksTab } from '@/components/RecordingHealth';
 import type { TrackReading } from '@/hooks/recording-controller';
 import {
   BACKLOG_WARN_BYTES,
@@ -9,14 +11,29 @@ import {
   HEALTH_SAMPLE_MS,
   TRACK_STALL_MS,
   useTrackHealth,
+  type TrackHealth,
   type TrackMemory,
+  type TrackRow,
 } from '@/hooks/use-track-health';
 import { axe } from './helpers/axe';
+import { baseProps } from './helpers/call-stage';
 
-/** The sampler and its line, as the call screen joins them. */
+/** The sampler, its line and the files, as the call screen joins them: behind the line for a guest, in the tab for the host. */
 function Health({ read, isHost = true }: { read: () => TrackReading[]; isHost?: boolean }) {
-  return <RecordingHealth health={useTrackHealth(read, true, undefined)} isHost={isHost} hostName={null} silent={false} />;
+  const health = useTrackHealth(read, true, undefined);
+  const line = { health, isHost, hostName: null, silent: false };
+  if (!isHost) return <RecordingHealth {...line} />;
+  return (
+    <>
+      <RecordingHealth {...line} tab={{ open: true, onToggle: () => {} }} />
+      <TracksTab health={health} take={1} startedAt={undefined} you="You" folderName={null} />
+    </>
+  );
 }
+const theLine = () => {
+  const line = screen.getByTestId('track-health');
+  return within(line.querySelector('summary') ?? line);
+};
 
 afterEach(() => {
   vi.useRealTimers();
@@ -271,7 +288,7 @@ describe('classifyTracks', () => {
 describe('RecordingHealth', () => {
   it('renders nothing when read returns []', () => {
     const read = vi.fn<() => TrackReading[]>(() => []);
-    const { container } = render(<Health read={read} />);
+    const { container } = render(<Health read={read} isHost={false} />);
     expect(screen.queryByTestId('track-health')).toBeNull();
     expect(container).toBeEmptyDOMElement();
   });
@@ -288,23 +305,23 @@ describe('RecordingHealth', () => {
     expect(screen.getByTestId('track-health')).toBeInTheDocument();
     expect(screen.getAllByText('You')).toHaveLength(2);
     expect(screen.getByText('Camera')).toBeInTheDocument();
-    expect(screen.getByText('1.5 MB')).toBeInTheDocument();
+    expect(screen.getByText('2 MB')).toBeInTheDocument();
     expect(screen.getAllByText('Starting…')).toHaveLength(3);
 
     expect(screen.getByText('Asha')).toBeInTheDocument();
-    expect(screen.getByText('WAV master')).toBeInTheDocument();
-    expect(screen.getByText('124.3 MB')).toBeInTheDocument();
+    expect(screen.getByText('Studio audio')).toBeInTheDocument();
+    expect(screen.getByText('124 MB')).toBeInTheDocument();
 
     expect(screen.getByText('Screen')).toBeInTheDocument();
-    expect(screen.getByText('1.25 GB')).toBeInTheDocument();
+    expect(screen.getByText('1.3 GB')).toBeInTheDocument();
   });
 
-  it('formats exactly 1 GB with two decimals', () => {
+  it('writes a size as the tiles and the summary do', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000_000 },
     ]);
     render(<Health read={read} />);
-    expect(screen.getByText('1.00 GB')).toBeInTheDocument();
+    expect(screen.getByText('1.0 GB')).toBeInTheDocument();
   });
 
   it('updates sizes, healthy status and check mark on sample timer', () => {
@@ -319,20 +336,20 @@ describe('RecordingHealth', () => {
     });
 
     render(<Health read={read} />);
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('2.0 MB')).toBeInTheDocument();
+    expect(screen.getByText('1 MB')).toBeInTheDocument();
+    expect(screen.getByText('2 MB')).toBeInTheDocument();
     expect(screen.getByText('Tracks starting')).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(1000);
     });
 
-    expect(screen.getByText('2.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('4.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('OK')).toBeInTheDocument();
+    expect(screen.getByText('2 MB')).toBeInTheDocument();
+    expect(screen.getByText('4 MB')).toBeInTheDocument();
+    expect(screen.getByText('Saving')).toBeInTheDocument();
     expect(screen.getByText('Receiving')).toBeInTheDocument();
     expect(screen.getByText('All tracks receiving')).toBeInTheDocument();
-    expect(screen.getByText('✓')).toBeInTheDocument();
+    expect(theLine().getByText('✓')).toBeInTheDocument();
   });
 
   it('indicates tracks starting while a row is starting', () => {
@@ -341,10 +358,10 @@ describe('RecordingHealth', () => {
     ]);
     render(<Health read={read} />);
     expect(screen.getByText('Tracks starting')).toBeInTheDocument();
-    expect(screen.getByText('…')).toBeInTheDocument();
+    expect(theLine().getByText('…')).toBeInTheDocument();
   });
 
-  it('says Tracks starting while one row is starting beside an ok row', () => {
+  it('says Tracks starting while one row is starting beside a good one', () => {
     vi.useFakeTimers();
     let n = 0;
     const read = vi.fn<() => TrackReading[]>(() => {
@@ -358,7 +375,7 @@ describe('RecordingHealth', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(screen.getByText('OK')).toBeInTheDocument();
+    expect(screen.getByText('Saving')).toBeInTheDocument();
     expect(screen.getByText('Starting…')).toBeInTheDocument();
     expect(screen.getByText('Tracks starting')).toBeInTheDocument();
   });
@@ -374,14 +391,14 @@ describe('RecordingHealth', () => {
       vi.advanceTimersByTime(TRACK_STALL_MS);
     });
 
-    expect(screen.getByText('No data for 15 s')).toBeInTheDocument();
+    expect(screen.getByText('No data 15 s')).toBeInTheDocument();
     expect(screen.getByText('Check your track')).toBeInTheDocument();
-    expect(screen.getByText('!')).toBeInTheDocument();
+    expect(theLine().getByText('!')).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(65_000);
     });
-    expect(screen.getByText('No data for 1 min 20 s')).toBeInTheDocument();
+    expect(screen.getByText('No data 1 min 20 s')).toBeInTheDocument();
   });
 
   it('shows stopped status even while another row is starting', () => {
@@ -391,9 +408,9 @@ describe('RecordingHealth', () => {
     ]);
     render(<Health read={read} />);
 
-    expect(screen.getByText('Stopped. Their backup has the rest.')).toBeInTheDocument();
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
     expect(screen.getByText('Check Bob’s track')).toBeInTheDocument();
-    expect(screen.getByText('!')).toBeInTheDocument();
+    expect(theLine().getByText('!')).toBeInTheDocument();
   });
 
   it('a stopped row still says Stopped after stall threshold without data', () => {
@@ -405,8 +422,8 @@ describe('RecordingHealth', () => {
     act(() => {
       vi.advanceTimersByTime(TRACK_STALL_MS * 2);
     });
-    expect(screen.getByText('Stopped. Their backup has the rest.')).toBeInTheDocument();
-    expect(screen.queryByText(/^No data for/)).toBeNull();
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(screen.queryByText(/^(No data|Behind)/)).toBeNull();
   });
 
   it('renders participant names as plain text', () => {
@@ -433,8 +450,8 @@ describe('RecordingHealth', () => {
     });
 
     expect(screen.getAllByText('You')).toHaveLength(2);
-    expect(screen.getByText('No data for 15 s')).toBeInTheDocument();
-    expect(screen.getByText('Not receiving for 15 s')).toBeInTheDocument();
+    expect(screen.getByText('No data 15 s')).toBeInTheDocument();
+    expect(screen.getByText('Behind 15 s')).toBeInTheDocument();
   });
 
   it('stops sampling on unmount', () => {
@@ -461,7 +478,7 @@ describe('RecordingHealth', () => {
       { key: 'g1:mp4', who: 'Bo', track: 'camera', bytes: 3_000_000 },
     ]);
     render(<Health read={read} />);
-    const items = within(screen.getByTestId('track-health-panel')).getAllByRole('listitem');
+    const items = screen.getAllByRole('listitem');
     expect(items.map((li) => li.textContent)).toEqual([
       expect.stringMatching(/^You/),
       expect.stringMatching(/^Asha/),
@@ -480,7 +497,7 @@ describe('RecordingHealth', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(read).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('No data for 16 s')).toBeInTheDocument();
+    expect(screen.getByText('No data 16 s')).toBeInTheDocument();
   });
 
   it('follows a new read function and preserves track memory', () => {
@@ -493,8 +510,8 @@ describe('RecordingHealth', () => {
     ]);
     const { rerender } = render(<Health read={a} />);
     rerender(<Health read={b} />);
-    expect(screen.getByText('2.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('OK')).toBeInTheDocument();
+    expect(screen.getByText('2 MB')).toBeInTheDocument();
+    expect(screen.getByText('Saving')).toBeInTheDocument();
     const before = a.mock.calls.length;
     act(() => {
       vi.advanceTimersByTime(1000 * 3);
@@ -515,14 +532,14 @@ describe('RecordingHealth', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getByText('All tracks receiving')).toBeInTheDocument();
-    expect(screen.getByText('✓')).toBeInTheDocument();
+    expect(theLine().getByText('✓')).toBeInTheDocument();
   });
 
   it('marks panel aria-live off and positions it absolute', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    render(<Health read={read} />);
+    render(<Health read={read} isHost={false} />);
     const panel = screen.getByTestId('track-health-panel');
     expect(panel).toHaveAttribute('aria-live', 'off');
     expect(panel.className).toMatch(/\babsolute\b/);
@@ -532,7 +549,7 @@ describe('RecordingHealth', () => {
     const read = vi.fn<() => TrackReading[]>(() => [
       { key: 'own:camera', track: 'camera', bytes: 1_000_000 },
     ]);
-    const { container } = render(<Health read={read} />);
+    const { container } = render(<Health read={read} isHost={false} />);
     const details = screen.getByTestId('track-health') as HTMLDetailsElement;
     const summary = details.querySelector('summary')!;
 
@@ -567,7 +584,7 @@ describe('RecordingHealth', () => {
 
     expect(screen.getByText('Reaching the host')).toBeInTheDocument();
     expect(screen.getByText('Your recording is reaching the host')).toBeInTheDocument();
-    expect(screen.getByText('✓')).toBeInTheDocument();
+    expect(theLine().getByText('✓')).toBeInTheDocument();
   });
 
   it('says a guest’s own camera is not reaching the host after a stall', () => {
@@ -599,45 +616,9 @@ describe('RecordingHealth', () => {
 
     render(<Health read={read} isHost={false} />);
 
-    expect(screen.getByText('18.2 MB still to send')).toBeInTheDocument();
+    expect(screen.getByText('18 MB still to send')).toBeInTheDocument();
     expect(screen.getByText('Your recording is reaching the host slowly')).toBeInTheDocument();
-    expect(screen.getByText('!')).toBeInTheDocument();
-  });
-
-  it('paints the backlog warning like the other warnings', async () => {
-    const read = vi.fn<() => TrackReading[]>(() => [
-      { key: 'own:camera', track: 'camera', bytes: 18_200_000, acked: 0 },
-      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 500_000, stopped: true },
-      { key: 'g1:mp4', who: 'Ana', track: 'camera', bytes: 500_000 },
-    ]);
-
-    const { container } = render(<Health read={read} />);
-    const backlog = screen.getByText('18.2 MB still to send').className;
-    expect(backlog).toBe(screen.getByText('Stopped. Their backup has the rest.').className);
-    expect(backlog).not.toBe(screen.getByText('Starting…').className);
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it('says a guest’s own abandoned track is in their backup', () => {
-    const read = vi.fn<() => TrackReading[]>(() => [
-      { key: 'own:camera', track: 'camera', bytes: 1_000_000, acked: 0, stopped: true },
-    ]);
-
-    render(<Health read={read} />);
-
-    expect(screen.getByText('Stopped. Your backup has the rest.')).toBeInTheDocument();
-    expect(screen.queryByText('Stopped. Their backup has the rest.')).toBeNull();
-  });
-
-  it('still tells the host a guest’s abandoned track is in their backup', () => {
-    const read = vi.fn<() => TrackReading[]>(() => [
-      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 500_000, stopped: true },
-    ]);
-
-    render(<Health read={read} />);
-
-    expect(screen.getByText('Stopped. Their backup has the rest.')).toBeInTheDocument();
-    expect(screen.queryByText('Stopped. Your backup has the rest.')).toBeNull();
+    expect(theLine().getByText('!')).toBeInTheDocument();
   });
 
   it('keeps a guest’s own screen row saying OK while its bytes grow', () => {
@@ -648,13 +629,13 @@ describe('RecordingHealth', () => {
       return [{ key: 'own:screen:1', track: 'screen', bytes: n * 1_000_000, acked: 0 }];
     });
 
-    render(<Health read={read} />);
+    render(<Health read={read} isHost={false} />);
     act(() => {
       vi.advanceTimersByTime(HEALTH_SAMPLE_MS);
     });
 
     expect(screen.getByText('OK')).toBeInTheDocument();
-    expect(screen.getByText('All tracks receiving')).toBeInTheDocument();
+    expect(screen.getByText('Your recording is reaching the host')).toBeInTheDocument();
     expect(screen.queryByText('Reaching the host')).toBeNull();
   });
 
@@ -663,9 +644,180 @@ describe('RecordingHealth', () => {
       { key: 'own:camera', track: 'camera', bytes: 28_200_000, acked: 10_000_000 },
     ]);
 
-    render(<Health read={read} />);
+    render(<Health read={read} isHost={false} />);
 
-    expect(screen.getByText('18.2 MB still to send')).toBeInTheDocument();
-    expect(screen.queryByText('28.2 MB still to send')).toBeNull();
+    expect(screen.getByText('18 MB still to send')).toBeInTheDocument();
+    expect(screen.queryByText('28 MB still to send')).toBeNull();
+  });
+});
+
+const file = (r: Partial<TrackRow>): TrackRow => ({
+  key: 'own:camera',
+  track: 'camera',
+  bytes: 1_100_000_000,
+  state: 'ok',
+  idleMs: 0,
+  ...r,
+});
+const sams = (r: Partial<TrackRow>) => file({ key: 'g0:mp4', who: 'Sam Rivera', peerId: 'p-sam', ...r });
+const holding = (rows: TrackRow[]): TrackHealth => ({ subscribe: () => () => {}, rows: () => rows });
+const quiet = { state: 'quiet', idleMs: 15_000 } as const;
+/** What stands in an element, piece by piece. */
+const said = (el: Element) => {
+  const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const pieces: string[] = [];
+  while (texts.nextNode()) pieces.push(texts.currentNode.textContent!.trim());
+  return pieces.join(' ');
+};
+const tabOf = (rows: TrackRow[], props: Partial<ComponentProps<typeof TracksTab>> = {}) =>
+  render(
+    <TracksTab health={holding(rows)} take={2} startedAt={Date.now()} you="Maya Chen (you)" folderName="Podcast" {...props} />
+  );
+
+describe('the Tracks tab', () => {
+  it.each<[string, TrackRow, string]>([
+    ['a guest’s file that grows', sams({}), 'Sam Rivera Camera 1.1 GB ✓ Receiving'],
+    ['a guest’s late file', sams(quiet), 'Sam Rivera Camera 1.1 GB ! Behind 15 s'],
+    ['a guest’s file late for some time', sams({ ...quiet, idleMs: 80_000 }), 'Sam Rivera Camera 1.1 GB ! Behind 1 min 20 s'],
+    ['a guest’s file of which nothing came', sams({ ...quiet, bytes: 0 }), 'Sam Rivera Camera 0 B ! Not arriving'],
+    ['a guest’s file that stopped', sams({ state: 'stopped' }), 'Sam Rivera Camera 1.1 GB ! Stopped Their browser may have the rest.'],
+    ['a guest’s file that starts', sams({ state: 'starting', bytes: 0 }), 'Sam Rivera Camera 0 B … Starting…'],
+    ['a guest’s sound', sams({ key: 'g0:wav', track: 'wav', bytes: 380_000_000 }), 'Sam Rivera Studio audio 380 MB ✓ Receiving'],
+    ['a guest’s screen', sams({ key: 's1', track: 'screen' }), 'Sam Rivera Screen 1.1 GB ✓ Receiving'],
+    ['your own file', file({}), 'Maya Chen (you) Camera 1.1 GB ✓ Saving'],
+    ['your own file without data', file(quiet), 'Maya Chen (you) Camera 1.1 GB ! No data 15 s'],
+    ['your own file that never had data', file({ ...quiet, bytes: 0 }), 'Maya Chen (you) Camera 0 B ! No data 15 s'],
+    ['your own file that stopped', file({ state: 'stopped' }), 'Maya Chen (you) Camera 1.1 GB ! Stopped Your backup has the rest.'],
+    ['your own file that starts', file({ state: 'starting' }), 'Maya Chen (you) Camera 1.1 GB … Starting…'],
+  ])('says of %s', (_, row, words) => {
+    tabOf([row]);
+    expect(said(screen.getByRole('listitem'))).toBe(words);
+  });
+
+  it.each<[string, Partial<TrackRow>, string]>([
+    ['late', quiet, 'Behind 15 s'],
+    ['nothing ever came', { ...quiet, bytes: 0 }, 'Not arriving'],
+    ['stopped', { state: 'stopped' }, 'Stopped'],
+    ['starting', { state: 'starting' }, 'Starting…'],
+    ['good', {}, '1.1 GB'],
+  ])('says of a file what the chip on that person’s tile says: %s', (_, r, words) => {
+    const health = holding([sams(r)]);
+    const { container } = render(<LaneChip health={health} peerId="p-sam" />);
+    tabOf([sams(r)]);
+    expect(within(container).getByText(words)).toBeInTheDocument();
+    expect(within(screen.getByRole('listitem')).getByText(words)).toBeInTheDocument();
+  });
+
+  it('names the take, its time and the folder', () => {
+    const { container } = tabOf([file({})], { startedAt: Date.now() - 751_000 });
+    expect(said(container)).toMatch(/^Take 2 12:31 .* Saving to Podcast$/);
+  });
+
+  it.each([null, undefined])('leaves out a number it does not have, and the folder (%s)', (folderName) => {
+    tabOf([file({})], { take: undefined, folderName });
+    expect(screen.getByText('This take')).toBeInTheDocument();
+    expect(screen.queryByText('Saving to')).toBeNull();
+  });
+
+  it('keeps a name apart from the words around it, and cuts it, not them', () => {
+    const name = '<img src=x>' + 'x'.repeat(200);
+    const { container } = tabOf([sams({ who: name })]);
+    const shown = screen.getByText(name);
+    expect(shown.tagName).toBe('BDI');
+    expect(shown).toHaveClass('truncate');
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('does not read the sizes out', () => {
+    tabOf([file({})]);
+    expect(screen.getByText('1.1 GB').closest('[aria-live="off"]')).not.toBeNull();
+  });
+
+  it('has no accessibility problem with a good, a late and a stopped file', async () => {
+    const { container } = tabOf([file({}), sams(quiet), sams({ key: 'g0:wav', track: 'wav', state: 'stopped' })]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('the list of a guest’s own files', () => {
+  const listOf = (row: TrackRow, hostName: string | null = 'Maya') => {
+    render(<RecordingHealth health={holding([row])} isHost={false} hostName={hostName} silent={false} />);
+    return said(within(screen.getByTestId('track-health-panel')).getByRole('listitem'));
+  };
+  const sent = (r: Partial<TrackRow>) => file({ acked: 1_000_000, bytes: 4_000_000, ...r });
+  const screenFile = { key: 'own:screen:1', track: 'screen' as const, acked: 0 };
+
+  it.each<[string, TrackRow, string]>([
+    ['arrives', sent({}), 'You Camera 4 MB ✓ Reaching Maya'],
+    ['is slow', sent({ state: 'behind' }), 'You Camera 4 MB ! 3 MB still to send'],
+    ['does not arrive', sent(quiet), 'You Camera 4 MB ! Not reaching Maya for 15 s'],
+    ['stopped', sent({ state: 'stopped', stopped: true }), 'You Camera 4 MB ! Stopped. Your backup has the rest.'],
+    ['is sent later', sent({ state: 'later', stopped: true, deferred: true }), 'You Camera 4 MB … Offered after the take'],
+    ['starts', sent({ state: 'starting' }), 'You Camera 4 MB … Starting…'],
+    ['is a screen', sent(screenFile), 'You Screen 4 MB ✓ OK'],
+    ['is a screen without data', sent({ ...screenFile, ...quiet }), 'You Screen 4 MB ! No data 15 s'],
+  ])('says of one that %s', (_, row, words) => {
+    expect(listOf(row)).toBe(words);
+  });
+
+  it.each<[string, TrackRow, string]>([
+    ['arrives', sent({}), 'You Camera 4 MB ✓ Reaching the host'],
+    ['does not arrive', sent(quiet), 'You Camera 4 MB ! Not reaching the host for 15 s'],
+  ])('says “the host” when it has no name, of one that %s', (_, row, words) => {
+    expect(listOf(row, null)).toBe(words);
+  });
+
+  it('keeps the host’s name apart from the words around it', () => {
+    listOf(sent({}));
+    expect(screen.getByText('Maya').tagName).toBe('BDI');
+  });
+});
+
+describe('the Tracks tab in the call', () => {
+  const NOW = 1_800_000_000_000;
+  let n = 0;
+  const growing = (): TrackReading[] => [
+    { key: 'own:camera', track: 'camera', bytes: (n += 3_000_000) },
+    { key: 'g0:mp4', who: 'Sam', peerId: 'p-sam', track: 'camera', bytes: n },
+  ];
+  const open = (props: Partial<ComponentProps<typeof CallStage>> = {}) => {
+    vi.useFakeTimers({ now: NOW });
+    render(<CallStage {...baseProps} phase="recording" readTrackHealth={growing} {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /track/i, expanded: false }));
+    return within(screen.getByRole('tabpanel', { name: 'Tracks' }));
+  };
+
+  it('shows trouble, not the last good words, while the reading keeps failing', () => {
+    let fails = false;
+    const read = () => {
+      if (fails) throw new Error('read failed');
+      return growing();
+    };
+    const tab = open({ readTrackHealth: read });
+    act(() => void vi.advanceTimersByTime(HEALTH_SAMPLE_MS));
+    expect(tab.getByText('Receiving')).toBeInTheDocument();
+    expect(tab.getByText('Saving')).toBeInTheDocument();
+    fails = true;
+    act(() => void vi.advanceTimersByTime(TRACK_STALL_MS));
+    expect(tab.getByText('Behind 15 s')).toBeInTheDocument();
+    expect(tab.getByText('No data 15 s')).toBeInTheDocument();
+    expect(tab.queryByText(/Receiving|Saving$/)).toBeNull();
+  });
+
+  it('counts from the moment the badge counts from, also in a take that went on after a reload', () => {
+    const tab = open({ take: 2, takeStartedAt: NOW - 754_000 });
+    const times = () => screen.getAllByRole('timer').map((t) => t.textContent);
+    expect(tab.getByText('Take 2')).toBeInTheDocument();
+    expect(times()).toEqual(['00:12:34', '12:34']);
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(times()).toEqual(['00:12:36', '12:36']);
+  });
+
+  it.each([
+    ['Alice', 'Alice (you)'],
+    ['', 'You'],
+  ])('names your own rows, with the name “%s”', (localName, you) => {
+    expect(open({ localName, folderName: 'Podcast' }).getByText(you)).toBeInTheDocument();
+    expect(screen.getByText('Podcast')).toBeInTheDocument();
   });
 });

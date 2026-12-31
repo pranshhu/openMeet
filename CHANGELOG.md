@@ -386,6 +386,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   no longer covers a picture, and the teleprompter and the sounds stay open beside it. On a
   phone People opens as a sheet, as chat does. A summary that opens at the end of a take no longer
   replaces the People panel while you are using it.
+- While a take runs the host presses the line in the top bar for **Tracks**, a tab of the panel at
+  the right (on a phone, a sheet): the take and its time, a row for each person's camera, studio
+  audio and screen with its size and "Receiving", "Saving", "Behind 15 s", "Not arriving", "No data
+  15 s" or "Stopped", and the folder the files go to. A row says what the person's tile says. Of a
+  guest's file that stopped it now says "Their browser may have the rest." A guest's list stays
+  behind their own line and names the host: "Reaching Maya". "WAV master" reads "Studio audio" in
+  both, and sizes are written as on the tiles.
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and
