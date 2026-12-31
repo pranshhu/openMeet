@@ -978,6 +978,17 @@ export function CallStage({
   // Above a sheet or the summary nothing of the media board would show. The teleprompter stays: the host reads it. Closed
   // while rendering, so the effect below does not give the focus back to a panel that is about to go.
   if (covered && boardOpen) setBoardOpen(false);
+  // On a phone the note field is hidden while a panel is open, so opening it closes the panel. Closed while rendering:
+  // a field that is not displayed cannot take the focus.
+  const [openedNote, setOpenedNote] = useState(note);
+  if (note !== openedNote) {
+    setOpenedNote(note);
+    if (note && covered) setPanel(null);
+  }
+  useEffect(() => {
+    // One that was open under the panel is not drawn anew, so it does not take the focus itself.
+    if (note) document.querySelector<HTMLElement>('[data-note] input')?.focus();
+  }, [note]);
   // A change of width puts the panel in another place, with new fields, and a sheet takes the focus as it opens there. Asked
   // while rendering: an old field is gone after it.
   const focused = document.activeElement as HTMLElement | null;

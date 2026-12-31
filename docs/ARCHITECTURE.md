@@ -1279,7 +1279,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   opened, and until then there is no marker. The toast and the field go when the take ends.
   `MarkerNote` is the field: it sits at the bottom of the stage from 640 px up, where the notices end above
   it (`peer-data-note` in `ui/NoticeTray.tsx`), and at the top on a phone, where the keyboard covers
-  the bottom and where it hides with the control bar while chat is open. A note is the marker's label in `chapters_<id>.txt`,
+  the bottom and where it hides with the control bar while chat is open; opening the field there closes chat. A note is the marker's label in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy's `take.json`. The field takes at most
   `MAX_MARKER_LABEL_LENGTH` characters (`packages/protocol/src/constants.ts`): the length the Room and
   the host accept from another participant, and the length the crash copy reads back.
@@ -2838,8 +2838,8 @@ minute (`readingMinutes`).
   every marker when it arrives and has no take to place it on after a reload and before
   **Resume recording**, or once it has dropped. One sent while that guest's own connection to
   the Room is down is lost too (`SignalClient.send` drops it). While the host is away or that
-  connection is down the guest reads "Marker not added: the host can’t be reached."; while the host is
-  back and has not resumed, "Marker added", which is not true.
+  connection is down, and while the host is back and has not resumed, the guest reads "Marker not
+  added: the host can’t be reached." and nothing is counted.
 - **A guest's note reaches every browser in the call.** It is a marker's `label`, and the Room
   passes a `marker` on to everyone else, as it does chat, and keeps nothing. Only the host's
   page keeps the note and no page shows it during the call. The host's own notes never leave

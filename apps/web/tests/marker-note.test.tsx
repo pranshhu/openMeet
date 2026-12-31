@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { Announcer } from '@/components/Announcer';
@@ -441,5 +441,67 @@ describe('CallStage: the keys while typing elsewhere, and where the field sits',
     expect(band()).toHaveClass('hidden');
     expect(band()).not.toHaveClass('flex', 'sm:flex');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('CallStage: the note field while chat is open', () => {
+  function windowThatIs(narrow: boolean) {
+    const query = Object.assign(new EventTarget(), { matches: narrow });
+    vi.stubGlobal('matchMedia', (q: string) => (q === '(max-width: 639px)' ? query : { matches: false }));
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  const openChat = () => fireEvent.click(screen.getByLabelText('Chat'));
+  const sheet = () => screen.queryByRole('dialog', { name: 'Chat' });
+
+  it.each([
+    ['Add note', () => addNote()],
+    ['N', () => void key('n')],
+  ])('closes the chat sheet of a phone for %s, and is on screen when it takes the focus', (_how, open) => {
+    windowThatIs(true);
+    render(<CallStage {...props} />);
+    key('m');
+    openChat();
+    expect(sheet()).toHaveFocus();
+    // A browser gives no focus to a field that is not displayed, and jsdom does.
+    const hiddenAtFocus: boolean[] = [];
+    const onFocus = (e: FocusEvent) => {
+      const at = (e.target as HTMLElement).closest('[data-note]');
+      if (at) hiddenAtFocus.push(at.classList.contains('hidden'));
+    };
+    document.addEventListener('focusin', onFocus);
+    try {
+      open();
+    } finally {
+      document.removeEventListener('focusin', onFocus);
+    }
+    expect(sheet()).toBeNull();
+    expect(band()).not.toHaveClass('hidden');
+    expect(field()).toHaveFocus();
+    expect(hiddenAtFocus[0]).toBe(false);
+  });
+
+  it('comes back with what was typed when N is pressed on the sheet that was opened over it', () => {
+    windowThatIs(true);
+    render(<CallStage {...props} />);
+    key('n');
+    type('half a thought');
+    openChat();
+    expect(band()).toHaveClass('hidden');
+    expect(sheet()).toHaveFocus();
+    key('n');
+    expect(sheet()).toBeNull();
+    expect(band()).not.toHaveClass('hidden');
+    expect(field()).toHaveValue('half a thought');
+    expect(field()).toHaveFocus();
+  });
+
+  it('leaves the chat column of a wide page open', () => {
+    windowThatIs(false);
+    render(<CallStage {...props} />);
+    key('m');
+    openChat();
+    addNote();
+    expect(screen.getByTestId('chat-column')).toBeInTheDocument();
+    expect(field()).toHaveFocus();
   });
 });
