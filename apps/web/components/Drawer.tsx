@@ -82,7 +82,7 @@ export function Drawer({
             </button>
           ))}
         </div>
-        <Button kind="ghost" icon="close" onClick={onClose}>
+        <Button kind="ghost" size="lg" icon="close" onClick={onClose}>
           <span className="sr-only">Close panel</span>
         </Button>
       </div>

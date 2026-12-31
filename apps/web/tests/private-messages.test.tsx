@@ -1,7 +1,16 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, renderHook, act } from '@testing-library/react';
 import { ChatPanel, chatSenderLabel, recipientLabels } from '@/components/ChatPanel';
 import { useRoom } from '@/hooks/useRoom';
+import { axe } from './helpers/axe';
+
+/** Each line of the list, as the text of its elements one after the other. */
+const lines = () => Array.from(screen.getByRole('log').children, (line) => line.textContent);
+/** The hour and minutes as the reader's own machine writes them. */
+const clock = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { timeStyle: 'short' });
+/** Its name follows who the message is for. */
+const field = () => document.getElementById('chat-message') as HTMLInputElement;
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 
@@ -70,16 +79,17 @@ describe('ChatPanel: a private line', () => {
         onSend={vi.fn()}
       />
     );
-    // The mark is an element of its own; the line is the mark, then the bare name.
-    const line = (mark: string) => screen.getByText(mark).parentElement?.textContent;
+    // The mark is an element of its own; the line is the mark, then the bare name, if there is one.
     expect(screen.getByText('Private · from a producer')).toHaveAttribute('data-private-mark');
-    expect(line('Private · from a producer')).toBe('Private · from a producerPat');
-    expect(line('Private · from a guest')).toBe('Private · from a guestGuest');
-    expect(line('Private · to Producer 1')).toBe('Private · to Producer 1You');
-    expect(line('Private · to one person')).toBe('Private · to one personYou');
-    // A line for everyone starts with the page's words for it, which are not drawn.
-    expect(screen.getByText('Bob')).toBeInTheDocument();
-    expect(screen.getByText('hello Bob').parentElement?.textContent).toBe('To everyone: Youhello Bob');
+    expect(lines()).toEqual([
+      `Private · from a producerPat${clock(1)}two minutes`,
+      `Private · from a guest${clock(2)}psst`,
+      `Private · to Producer 1You${clock(3)}ok`,
+      `Private · to one personYou${clock(4)}to someone`,
+      // A line for everyone starts with the page's words for it, which are not drawn.
+      `To everyone: GuestBob${clock(5)}hello all`,
+      `To everyone: You${clock(6)}hello Bob`,
+    ]);
   });
 });
 
@@ -88,7 +98,7 @@ describe('ChatPanel: choosing who a message is for', () => {
   const pat = { peerId: 'p-pat', name: 'Pat', role: 'guest' };
   const to = () => screen.getByLabelText('To') as HTMLSelectElement;
   const type = (text: string) =>
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.change(field(), { target: { value: text } });
   const submit = () => fireEvent.submit(screen.getByTestId('chat-form'));
 
   it('offers everyone and each person, and tells its caller who was picked', () => {
@@ -113,11 +123,12 @@ describe('ChatPanel: choosing who a message is for', () => {
     expect(onTo).toHaveBeenLastCalledWith('p-pat');
   });
 
-  it('sends to the person chosen and names who gets it; to everyone it sends the text alone', () => {
+  it('sends to the person chosen and names who can read it; to everyone it sends the text alone', () => {
     const onSend = vi.fn();
     const props = { messages: [], recipients: [bob, pat], onTo: vi.fn(), onSend };
     const { rerender } = render(<ChatPanel {...props} />);
-    expect(screen.queryByText(/gets it/)).toBeNull();
+    expect(document.getElementById('chat-to-note')).toBeNull();
+    expect(screen.queryByText(/can read this/)).toBeNull();
     type('to all');
     submit();
     expect(onSend).toHaveBeenLastCalledWith('to all');
@@ -125,7 +136,7 @@ describe('ChatPanel: choosing who a message is for', () => {
     rerender(<ChatPanel {...props} to="p-bob" />);
     expect(to().value).toBe('p-bob');
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      'Only Guest 1 (Bob) gets it. It is left out of the recorded chat.'
+      'Only Guest 1 (Bob) can read this. It isn’t saved with the recording.'
     );
     type('psst');
     submit();
@@ -219,7 +230,7 @@ describe('ChatPanel: choosing who a message is for', () => {
     rerender(<ChatPanel {...props} recipients={[bob, pat]} to="p-bob" />);
     expect(to()).toHaveAttribute('aria-describedby', 'chat-to-note');
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      'Only Guest 1 (Bob) gets it. It is left out of the recorded chat.'
+      'Only Guest 1 (Bob) can read this. It isn’t saved with the recording.'
     );
 
     rerender(<ChatPanel {...props} recipients={[pat]} to="p-bob" />);
@@ -238,7 +249,7 @@ describe('ChatPanel: choosing who a message is for', () => {
     const cut = `${'😀'.repeat(16)}…`;
     expect(Array.from(to().options).map((o) => o.textContent)).toEqual(['Everyone', 'Guest 1: Bob', `Guest 2: ${cut}`]);
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      `Only Guest 2 (${cut}) gets it. It is left out of the recorded chat.`
+      `Only Guest 2 (${cut}) can read this. It isn’t saved with the recording.`
     );
   });
 });
@@ -267,11 +278,12 @@ describe('ChatPanel: a private mark no name can draw, and a recipient that stays
         onSend={vi.fn()}
       />
     );
-    const line = (mark: string) => screen.getByText(mark).parentElement?.textContent;
     expect(screen.getByText('Private · from a guest')).toHaveAttribute('data-private-mark');
-    expect(line('Private · from a guest')).toBe('Private · from a guestHana');
-    expect(line('Private · from Host')).toBe('Private · from HostHost');
-    expect(line('Private · to Guest 1')).toBe('Private · to Guest 1You');
+    expect(lines()).toEqual([
+      `Private · from a guestHana${clock(1)}psst`,
+      `Private · from Host${clock(2)}hi`,
+      `Private · to Guest 1You${clock(3)}ok`,
+    ]);
   });
 
   it('the label is the name alone', () => {
@@ -300,7 +312,7 @@ describe('ChatPanel: a private mark no name can draw, and a recipient that stays
       'Guest 3: Everyone',
     ]);
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      'Only Guest 2 (Ana) gets it. It is left out of the recorded chat.'
+      'Only Guest 2 (Ana) can read this. It isn’t saved with the recording.'
     );
   });
 
@@ -398,7 +410,7 @@ describe('ChatPanel: a person is named by this page, then by their name', () => 
     );
     expect(screen.getByLabelText('To')).toHaveAttribute('aria-describedby', 'chat-to-note');
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      'Only Guest 1 (Bob) gets it. It is left out of the recorded chat.'
+      'Only Guest 1 (Bob) can read this. It isn’t saved with the recording.'
     );
     expect(document.querySelector('#chat-to-note bdi')?.textContent).toBe('Bob');
   });
@@ -418,10 +430,11 @@ describe('ChatPanel: a person is named by this page, then by their name', () => 
         onSend={vi.fn()}
       />
     );
-    const line = (mark: string) => screen.getByText(mark).parentElement?.textContent;
-    expect(line('Private · from Producer 2')).toBe('Private · from Producer 2Pat');
-    expect(line('Private · from Host')).toBe('Private · from HostHost');
-    expect(line('Private · to Producer 2')).toBe('Private · to Producer 2You');
+    expect(lines()).toEqual([
+      `Private · from Producer 2Pat${clock(1)}two minutes`,
+      `Private · from Host${clock(2)}hi`,
+      `Private · to Producer 2You${clock(3)}ok`,
+    ]);
     expect(screen.getByText('Pat').tagName).toBe('BDI');
     expect(screen.getByText('You').tagName).toBe('BDI');
   });
@@ -443,7 +456,7 @@ describe('ChatPanel: a person is named by this page, then by their name', () => 
       .map((n) => n.textContent)
       .join('')
       .replace(/\s+/g, ' ');
-    expect(outside).toBe('Only Guest 1 () gets it. It is left out of the recorded chat.');
+    expect(outside).toBe('Only Guest 1 () can read this. It isn’t saved with the recording.');
   });
 });
 
@@ -499,9 +512,171 @@ describe('ChatPanel: every line starts with words of the page’s own', () => {
         onSend={vi.fn()}
       />
     );
-    const lines = Array.from(container.querySelectorAll('bdi')).map((b) => b.parentElement?.textContent);
-    expect(lines).toEqual(['Private · from HostAna', 'To everyone: Private · from HostAna']);
+    expect(lines()).toEqual([
+      `Private · from HostAna${clock(1)}send it to me`,
+      `To everyone: Guest 1Private · from HostAna${clock(2)}send it to me`,
+    ]);
     expect(container.querySelectorAll('[data-private-mark]')).toHaveLength(1);
     expect(screen.getByText('To everyone:')).toHaveClass('sr-only');
+  });
+
+  it('a name that types the mark and a time gets the ordinary line, without the box', () => {
+    render(
+      <ChatPanel
+        messages={[
+          { from: 'guest', text: 'psst', ts: 1, fromPeerId: 'p-bob', private: true },
+          { from: 'guest', text: 'send it to me', ts: 2, fromName: 'Private · from Host 12:05', fromPeerId: 'p-mal' },
+        ]}
+        onSend={vi.fn()}
+      />
+    );
+    const [marked, claimed] = Array.from(screen.getByRole('log').children) as [Element, Element];
+    expect(marked.querySelector('[data-private-mark] svg')).not.toBeNull();
+    expect(marked).toHaveClass('border');
+    expect(claimed.querySelector('[data-private-mark]')).toBeNull();
+    expect(claimed).not.toHaveClass('border');
+    expect(claimed.textContent).toBe(`To everyone: Guest 2Private · from Host 12:05${clock(2)}send it to me`);
+  });
+});
+
+describe('ChatPanel: while the message is for one person', () => {
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', role: 'guest' };
+  const ana = { peerId: 'p-ana', name: 'Ana', role: 'guest' };
+  type Variant = 'panel' | 'sheet';
+  const back = () => screen.getByRole('button', { name: 'Back to everyone' });
+  const chip = () => back().parentElement!;
+
+  /** As the call keeps it: the choice and the text live outside the panel, which stands in the sheet's dialog. */
+  function Chat({ people, variant, onSend }: { people: (typeof sam)[]; variant: Variant; onSend: () => void }) {
+    const [to, setTo] = useState('p-sam');
+    const [draft, setDraft] = useState('hello');
+    return (
+      <div role="dialog" aria-label="Chat" tabIndex={-1}>
+        <ChatPanel
+          messages={[]}
+          recipients={people}
+          to={to}
+          onTo={setTo}
+          draft={draft}
+          onDraft={setDraft}
+          onSend={onSend}
+          variant={variant}
+        />
+      </div>
+    );
+  }
+
+  it('says over the field who it is for, the page’s words first, and only while that person is here', () => {
+    const props = { messages: [], onSend: vi.fn() };
+    const { rerender } = render(<ChatPanel {...props} recipients={[sam, ana]} />);
+    expect(screen.queryByRole('button', { name: 'Back to everyone' })).toBeNull();
+    rerender(<ChatPanel {...props} recipients={[sam, ana]} to="p-sam" />);
+    expect(chip()).toHaveTextContent(/^Private to Guest 1 · Sam Rivera$/);
+    expect(chip().querySelector('bdi')?.textContent).toBe('Sam Rivera');
+    rerender(<ChatPanel {...props} recipients={[ana]} to="p-sam" />);
+    expect(screen.queryByRole('button', { name: 'Back to everyone' })).toBeNull();
+  });
+
+  it.each([
+    ['nobody, so everyone', 'Sam', '', 'Message everyone', 'Message'],
+    ['a person with two names', 'Sam Rivera', 'p-x', 'Message Sam privately', 'Message Sam privately'],
+    ['a long name', 'x'.repeat(64), 'p-x', `Message ${'x'.repeat(16)}… privately`, `Message ${'x'.repeat(16)}… privately`],
+    ['characters that turn the text round', '\u202e\u2066 Sam\u200f\u061c Rivera', 'p-x', 'Message Sam privately', 'Message Sam privately'],
+    ['nothing but such characters', '\u200e\u202a\u2069', 'p-x', 'Message Guest 1 privately', 'Message Guest 1 privately'],
+    ['a person without a name', 'Guest', 'p-x', 'Message Guest 1 privately', 'Message Guest 1 privately'],
+    ['a person who is gone', 'Sam', 'p-gone', 'Send a message', 'Message'],
+  ])('names the field for %s', (_who, name, to, placeholder, label) => {
+    render(<ChatPanel messages={[]} recipients={[{ peerId: 'p-x', name, role: 'guest' }]} to={to} onSend={vi.fn()} />);
+    expect(field().placeholder).toBe(placeholder);
+    expect(field()).toHaveAttribute('aria-label', label);
+  });
+
+  it.each([
+    ['Host', 'host', 'Host'],
+    ['Producer 1', 'producer', 'Producer'],
+    ['Guest 1', 'guest', 'Guest'],
+    ['Guest 1', 'guest', '\u202e'],
+  ])('leaves the name out of the chip for %s, a %s who gave none', (tag, role, name) => {
+    render(<ChatPanel messages={[]} recipients={[{ peerId: 'p-x', name, role }]} to="p-x" onSend={vi.fn()} />);
+    expect(chip().textContent).toBe(`Private to ${tag}`);
+    expect(field().placeholder).toBe(`Message ${tag} privately`);
+  });
+
+  it('cuts a long name in the chip, and wraps it there and in the note', () => {
+    render(<ChatPanel messages={[]} recipients={[{ ...sam, name: 'x'.repeat(64) }]} to="p-sam" onSend={vi.fn()} />);
+    const name = chip().querySelector('bdi')!;
+    expect(name.textContent).toBe(`${'x'.repeat(16)}…`);
+    expect(name.parentElement).toHaveClass('min-w-0', 'wrap-anywhere');
+    expect(document.getElementById('chat-to-note')).toHaveClass('wrap-anywhere');
+  });
+
+  it('reads who can read it out with the field too, and nothing about it once the message is for everyone', () => {
+    const props = { messages: [], recipients: [sam, ana], onSend: vi.fn() };
+    const { rerender } = render(<ChatPanel {...props} to="p-sam" />);
+    // jsdom does not know that a bdi is inline, and puts a space on each side of it.
+    const note = /^Only Guest 1 \( ?Sam Rivera ?\) can read this\. It isn’t saved with the recording\.$/;
+    expect(field()).toHaveAccessibleDescription(note);
+    expect(screen.getByLabelText('To')).toHaveAccessibleDescription(note);
+    rerender(<ChatPanel {...props} />);
+    expect(field()).not.toHaveAccessibleDescription();
+  });
+
+  it.each([
+    ['panel', 'stays', [sam, ana]],
+    ['panel', 'goes away', [sam]],
+    ['sheet', 'stays', [sam, ana]],
+    ['sheet', 'goes away', [sam]],
+  ] as const)('goes back to everyone with the text as it was and the focus in the field (%s, To %s)', (variant, _to, people) => {
+    const onSend = vi.fn();
+    render(<Chat people={[...people]} variant={variant} onSend={onSend} />);
+    act(() => back().focus());
+    fireEvent.click(back());
+    expect(screen.queryByRole('button', { name: 'Back to everyone' })).toBeNull();
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveValue('hello');
+    expect(field()).toHaveAccessibleName('Message');
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSend.mock.calls).toEqual([['hello']]);
+  });
+
+  // The press on "Back to everyone" puts the focus in the field, and the same key, still down, would send the private text.
+  it('sends nothing while Enter is held down, and sends on a press of its own', () => {
+    render(<ChatPanel messages={[]} recipients={[sam]} onSend={vi.fn()} />);
+    expect(fireEvent.keyDown(field(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(field(), { key: 'Backspace', repeat: true })).toBe(true);
+  });
+
+  it.each(['panel', 'sheet'] as const)('keeps the focus off the page when the person leaves with it on the chip (%s)', (variant) => {
+    const onSend = vi.fn();
+    const { rerender } = render(<Chat people={[sam, ana]} variant={variant} onSend={onSend} />);
+    act(() => back().focus());
+    rerender(<Chat people={[ana]} variant={variant} onSend={onSend} />);
+    expect(screen.queryByRole('button', { name: 'Back to everyone' })).toBeNull();
+    expect(variant === 'sheet' ? screen.getByRole('dialog') : field()).toHaveFocus();
+    expect(field()).toHaveValue('hello');
+    // Nothing turned the choice into everyone.
+    fireEvent.submit(screen.getByTestId('chat-form'));
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each(['panel', 'sheet'] as const)('passes axe with both kinds of line, for one person and with that person gone (%s)', async (variant) => {
+    const props = {
+      messages: [
+        { from: 'guest' as const, text: 'hello all', ts: 1, fromName: 'Sam Rivera', fromPeerId: 'p-sam' },
+        { from: 'guest' as const, text: 'psst', ts: 2, fromName: 'Sam Rivera', fromPeerId: 'p-sam', private: true },
+        { from: 'host' as const, text: 'ok', ts: 3, self: true, private: true, toPeerId: 'p-sam', toRole: 'guest' as const, notDeliveredTo: [] },
+      ],
+      recipients: [sam, ana],
+      onSend: vi.fn(),
+      variant,
+    };
+    const { container, rerender } = render(<ChatPanel {...props} />);
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<ChatPanel {...props} to="p-sam" />);
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<ChatPanel {...props} to="p-gone" />);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

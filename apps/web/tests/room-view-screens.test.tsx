@@ -1795,7 +1795,7 @@ describe('chat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-dan' } });
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'psst' } });
+    fireEvent.change(screen.getByLabelText('Message Dan privately'), { target: { value: 'psst' } });
     fireEvent.submit(screen.getByTestId('chat-form'));
 
     expect(hook.sendChat).toHaveBeenCalledTimes(1);
@@ -1880,24 +1880,24 @@ describe('chat', () => {
     const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-ana' } });
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    fireEvent.change(screen.getByLabelText('Message Ana privately'), { target: { value: 'hello' } });
 
     Object.assign(state, { phase: 'peer-left', remotePeers: [] });
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText('Everyone else left')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Message')).toBeNull();
+    expect(screen.queryByLabelText(/^Message/)).toBeNull();
 
     Object.assign(state, { phase: 'in-call', remotePeers: [ana, bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
-    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(screen.getByLabelText('Message Ana privately')).toHaveValue('hello');
     expect(screen.getByLabelText('To')).toHaveValue('p-ana');
     expect(hook.sendChat).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
 
     fireEvent.submit(screen.getByTestId('chat-form'));
     expect(vi.mocked(hook.sendChat as () => void).mock.calls).toEqual([['hello', 'p-ana']]);
-    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(screen.getByLabelText('Message Ana privately')).toHaveValue('');
   });
 
   it('holds a half-typed message when the only other person leaves before someone else joins', () => {

@@ -441,7 +441,7 @@ describe('CallStage: a chat message for one person', () => {
   const toAll = { from: 'guest' as const, text: 'hello all', ts: 2, fromName: 'Bob', fromPeerId: 'p-bob' };
   const to = () => screen.getByLabelText('To') as HTMLSelectElement;
   const say = (text: string) => {
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.change(document.getElementById('chat-message')!, { target: { value: text } });
     fireEvent.submit(screen.getByTestId('chat-form'));
   };
 
@@ -489,7 +489,7 @@ describe('CallStage: a chat message for one person', () => {
     fireEvent.click(screen.getByRole('button', { name: /Private · from Producer 2\s*Pat/ }));
     expect(to().value).toBe('p-pat');
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      'Only Producer 2 (Pat) gets it. It is left out of the recorded chat.'
+      'Only Producer 2 (Pat) can read this. It isn’t saved with the recording.'
     );
   });
 
@@ -531,7 +531,7 @@ describe('CallStage: a chat message for one person', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     expect(to().value).toBe('p-pat');
 
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByLabelText('Message Pat privately'), { key: 'Escape' });
     expect(screen.queryByTestId('chat-column')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     expect(to().value).toBe('p-pat');
@@ -565,7 +565,7 @@ describe('CallStage: a chat message for one person', () => {
     const { container, rerender } = render(<CallStage {...props} remotePeers={[bob, pat, nameless]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(to(), { target: { value: 'p-pat' } });
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Pat only' } });
+    fireEvent.change(screen.getByLabelText('Message Pat privately'), { target: { value: 'for Pat only' } });
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     rerender(<CallStage {...props} remotePeers={[bob, nameless]} />);
 
@@ -596,7 +596,7 @@ describe('CallStage: a private mark no name can draw, and a recipient that stays
   const secondScreen = { peerId: 'p-screen', name: 'Bob', stream: null, role: 'guest' as const, companion: true };
   const to = () => screen.getByLabelText('To') as HTMLSelectElement;
   const say = (text: string) => {
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.change(document.getElementById('chat-message')!, { target: { value: text } });
     fireEvent.submit(screen.getByTestId('chat-form'));
   };
 
