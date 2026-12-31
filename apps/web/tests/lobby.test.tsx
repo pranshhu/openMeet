@@ -523,9 +523,8 @@ describe('Lobby', () => {
       asHost();
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const heading = await screen.findByRole('heading', { name: 'Backups on this device' });
-      expect(heading.nextElementSibling!.textContent).toMatch(
-        new RegExp(`\\. ${who} can delete them, so download what you need soon\\.$`)
-      );
+      const sentence = `. ${who} can delete them, so download what you need soon.`;
+      expect(heading.nextElementSibling!.textContent!.slice(-sentence.length)).toBe(sentence);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
