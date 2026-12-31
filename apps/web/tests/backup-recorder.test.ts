@@ -384,7 +384,7 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     br.start();
     await Promise.resolve();
     FakeMR.last!.emit(100);
-    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i)));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i), 'no-crash-copy'));
     const backup = await br.stop();
     expect(backup).not.toBeNull();
     expect(backup?.size).toBe(100);
@@ -444,7 +444,7 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     await vi.waitFor(() => expect(br.wroteToDisk).toBe(true));
 
     FakeMR.last!.emit(200); // chunk 2 fails write and retries, then falls back to RAM
-    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i)));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i), 'no-crash-copy'));
     expect(writeAttempts).toBeGreaterThanOrEqual(2); // verified retry
 
     FakeMR.last!.emit(300); // chunk 3 arrives after failure -> goes to RAM; stop() waits for it
@@ -534,7 +534,7 @@ describe('BackupRecorder — failure handling and memory boundedness', () => {
     });
 
     FakeMR.last!.emit(200); // chunk 2 fails write and retries -> falls back to RAM
-    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i)));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/storage.*memory/i), 'no-crash-copy'));
 
     failRead = true; // on-disk part cannot be read back
     const backup = await br.stop();
@@ -978,7 +978,7 @@ describe('BackupRecorder — up-front fallback detection', () => {
     });
     br.start();
     await Promise.resolve();
-    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i)));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i), 'no-crash-copy'));
 
     FakeMR.last!.emit(150);
     FakeMR.last!.emit(250);
@@ -999,7 +999,7 @@ describe('BackupRecorder — up-front fallback detection', () => {
     });
     br.start();
     await Promise.resolve();
-    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i)));
+    await vi.waitFor(() => expect(onWarn).toHaveBeenCalledWith(expect.stringMatching(/memory only/i), 'no-crash-copy'));
 
     FakeMR.last!.emit(120);
     const backup = await br.stop();
@@ -1074,7 +1074,7 @@ describe('BackupRecorder — storage that does not answer', () => {
       expect(result?.size).toBe(400);
       expect(result instanceof File).toBe(false);
       expect(br.dirName).toBeNull();
-      expect(onWarn.mock.calls).toEqual([[MEMORY_ONLY]]);
+      expect(onWarn.mock.calls).toEqual([[MEMORY_ONLY, 'no-crash-copy']]);
     } finally {
       vi.useRealTimers();
     }

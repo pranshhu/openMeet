@@ -31,6 +31,8 @@ const callProps = {
   wavBackupUrl: null,
   syncReportUrl: null,
   recordingError: null,
+  recordingReason: null,
+  recordingWho: null,
   recordUnavailableReason: null,
   onToggleMic: vi.fn(),
   onToggleCam: vi.fn(),

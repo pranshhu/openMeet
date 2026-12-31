@@ -19,6 +19,7 @@ import {
   undoHostStart,
   type RecordingHandles,
 } from '@/hooks/recording-controller';
+import { problemOf, recordingErrorMessage } from '@/hooks/useRoom';
 import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
 import { fakeFolder } from './backup-fakes';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
@@ -517,6 +518,7 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       expect(took.host).toBeGreaterThan(10_000);
       expect(took.host).toBeLessThan(11_500);
       expect(new Set(x.told.map((e) => `${e.name}: ${e.message}`))).toEqual(new Set([`GuestLimitError: ${NOT_IN_TIME}`]));
+      for (const e of x.told) expect([problemOf(e), recordingErrorMessage(e)]).toEqual(['guest-part', NOT_IN_TIME]);
       expect(took.guest).toBeLessThan(took.host + 1000);
       expect(x.g.screenUnsent?.size).toBe(1);
       expect(late.readyState).not.toBe('open');
@@ -835,6 +837,7 @@ describe('a share that is sent again once its file is open', () => {
       expect(receiver.isTimedOut).toBe(told.length > 0);
       expect(Date.now() - at).toBeLessThan(told.length ? 46_000 : 100);
       expect(x.told.map((e) => `${e.name}: ${e.message}`)).toEqual(told);
+      for (const e of x.told) expect([problemOf(e), recordingErrorMessage(e)]).toEqual(['guest-part', NOT_ARRIVED]);
       expect([...(x.h.shareLost ?? [])]).toEqual(told.length ? [NOT_ARRIVED] : []);
     })
   );

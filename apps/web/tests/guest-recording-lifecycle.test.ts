@@ -14,6 +14,7 @@ import { pickRecordingMime } from '@/lib/recorder';
 import { SignalClient } from '@/lib/signal';
 import * as screenLib from '@/lib/screen';
 import { patchRecording } from '@/lib/api';
+import type { ProblemReason } from '@/lib/problem';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
@@ -1187,12 +1188,12 @@ describe('host backup after a take in useRoom', () => {
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
 
     // A warning of another kind, with the crash copy alive, is only a banner.
-    act(() => warn('Local storage is unavailable — backup lives in memory only.'));
-    expect(result.current.state.recordingError).toBe('Local storage is unavailable — backup lives in memory only.');
+    act(() => warn('Some files were late.', 'guest-part'));
+    expect(result.current.state.recordingError).toBe('Some files were late.');
     expect(result.current.state.unprotectedRecording).toBe(false);
 
     // The receiver's words when a commit never answers: the journal lives on.
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(journal.dead).toBe(false);
     expect(result.current.state.unprotectedRecording).toBe(true);
 
@@ -1202,6 +1203,62 @@ describe('host backup after a take in useRoom', () => {
     await act(async () => {
       await result.current.endRecording();
     });
+  });
+
+  // Nothing else holds the host's own track after a crash.
+  it('says it too when the host’s own Backup falls back to memory', async () => {
+    const { result } = await startHostTake({ journal: { note: vi.fn(), finish: vi.fn(), dead: false } });
+    const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
+    act(() => warn('Storage write failed — backup is continuing in memory only.', 'no-crash-copy'));
+    expect(result.current.state).toMatchObject({ unprotectedRecording: true, recordingReason: 'no-crash-copy' });
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  /** One whole take in which this one warning came. */
+  const doneAfter = async (text: string, reason?: ProblemReason, who?: string) =>
+    (
+      await hostTake(() => vi.mocked(startHostRecording).mock.calls.at(-1)![0].onWarn!(text, reason, who))
+    ).result.current.state;
+
+  it.each(['disconnected', 'removed', 'host-gone'] as const)('drops an alert that asked to keep the take once it is saved: %s', async (reason) => {
+    expect(await doneAfter('Press End & save.', reason)).toMatchObject({
+      recordingError: null,
+      recordingReason: null,
+      recordingWho: null,
+    });
+  });
+
+  it.each([
+    ['guest-part', 'The connection to the room ended. Press'],
+    ['disk-full', undefined],
+    ['no-crash-copy', undefined],
+    [undefined, undefined],
+  ] as const)('keeps every other alert after the save: %s, about %s', async (reason, who) => {
+    const text = `${who ?? 'The connection to the room ended.'} Press End & save to keep this recording.`;
+    expect(await doneAfter(text, reason, who)).toMatchObject({
+      recordingError: text,
+      recordingReason: reason ?? 'failed',
+      recordingWho: who ?? null,
+    });
+  });
+
+  it('puts back the whole problem that a folder alert replaced', async () => {
+    const { result } = await hostTake(() =>
+      vi.mocked(startHostRecording).mock.calls.at(-1)![0].onWarn!('A file is missing.', 'guest-part', 'Gita')
+    );
+    const missing = { recordingError: 'A file is missing.', recordingReason: 'guest-part', recordingWho: 'Gita' };
+    expect(result.current.state).toMatchObject(missing);
+
+    for (const name of ['NotAllowedError', 'NotFoundError']) {
+      vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(Object.assign(new Error('no'), { name }));
+      await act(async () => result.current.chooseFolder());
+      expect(result.current.state).toMatchObject({ recordingReason: 'folder', recordingWho: null });
+    }
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(fakeDirectory().dir as never);
+    await act(async () => result.current.chooseFolder());
+    expect(result.current.state).toMatchObject(missing);
   });
 
   it('reads a dead crash copy from the journal whatever the warning says', async () => {
@@ -1221,7 +1278,7 @@ describe('host backup after a take in useRoom', () => {
     const { result } = await hostTake(undefined, { journal });
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
     const before = result.current.state.recordingError;
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toBe(before);
     expect(result.current.state.unprotectedRecording).toBe(false);
   });
@@ -5921,12 +5978,12 @@ describe('resuming a crashed take from inside the call', () => {
     const warn = vi.mocked(resumeHostRecording).mock.calls[0]![0].onWarn!;
 
     // A warning of another kind, with the crash copy alive, is only a banner.
-    act(() => warn('Local storage is unavailable — backup lives in memory only.'));
-    expect(result.current.state.recordingError).toBe('Local storage is unavailable — backup lives in memory only.');
+    act(() => warn('Some files were late.', 'guest-part'));
+    expect(result.current.state.recordingError).toBe('Some files were late.');
     expect(result.current.state.unprotectedRecording).toBe(false);
 
     // One file's crash copy stopping is said by the receiver in these words.
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toMatch(/^Crash protection stopped/);
     expect(result.current.state.unprotectedRecording).toBe(true);
 
@@ -5971,7 +6028,7 @@ describe('resuming a crashed take from inside the call', () => {
     });
     expect(result.current.state.phase).toBe('done');
 
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toBeNull();
     expect(result.current.state.unprotectedRecording).toBe(false);
 
@@ -5983,7 +6040,7 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.startRecording();
     });
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toBeNull();
     await act(async () => {
       await result.current.endRecording();
@@ -6008,11 +6065,11 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.resumeRecording();
     });
-    // Added to what the resume itself reported, never in its place.
+    // Beside what the resume itself reported, never in its place.
     expect(result.current.state.recordingError).toBe(
-      'Recording failed: A guest file could not be fully rebuilt from the crash copy. ' +
-        'The screen share from Vera, Deck is not being recorded until they stop sharing and share again.'
+      'Recording failed: A guest file could not be fully rebuilt from the crash copy.'
     );
+    expect(result.current.state.unrecordedScreens).toEqual(['Vera', 'Deck']);
     // Nothing reads those channels. The close is what tells the sharers.
     for (const channel of idle) expect(channel.close).toHaveBeenCalledTimes(1);
     expect(bindHostScreenChannel).not.toHaveBeenCalled();
@@ -6022,6 +6079,8 @@ describe('resuming a crashed take from inside the call', () => {
       emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-vera' });
       emitSignal('peer-joined', { type: 'peer-joined', ...vera });
     });
+    // She has a new id then, so nothing else would take her name off.
+    expect(result.current.state.unrecordedScreens).toEqual(['Deck']);
     const rebuilt = channelFrom('p-vera', 'recording-screen-1');
     expect(vi.mocked(bindHostScreenChannel).mock.calls.map(([c]) => c)).toEqual([rebuilt]);
 
@@ -6041,18 +6100,15 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.resumeRecording();
     });
-    expect(result.current.state.recordingError).toBe(
-      'The screen share from Vera, Deck is not being recorded until they stop sharing and share again.'
-    );
+    expect(result.current.state.unrecordedScreens).toEqual(['Vera', 'Deck']);
+    expect(result.current.state.recordingError).toBeNull();
 
     // Vera stops and shares again: that share is bound, so only Deck is named.
     channelFrom('p-vera', 'recording-screen-3');
-    expect(result.current.state.recordingError).toBe(
-      'The screen share from Deck is not being recorded until they stop sharing and share again.'
-    );
+    expect(result.current.state.unrecordedScreens).toEqual(['Deck']);
     // Deck shares again too: nothing is left to say.
     channelFrom('p-screen', 'recording-screen-2');
-    expect(result.current.state.recordingError).toBeNull();
+    expect(result.current.state.unrecordedScreens).toEqual([]);
 
     await act(async () => {
       await result.current.endRecording();
@@ -6076,13 +6132,97 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.resumeRecording();
     });
-    expect(result.current.state.recordingError).toBe(
-      'The screen share from Deck is not being recorded until they stop sharing and share again.'
-    );
+    expect(result.current.state.unrecordedScreens).toEqual(['Deck']);
 
     await act(async () => {
       await result.current.endRecording();
     });
+  });
+
+  /** A resumed take while Vera's share, which was running through the reload, is not recorded. */
+  async function resumedWithVerasShare(over: Partial<RecordingHandles> = {}, shares = true) {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: twoGuestFiles })]);
+    await assignHost({ peers: [vera, walt] });
+    channelFrom('p-vera', 'recording#RV');
+    if (shares) channelFrom('p-vera', 'recording-screen-1');
+    vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, ...over });
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    expect(result.current.state.unrecordedScreens).toEqual(shares ? ['Vera'] : []);
+    return result;
+  }
+  const hostBackup = () => ({ markFinalized: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(null) });
+  const end = (result: { current: ReturnType<typeof useRoom> }) => act(async () => result.current.endRecording());
+
+  // Marked as finished, a Backup is deleted by the lobby. A part of Vera's share is in no file of this take.
+  it.each([[true], [false]])('keeps the host’s Backup when a screen share went unrecorded for a while (%s)', async (shares) => {
+    const backup = hostBackup();
+    const result = await resumedWithVerasShare({ backup: backup as never }, shares);
+    if (shares) channelFrom('p-vera', 'recording-screen-2');
+    expect(result.current.state).toMatchObject({ unrecordedScreens: [], recordingError: null });
+
+    await end(result);
+    expect(result.current.state.phase).toBe('done');
+    expect(backup.markFinalized).toHaveBeenCalledTimes(shares ? 0 : 1);
+  });
+
+  it('says whose share is not recorded until the take is over, and starts the next one with nobody named', async () => {
+    const result = await resumedWithVerasShare();
+    let saved!: () => void;
+    vi.mocked(endHostRecording).mockImplementationOnce(
+      () => new Promise((resolve) => (saved = () => resolve({ backup: null })))
+    );
+    let ending = Promise.resolve();
+    await act(async () => {
+      ending = result.current.endRecording();
+    });
+    // While it is saved the alarm still listens, and a line that went would sound it again.
+    expect(result.current.state).toMatchObject({ phase: 'finalizing', unrecordedScreens: ['Vera'] });
+    await act(async () => {
+      saved();
+      await ending;
+    });
+    expect(result.current.state).toMatchObject({ phase: 'done', unrecordedScreens: [] });
+
+    vi.mocked(findTakeJournals).mockResolvedValue([]);
+    act(() => result.current.newTake());
+    const backup = hostBackup();
+    vi.mocked(startHostRecording).mockResolvedValueOnce({ recordingId: 'rec-2', hostStartMs: 1_000, backup } as never);
+    await act(async () => result.current.startRecording());
+    expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
+    await end(result);
+    expect(backup.markFinalized).toHaveBeenCalledTimes(1);
+  });
+
+  it('names nobody any more when the save fails', async () => {
+    const result = await resumedWithVerasShare();
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    await end(result);
+    expect(result.current.state).toMatchObject({ phase: 'done', unrecordedScreens: [], recordingReason: 'save-failed' });
+  });
+
+  it.each([
+    ['fails, bound just after the resume', new Error('no'), 'Recording failed: no', 'guest-failed', 'Walt'],
+    ['fails, bound during the take', new Error('no'), 'Recording failed: no', 'guest-failed', 'Walt'],
+    // A full disk is nobody's own trouble.
+    ['finds the disk full', Object.assign(new Error('full'), { name: 'DiskFullError' }), expect.stringMatching(/^Disk full/), 'disk-full', null],
+  ])('names the guest whose file %s', async (when, error, recordingError, recordingReason, recordingWho) => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: twoGuestFiles })]);
+    await assignHost({ peers: [vera, walt] });
+    channelFrom('p-vera', 'recording#RV');
+    const during = when.endsWith('the take');
+    vi.mocked(resumeHostRecording).mockImplementationOnce(async () => {
+      if (!during) channelFrom('p-walt', 'recording#RW');
+      return resumed;
+    });
+    vi.mocked(bindHostGuestChannel).mockRejectedValueOnce(error);
+    await act(async () => result.current.resumeRecording());
+    if (during) await act(async () => void channelFrom('p-walt', 'recording#RW'));
+    expect(result.current.state).toMatchObject({ recordingError, recordingReason, recordingWho });
+    await end(result);
   });
 
   it('forgets a waiting screen share once a take has started', async () => {
@@ -7741,6 +7881,7 @@ describe('the countdown before a take', () => {
     });
     expect(result.current.state.folderName).toBeNull();
     expect(result.current.state.recordingError).toMatch(says);
+    expect(result.current.state.recordingReason).toBe('folder');
 
     signalSent = [];
     vi.mocked(pickRecordingDirectory).mockClear();
@@ -7750,7 +7891,10 @@ describe('the countdown before a take', () => {
     expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['DiskFullError', 'UnsupportedCodecError'])('keeps the folder when the take fails for another reason (%s)', async (name) => {
+  it.each([
+    ['DiskFullError', 'disk-full'],
+    ['UnsupportedCodecError', 'cannot-record'],
+  ])('keeps the folder when the take fails for another reason (%s)', async (name, reason) => {
     const { result } = await hostWithFolder();
     vi.mocked(startHostRecording).mockRejectedValueOnce(named(name));
     vi.useFakeTimers();
@@ -7758,7 +7902,7 @@ describe('the countdown before a take', () => {
     await act(async () => {
       await done;
     });
-    expect(result.current.state.recordingError).not.toBeNull();
+    expect(result.current.state.recordingReason).toBe(reason);
     expect(result.current.state.folderName).toBe('your folder');
   });
 

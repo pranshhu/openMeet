@@ -382,6 +382,8 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       wavBackupUrl: null,
       syncReportUrl: null,
       recordingError: null,
+      recordingReason: null,
+      recordingWho: null,
       recordUnavailableReason: null,
       onToggleMic: vi.fn(),
       onToggleCam: vi.fn(),
@@ -450,6 +452,18 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         'Everyone else left. Your recording is still running.',
         'Disk is full',
       ]);
+    });
+
+    it('sounds once for a problem and the screen shares that are not recorded, and says both', () => {
+      FakeNotification.permission = 'granted';
+      const line = 'The screen share from Sam is not being recorded until they stop sharing and share again.';
+      const props = { ...baseCallStageProps, phase: 'recording' as const, unrecordedScreens: ['Sam'] };
+      const { rerender } = render(<CallStage {...props} recordingError="Disk is full" />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([`Disk is full ${line}`]);
+      rerender(<CallStage {...props} recordingError="Disk is full" unrecordedScreens={['Sam']} />);
+      expect(FakeNotification.instances).toHaveLength(1);
+      rerender(<CallStage {...props} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([`Disk is full ${line}`, line]);
     });
 
     it('does not sound or raise system notification for silent mic', () => {

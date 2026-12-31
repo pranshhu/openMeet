@@ -17,6 +17,7 @@ import { ChunkReceiver, oncePerTimeslice } from '@/lib/chunk-receiver';
 import { afterRunningTime } from '@/lib/running-time';
 import { BackupRecorder, deleteBackup, markDelivered, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
+import type { OnWarn, ProblemReason } from '@/lib/problem';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
   DATA_CHANNEL_RECORDING,
@@ -31,6 +32,13 @@ import type { PeerConnection } from '@/lib/peer';
 import { lateFilesText, sanitizeText } from '@/lib/sync-report';
 import type { CallCopyInput, FileCheck, GuestSyncInput, ScreenSegmentInput } from '@/lib/sync-report';
 import { roleWithName } from '@/lib/file-names';
+
+/** An error that says itself what went wrong, and whose part it is about. Its name still decides its words. */
+const withReason = (e: Error, reason: ProblemReason | undefined, who?: string): Error => Object.assign(e, { reason, who });
+
+/** Where a take's warnings go: a caller that takes only errors gets them as errors, with their reason. */
+const warnOf = ({ onWarn, onError }: { onWarn?: OnWarn; onError?: (err: unknown) => void }): OnWarn | undefined =>
+  onWarn ?? (onError && ((msg, reason, who) => onError(withReason(new Error(msg), reason, who))));
 
 /** Most files one take opens for call copies; a guest who keeps reconnecting gets no more. */
 export const CALL_COPY_MAX_FILES = 50;
@@ -213,7 +221,7 @@ export interface RecordingHandles {
    */
   slotClock?: Map<number, { startHostMs: number | null; rttMs: number | null }>;
   /** Surfaces a journal or backup warning for the caller to show. */
-  onWarn?: (msg: string) => void;
+  onWarn?: OnWarn;
 
   // --- Uncompressed WAV master, captured in parallel with the MP4 ---
   // Held so the guest's .wav can be opened lazily, only once its audio channel
@@ -435,7 +443,7 @@ function claimGuestSlot(
       // Named so the notice can show this as the plain statement it is:
       // nothing on this browser failed.
       refusal.name = 'GuestLimitError';
-      onError?.(refusal);
+      onError?.(withReason(refusal, 'guest-part'));
     }
     return null;
   }
@@ -536,7 +544,7 @@ function refuseScreenSegment(
       : 'A screen share was not saved here: the folder has no free file name left for it. The sharer has it in their own backup.'
   );
   refusal.name = 'GuestLimitError';
-  onError?.(refusal);
+  onError?.(withReason(refusal, role === 'host' ? 'own-screen' : 'guest-screen-name'));
 }
 
 /** A file as the folder holds it now, or null when there is none or the handle cannot hand it over. */
@@ -568,8 +576,12 @@ async function restoreScreenFile(
     ...(note.who ? { who: note.who } : {}),
   };
   const held = (await folderFile(dir, note.file))?.size ?? null;
-  const failed = new Error(
-    'A screen recording from before the reload could not be fully rebuilt from the crash copy. The sharer has it in their own backup.'
+  const failed = withReason(
+    new Error(
+      'A screen recording from before the reload could not be fully rebuilt from the crash copy. The sharer has it in their own backup.'
+    ),
+    'guest-part',
+    note.who
   );
   try {
     const position = await journal.file(note.file).position();
@@ -640,7 +652,7 @@ export interface StartHostArgs {
   room?: string;
   /** The host's display name, for the names of the host's own files. */
   hostName?: string;
-  onWarn?: (msg: string) => void;
+  onWarn?: OnWarn;
   /** `false` starts a take with no crash copy; the default is on. */
   journal?: boolean;
   /** Test seam for the journal's storage root, the same shape as `directoryPicker`. */
@@ -660,7 +672,7 @@ export interface StartGuestArgs {
   // Surfaces a MediaRecorder failure; without it the guest's UI keeps saying
   // "Recording" while nothing is being captured.
   onError?: (err: unknown) => void;
-  onWarn?: (msg: string) => void;
+  onWarn?: OnWarn;
   /** Pre-started in-browser backup recorder (e.g. started before waiting for peer connection). */
   backup?: BackupRecorder;
   /** Room slug, so guest backups know which room they came from. */
@@ -796,7 +808,7 @@ async function startHostTracks(
     });
   }
 
-  const onWarn = args.onWarn ?? (args.onError ? (msg: string) => args.onError?.(new Error(msg)) : undefined);
+  const onWarn = warnOf(args);
   // Known limit: a second concurrent encode on the host; drop it if CPU telemetry shows encode overload.
   if (mimeType) {
     h.backup = new BackupRecorder({
@@ -1006,7 +1018,7 @@ export interface ResumeHostArgs {
   /** The host's display name on this page, for files of a take whose crash notes hold none. */
   hostName?: string;
   onError?: (err: unknown) => void;
-  onWarn?: (msg: string) => void;
+  onWarn?: OnWarn;
 }
 
 /**
@@ -1023,7 +1035,7 @@ async function startResumedHostTracks(
   h: RecordingHandles,
   args: ResumeHostArgs,
   dir: FsDirectoryHandle,
-  warn: ((msg: string) => void) | undefined
+  warn: OnWarn | undefined
 ): Promise<void> {
   const notes = args.journal.notes;
   const hasLocalMedia = args.localStream.getTracks().length > 0;
@@ -1125,7 +1137,7 @@ async function startResumedHostTracks(
   }
   if (backupLost) lost.push('the backup copy');
   if (lost.length > 0) {
-    warn?.(`Your recording continues after the resume, but ${lost.join(' and ')} could not be started.`);
+    warn?.(`Your recording continues after the resume, but ${lost.join(' and ')} could not be started.`, backupLost ? 'no-crash-copy' : 'no-wav');
   }
   recordBackup(h, h.backup, 'camera', hostWriter.fileName, offsetMs);
   // Also for a WAV that did not start: its backup is then the only one there is.
@@ -1209,8 +1221,12 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     if (kept) {
       (h.keptFiles ??= new Set()).add(note.file);
       args.onError?.(
-        new Error(
-          `${note.file} in this folder holds more than the crash copy and could not be carried over, so it was left as it is and is not continued. The guest has the rest in their own backup.`
+        withReason(
+          new Error(
+            `${note.file} in this folder holds more than the crash copy and could not be carried over, so it was left as it is and is not continued. The guest has the rest in their own backup.`
+          ),
+          'guest-part',
+          note.who
         )
       );
       continue;
@@ -1236,7 +1252,9 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
       args.journal.note(() => {
         note.short = true;
       });
-      args.onError?.(new Error('A guest file could not be fully rebuilt from the crash copy.'));
+      args.onError?.(
+        withReason(new Error('A guest file could not be fully rebuilt from the crash copy.'), 'guest-part', note.who)
+      );
     } else if (note.short && position && !position.cut) {
       args.journal.note(() => {
         delete note.short;
@@ -1303,14 +1321,15 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
   const hostBackups = notes.backups.filter((b) => b.kind === 'camera' || b.kind === 'wav');
   h.hostParts = [];
 
-  const warn = args.onWarn ?? (args.onError ? (msg: string) => args.onError?.(new Error(msg)) : undefined);
+  const warn = warnOf(args);
   // Best-effort, and before the channels are bound: a host file that will not
   // open costs the take's post-crash host part, never the guests' resumed files.
   try {
     await startResumedHostTracks(h, args, dir, warn);
   } catch {
     warn?.(
-      'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.'
+      'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.',
+      'own-tracks'
     );
     (h.shareLost ??= new Set()).add('The host’s own camera and microphone could not be recorded after the resume.');
   }
@@ -1484,7 +1503,7 @@ export function startGuestRecording(args: StartGuestArgs): RecordingHandles {
     onChunk: (c) => sender.sendChunk(c),
     ...(args.onError ? { onError: args.onError } : {}),
   });
-  const onWarn = args.onWarn ?? (args.onError ? (msg: string) => args.onError?.(new Error(msg)) : undefined);
+  const onWarn = warnOf(args);
   // Same codec as the streamed recorder on purpose: BackupRecorder derives its
   // file extension from the mime, so letting the two diverge would produce a
   // backup whose extension disagrees with its contents.
@@ -1993,7 +2012,7 @@ function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   if (o.replaced || !openOrBegun) return;
   const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
-  o.onError?.(lost);
+  o.onError?.(withReason(lost, 'guest-part'));
   (h.shareLost ??= new Set()).add(SHARE_LOST_TEXT);
 }
 
@@ -2182,7 +2201,7 @@ export async function endHostRecording(
     if (r.bytesWritten > 0 || r.isAbandoned) continue;
     const lost = new Error('A screen share was not saved here: it did not arrive in time. The sharer may still have it in their own backup.');
     lost.name = 'GuestLimitError';
-    tell?.(lost);
+    tell?.(withReason(lost, 'guest-part'));
     (h.shareLost ??= new Set()).add(lost.message);
   }
   // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
@@ -2193,9 +2212,13 @@ export async function endHostRecording(
   };
   const late = [...lateKeys, ...(h.guestOpenings?.keys() ?? [])].filter((key) => !cameWhole(key));
   if (late.length) {
-    const text = lateFilesText([...new Set(late.map((key) => guestNameForKey(h, key, opts?.getPeerName)))]);
+    const names = [...new Set(late.map((key) => guestNameForKey(h, key, opts?.getPeerName)))];
     // The page shows one message at a time, and this one takes the place of the one about the share.
-    h.onWarn?.([...(h.shareLost ?? []), text].join(' '));
+    h.onWarn?.(
+      [...(h.shareLost ?? []), lateFilesText(names)].join(' '),
+      'guest-part',
+      names.length === 1 ? names[0] : undefined
+    );
   }
 
   // A screen file that never finished within the limits is ended early, as the
@@ -2586,7 +2609,9 @@ export async function startScreenRecording(
       return;
     }
     if (!opened && !h.ending) {
-      onError?.(new Error('The screen-recording channel did not open; the screen is not being recorded.'));
+      onError?.(
+        withReason(new Error('The screen-recording channel did not open; the screen is not being recorded.'), 'own-screen')
+      );
     }
     if (!opened || h.ending || screen.getVideoTracks()[0]?.readyState === 'ended') {
       letGo();
