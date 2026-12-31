@@ -2120,6 +2120,37 @@ describe('CallStage: the menus of a guest on a phone', () => {
       expect(await axe(container)).toHaveNoViolations();
     });
 
+    it.each(['Ignore', 'Use it'])('keeps the 1 on More while an offer waits under the keys, until %s', async (answer) => {
+      localStorage.setItem(SCRIPT, 'Mine');
+      const { rerender } = await draw({ incomingScript: 'The first' });
+      const one = () => within(moreKey()).queryByTestId('badge') !== null;
+      expect(one()).toBe(true);
+      pressMore('Teleprompter');
+      // The sheet shows the offer itself.
+      expect(one()).toBe(false);
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      expect(one()).toBe(false);
+      rerender(<CallStage {...guest} incomingScript="The second" />);
+      expect(moreKey()).toHaveAccessibleName('More, 1 script waiting');
+      expect(within(moreKey()).getByTestId('badge')).toHaveTextContent('1');
+      // So does the editor, in the sheet and in the drawer.
+      press('Edit');
+      expect(one()).toBe(false);
+      press('Done');
+      expect(one()).toBe(true);
+      turn(false);
+      expect(one()).toBe(false);
+      turn(true);
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      rerender(<CallStage {...guest} incomingScript="The third" />);
+      expect(one()).toBe(true);
+      press(answer);
+      rerender(<CallStage {...guest} />);
+      expect(one()).toBe(false);
+    });
+
     it('starts at the first line of the host’s script after Use it on an offer that came while reading', async () => {
       localStorage.setItem(SCRIPT, 'Mine');
       const { rerender } = await draw({ incomingScript: 'The first' });

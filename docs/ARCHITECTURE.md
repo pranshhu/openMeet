@@ -1067,7 +1067,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   shape on the video element's `loadedmetadata` and `resize` events and starts again as not
   tall when its stream changes. During a take, `useTakeGuard` holds a screen
   wake lock and surfaces calm notices if the tab was backgrounded (on a phone, by `isPhone()`, `CallNotices` says
-  that in words of its own) or the battery drops to 10%;
+  that in words of its own, and only while the page records) or the battery drops to 10%;
   the tab title's `● REC ` while hidden is `RoomView`'s, which composes the whole title (above).
   `useOverloadWatch` polls `useRoom().readLoad`
   every 5 s while a take records (audio the WAV recorder had to pad, and whether the browser
@@ -1100,12 +1100,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
   control bar, or at the top on a phone while a panel hides that bar. In a window under 640 px without
-  a sheet the warnings stand above the bar too, over the person's own tile and not over the other one.
+  a sheet the warnings stand above the bar too, over the person's own tile and not over the other one,
+  and the preview of a new chat message stands in the same box, right over them.
   When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
   scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
   over the control bar (never over a sheet), and an alert that is new or has new words is scrolled
-  into view, the page too where it scrolls; words that are `aria-hidden` do not count. Focus stays where it is, and nothing else moves the box.
+  into view, the page too where it scrolls; words that are `aria-hidden` do not count. So is that preview. Focus stays where it is, and nothing else moves the box.
   A lost connection is drawn from `state.links` and `state.leftInTake`, by `CallStage`. Everybody but the host reads of the link to the host
   only: a warning at once, an alert after 60 s (`useLongerThan`), and nothing while the page says that the host or the room is gone. What the alert
   says of the recording depends on whether this browser records now, on `safeCopy` and on whether anything is still being sent (not with "send later", nor once a file's sending has stopped). A `blocked` link is an

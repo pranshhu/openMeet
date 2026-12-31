@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { copyText } from '@/lib/copy';
 import { isScreenShareSupported } from '@/lib/screen';
 import { roomLink } from '@/components/CopyButton';
@@ -51,6 +51,11 @@ const LINKS = [
 
 function LinkRows(): ReactNode {
   const [result, setResult] = useState<{ link: (typeof LINKS)[number]; ok: boolean } | null>(null);
+  const line = useRef<HTMLParagraphElement>(null);
+  // Under six rows, in a popover that scrolls, it can be out of sight.
+  useEffect(() => {
+    if (result) line.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [result]);
   return (
     <>
       <div className="-mx-2 flex flex-col">
@@ -67,7 +72,7 @@ function LinkRows(): ReactNode {
         ))}
       </div>
       {/* Mounted with the rows, and only its text changes, so a screen reader hears what a copy did. */}
-      <p role="status" className={`text-sm/5 ${!result ? 'text-fg-2' : result.ok ? 'text-ok' : 'text-warn'}`}>
+      <p ref={line} role="status" className={`text-sm/5 ${!result ? 'text-fg-2' : result.ok ? 'text-ok' : 'text-warn'}`}>
         {!result
           ? 'To record someone, send the invite link.'
           : result.ok

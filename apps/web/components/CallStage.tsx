@@ -622,7 +622,7 @@ export function CallStage({
     const last = lastShown.current;
     lastShown.current = shown;
     const closed = last && !shown && (pressed.current || wasInPanel || !focused?.isConnected);
-    if ((closed || focused?.id === STATUS_LINE) && document.activeElement === document.body) {
+    if ((closed || onLine) && document.activeElement === document.body) {
       ((closed && keyOf(last)) || keyOf('chat'))?.focus();
     }
   }, [shown, phase]);
@@ -759,8 +759,9 @@ export function CallStage({
     />
   );
   // The host's script is offered inside the Prompter tool. While that is not on
-  // screen the More key carries a count, as Chat's does for unread messages.
-  const scriptWaiting = incomingScript !== null && !onScreen('prompter');
+  // screen, or shows the offer only under its keys, the More key carries a count, as Chat's does for unread messages.
+  const [offerBelow, setOfferBelow] = useState(false);
+  const scriptWaiting = incomingScript !== null && (!onScreen('prompter') || offerBelow);
   const [ownBoard, setOwnBoard] = useState<MediaBoard | null>(null);
   const board = roomBoard ?? ownBoard;
   const setBoard = onBoard ?? setOwnBoard;
@@ -1101,9 +1102,15 @@ export function CallStage({
     () => health.rows().some((r) => r.who === undefined && (r.state === 'stopped' || r.state === 'later')),
     () => false
   );
+  const recordsHere = phase === 'recording' && !(companion && !presentsFile);
+  // On a phone the note about the background is about now. Let go of too, or the next take would say it as it starts.
+  const phoneNoteOver = phone && !recordsHere;
+  useEffect(() => {
+    if (phoneNoteOver) dismissBackgroundNote();
+  }, [phoneNoteOver, hiddenMs]);
   // Only a page that records now says anything of the recording.
   const ownRecording =
-    role !== 'guest' || phase !== 'recording' || (companion && !presentsFile)
+    role !== 'guest' || !recordsHere
       ? undefined
       : !safeCopy
         ? 'Keep this tab open. This browser isn’t keeping a copy that survives a crash.'
@@ -1262,6 +1269,10 @@ export function CallStage({
   const covered = chatSheet && shown !== 'show';
   // A panel's sheet, or a menu's on the five keys.
   const sheetOpen = chatSheet || (five && (moreMenuOpen || camMenuOpen || micMenuOpen));
+  // On a phone warnings stand at the bottom of the stage, where the preview of a message is: it goes into their column.
+  const popupDocked = narrow && !sheetOpen;
+  const popupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => popupRef.current?.scrollIntoView?.({ block: 'nearest' }), [popup, popupDocked]);
   // On a phone a panel hides the note field, or leaves it no room beside the keyboard, so opening it closes the panel.
   // Closed while rendering: a field that is not displayed cannot take the focus.
   const [openedNote, setOpenedNote] = useState(note);
@@ -1276,11 +1287,13 @@ export function CallStage({
   // A change of width puts the panel in another place, with new fields, and a sheet takes the focus as it opens there. Asked
   // while rendering: an old field is gone after it.
   const focused = document.activeElement as HTMLElement | null;
+  // On the line, or in what it opened under itself.
+  const onLine = (focused?.closest('details')?.querySelector('summary') ?? focused)?.id === STATUS_LINE;
   useEffect(() => {
     const field = ['#chat-message', '#chat-to', '#teleprompter-script', '#rundown-segments'].find((id) => focused?.matches(id));
     if (field) document.querySelector<HTMLElement>(field)?.focus();
     // The line goes to its other place, where it is drawn anew.
-    else if (!wasInPanel) (focused?.id === STATUS_LINE ? document.getElementById(STATUS_LINE) : focused)?.focus();
+    else if (!wasInPanel) (onLine ? document.getElementById(STATUS_LINE) : focused)?.focus();
     else if (!inPanel()) {
       const box = panelBox.current;
       (box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? box?.querySelector('button'))?.focus();
@@ -1379,6 +1392,7 @@ export function CallStage({
                 prompter={readable}
                 incoming={incomingScript}
                 onIncomingDone={onDismissScript}
+                onOfferBelow={setOfferBelow}
                 hostName={hostName}
                 onTop={() => {
                   prompter.setDock('top');
@@ -1527,7 +1541,14 @@ export function CallStage({
 
   const popupEl = popup ? (
     // z-30: above a phone's sheet, which hides the bar and its badge.
-    <div className="absolute bottom-[calc(var(--dock,0px)+2.75rem)] left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-[calc(var(--dock,0px)+3.5rem)] sm:left-5 sm:max-w-sm">
+    <div
+      ref={popupDocked ? popupRef : undefined}
+      className={
+        popupDocked
+          ? 'pointer-events-auto z-30 order-4 mb-2 w-full max-w-140'
+          : 'absolute bottom-[calc(var(--dock,0px)+2.75rem)] left-4 z-30 max-w-[calc(100%-9.5rem)] sm:bottom-[calc(var(--dock,0px)+3.5rem)] sm:left-5 sm:max-w-sm'
+      }
+    >
       <button
         type="button"
         onClick={() => {
@@ -1678,8 +1699,9 @@ export function CallStage({
               />
             )}
             {/* Before the tray, so a message that arrives as a take starts never covers the recording notice. */}
-            {popupEl}
+            {!popupDocked && popupEl}
             <CallNotices
+              preview={popupDocked && popupEl}
               covered={covered}
               chatSheet={sheetOpen}
               role={role}
@@ -1705,7 +1727,7 @@ export function CallStage({
               onRestartConnection={onRestartConnection}
               onChooseDevice={chooseDevice}
               onDismissHelpAsk={onDismissHelpAsk}
-              hiddenMs={hiddenMs}
+              hiddenMs={phoneNoteOver ? null : hiddenMs}
               onDismissBackgroundNote={dismissBackgroundNote}
               batteryPercent={batteryPercent}
               unprotectedRecording={unprotectedRecording}
