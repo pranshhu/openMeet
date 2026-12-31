@@ -191,10 +191,24 @@ async function freeName(dir: FsDirectoryHandle, name: string): Promise<string> {
 }
 
 /**
- * The errors of a folder that is gone or may not be written to any more. Not
- * TypeMismatchError: a subfolder with the file's name says nothing about the folder.
+ * Whether `error`, from opening a file in `dir`, means that the folder is gone
+ * or may not be written to any more. Not TypeMismatchError: a subfolder with
+ * the file's name says nothing about the folder.
  */
-const FOLDER_GONE = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'InvalidStateError'];
+async function folderGone(dir: FsDirectoryHandle, error: unknown): Promise<boolean> {
+  const name = (error as { name?: string }).name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return true;
+  if (name !== 'NotFoundError' && name !== 'InvalidStateError') return false;
+  // A file name too long for the disk gives these two as well, and that name
+  // comes from another participant, so the folder itself is asked.
+  if (!dir.values) return true;
+  try {
+    await dir.values()[Symbol.asyncIterator]().next();
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 /** Offers the host said yes to that wait again, because `error` says the folder cannot take them. */
 export interface PutBack {
@@ -551,13 +565,14 @@ export class BackupIntake {
           })
         );
       } catch (e) {
+        const gone = await folderGone(dir, e);
         // The failure is not this accept's to answer when a new offer replaced
         // the record: its channel now says the sender started over.
         if (this.records.get(record.item.id) !== record) {
           await this.endRecordFile(record);
           continue;
         }
-        if (FOLDER_GONE.includes((e as { name?: string }).name ?? '')) {
+        if (gone) {
           putBack ??= { error: e, offers: [] };
           if (record.channel.readyState === 'open') {
             record.item = { ...record.item, status: 'offered' };
