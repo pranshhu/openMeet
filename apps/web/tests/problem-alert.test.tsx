@@ -439,6 +439,19 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(FakeNotification.instances.at(-1)?.options?.body).toBe('Disk is full');
     });
 
+    it('does not alert again that everyone else left after Keep recording alone, when another problem comes and clears', () => {
+      FakeNotification.permission = 'granted';
+      const left = { phase: 'recording' as const, leftInTake: [{ peerId: 'p1', name: 'Sam', recorded: true, lost: true }] };
+      const { rerender } = render(<CallStage {...baseCallStageProps} {...left} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep recording alone' }));
+      rerender(<CallStage {...baseCallStageProps} {...left} recordingError="Disk is full" />);
+      rerender(<CallStage {...baseCallStageProps} {...left} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
+        'Everyone else left. Your recording is still running.',
+        'Disk is full',
+      ]);
+    });
+
     it('does not sound or raise system notification for silent mic', () => {
       FakeNotification.permission = 'granted';
       render(

@@ -1100,4 +1100,29 @@ describe('CallStage: everyone else left during a take', () => {
     expect(said()).toEqual(['Everyone else left. Your recording is still running.']);
     expect(bar).toHaveFocus();
   });
+
+  it.each([
+    ['somebody comes back', 'Keep recording alone', { leftInTake: [], remotePeers: [sam] }],
+    ['the room closed this tab', 'End & save', { leftInTake: [], recordingError: 'The connection to the room ended. Press End & save to keep this recording.' }],
+  ])('gives the focus on its key to the stage when %s', (_, name, props) => {
+    const { container, rerender } = render(<CallStage {...alone} />);
+    const mine = container.querySelector('video');
+    const key = screen.getByRole('button', { name });
+    key.focus();
+    rerender(<CallStage {...alone} leftInTake={[left('Sam Rivera'), left('Ana Ortiz')]} />);
+    expect(key).toHaveFocus();
+    rerender(<CallStage {...alone} {...props} />);
+    expect(title()).toBeNull();
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
+    expect(container.querySelector('video')).toBe(mine);
+  });
+
+  it('leaves the focus where it is when it goes and the focus is elsewhere', () => {
+    const { rerender } = render(<CallStage {...alone} />);
+    const bar = screen.getByRole('button', { name: 'End & save recording' });
+    bar.focus();
+    rerender(<CallStage {...alone} leftInTake={[]} remotePeers={[sam]} />);
+    expect(title()).toBeNull();
+    expect(bar).toHaveFocus();
+  });
 });

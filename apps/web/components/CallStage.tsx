@@ -1,9 +1,6 @@
 'use client';
 
-import {
-  Fragment, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore,
-  type ComponentProps, type Dispatch, type SetStateAction,
-} from 'react';
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, useCallback, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
@@ -744,11 +741,18 @@ export function CallStage({
   const [aloneOk, setAloneOk] = useState(false);
   if (aloneOk && remotePeers.length > 0) setAloneOk(false);
   const stageRef = useRef<HTMLElement>(null);
+  // Runs as the card goes, while it is still in the page: a key that had the focus gives it to the stage.
+  const leftCardRef = useCallback(
+    (card: HTMLDivElement) => () => {
+      if (card.contains(document.activeElement)) stageRef.current?.focus();
+    },
+    []
+  );
   useEffect(() => {
     if (everyoneLeft) announce(EVERYONE_LEFT, 'assertive');
   }, [everyoneLeft]);
   const leftCard = everyoneLeft && !aloneOk && (
-    <div className="flex w-full items-center rounded-2xl border border-warn bg-surface p-[16px] sm:p-[24px]">
+    <div ref={leftCardRef} className="flex w-full items-center rounded-2xl border border-warn bg-surface p-[16px] sm:p-[24px]">
       {/* Where the words have no room beside the triangle, they go under it. */}
       <div className="flex min-w-0 flex-1 flex-wrap gap-[12px]">
         <Icon name="warning" size={24} className="mt-0.5 shrink-0 text-warn" />
@@ -788,7 +792,7 @@ export function CallStage({
 
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing',
-    message: recordingError ?? (everyoneLeft ? EVERYONE_LEFT : null),
+    message: recordingError ?? (everyoneLeft && !aloneOk ? EVERYONE_LEFT : null),
   });
 
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
