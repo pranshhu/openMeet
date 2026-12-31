@@ -327,6 +327,7 @@ describe('CallStage: the tab of the files while a take runs', () => {
     ['in the tab', true, () => tab('Tracks')],
     ['on the line', true, line],
     ['on the line, the tab closed', false, line],
+    ['on the key that ended it, the tab open', true, () => barKey('End & save recording')],
   ])('gives the focus to the pill when the take ends, and to Record after the save, never to the page: %s', (_, opened, held) => {
     const { rerender } = render(<CallStage {...recording} />);
     if (opened) pressLine();

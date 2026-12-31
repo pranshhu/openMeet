@@ -545,7 +545,6 @@ export function CallStage({
   const panelBox = useRef<HTMLDivElement>(null);
   const inPanel = () => !!panelBox.current?.contains(document.activeElement);
   const wasInPanel = inPanel();
-  const wasOnLine = document.activeElement?.id === STATUS_LINE;
   // True only for the render that follows a press, so a drawer that a wider window or a guest who is back brings takes no focus.
   const pressed = useRef(false);
   // Who the next chat message is for: '' is everyone, otherwise a peerId. Kept
@@ -581,13 +580,13 @@ export function CallStage({
   }
   // Hand focus back to the panel's key, as the device menus do for theirs, also when its tab went away with the focus in
   // it. Not when something else holds the focus, such as a dialog. After the render: on phones the control bar is hidden until then.
-  // The line in the top bar goes with the take, so a focus on it goes to the Chat key too.
+  // The line in the top bar goes with the take. When its save has not taken that focus already, it goes to the Chat key too.
   const lastShown = useRef(shown);
   useEffect(() => {
     const last = lastShown.current;
     lastShown.current = shown;
-    const closed = last && !shown && (pressed.current || wasInPanel);
-    if ((closed || wasOnLine) && document.activeElement === document.body) {
+    const closed = last && !shown && (pressed.current || wasInPanel || !focused?.isConnected);
+    if ((closed || focused?.id === STATUS_LINE) && document.activeElement === document.body) {
       ((closed && keyOf(last)) || keyOf('chat'))?.focus();
     }
   }, [shown, phase]);
