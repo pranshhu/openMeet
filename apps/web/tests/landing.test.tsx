@@ -901,7 +901,8 @@ describe('Landing browser checks', () => {
 
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('This browser blocks site storage');
-      expect(alert).toHaveFocus();
+      // The focus moves in an effect, just after the message is there.
+      await waitFor(() => expect(alert).toHaveFocus());
       expect(roomCalls()).toHaveLength(1);
       expect(window.location.href).toBe('/');
       expect(container.querySelector('[aria-busy="true"]')).toBeNull();
