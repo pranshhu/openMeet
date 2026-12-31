@@ -188,8 +188,12 @@ export interface RecordingHandles {
   resumed?: boolean;
   /** The host's own files, first part first, each with its offset from hostStartMs. */
   hostParts?: { name: string; offsetMs: number; kind: 'camera' | 'wav' }[];
-  /** Pre-crash host files a resume copied into the folder from their backup, with their size. */
-  hostCopied?: Map<string, number>;
+  /** Pre-crash host files a resume copied into the folder from their backup, with their size and whether a camera file had no picture. */
+  hostCopied?: Map<string, { bytes: number; noPicture?: true }>;
+  /** Set on resume when a pre-reload host camera backup has not yet been copied into the folder. */
+  hostCameraMissing?: boolean;
+  /** Background copies of pre-reload host backups started by a resume. */
+  hostCopies?: Promise<unknown>;
   /**
    * Guest files a resume left as the folder had them: the folder held more of
    * them than the crash copy, and those bytes could not be carried over.
@@ -787,7 +791,16 @@ async function startHostTracks(
     if (!journal || !b || !file) return;
     void b.whenOpen().then(() => {
       const dirName = b.dirName;
-      if (dirName) journal.note((n) => n.backups.push({ dir: dirName, file, kind }));
+      if (dirName) {
+        journal.note((n) =>
+          n.backups.push({
+            dir: dirName,
+            file,
+            kind,
+            ...(h.audioOnly && kind === 'camera' ? { audioOnly: true } : {}),
+          })
+        );
+      }
     });
   };
   recordBackup(h.backup, 'camera', h.hostWriter?.fileName);
@@ -1231,21 +1244,29 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
   // slow or fail: in the background, so it never holds up the resumed take and a
   // missing copy costs only the part before the crash. A part is listed once its
   // copy is in the folder, so the report never names a file that did not arrive.
-  for (const entry of hostBackups) {
-    void copyBackupInto(args.journal, dir, entry)
-      .then((copied) => {
-        if (copied.source === 'failed') return;
-        const done = (h.hostCopied ??= new Map()).set(entry.file, copied.bytes);
-        // First parts first, in the notes' order, ahead of the files this run opened.
-        h.hostParts = [
-          ...hostBackups
-            .filter((b) => done.has(b.file))
-            .map((b) => ({ name: b.file, offsetMs: 0, kind: b.kind as 'camera' | 'wav' })),
-          ...(h.hostParts ?? []).filter((p) => !done.has(p.name)),
-        ];
-      })
-      .catch(() => {});
-  }
+  const camera = hostBackups.find((b) => b.kind === 'camera' && !b.audioOnly);
+  if (camera) h.hostCameraMissing = true;
+  h.hostCopies = Promise.all(
+    hostBackups.map((entry) =>
+      copyBackupInto(args.journal, dir, entry)
+        .then((copied) => {
+          if (copied.source === 'failed') return;
+          if (entry === camera) h.hostCameraMissing = false;
+          const done = (h.hostCopied ??= new Map()).set(entry.file, {
+            bytes: copied.bytes,
+            ...(copied.noPicture ? { noPicture: true } : {}),
+          });
+          // First parts first, in the notes' order, ahead of the files this run opened.
+          h.hostParts = [
+            ...hostBackups
+              .filter((b) => done.has(b.file))
+              .map((b) => ({ name: b.file, offsetMs: 0, kind: b.kind as 'camera' | 'wav' })),
+            ...(h.hostParts ?? []).filter((p) => !done.has(p.name)),
+          ];
+        })
+        .catch(() => {})
+    )
+  );
 
   for (const { channel, peerId } of args.channels) {
     const kind = recordingChannelKind(channel.label);
@@ -2953,7 +2974,9 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
     });
   }
   // A pre-crash host part was written by its copy, not by a writer of this take.
-  for (const [name, bytes] of h.hostCopied ?? []) out.set(name, { bytes });
+  for (const [name, entry] of h.hostCopied ?? []) {
+    out.set(name, { bytes: entry.bytes, ...(entry.noPicture ? { noPicture: true } : {}) });
+  }
   // Nor was a screen file from before the reload. One that could not be put
   // back whole keeps a received block with no finish signal, so it reads
   // incomplete and names the sharer's backup; the rest read as rebuilt.

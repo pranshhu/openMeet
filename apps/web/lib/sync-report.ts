@@ -83,6 +83,8 @@ export interface FileCheck {
   recovered?: boolean | undefined;
   /** The file in the camera's place holds sound and no picture: its recorder had no camera. */
   audioOnly?: boolean | undefined;
+  /** Set when a pre-reload host camera file was not saved or holds a header only. */
+  noPicture?: boolean | undefined;
   /** Only for a file that arrived from another participant. */
   received?:
     | {
@@ -126,6 +128,8 @@ export interface SyncReportInput {
   interrupted?: boolean | undefined;
   /** The take continued after a browser reload. */
   resumed?: boolean | undefined;
+  /** Set when a resumed take's pre-reload host camera backup was not copied into the folder. */
+  missingHostCamera?: boolean | undefined;
   /** The host's own files, each with its offset from hostStartMs; the take's first file first. */
   hostParts?: { name: string; offsetMs: number; kind: 'camera' | 'wav' }[] | undefined;
   /**
@@ -445,6 +449,8 @@ export function integrityVerdict(sent?: string, written?: string): { ok: boolean
     : { ok: false, text: 'INTEGRITY MISMATCH — the received file differs from what was sent. Keep the guest backup.' };
 }
 
+const HOST_MISSING_TEXT = 'The host’s recording from before the reload was not saved, or its file has no picture.';
+
 /**
  * One file's verdict, in words a host can act on.
  *
@@ -452,7 +458,7 @@ export function integrityVerdict(sent?: string, written?: string): { ok: boolean
  * had sent everything and the two digests agree; anything short of that says
  * what is missing and where the full copy is. The host's own files never
  * travelled, so there is nothing to compare: they are complete once they
- * hold bytes.
+ * hold bytes, unless a camera file from before a reload has no picture.
  */
 export function fileVerdict(
   c: FileCheck | undefined,
@@ -463,6 +469,7 @@ export function fileVerdict(
   const r = c.received;
   const ask = `Ask ${who} for the backup their browser kept; it is listed in the lobby on their device.`;
   const incomplete = (text: string): FileVerdict => ({ status: 'incomplete', text });
+  if (c.noPicture) return incomplete(HOST_MISSING_TEXT);
   if (c.bytes === 0) {
     return incomplete(
       r
@@ -813,9 +820,11 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
       ? [`Not every file is complete and verified (${flagged} of ${fileList.length}). Each file's verdict says why.`]
       : []),
     ...(missing.length > 0 ? [lateFilesText(missing)] : []),
+    ...(input.missingHostCamera && flagged === 0 ? [HOST_MISSING_TEXT] : []),
   ];
   const overallIntegrity = { ok: problems.length === 0, text: problems.join(' ') || 'Every file is complete.' };
   if (!overallIntegrity.ok) warnings.push(overallIntegrity.text);
+  if (input.missingHostCamera && flagged > 0) warnings.push(HOST_MISSING_TEXT);
 
   const screenRemuxCommands = screenFiles.map((f, i) => ({
     label: `Make screen segment ${i + 1} seekable`,

@@ -2124,6 +2124,101 @@ describe('which host camera file reaches further, the one in the folder or the b
     expect(await sourceAfterCopy(mp4(3, 100), mp4(2, 900), 'wav')).toBe('backup');
     expect(await sourceAfterCopy(mp4(2, 900), mp4(3, 100), 'wav')).toBe('kept');
   });
+
+  describe('pictureless or missing pre-reload host camera', () => {
+    const HOST_MISSING = 'The host’s recording from before the reload was not saved, or its file has no picture.';
+    const onlyHeader = joined(HEADER, box('free', new Uint8Array(500)));
+
+    async function saveHostCamera(
+      backup: Bytes | null,
+      inFolder?: Bytes,
+      opts: { audioOnly?: true } = {}
+    ) {
+      const root = new FakeDir('root');
+      if (backup) root.entries.set(BACKUP_DIR, backupDir(BACKUP_DIR, [backup]));
+      const notes = notesWith({
+        backups: [
+          {
+            dir: BACKUP_DIR,
+            file: 'host_r.mp4',
+            kind: 'camera',
+            ...(opts.audioOnly ? { audioOnly: true } : {}),
+          },
+        ],
+      });
+      const { journal } = fakeJournal(notes, {}, root);
+      const folder = new DiskFolder();
+      if (inFolder) folder.files.set('host_r.mp4', inFolder);
+      const result = await saveRecoveredTake(journal, folder as unknown as FsDirectoryHandle);
+      const report = JSON.parse(new TextDecoder().decode(folder.files.get(result.json!)!)) as {
+        integrity: string;
+        warnings: string[];
+        verification: { file: string; bytes: number; status: string; detail: string }[];
+      };
+      return { result, report };
+    }
+
+    it('marks a header-only host camera backup as noPicture and incomplete', async () => {
+      const { result, report } = await saveHostCamera(onlyHeader);
+      expect(result.files).toEqual([
+        { name: 'host_r.mp4', bytes: onlyHeader.length, source: 'backup', noPicture: true },
+      ]);
+      expect(report.verification).toContainEqual(
+        expect.objectContaining({ file: 'host_r.mp4', status: 'incomplete', detail: HOST_MISSING })
+      );
+      expect(report.integrity).not.toBe('Every file is complete.');
+    });
+
+    it('marks a header-only kept host camera file as noPicture', async () => {
+      const { result, report } = await saveHostCamera(onlyHeader, onlyHeader);
+      expect(result.files).toEqual([
+        { name: 'host_r.mp4', bytes: onlyHeader.length, source: 'kept', noPicture: true },
+      ]);
+      expect(report.verification).toContainEqual(
+        expect.objectContaining({ file: 'host_r.mp4', status: 'incomplete', detail: HOST_MISSING })
+      );
+    });
+
+    it('does not mark a kept host camera with media as noPicture when the backup is header-only', async () => {
+      const whole = mp4(1, 100);
+      const { result, report } = await saveHostCamera(onlyHeader, whole);
+      expect(result.files).toEqual([{ name: 'host_r.mp4', bytes: whole.length, source: 'kept' }]);
+      expect(report.verification).toContainEqual(
+        expect.objectContaining({ file: 'host_r.mp4', status: 'complete' })
+      );
+    });
+
+    it('marks a failed host camera backup as noPicture and incomplete', async () => {
+      const { result, report } = await saveHostCamera(null);
+      expect(result.files).toEqual([
+        { name: 'host_r.mp4', bytes: 0, source: 'failed', reason: 'backup unavailable' },
+      ]);
+      expect(report.verification).toContainEqual(
+        expect.objectContaining({ file: 'host_r.mp4', status: 'incomplete', detail: HOST_MISSING })
+      );
+    });
+
+    it('does not mark an audioOnly host camera as noPicture when header-only or failed', async () => {
+      const headerOnly = await saveHostCamera(onlyHeader, undefined, { audioOnly: true });
+      expect(headerOnly.result.files).toEqual([
+        { name: 'host_r.mp4', bytes: onlyHeader.length, source: 'backup' },
+      ]);
+      expect(JSON.stringify(headerOnly.report)).not.toContain(HOST_MISSING);
+
+      const failed = await saveHostCamera(null, undefined, { audioOnly: true });
+      expect(failed.result.files).toEqual([
+        { name: 'host_r.mp4', bytes: 0, source: 'failed', reason: 'backup unavailable' },
+      ]);
+      expect(JSON.stringify(failed.report)).not.toContain(HOST_MISSING);
+    });
+
+    it('does not mark a non-MP4 or unreadable host camera as noPicture', async () => {
+      const unreadable = new TextEncoder().encode('not-an-mp4-bytes');
+      const { result, report } = await saveHostCamera(unreadable);
+      expect(result.files).toEqual([{ name: 'host_r.mp4', bytes: unreadable.length, source: 'backup' }]);
+      expect(JSON.stringify(report)).not.toContain(HOST_MISSING);
+    });
+  });
 });
 
 describe('the record of who was told, in a take saved from its crash copy', () => {

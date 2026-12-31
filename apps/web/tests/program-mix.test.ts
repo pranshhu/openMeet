@@ -458,4 +458,23 @@ describe('programMix: a resumed take with no host WAV', () => {
     expect(program?.cmd.match(/-i "host_r_resumed\.mp4"/g)).toHaveLength(1);
     expect(program?.cmd).toContain('amix=inputs=3:normalize=0[a]');
   });
+
+  it('leaves out a noPicture host camera with WHY_EMPTY and no -i even with no host WAV', () => {
+    const input = withChecks(
+      {
+        ...take,
+        hostFile: 'host_r_resumed.mp4',
+        hostWavFile: undefined,
+        resumed: true,
+        hostParts: [
+          { name: 'host-ana_r.mp4', offsetMs: 0, kind: 'camera' },
+          { name: 'host_r_resumed.mp4', offsetMs: 20_000, kind: 'camera' },
+        ],
+      },
+      { 'host-ana_r.mp4': { bytes: 1249, noPicture: true } }
+    );
+    const program = programOf(input);
+    expect(program?.cmd).not.toContain('-i "host-ana_r.mp4"');
+    expect(program?.leftOut).toEqual([{ file: 'host-ana_r.mp4', why: 'no recording in this file' }]);
+  });
 });

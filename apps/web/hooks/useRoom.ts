@@ -3673,8 +3673,17 @@ export function useRoom(slug: string) {
             onProgress: (pending) => setState((s) => ({ ...s, finalizingGuests: pending })),
             getPeerName: (peerId) => peerNameMap.get(peerId),
           });
+          // The part from before the reload may still be on its way into the folder.
+          if (h.hostCopies) {
+            let cancel = () => {};
+            const limit = new Promise<void>((resolve) => {
+              cancel = afterRunningTime(SCREEN_OPENING_TIMEOUT_MS, resolve);
+            });
+            await Promise.race([h.hostCopies, limit]);
+            cancel();
+          }
           // Every file is closed. Keep the crash copy when a resumed guest file stayed short;
-          // neither call is awaited so nothing optional sits between the closed files and `done`.
+          // neither call is awaited: only the limited wait above may sit between the closed files and `done`.
           // The note outlives a second crash; `shortFiles` knows only this page's resume.
           const hasShort = Boolean(
             h.shortFiles?.size ||
@@ -3744,6 +3753,7 @@ export function useRoom(slug: string) {
               ),
             },
             ...(h.resumed ? { resumed: true } : {}),
+            ...(h.hostCameraMissing ? { missingHostCamera: true } : {}),
             ...(h.hostParts?.length ? { hostParts: h.hostParts } : {}),
             // Undefined on a page that announced no take; the report then has no such section.
             recordingNotice: noticeLog?.record(h.hostStartMs ?? Date.now()),

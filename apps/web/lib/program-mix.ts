@@ -79,6 +79,7 @@ export function programMix(
     return Number.isSafeInteger(p) && p >= 0 ? p : null;
   };
   const hasContent = (file: string) => {
+    if (checks.get(file)?.noPicture) return false;
     const bytes = checks.get(file)?.bytes;
     return typeof bytes === 'number' && bytes > (file.endsWith('.wav') ? WAV_HEADER_BYTES : 0);
   };

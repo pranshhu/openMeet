@@ -5771,6 +5771,145 @@ describe('resuming a crashed take from inside the call', () => {
       await result.current.endRecording();
     });
   });
+
+  describe('waiting for pre-reload host camera copy on End & save', () => {
+    const HOST_MISSING = 'The host’s recording from before the reload was not saved, or its file has no picture.';
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function resumeWith(handles: RecordingHandles, backups: TakeJournal['notes']['backups'] = []) {
+      const { result } = await hostAfterReload();
+      const journal = takeJournal();
+      journal.notes.backups = backups;
+      vi.mocked(findTakeJournals).mockResolvedValue([journal]);
+      await assignHost();
+      guestChannel('recording#R1');
+      vi.mocked(resumeHostRecording).mockResolvedValue(handles);
+      await act(async () => {
+        await result.current.resumeRecording();
+      });
+      return result;
+    }
+
+    it('waits for a copy that finishes 2 s after End & save and puts it in the summary', async () => {
+      let finishCopy = () => {};
+      const handles: RecordingHandles = {
+        ...resumed,
+        hostWriter: { fileName: 'host_rec-1_resumed.mp4', size: 100 } as never,
+        hostParts: [{ name: 'host_rec-1_resumed.mp4', offsetMs: 1000, kind: 'camera' }],
+        hostCameraMissing: true,
+        hostCopies: new Promise<void>((resolve) => {
+          finishCopy = () => {
+            handles.hostCameraMissing = false;
+            handles.hostCopied = new Map([['host_rec-1.mp4', { bytes: 500 }]]);
+            handles.hostParts = [
+              { name: 'host_rec-1.mp4', offsetMs: 0, kind: 'camera' },
+              { name: 'host_rec-1_resumed.mp4', offsetMs: 1000, kind: 'camera' },
+            ];
+            resolve();
+          };
+        }),
+      };
+      const result = await resumeWith(handles, [
+        { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec-1.mp4', kind: 'camera' },
+      ]);
+      vi.useFakeTimers();
+      vi.mocked(buildSyncReport).mockClear();
+
+      let ended = Promise.resolve();
+      await act(async () => {
+        ended = result.current.endRecording();
+        await vi.advanceTimersByTimeAsync(1999);
+      });
+      expect(result.current.state.phase).not.toBe('done');
+
+      await act(async () => {
+        finishCopy();
+        await vi.advanceTimersByTimeAsync(1);
+        await ended;
+      });
+      expect(result.current.state.phase).toBe('done');
+      const report = vi.mocked(buildSyncReport).mock.results.at(-1)!.value as ReturnType<typeof buildSyncReport>;
+      expect(report.data.fileList.map((f) => f.name)).toContain('host_rec-1.mp4');
+      expect(report.data.integrity.text).not.toContain(HOST_MISSING);
+      expect(report.data.warnings.join(' ')).not.toContain(HOST_MISSING);
+    });
+
+    it('stops waiting after 10 s when the copy never finishes and warns about the missing host camera', async () => {
+      const handles: RecordingHandles = {
+        ...resumed,
+        hostWriter: { fileName: 'host_rec-1_resumed.mp4', size: 100 } as never,
+        hostCameraMissing: true,
+        hostCopies: new Promise<void>(() => {}),
+      };
+      const result = await resumeWith(handles, [
+        { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec-1.mp4', kind: 'camera' },
+      ]);
+      vi.useFakeTimers();
+      vi.mocked(buildSyncReport).mockClear();
+
+      let ended = Promise.resolve();
+      await act(async () => {
+        ended = result.current.endRecording();
+        await vi.advanceTimersByTimeAsync(9999);
+      });
+      expect(result.current.state.phase).not.toBe('done');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await ended;
+      });
+      expect(result.current.state.phase).toBe('done');
+      const report = vi.mocked(buildSyncReport).mock.results.at(-1)!.value as ReturnType<typeof buildSyncReport>;
+      expect(report.data.integrity.ok).toBe(false);
+      expect(report.data.integrity.text).toContain(HOST_MISSING);
+    });
+
+    it('shows no missing-camera sentence when the pre-reload backup is audioOnly', async () => {
+      const handles: RecordingHandles = {
+        ...resumed,
+        audioOnly: true,
+        hostWriter: { fileName: 'host_rec-1_resumed.mp4', size: 100 } as never,
+        hostCopies: Promise.resolve(),
+      };
+      const result = await resumeWith(handles, [
+        { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec-1.mp4', kind: 'camera', audioOnly: true },
+      ]);
+      vi.useFakeTimers();
+      vi.mocked(buildSyncReport).mockClear();
+
+      await act(async () => {
+        await result.current.endRecording();
+      });
+      const report = vi.mocked(buildSyncReport).mock.results.at(-1)!.value as ReturnType<typeof buildSyncReport>;
+      expect(report.data.integrity.text).not.toContain(HOST_MISSING);
+      expect(report.data.warnings.join(' ')).not.toContain(HOST_MISSING);
+    });
+
+    it('shows the missing-camera sentence when a non-audioOnly backup is missing on a mic-only resumed stream', async () => {
+      const handles: RecordingHandles = {
+        ...resumed,
+        audioOnly: true,
+        hostWriter: { fileName: 'host_rec-1_resumed.mp4', size: 100 } as never,
+        hostCameraMissing: true,
+        hostCopies: Promise.resolve(),
+      };
+      const result = await resumeWith(handles, [
+        { dir: 'openmeet-backup-host-1-abc-defg-hij', file: 'host_rec-1.mp4', kind: 'camera' },
+      ]);
+      vi.useFakeTimers();
+      vi.mocked(buildSyncReport).mockClear();
+
+      await act(async () => {
+        await result.current.endRecording();
+      });
+      const report = vi.mocked(buildSyncReport).mock.results.at(-1)!.value as ReturnType<typeof buildSyncReport>;
+      expect(report.data.integrity.ok).toBe(false);
+      expect(report.data.integrity.text).toContain(HOST_MISSING);
+    });
+  });
 });
 
 /** A joined guest whose role-assigned carries whatever the Room said about it. */

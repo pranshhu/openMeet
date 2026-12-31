@@ -2201,6 +2201,25 @@ describe('take journal — small closed parts in browser storage', () => {
     });
   });
 
+  it('keeps the mark of a host file that never had a camera, and only a true one', async () => {
+    const root = new FakeDirectoryHandle('root');
+    const dir = 'openmeet-backup-host-1759824000000-abc-defg-hij';
+    const first = (await open(root))!;
+    first.note((n) =>
+      n.backups.push(
+        { dir, file: 'host_r.mp4', kind: 'camera', audioOnly: true },
+        { dir, file: 'host_s.mp4', kind: 'camera', audioOnly: 'yes' as unknown as true }
+      )
+    );
+    first.file('guest_r.mp4').append(0, ab(4));
+    await first.file('guest_r.mp4').commit(1);
+
+    expect((await open(root))!.notes.backups).toEqual([
+      { dir, file: 'host_r.mp4', kind: 'camera', audioOnly: true },
+      { dir, file: 'host_s.mp4', kind: 'camera' },
+    ]);
+  });
+
   it('a commit keeps the hash state beside the position it committed', async () => {
     const root = new FakeDirectoryHandle('root');
     const first = (await open(root))!;

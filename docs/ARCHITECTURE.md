@@ -1772,7 +1772,11 @@ minute (`readingMinutes`).
   probes for a free segment number instead — and screen notes are bounded at 48 while camera and WAV
   notes are never refused by that bound. A resumed take opens `host_<id>_resumed.mp4`/`.wav` for the
   host's own tracks; the first part is copied in from the take's backup in the background and
-  enters `hostParts` (and the file checks, with its size) once that copy is in the folder.
+  enters `hostParts` (and the file checks, with its size and `noPicture` if a camera file holds a
+  header only) once that copy is in the folder. `TakeNotes['backups']` records `audioOnly: true` for
+  a mic-only host camera so a resume or save knows no picture was expected; on End & save after a
+  resume, `useRoom` waits up to 10 s for `hostCopies` and sets `missingHostCamera` when the
+  pre-reload host camera copy never landed.
   `resumeHostRecording` keeps what the folder already holds: after a reload the folder is a few
   seconds ahead of the crash copy (the closing page commits every file), so those bytes are carried
   into the reopened file before the crash copy is replayed over them; a file that cannot be carried
@@ -2385,8 +2389,10 @@ minute (`readingMinutes`).
   crash cut the take, so no finish signal for it was kept; the file itself is whole when the
   guest had stopped that share.
 - **The host's own camera file from before a reload can end a few seconds early.** It is copied
-  from the host's backup, unless the file in the folder reaches further, and it is listed as
-  recorded on this computer; the audio master beside it runs to the reload. The backup asks for a
+  from the host's backup, unless the file in the folder reaches further, and the audio master
+  beside it runs to the reload. A pre-reload host camera file that was not saved or holds a header
+  only reads incomplete ("The host’s recording from before the reload was not saved, or its file
+  has no picture."). The backup asks for a
   key frame every two seconds and hands finished pieces to the browser's storage once a second, so
   the picture after the last key frame is lost. Measured in Chrome at 1080p30: a crash in about
   the first 4 s loses all of the picture, a later one about 0.3 to 2 s of it.
