@@ -837,7 +837,7 @@ export async function undoHostStart(h: RecordingHandles, removeOwn = false): Pro
     const givenUp = new Promise<void>((r) => afterRunningTime(RECORDER_STOP_TIMEOUT_MS, r));
     await Promise.race([copy.stop().catch(() => null), givenUp]);
     // The mark lets the next lobby clear a copy that cannot be removed now.
-    await copy.markFinalized();
+    await copy.markUndone();
     if (copy.dirName) await deleteBackup(copy.dirName);
   };
   const screenStopped = stopScreenRecording(h).catch(() => {});

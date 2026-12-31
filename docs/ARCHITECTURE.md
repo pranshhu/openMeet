@@ -576,7 +576,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   this participant; Back to the lobby + Back to home, plus **Download your backup** and
   **Download your WAV backup** when this tab holds the backup of a recording it saved, and the links
   to its shared screens and to earlier takes that `components/guest-backup-links.ts` makes for the
-  call's status bar too; `tabFiles` collects them and `FileLinks` draws them, as on the `left`
+  call's status bar too (for a host it makes the links to its own shared screens, also in the summary);
+  `tabFiles` collects them and `FileLinks` draws them, as on the `left`
   screen, also on `not-found`, `full`, `replaced` and `refused` when the tab holds any, under a line that
   says whether one of them may be only in this tab), `left` (Rejoin + Back to home, plus
   download links for sync.json/chapters.txt/backups when a take was finalized on the way out; closing
@@ -779,11 +780,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   Only the ordinary guest lobby chooses by itself: Present only sends a choice too, but shows none.
   A row goes only when its files are gone: `deleteBackup` rejects when storage is unavailable or refuses, and
   the row then stays, with an alert. **Delete delivered copies** deletes only those marked `delivered`.
+  Both lists say "openMeet or the browser can delete them, so download what you need soon." when one of the
+  copies is marked `finalized` (`markFinalized()`, below), and name the browser alone when none is.
   A host's interrupted takes of this room are listed there in a warn `Callout` headed **Your last recording wasn’t saved**
   ("2 recordings weren’t saved" for more), first in the column on `HostLobby`, and announced once. Each has a line
   "Take 3 · <time> · <size>" (no take number when its notes cannot be read) with Save
   to folder and Delete; both are `aria-disabled` while a save runs, and a save that left something out
-  says so in an alert and keeps the row.
+  says so in an alert and keeps the row. When the host's own file is among what was left out and its backup is
+  listed on the page, the alert ends "Your own backup is under “Backups on this device”."
   The host's lobby copies the room link alone (**Copy**, **Copy link only**) and as a message to paste
   (**Copy invite message**, `inviteMessage`: the calendar entry's text under "Join here:", ending
   "and a red REC badge shows while recording.").
@@ -1391,7 +1395,8 @@ The writers are `beginGuestRecording`, the three `endRecording` setStates, `newT
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved. A guest's is worked out from two lists of `GuestBackupFile`,
+last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
+`lastTakeBackups`. A guest's is worked out from two lists of `GuestBackupFile`,
 `lastTakeBackups` and `earlierTakeBackups`: it is true while one of them has a file that did not all reach
 the host (`notArrived`), that is not whole in OPFS (`tabOnly`, from `BackupRecorder.wholeOnDisk`: every
 chunk reached OPFS and none stayed in memory), that the host has not saved, and whose download was not
@@ -1795,8 +1800,10 @@ minute (`readingMinutes`).
   backup whose directory opened and whose chunks could not be written there is returned from
   memory as a `File` under that directory's name, so it can still be offered to the host; one
   that got no directory is a `Blob` with no name.
-  `markFinalized()` drops a `finalized` marker and the next lobby's `findBackups()` deletes that
-  directory. The host's backups are marked only when the host ended the take, every writer in
+  `markFinalized()` drops a `finalized` marker. `findBackups()`, which every lobby runs, lists such a backup until
+  seven days after the start time in its name and then deletes its directory; it stays longer when no lobby is
+  opened in that browser. The copy of a start that was undone gets an `undone` marker (`markUndone()`) and is deleted
+  at once. The host's backups are marked only when the host ended the take, every writer in
   `allWriters` closed, neither the camera file nor the WAV master is empty, and neither
   `recordingError` nor `connectionWarning` was set while this page recorded the take; one from
   before a reload does not count. No other notice counts. The backup of the part before a resume is

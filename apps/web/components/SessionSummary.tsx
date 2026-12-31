@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import { Icon } from './Icon';
 import { useCopy } from '@/hooks/use-copy';
 import { formatBytes, formatTimecode } from '@/lib/sync-report';
@@ -63,6 +63,7 @@ export function SessionSummary({
   chaptersUrl,
   backupUrl,
   wavBackupUrl,
+  screenBackups = [],
   downloadNames,
   takes,
   sidecarsSaved = false,
@@ -80,6 +81,8 @@ export function SessionSummary({
   chaptersUrl: string | null;
   backupUrl: string | null;
   wavBackupUrl: string | null;
+  /** The backups of what the host shared in this take. */
+  screenBackups?: readonly { url: string; name: string; label: string }[] | undefined;
   /** The download= names, so a take's files can be told apart once saved. */
   downloadNames: { sync: string; chapters: string; backup: string; wav: string };
   takes: { take: number; durationMs: number; discarded: boolean; folder?: string }[];
@@ -96,6 +99,11 @@ export function SessionSummary({
     call: 'Call audio copy, lower quality',
   };
   const lastTake = takes[takes.length - 1];
+  const copies = [
+    { url: backupUrl, name: downloadNames.backup, label: 'Download your backup' },
+    { url: wavBackupUrl, name: downloadNames.wav, label: 'Download your WAV backup' },
+    ...screenBackups,
+  ].flatMap(({ url, name, label }) => (url ? [{ url, name, label }] : []));
   const secondary =
     'rounded-full border border-white/20 px-5 py-3 text-sm font-medium text-[#8ab4f8] transition-colors hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]';
   // Underlined, not told apart by colour alone; nowrap moves a whole link to
@@ -153,20 +161,17 @@ export function SessionSummary({
             </a>
           )}
         </div>
-        {backupUrl && (
+        {copies.length > 0 && (
           <p className="mt-3 text-xs text-white/60">
             Safety copies:{' '}
-            <a href={backupUrl} download={downloadNames.backup} className={link}>
-              Download your backup
-            </a>
-            {wavBackupUrl && (
-              <>
-                {' · '}
-                <a href={wavBackupUrl} download={downloadNames.wav} className={link}>
-                  Download your WAV backup
+            {copies.map(({ url, name, label }, i) => (
+              <Fragment key={url}>
+                {i > 0 && ' · '}
+                <a href={url} download={name} className={link}>
+                  {label}
                 </a>
-              </>
-            )}
+              </Fragment>
+            ))}
           </p>
         )}
       </div>

@@ -631,9 +631,20 @@ describe('CallStage: the backups a guest is offered after a take', () => {
     expect(onBackupDownloaded.mock.calls).toEqual([['blob:camera'], ['blob:wav'], ['blob:s1'], ['blob:earlier']]);
   });
 
-  it('offers a host none of them', () => {
-    render(<CallStage {...guestDone} role="host" lastTakeBackups={[guestFile()]} earlierTakeBackups={[guestFile({ url: 'blob:e' })]} />);
+  it('offers a host its shared screens in the summary, and here when the save failed and left no summary', () => {
+    const shared = ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-take2-backup-screen-alice.mp4'];
+    const host = {
+      ...guestDone,
+      role: 'host' as const,
+      takes: [{ take: 2, durationMs: 1000, discarded: false }],
+      lastTakeBackups: [guestFile({ url: 'blob:s1' })],
+    };
+    const { rerender } = render(<CallStage {...host} />);
+    expect(links()).toEqual([shared]);
+    rerender(<CallStage {...host} summary={takeSummary} />);
     expect(links()).toEqual([]);
+    const link = within(screen.getByTestId('summary-column')).getByRole('link', { name: shared[0]! });
+    expect([link.textContent, link.getAttribute('href'), link.getAttribute('download')]).toEqual(shared);
   });
 });
 

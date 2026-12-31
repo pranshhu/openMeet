@@ -128,8 +128,10 @@ export function SafetyCopies({ slug, kept }: { slug: string; kept: LobbyBackups 
       {open && (
         <Dialog title="Safety copies in this browser" width={560} onClose={handleClose}>
           <p className="text-base/6 text-fg-2">
-            This browser keeps safety copies of your takes until you delete them. A browser can also clear them by itself
-            when space runs low, so download a copy you need. Sending a copy puts it on the host’s computer, not on a server.
+            {backups.some((b) => b.finalized)
+              ? 'This browser keeps safety copies of your takes. openMeet or the browser can delete them, so download what you need soon.'
+              : 'This browser keeps safety copies of your takes until you delete them. A browser can also clear them by itself when space runs low, so download a copy you need.'}{' '}
+            Sending a copy puts it on the host’s computer, not on a server.
           </p>
           <p className="text-base/6 text-fg-2">Copies you send go to the host after you join and they accept them.</p>
           {deleteFailed && (

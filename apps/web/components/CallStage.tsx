@@ -735,12 +735,9 @@ export function CallStage({
   );
   const savedWithWarnings = !!summary?.warnings.length;
 
-  const downloadNames = downloadNamesFor({
-    room: slug,
-    take: takes[takes.length - 1]?.take,
-    localName,
-    role,
-  });
+  const ownFiles = { room: slug, take: takes[takes.length - 1]?.take, localName, role };
+  const downloadNames = downloadNamesFor(ownFiles);
+  const backupLinks = guestBackupLinks({ ...ownFiles, place: 'call', lastTakeBackups, earlierTakeBackups, backupTransfers });
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
@@ -903,7 +900,7 @@ export function CallStage({
             </>
           )
         }
-        // The host's downloads live in the summary; here is only the verdict. A guest has no summary, so its backups stay here.
+        // The host's downloads live in the summary; here is only the verdict. A guest, or a host whose save failed, has no summary, so the backups stay here.
         verdict={
           phase === 'done' &&
           !roomRecording && (
@@ -952,16 +949,8 @@ export function CallStage({
                 Download your WAV backup
               </a>
             )}
-            {!isHost &&
-              guestBackupLinks({
-                place: 'call',
-                room: slug,
-                localName,
-                role,
-                lastTakeBackups,
-                earlierTakeBackups,
-                backupTransfers,
-              }).map(({ url, name, label }) => (
+            {!(isHost && summary) &&
+              backupLinks.map(({ url, name, label }) => (
                 <a key={url} href={url} download={name} className={guestLink} onClick={() => onBackupDownloaded?.(url)}>
                   {label}
                 </a>
@@ -1293,6 +1282,7 @@ export function CallStage({
                 chaptersUrl={chaptersUrl}
                 backupUrl={backupUrl}
                 wavBackupUrl={wavBackupUrl}
+                screenBackups={backupLinks}
                 downloadNames={downloadNames}
                 takes={takes}
                 sidecarsSaved={sidecarsSaved ?? false}

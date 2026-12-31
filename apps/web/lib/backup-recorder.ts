@@ -37,9 +37,17 @@ export type OpfsRootGetter = () => Promise<OpfsDir>;
 export const BACKUP_PREFIX = 'openmeet-backup';
 
 // Empty file dropped into a backup's directory once its take finalized
-// normally: the complete file is then on the host's disk and the backup is only
-// clutter. A crash never writes it, so crash backups are never cleared.
+// normally: the complete file is then on the host's disk, and the backup is a
+// spare for FINALIZED_KEEP_MS. A crash never writes it, so crash backups are
+// never cleared.
 const FINALIZED_MARK = 'finalized';
+
+/** How long after its take began a finalized backup is kept: seven days. */
+const FINALIZED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Empty file dropped into the backup of a start that was undone: there is no
+// take, so the next lobby deletes it if it could not be removed right away.
+const UNDONE_MARK = 'undone';
 
 // Empty file dropped into a guest's backup once the host has all of it. It only
 // words the lobby's list: nothing is deleted because of it.
@@ -219,9 +227,15 @@ export async function assembleBackupFromDir(
   }
 }
 
+/** Seven days have passed since the take of this backup began. False for a name that says no time. */
+function isPastKeeping(dirName: string): boolean {
+  return Date.now() - Number(/-(\d{13})(?=-|$)/.exec(dirName)?.[1]) > FINALIZED_KEEP_MS;
+}
+
 /**
  * Non-empty leftover backups in OPFS, newest first. [] when OPFS is absent.
- * Backups of takes that finalized normally are deleted here instead of listed.
+ * Deleted here instead of listed: backups of takes that finalized normally,
+ * seven days after the take began, and backups of starts that were undone.
  */
 export async function findBackups(root?: OpfsRootGetter): Promise<File[]> {
   const getRoot = root ?? defaultOpfsRoot();
@@ -243,7 +257,8 @@ export async function findBackups(root?: OpfsRootGetter): Promise<File[]> {
       const dirName = entry.name;
       if (!dirName || !dirName.startsWith(BACKUP_PREFIX)) continue;
 
-      if (await entry.getFileHandle(FINALIZED_MARK).then(() => true, () => false)) {
+      const marked = (mark: string) => entry.getFileHandle(mark).then(() => true, () => false);
+      if ((await marked(UNDONE_MARK)) || (isPastKeeping(dirName) && (await marked(FINALIZED_MARK)))) {
         await rootDir.removeEntry?.(dirName, { recursive: true }).catch(() => {});
         continue;
       }
@@ -265,15 +280,15 @@ export async function findBackups(root?: OpfsRootGetter): Promise<File[]> {
   return files;
 }
 
-/** Look for the `delivered` mark of a backup, or put it there. The directory is never created: a copy deleted a moment ago stays deleted. */
-async function deliveredMark(name: string, root: OpfsRootGetter | undefined, create: boolean): Promise<boolean> {
+/** Look for a mark of a backup, or put it there. The directory is never created: a copy deleted a moment ago stays deleted. */
+async function backupMark(mark: string, name: string, root: OpfsRootGetter | undefined, create: boolean): Promise<boolean> {
   const dirName = name.replace(/\.[^.]+$/, '');
   const getRoot = root ?? defaultOpfsRoot();
   if (!getRoot || !dirName.startsWith(BACKUP_PREFIX)) return false;
   try {
     const dir = await (await getRoot()).getDirectoryHandle?.(dirName, { create: false });
     if (!dir) return false;
-    await dir.getFileHandle(DELIVERED_MARK, { create });
+    await dir.getFileHandle(mark, { create });
     return true;
   } catch {
     return false;
@@ -282,12 +297,17 @@ async function deliveredMark(name: string, root: OpfsRootGetter | undefined, cre
 
 /** Note that the host has all of this backup, given by its file or directory name. Never rejects. */
 export async function markDelivered(name: string, root?: OpfsRootGetter): Promise<void> {
-  await deliveredMark(name, root, true);
+  await backupMark(DELIVERED_MARK, name, root, true);
 }
 
 /** Whether the host is known to have all of this backup. False whenever that cannot be read. */
 export function isDelivered(name: string, root?: OpfsRootGetter): Promise<boolean> {
-  return deliveredMark(name, root, false);
+  return backupMark(DELIVERED_MARK, name, root, false);
+}
+
+/** Whether this backup's take finalized normally, so that openMeet deletes it after seven days. False whenever that cannot be read. */
+export function isFinalized(name: string, root?: OpfsRootGetter): Promise<boolean> {
+  return backupMark(FINALIZED_MARK, name, root, false);
 }
 
 /** Remove one backup by name. Resolves only when it is gone: a missing one is, a storage that cannot be asked is not. */
@@ -345,8 +365,8 @@ export function defaultOpfsRoot(): OpfsRootGetter | null {
  * to the in-RAM path when OPFS is unavailable (older engines / test env).
  *
  * Each recording gets its own directory. A take that finalized normally is
- * marked (markFinalized) and cleared by the next lobby; anything else stays
- * until Lobby Delete.
+ * marked (markFinalized) and cleared by the first lobby opened seven days after
+ * it began; anything else stays until Lobby Delete.
  */
 export class BackupRecorder {
   private readonly opts: BackupRecorderOpts;
@@ -532,13 +552,17 @@ export class BackupRecorder {
   }
 
   /**
-   * Mark the backup as not needed, so the next lobby deletes it instead of
-   * listing it. Call ONLY when the take's file is known to be complete, or when
-   * the start was undone and there is no take: the backup may otherwise be the
-   * only whole copy.
+   * Mark the backup as a spare, so a lobby deletes it seven days after the take
+   * began. Call ONLY when the take's file is known to be complete: the backup
+   * may otherwise be the only whole copy.
    */
   async markFinalized(): Promise<void> {
     await this.backupDir?.getFileHandle(FINALIZED_MARK, { create: true }).catch(() => {});
+  }
+
+  /** Mark the backup of a start that was undone, so the next lobby deletes it. Call ONLY when there is no take. */
+  async markUndone(): Promise<void> {
+    await this.backupDir?.getFileHandle(UNDONE_MARK, { create: true }).catch(() => {});
   }
 
   /** Resolves when storage has opened or been refused, or when it has not answered within the limit. */

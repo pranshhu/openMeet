@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RECORDING_CONSTRAINTS } from '@/lib/media';
 import { chooseBitrate } from '@/lib/quality';
-import { findBackups, deleteBackup, isDelivered } from '@/lib/backup-recorder';
+import { findBackups, deleteBackup, isDelivered, isFinalized } from '@/lib/backup-recorder';
 import {
   findFinishedTakeJournals,
   findTakeJournals,
@@ -110,13 +110,15 @@ export function Lobby({
     void (async () => {
       const files = await findBackups();
       if (cancelled) return;
-      const flags = await Promise.all(files.map((file) => isDelivered(file.name)));
+      const flags = await Promise.all(
+        files.map(async ({ name }) => ({ delivered: await isDelivered(name), finalized: await isFinalized(name) }))
+      );
       if (cancelled) return;
       // Only now: an address made before the wait would outlive a lobby that closed during it.
       const items: BackupItem[] = files.map((file, i) => ({
         file,
         url: URL.createObjectURL(file),
-        delivered: flags[i] ?? false,
+        ...flags[i]!,
       }));
       setBackups(items);
       // Only where the guest's page shows what is chosen: Present only sends the choice as well, and shows none.
@@ -300,6 +302,11 @@ export function Lobby({
       const lines = [`Saved ${saved} ${saved === 1 ? 'file' : 'files'} to your folder.`];
       if (unsaved.length > 0) lines.push(`Not saved: ${unsaved.join(', ')}.`);
       if (result.json === null) lines.push('The sync file could not be written.');
+      // Only where the list is: a guest's page has another one.
+      const listed = now.notes.backups.some(
+        (own) => unsaved.includes(own.file) && backupsRef.current.some((b) => b.file.name.replace(/\.[^.]+$/, '') === own.dir)
+      );
+      if (isHost && listed) lines.push('Your own backup is under “Backups on this device”.');
       if (result.kept) {
         // Something is still only in this browser: the row stays so the host
         // can save again.

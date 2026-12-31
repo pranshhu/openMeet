@@ -15,7 +15,7 @@ import {
   type RecordingHandles,
 } from '@/hooks/recording-controller';
 import { RECORDER_STOP_TIMEOUT_MS } from '@/lib/recorder';
-import { BackupRecorder, findBackups } from '@/lib/backup-recorder';
+import { BackupRecorder, findBackups, isFinalized } from '@/lib/backup-recorder';
 import { findTakeJournals } from '@/lib/take-journal';
 import { getScreenStream } from '@/lib/screen';
 import { FileWriter, pickRecordingDirectory } from '@/lib/fs-writer';
@@ -1654,8 +1654,9 @@ describe('late folder picks and per-take folder names', () => {
     await end(room);
     expect(room.current.state.phase).toBe('done');
     expect(room.current.state.heldInTab).toBe(false);
-    expect(stored().some((n) => n.startsWith('openmeet-backup-host-') && n !== EARLIER_COPY)).toBe(true);
-    expect((await findBackups()).map((f) => f.name)).toEqual([`${EARLIER_COPY}.mp4`]);
+    const own = stored().filter((n) => n.startsWith('openmeet-backup-host-') && n !== EARLIER_COPY);
+    expect(own).not.toEqual([]);
+    expect(await Promise.all(own.map((n) => isFinalized(n)))).toEqual(own.map(() => true));
   });
 
   it('restores the alert a refused pick replaced once a good pick clears it', async () => {

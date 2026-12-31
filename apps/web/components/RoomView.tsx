@@ -149,7 +149,7 @@ function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
   const { role, localName } = state;
   const take = state.takes[state.takes.length - 1]?.take;
   const names = downloadNamesFor({ room: slug, take, localName, role });
-  const links = guestBackupLinks({ ...state, place: place === 'left' ? 'left' : 'call', room: slug });
+  const links = guestBackupLinks({ ...state, take, place: place === 'left' ? 'left' : 'call', room: slug });
   const files = [
     ...(place === 'left'
       ? [
@@ -343,7 +343,9 @@ export function RoomView({ slug }: { slug: string }) {
       >
         This tab can’t rejoin until the call has ended.{' '}
         {files.length === 0
-          ? 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
+          ? state.companion
+            ? 'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
+            : 'If you were being recorded, your backup copy stays in this browser — the lobby lists it.'
           : anyTabOnly
             ? ONLY_IN_THIS_TAB
             : IN_THIS_BROWSER}

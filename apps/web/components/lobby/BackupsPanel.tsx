@@ -28,7 +28,9 @@ export function BackupsPanel({ solo, kept }: { solo: boolean; kept: LobbyBackups
         ) : (
           <>
             Safety copies of recordings made in this browser. If a recording is missing a part, download
-            the matching backup — guests, send it to the host. They stay here until you delete them.
+            the matching backup — guests, send it to the host.{' '}
+            {backups.some((b) => b.finalized) ? 'openMeet or the browser' : 'The browser'} can delete them, so download
+            what you need soon.
           </>
         )}
       </p>

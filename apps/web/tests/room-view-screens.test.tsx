@@ -197,6 +197,29 @@ describe('removed', () => {
     expect(screen.queryByText(/download them now/)).toBeNull();
     expect(screen.queryByText(/^Download your/)).toBeNull();
   });
+
+  it('tells a present-only device that the lobby of the normal link lists a backup of its screen', () => {
+    Object.assign(state, { phase: 'removed', role: 'guest', companion: true });
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(document.body.textContent).toContain(
+      'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
+    );
+    expect(document.body.textContent).not.toContain('If you were being recorded');
+  });
+});
+
+it('offers a host who left the backup of a shared screen, under the number of its take', () => {
+  Object.assign(state, {
+    phase: 'left',
+    role: 'host',
+    localName: 'Ana',
+    takes: [{ take: 1 }, { take: 2 }],
+    lastTakeBackups: [guestFile({ url: 'blob:s1', tabOnly: false, notArrived: false })],
+  });
+  render(<RoomView slug="abc-defg-hij" />);
+  const link = screen.getByRole('link', { name: 'Backup shared screen' });
+  expect(link).toHaveAttribute('href', 'blob:s1');
+  expect(link).toHaveAttribute('download', 'openmeet-abc-defg-hij-take2-backup-screen-ana.mp4');
 });
 
 const ONLY_HERE = 'Download these before you close this tab — they exist only here.';

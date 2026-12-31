@@ -711,8 +711,8 @@ the screen that follows offers them too.
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
    to align it. A returned backup with no `.json` beside it did not finish. A guest's backup is not
    safe for good: the guest downloads it, or sends it to the host, soon after the take. The host's own
-   backup can be deleted when a lobby is opened after the take: check the files in the folder right after
-   the take, before you do anything else.
+   backup is listed for seven days after the take began, and the first lobby opened in that browser after that
+   deletes it; the browser can delete it sooner. Check the files in the folder soon after the take.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says

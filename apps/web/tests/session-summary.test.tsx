@@ -31,6 +31,23 @@ describe('SessionSummary', () => {
     onDiscardTake: vi.fn(),
   };
 
+  it('offers the WAV and the shared screens when there is no camera backup', () => {
+    render(
+      <SessionSummary
+        {...baseProps}
+        backupUrl={null}
+        wavBackupUrl="blob:w"
+        screenBackups={[{ url: 'blob:s', name: 'screen.mp4', label: 'Download your screen backup' }]}
+      />
+    );
+    expect(screen.queryByRole('link', { name: 'Download your backup' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Download your WAV backup' })).toHaveAttribute('href', 'blob:w');
+    const shared = screen.getByRole('link', { name: 'Download your screen backup' });
+    expect(shared).toHaveAttribute('href', 'blob:s');
+    expect(shared).toHaveAttribute('download', 'screen.mp4');
+    expect(shared.closest('p')).toHaveTextContent('Safety copies: Download your WAV backup · Download your screen backup');
+  });
+
   it('renders files for 1 guest (host and guest files)', () => {
     render(<SessionSummary {...baseProps} />);
     expect(screen.getByText('host_r.mp4')).toBeInTheDocument();

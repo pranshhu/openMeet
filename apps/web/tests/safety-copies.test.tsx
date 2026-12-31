@@ -33,7 +33,7 @@ describe('lastUndelivered', () => {
   const items = (...names: (string | [string, 'delivered'])[]): BackupItem[] =>
     names.map((n) => {
       const [name, mark] = typeof n === 'string' ? [n] : n;
-      return { file: new File(['a'], name), url: 'blob:x', delivered: mark === 'delivered' };
+      return { file: new File(['a'], name), url: 'blob:x', delivered: mark === 'delivered', finalized: false };
     });
   const names = (list: BackupItem[]) => lastUndelivered(list, ROOM).map((b) => b.file.name);
 
@@ -58,6 +58,7 @@ describe('lastUndelivered', () => {
       file: new File(['a'], name, { lastModified: ms }),
       url: 'blob:x',
       delivered,
+      finalized: false,
     });
 
     it.each([1, 8])('so it leaves out the shared screens of a later take that the host has (%i of them)', (count) => {
@@ -270,6 +271,17 @@ describe('the guest’s safety copies in the lobby', () => {
   });
 
   describe('the dialog', () => {
+    it('says that openMeet deletes copies too, when one of a take this browser hosted is in the list', async () => {
+      const hosted = `openmeet-backup-host-${T}-abc-defg-hij.mp4`;
+      vi.spyOn(backupRecorder, 'isFinalized').mockImplementation(async (name) => name === hosted);
+      await lobby([cam(), hosted]);
+      expect(
+        within(openCopies()).getByText(
+          'This browser keeps safety copies of your takes. openMeet or the browser can delete them, so download what you need soon. Sending a copy puts it on the host’s computer, not on a server.'
+        )
+      ).toBeInTheDocument();
+    });
+
     it('says what the copies are, and lists each file with what is known of it', async () => {
       const { container } = await lobby(
         [cam(), wav(), scr(), cam(T - 7_200_000), cam(T, 'abc-defg-hij'), solo(), soloWav(), OLD],
