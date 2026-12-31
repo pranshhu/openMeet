@@ -957,8 +957,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   counts as one of them: at least a tile's size and never under 20rem wide, so large text makes it taller, and then the stage's outer
   box scrolls. `CallStage` passes one, "Everyone else left", while a host's take runs, nobody is in `remotePeers` and
   `state.leftInTake` is not empty: **End & save** is `onEnd`, and **Keep recording alone** hides it until somebody has joined and
-  left again, with the focus on `stage-main`. The same condition feeds the alarm (`useProblemAlert`), one assertive
-  `announce()` and "Recording alone" in the status bar, which a bad track of the host's own replaces. A Present-only device has a tile for
+  left again, with the focus on `stage-main`, where it also goes when the card goes by itself
+  with the focus on one of its keys. The alarm (`useProblemAlert`) has the sentence while the card shows. The condition itself, also after
+  **Keep recording alone**, feeds one assertive `announce()` and "Recording alone" in the status bar, which a bad track of the host's own replaces. A Present-only device has a tile for
   itself only while nobody else has one and it shares nothing. While a screen is shared the tree stays the same: an
   area with the key `screens` comes before the container, which only gets other classes, so a share that starts or ends
   mounts no camera `<video>` again and each person has one. From 768 px, and from 640 px in landscape (a phone held sideways), the container is a column beside the screens, 40 %
@@ -1438,7 +1439,7 @@ first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 null; `CallStage` shows it as a note that can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
 `leftInTake` (host only: who left while this take ran and is not back, in order, without Present-only devices; an entry goes when
-somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends; `lost` is the Room's
+somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends or the Room closes this tab for good; `lost` is the Room's
 reason `disconnect`, and nothing draws it yet),
 `heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
 The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also

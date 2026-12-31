@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act, cleanup } from '@testing-library/react';
+import { createElement } from 'react';
+import { render, renderHook, act, cleanup, screen } from '@testing-library/react';
 import { useRoom, MAX_RELAYED_MARKERS } from '@/hooks/useRoom';
 import { MediaManager } from '@/lib/media';
 import { PeerConnection } from '@/lib/peer';
@@ -17,6 +18,8 @@ import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
 import type { ServerMessage } from '@openmeet/protocol';
+import { CallStage } from '@/components/CallStage';
+import { baseProps } from './helpers/call-stage';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
@@ -1610,6 +1613,21 @@ describe('host backup after a take in useRoom', () => {
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.leftInTake).toEqual([]);
     await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('promises nobody is picked up once the room closed the host’s tab, and still keeps the backup', async () => {
+    const { result, backup } = await startHostTake();
+    act(() => leaves('p-guest'));
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    act(() => onFatalClose?.(4006, 'replaced'));
+    const { phase, remotePeers, leftInTake, recordingError } = result.current.state;
+    render(createElement(CallStage, { ...baseProps, phase: 'recording' as const, remotePeers, leftInTake, recordingError }));
+    expect(phase).toBe('recording');
+    expect(screen.queryByText(/picked up automatically/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Everyone else left' })).toBeNull();
+    expect(screen.getByText('The connection to the room ended. Press End & save to keep this recording.')).toBeInTheDocument();
+    await act(async () => { await result.current.endRecording(); });
+    expect(backup.markFinalized).not.toHaveBeenCalled();
   });
 
   it('does not count trouble reported while the take is being saved', async () => {

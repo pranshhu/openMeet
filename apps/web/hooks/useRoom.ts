@@ -1719,6 +1719,8 @@ export function useRoom(slug: string) {
                   // This tab's own capture is told by its phase.
                   peerRecording: false,
                   countdownEndsAt: null,
+                  // Nobody who comes back reaches this page any more.
+                  leftInTake: [],
                   recordingError:
                     code === WS_CLOSE_REMOVED
                       ? 'The host removed you from this call. Press Stop and save my recording to keep this recording.'
