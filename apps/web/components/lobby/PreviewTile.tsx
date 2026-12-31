@@ -227,7 +227,7 @@ export function PreviewTile({
           /* No stream yet: the browser is asking, or it said no. Either way,
              say so and what to do, instead of a blank tile. */
           <div
-            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-12'}`}
+            className={`flex flex-col items-center justify-center-safe gap-2 overflow-y-auto rounded-2xl bg-(--stage-1) px-4 text-center text-white sm:gap-3 sm:px-6 ${previewError ? 'relative col-start-1 row-start-1 py-3' : 'absolute inset-0 pb-14 sm:pb-12'}`}
           >
             {previewError ? (
               // Inserted, not toggled, so a screen reader announces it.
@@ -251,6 +251,16 @@ export function PreviewTile({
                   {previewError.body}
                 </Callout>
               </div>
+            ) : !isHost && !solo ? (
+              <>
+                <Icon name={micOnly ? 'mic' : 'videocam'} size={24} className="shrink-0 text-(--text-2)" />
+                <p className="text-xl/7 font-semibold">{micOnly ? 'Allow microphone' : 'Allow camera and microphone'}</p>
+                <p className="max-w-md text-sm/5 text-white/80">
+                  {micOnly
+                    ? 'Your browser will ask. openMeet needs it so you can test your sound before you join. Nothing is sent to the host before you join.'
+                    : 'Your browser will ask. openMeet needs them so you can see yourself and test your sound before you join. Nothing is sent to the host before you join.'}
+                </p>
+              </>
             ) : (
               <>
                 <p className="text-base font-medium">{micOnly ? 'Allow microphone' : 'Allow camera and mic'}</p>

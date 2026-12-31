@@ -11,7 +11,6 @@ import type { CheckLevel } from '@/lib/preflight';
 import { recallName, rememberName } from '@/lib/join-name';
 import { useCopy } from '@/hooks/use-copy';
 import { PreflightPanel } from '@/components/PreflightPanel';
-import { Logo } from '@/components/Logo';
 import { MicTest } from '@/components/MicTest';
 import { CalendarInvite } from '@/components/CalendarInvite';
 import { ShowLook } from '@/components/ShowLook';
@@ -25,6 +24,7 @@ import { Field } from '@/components/ui/Field';
 import { RecBadge } from '@/components/ui/RecBadge';
 import type { LobbyBodyProps, MicStatus } from './types';
 import { NameField } from './NameField';
+import { LobbyHeader } from './LobbyHeader';
 import { SingleKeysSwitch } from './SingleKeysSwitch';
 import { ListeningField } from './ListeningField';
 import { PreviewTile } from './PreviewTile';
@@ -113,16 +113,8 @@ export function HostLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
 
   return (
     <main className="theme-dark min-h-dvh bg-bg text-fg">
-      <header className="flex min-h-18 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]">
-        <div className="flex min-w-0 items-center gap-3">
-          <a href="/" aria-label="openMeet home" className="shrink-0 rounded-lg">
-            <Logo />
-          </a>
-          <Chip kind="room">{slug}</Chip>
-        </div>
-        {/* It says "Ready to record", so it is not shown where a recording could not start. */}
-        {canSave && !previewError && <RecBadge state="idle" />}
-      </header>
+      {/* It says "Ready to record", so it is not shown where a recording could not start. */}
+      <LobbyHeader slug={slug} badge={canSave && !previewError ? <RecBadge state="idle" /> : undefined} />
 
       <div className="mx-auto flex max-w-302 flex-col items-center gap-10 px-4 pt-2 pb-12 sm:px-6 lg:grid lg:grid-cols-[minmax(0,45rem)_25rem] lg:grid-rows-[auto_1fr] lg:items-start lg:justify-center lg:gap-y-0 lg:pt-4">
         <PreviewTile

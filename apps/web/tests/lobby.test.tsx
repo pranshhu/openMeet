@@ -6,6 +6,8 @@ import { Lobby } from '@/components/Lobby';
 import { PreflightPanel } from '@/components/PreflightPanel';
 import { DATA_MAP_URL } from '@/components/TelemetryNotice';
 import { PreviewTile } from '@/components/lobby/PreviewTile';
+import { RecordingDisclosure } from '@/components/lobby/RecordingDisclosure';
+import { InviteLinks } from '@/components/lobby/InviteLinks';
 import type { LobbyCapture, MicStatus } from '@/components/lobby/types';
 import { diskCheck } from '@/lib/preflight';
 import { MIC_CLIP_PEAK } from '@/lib/mic-watch';
@@ -293,24 +295,30 @@ describe('Lobby', () => {
     }
   });
 
-  it('requires a name: Join enabled only after media grant AND a name', async () => {
+  it('requires a name: Join shows an inline error and focuses Your name when blank', async () => {
     const onJoin = vi.fn();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
-    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /join/i })).not.toBeDisabled());
-    // Blank/whitespace name disables Join again.
-    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: '   ' } });
-    expect(screen.getByRole('button', { name: /join/i })).toBeDisabled();
-    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
-    fireEvent.click(screen.getByRole('button', { name: /join/i }));
+    const nameInput = screen.getByPlaceholderText(/your name/i);
+    const join = screen.getByRole('button', { name: /join/i });
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    expect(join).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(join);
+    expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(nameInput).toHaveFocus();
+    expect(onJoin).not.toHaveBeenCalled();
+    fireEvent.change(nameInput, { target: { value: 'Alice' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(join);
     await waitFor(() => expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false));
   });
 
-  // On a phone the page is one column in DOM order. With the device pickers
-  // and preflight checklist first, Join now landed below the fold at 390x844.
-  it('puts Join now before the device checks, so a phone reaches it without scrolling', async () => {
+  // On a phone the page is one column in DOM order.
+  it('puts Join now before the device checks', async () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const checklist = await screen.findByText(/Wear headphones/);
+    await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
+    const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
     const join = screen.getByRole('button', { name: /join now/i });
     expect(join.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -325,9 +333,10 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
-      const checklist = await screen.findByText(/Wear headphones/);
+      await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
+      const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
       const invite = screen.getByRole('button', { name: /copy invite link/i });
-      expect(invite.compareDocumentPosition(backups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(backups.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(backups.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
       findBackupsSpy.mockRestore();
@@ -551,7 +560,7 @@ describe('Lobby', () => {
     }
   });
 
-  it('puts the unsaved recording under the backups list and before the device checks', async () => {
+  it('puts the unsaved recording above the backups list and before the device checks', async () => {
     const fakeFile = new File(['content'], 'openmeet-backup.mp4', { lastModified: 1700000000000 });
     const findBackupsSpy = vi.spyOn(await import('@/lib/backup-recorder'), 'findBackups').mockResolvedValue([fakeFile]);
     const findJournalsSpy = vi.spyOn(await import('@/lib/take-journal'), 'findTakeJournals').mockResolvedValue([
@@ -563,10 +572,13 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
       const backups = await screen.findByRole('heading', { name: 'Backups on this device' });
       const unsaved = await screen.findByText(UNSAVED);
-      const checklist = await screen.findByText(/Wear headphones/);
+      const nameInput = screen.getByLabelText('Your name');
+      await waitFor(() => expect(document.getElementById('preflight')).not.toBeNull());
+      const checklist = within(document.getElementById('preflight')!).getByText(/Wear headphones/);
       const invite = screen.getByRole('button', { name: /copy invite link/i });
-      expect(invite.compareDocumentPosition(unsaved) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(backups.compareDocumentPosition(unsaved) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(unsaved.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(unsaved.compareDocumentPosition(backups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(backups.compareDocumentPosition(nameInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(unsaved.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
       findBackupsSpy.mockRestore();
@@ -1450,8 +1462,11 @@ describe('Lobby', () => {
 
   it('shows guest recording disclosure when viewer is not host', async () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    expect(screen.getByText(/The host can record this call/i)).toBeInTheDocument();
-    expect(screen.getByText(/your camera, mic, chat and any screen you share are written/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'The host may record this call. This browser can’t record, so your camera, mic and any screen you share are not saved. Your chat is saved on the host’s computer, not on a server. You’ll see a red REC badge while recording.'
+      )
+    ).toBeInTheDocument();
     expect(screen.queryByText(/You can record this call/i)).not.toBeInTheDocument();
     // Let the in-flight getUserMedia/enumerateDevices chain settle so it
     // doesn't update state after the test (and its act() scope) has returned.
@@ -1466,7 +1481,7 @@ describe('Lobby', () => {
       expect(
         screen.getByText('Recordings save to this computer. Everyone sees a notice when recording starts.')
       ).toBeInTheDocument();
-      expect(screen.queryByText(/(You|The host) can record this call/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/(You can|The host (can|may)) record this call/i)).not.toBeInTheDocument();
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       localStorage.removeItem('om_host_xyz-abcd-pqr');
@@ -1477,8 +1492,9 @@ describe('Lobby', () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
-      expect(screen.getByText(/The host can record this call/).nextElementSibling).toBe(notice);
+      const notice = screen.getByText(/Error reports and page-load timings go to Sentry\./);
+      const consent = screen.getByText(/The host may record this call\./);
+      expect(consent.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -1500,7 +1516,8 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
       const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
-      expect(screen.getByText(/shared screen and chat are/).nextElementSibling).toBe(notice);
+      const consent = screen.getByText(/your shared screen is not saved\. Your chat is saved on the host’s computer/);
+      expect(consent.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1514,21 +1531,6 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
       expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
-      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('shows only a Privacy link on a build without telemetry keys', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
-      const links = screen.getAllByRole('link', { name: /^Privacy/ });
-      expect(links).toHaveLength(1);
-      expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       vi.unstubAllEnvs();
@@ -1588,7 +1590,7 @@ describe('Lobby', () => {
     expect(screen.getByText(/You’ll watch the call without being recorded/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/recording quality/i)).toBeNull();
     expect(screen.queryByText(/capturing/i)).toBeNull();
-    expect(screen.queryByText(/The host can record this call/i)).toBeNull();
+    expect(screen.queryByText(/The host (can|may) record this call/i)).toBeNull();
     expect(screen.queryByText(/You can record this call/i)).toBeNull();
     // A producer publishes nothing, so the lobby never opens (and lights) the camera.
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
@@ -1857,7 +1859,7 @@ describe('Lobby', () => {
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       fireEvent.change(await screen.findByLabelText('Audio channels'), { target: { value: 'stereo' } });
       const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
+      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(join);
 
       await waitFor(() =>
@@ -2024,10 +2026,10 @@ describe('Lobby', () => {
 
     // Present only button exists and is disabled when name is blank
     const presentBtn = screen.getByRole('button', { name: /present only/i });
-    expect(presentBtn).toBeDisabled();
+    expect(presentBtn).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
-    expect(presentBtn).not.toBeDisabled();
+    expect(presentBtn).not.toHaveAttribute('aria-disabled');
 
     fireEvent.click(presentBtn);
     await waitFor(() => expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: true }));
@@ -2081,8 +2083,25 @@ describe('Lobby', () => {
   });
 
   it('shows recording disclosure in present-only mode for guest', async () => {
+    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present={true} />);
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'The host may record this call. This browser can’t record, so your shared screen is not saved. Your chat is saved on the host’s computer, not on a server. You’ll see a red REC badge while recording.'
+        )
+      ).toBeInTheDocument()
+    );
+    unmount();
+
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present={true} />);
-    await waitFor(() => expect(screen.getByText(/The host can record this call/i)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'The host may record this call. Your shared screen and chat are saved on the host’s computer, not on a server. When it can, this browser also keeps a safety copy, which you can delete. You’ll see a red REC badge while recording.'
+        )
+      ).toBeInTheDocument()
+    );
   });
 
   it('shows recording disclosure in present-only mode for host', async () => {
@@ -2124,7 +2143,7 @@ describe('Lobby', () => {
   it('asks for camera and mic while the browser prompt is still open', () => {
     (navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    expect(screen.getByText('Allow camera and mic')).toBeInTheDocument();
+    expect(screen.getByText('Allow camera and microphone')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByRole('button', { name: /turn off camera/i })).toBeNull();
   });
@@ -2184,7 +2203,7 @@ describe('Lobby', () => {
     const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
     const join = screen.getByRole('button', { name: /join now/i });
-    await waitFor(() => expect(join).not.toBeDisabled());
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(join);
     const question = await asked(TAKEOVER);
     expect(question).toHaveTextContent(
@@ -2213,7 +2232,7 @@ describe('Lobby', () => {
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
     const join = screen.getByRole('button', { name: /join now/i });
-    await waitFor(() => expect(join).not.toBeDisabled());
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(join);
     answer(await asked(TAKEOVER), 'Join here anyway');
     await waitFor(() => expect(onJoin).toHaveBeenCalled());
@@ -2232,7 +2251,7 @@ describe('Lobby', () => {
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
     const join = screen.getByRole('button', { name: /join now/i });
-    await waitFor(() => expect(join).not.toBeDisabled());
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
     const takeLockAsks = () => request.mock.calls.filter(([name]) => name === 'openmeet-take:xyz-abcd-pqr').length;
     fireEvent.click(join);
     const question = await asked(TAKEOVER);
@@ -2261,7 +2280,7 @@ describe('Lobby', () => {
     const onJoin = vi.fn();
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(screen.getByRole('button', { name: /present only/i }));
     await settle();
 
@@ -2333,7 +2352,7 @@ describe('Lobby', () => {
     render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
     const join = screen.getByRole('button', { name: /join now/i });
-    await waitFor(() => expect(join).not.toBeDisabled());
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(join);
     fireEvent.click(join);
     for (const answer of answers) answer();
@@ -2444,7 +2463,7 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
+      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
       fireEvent.click(join);
 
@@ -2469,7 +2488,7 @@ describe('Lobby', () => {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
+      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       await screen.findByRole('button', { name: /^Send to host:/ });
       fireEvent.click(join);
 
@@ -2494,7 +2513,7 @@ describe('Lobby', () => {
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
+      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
       fireEvent.click(screen.getByRole('button', { name: /^Delete / }));
       answer(await asked(DELETE_BACKUP), 'Delete');
@@ -2528,7 +2547,7 @@ describe('Lobby', () => {
     try {
       render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
-      await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toBeDisabled());
+      await waitFor(() => expect(screen.getByRole('button', { name: /join now/i })).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
       fireEvent.click(screen.getByRole('button', { name: /present only/i }));
 
@@ -2552,7 +2571,7 @@ describe('Lobby', () => {
       const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} onSendBackups={onSendBackups} />);
       fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
       const join = screen.getByRole('button', { name: /join now/i });
-      await waitFor(() => expect(join).not.toBeDisabled());
+      await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(await screen.findByRole('button', { name: /^Send to host:/ }));
       fireEvent.click(join);
 
@@ -2868,7 +2887,7 @@ describe('Lobby', () => {
       expect(notice.className).toMatch(/\bmt-1\b/);
       expect(notice.className).toMatch(/\btext-xs\b/);
       expect(notice.className).toMatch(/\btext-center\b/);
-      expect(notice.className).toMatch(/text-\[#7a4f01\]/);
+      expect(notice.className).toMatch(/\btext-warn\b/);
     });
 
     describe('size figures on the host’s page', () => {
@@ -3940,7 +3959,7 @@ describe('Lobby: the host’s page', () => {
       await ready();
       expect(screen.queryByText(TITLE)).toBeNull();
       expect(screen.getByText('Microphone only')).toBeInTheDocument();
-      expect(button('Use camera')).toHaveFocus();
+      await waitFor(() => expect(button('Use camera')).toHaveFocus());
       expect(screen.queryByRole('button', { name: /turn (on|off) camera/i })).toBeNull();
       expect(
         screen.getByText(
@@ -4028,7 +4047,7 @@ describe('Lobby: the host’s page', () => {
         press('Use camera');
         await ready();
         expect(onlyMic(gum().mock.calls.at(-1)![0])).toBe(false);
-        expect(button('Use microphone only')).toHaveFocus();
+        await waitFor(() => expect(button('Use microphone only')).toHaveFocus());
       } finally {
         localStorage.removeItem(`om_mic_only_${SLUG}`);
       }
@@ -4203,6 +4222,7 @@ describe('Lobby: the host’s page', () => {
     const message = writeText.mock.lastCall![0] as string;
     expect(message.split('\n').slice(0, 2)).toEqual(['Join here:', INVITE]);
     expect(message).toContain('The host can record this session.');
+    expect(message).toContain('and a red REC badge shows while recording.');
   });
 
   it.each(['Copy room link', 'Copy invite message', 'Copy link only'])(
@@ -4704,5 +4724,290 @@ describe('PreviewTile: the line about the microphone', () => {
     render(tile({ previewError: { title: 'Camera or microphone is blocked', body: 'Allow them.' } }));
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('Guest lobby', () => {
+  const GUEST_CAN_RECORD =
+    'The host may record this call. Your camera, mic, chat and any screen you share are saved on the host’s computer, not on a server. When it can, this browser also keeps a safety copy, which you can delete. You’ll see a red REC badge while recording.';
+  const GUEST_CANT_RECORD =
+    'The host may record this call. This browser can’t record, so your camera, mic and any screen you share are not saved. Your chat is saved on the host’s computer, not on a server. You’ll see a red REC badge while recording.';
+  const PRESENT_CAN_RECORD =
+    'The host may record this call. Your shared screen and chat are saved on the host’s computer, not on a server. When it can, this browser also keeps a safety copy, which you can delete. You’ll see a red REC badge while recording.';
+  const PRESENT_CANT_RECORD =
+    'The host may record this call. This browser can’t record, so your shared screen is not saved. Your chat is saved on the host’s computer, not on a server. You’ll see a red REC badge while recording.';
+  const HOST_WORDS =
+    'You can record this call. Files save straight to your computer\u00a0— nothing is uploaded\u00a0— and everyone is told on screen when recording starts.';
+  const PERMISSION_CAM =
+    'Your browser will ask. openMeet needs them so you can see yourself and test your sound before you join. Nothing is sent to the host before you join.';
+  const PERMISSION_MIC =
+    'Your browser will ask. openMeet needs it so you can test your sound before you join. Nothing is sent to the host before you join.';
+
+  const stubMedia = (getUserMedia = vi.fn().mockResolvedValue(fakeStream())) => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'test',
+      mediaDevices: {
+        getUserMedia,
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+      },
+    });
+    return getUserMedia;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    stubMedia();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('draws the dark guest lobby with header, consent before the name, sample badge and before-you-join lines', async () => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const main = container.querySelector('main')!;
+    expect(main).toHaveClass('theme-dark');
+    const header = main.querySelector('header')!;
+    expect(within(header).getByRole('link', { name: 'openMeet home' })).toHaveAttribute('href', '/');
+    expect(within(header).getByText('xyz-abcd-pqr')).toBeInTheDocument();
+    const idleBadge = within(header).getByText('The host may record this call');
+    expect(idleBadge.closest('.hidden')).toHaveClass('sm:inline-flex');
+
+    const roleChip = screen.getByText('You’re joining xyz-abcd-pqr');
+    expect(roleChip.parentElement).toHaveClass('max-w-full');
+    const heading = screen.getByRole('heading', { name: 'Ready to join?' });
+    const earlyLine = screen.getByText(
+      'Open this link early to test. You join the call only when you press Join now.'
+    );
+    const consent = screen.getByText(GUEST_CAN_RECORD);
+    const nameInput = screen.getByLabelText('Your name');
+    expect(roleChip.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heading.compareDocumentPosition(earlyLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(earlyLine.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(consent.compareDocumentPosition(nameInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const sampleTime = screen.getByText('00:12:31');
+    const hiddenWrap = sampleTime.closest('[aria-hidden="true"]')!;
+    expect(hiddenWrap).toHaveTextContent('REC');
+    expect(hiddenWrap).toHaveTextContent('00:12:31');
+    expect(hiddenWrap.textContent).not.toContain('Take');
+
+    const beforeHeading = screen.getByRole('heading', { level: 2, name: 'Before you join' });
+    expect(screen.getByText('Use Chrome or Edge on a computer.')).toBeInTheDocument();
+    expect(screen.getByText('Sit in a quiet room.')).toBeInTheDocument();
+    expect(beforeHeading.parentElement).toHaveTextContent('Wear headphones.');
+    const hostHint = screen.getByText(
+      'Did you create this room? You can host it only in the browser where you made it.'
+    );
+    const invite = screen.getByRole('button', { name: 'Copy invite link' });
+    const singleKeys = screen.getByRole('switch', { name: /Single-key shortcuts/i });
+    expect(beforeHeading.compareDocumentPosition(hostHint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hostHint.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(invite.compareDocumentPosition(singleKeys) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows cannot-record consent before Your name and the permission explanation while getUserMedia is pending', async () => {
+    stubMedia(vi.fn().mockReturnValue(new Promise<MediaStream>(() => {})));
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+
+    const consent = screen.getByText(GUEST_CANT_RECORD);
+    const nameInput = screen.getByLabelText('Your name');
+    expect(consent.compareDocumentPosition(nameInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const hiddenWrap = screen.getByText('00:12:31').closest('[aria-hidden="true"]')!;
+    expect(hiddenWrap).toHaveTextContent('REC');
+    expect(hiddenWrap.textContent).not.toContain('Take');
+
+    expect(screen.getByText('Allow camera and microphone')).toBeInTheDocument();
+    expect(screen.getByText(PERMISSION_CAM)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join now' })).toHaveAttribute('aria-disabled', 'true');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('keeps Join now on when the name is blank, shows the error and focuses Your name on press, and ignores presses while reopening', async () => {
+    const onJoin = vi.fn();
+    let resolveMic!: (s: MediaStream) => void;
+    const getUserMedia = vi.fn().mockReturnValueOnce(new Promise<MediaStream>(() => {}));
+    stubMedia(getUserMedia);
+    const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+
+    const pendingJoin = screen.getByRole('button', { name: 'Join now' });
+    expect(pendingJoin).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(pendingJoin);
+    fireEvent.submit(pendingJoin.closest('form')!);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onJoin).not.toHaveBeenCalled();
+    unmount();
+
+    const gum = stubMedia(vi.fn().mockResolvedValue(fakeStream()));
+    const view = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} />);
+    const join = screen.getByRole('button', { name: 'Join now' });
+    const nameInput = screen.getByLabelText('Your name');
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
+    expect(join).not.toBeDisabled();
+    expect(screen.getByText('Add your name to join.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(join);
+    expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
+    expect(screen.getAllByText('Add your name to join.')).toHaveLength(1);
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(nameInput).toHaveFocus();
+    expect(onJoin).not.toHaveBeenCalled();
+    expect(await axe(view.container)).toHaveNoViolations();
+
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
+    nameInput.blur();
+    fireEvent.submit(join.closest('form')!);
+    expect(screen.getByRole('alert')).toHaveTextContent('Add your name to join.');
+    expect(nameInput).toHaveFocus();
+    expect(onJoin).not.toHaveBeenCalled();
+
+    fireEvent.change(nameInput, { target: { value: 'A' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(nameInput).toHaveAttribute('aria-invalid', 'false');
+
+    fireEvent.change(nameInput, { target: { value: '' } });
+    gum.mockReturnValueOnce(new Promise<MediaStream>((resolve) => (resolveMic = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: 'Microphone only' }));
+    await waitFor(() => expect(join).toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(join);
+    fireEvent.submit(join.closest('form')!);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onJoin).not.toHaveBeenCalled();
+    await act(async () => resolveMic(fakeStream()));
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
+
+    fireEvent.change(nameInput, { target: { value: 'Alice' } });
+    fireEvent.click(join);
+    fireEvent.click(join);
+    await waitFor(() => expect(onJoin).toHaveBeenCalledTimes(1));
+    expect(onJoin).toHaveBeenCalledWith(expect.anything(), 'Alice', false, undefined, false);
+  });
+
+  it('explains the permission prompt for guest camera and mic-only, and keeps host and solo words', async () => {
+    const baseCapture = {
+      stream: null,
+      previewError: null,
+      error: null,
+      micOn: true,
+      camOn: true,
+      micOnly: false,
+      rearCamera: false,
+      portrait: false,
+      reopening: false,
+      live: false,
+      toggleMic: vi.fn(),
+      toggleCam: vi.fn(),
+      retryPreview: vi.fn(),
+      chooseMicOnly: vi.fn(),
+    } as unknown as LobbyCapture;
+
+    const cases = [
+      { isHost: false, solo: false, micOnly: false, title: 'Allow camera and microphone', body: PERMISSION_CAM },
+      { isHost: false, solo: false, micOnly: true, title: 'Allow microphone', body: PERMISSION_MIC },
+      { isHost: true, solo: false, micOnly: false, title: 'Allow camera and mic', body: 'Choose Allow if your browser asks.' },
+      { isHost: false, solo: true, micOnly: false, title: 'Allow camera and mic', body: 'Choose Allow if your browser asks.' },
+      { isHost: false, solo: true, micOnly: true, title: 'Allow microphone', body: 'Choose Allow if your browser asks.' },
+    ];
+    for (const c of cases) {
+      const { container, unmount } = render(
+        <PreviewTile
+          slug="xyz-abcd-pqr"
+          solo={c.solo}
+          isHost={c.isHost}
+          name=""
+          capture={{ ...baseCapture, micOnly: c.micOnly }}
+        />
+      );
+      expect(screen.getByText(c.title)).toBeInTheDocument();
+      expect(screen.getByText(c.body)).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+      unmount();
+    }
+  });
+
+  it.each([
+    { isHost: true, presenting: false, canRecord: true, words: HOST_WORDS, badge: false },
+    { isHost: true, presenting: false, canRecord: false, words: HOST_WORDS, badge: false },
+    { isHost: false, presenting: false, canRecord: true, words: GUEST_CAN_RECORD, badge: true },
+    { isHost: false, presenting: false, canRecord: false, words: GUEST_CANT_RECORD, badge: true },
+    { isHost: false, presenting: true, canRecord: true, words: PRESENT_CAN_RECORD, badge: true },
+    { isHost: false, presenting: true, canRecord: false, words: PRESENT_CANT_RECORD, badge: true },
+  ])(
+    'renders RecordingDisclosure for isHost=$isHost presenting=$presenting canRecord=$canRecord',
+    async ({ isHost, presenting, canRecord, words, badge }) => {
+      if (canRecord) vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+      else vi.stubGlobal('MediaRecorder', undefined);
+      const { container } = render(
+        <div className="theme-dark">
+          <RecordingDisclosure isHost={isHost} presenting={presenting} />
+        </div>
+      );
+      expect(container.querySelector('p')?.textContent).toBe(words);
+      if (badge) {
+        const hiddenWrap = screen.getByText('00:12:31').closest('[aria-hidden="true"]');
+        expect(hiddenWrap).not.toBeNull();
+        expect(hiddenWrap).toHaveClass('hidden', '@min-[10rem]:inline-flex');
+        expect(hiddenWrap?.parentElement).toHaveClass('@container');
+        expect(hiddenWrap).toHaveTextContent('REC');
+        expect(hiddenWrap?.textContent).not.toContain('Take');
+      } else {
+        expect(screen.queryByText('00:12:31')).toBeNull();
+        expect(screen.queryByText('REC')).toBeNull();
+      }
+      expect(await axe(container)).toHaveNoViolations();
+    }
+  );
+
+  it('passes axe on the guest Present-only lobby', async () => {
+    vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+    Object.assign(navigator.mediaDevices, { getDisplayMedia: vi.fn() });
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
+    expect(screen.getByText(PRESENT_CAN_RECORD)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('styles InviteLinks with theme tokens', async () => {
+    const { container } = render(<InviteLinks slug="xyz-abcd-pqr" isHost={false} />);
+    const button = screen.getByRole('button', { name: 'Copy invite link' });
+    const slugLine = screen.getByText('Room: xyz-abcd-pqr');
+    expect(button).toHaveClass('text-link');
+    expect(slugLine).toHaveClass('text-fg-2');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('puts the short TelemetryNotice in the footer on builds with and without telemetry keys', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
+    const withKeys = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const main1 = withKeys.container.querySelector('main')!;
+    const notice1 = screen.getByText(
+      /Error reports and page-load timings go to Sentry\. Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./
+    );
+    expect(main1.lastElementChild).toBe(notice1);
+    const detailsLink = within(notice1).getByRole('link', { name: /^What is sent to Sentry and PostHog/ });
+    expect(detailsLink).toHaveAttribute('href', DATA_MAP_URL);
+    await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+    withKeys.unmount();
+
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+    const noKeys = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    const main2 = noKeys.container.querySelector('main')!;
+    expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+    const privacyLinks = screen.getAllByRole('link', { name: /^Privacy/ });
+    expect(privacyLinks).toHaveLength(1);
+    expect(privacyLinks[0]).toHaveAttribute('href', DATA_MAP_URL);
+    expect(main2.lastElementChild).toBe(privacyLinks[0]!.closest('p'));
+    await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
   });
 });

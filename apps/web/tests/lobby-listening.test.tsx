@@ -98,12 +98,12 @@ describe('Lobby: the speakers box', () => {
   });
 
   // Outside a scope the box's tokens are undefined, so it would have no edge.
-  it('is drawn inside a light scope', async () => {
+  it('is drawn inside a dark scope', async () => {
     stubMedia();
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const box = await ready();
     expect(box).toHaveClass('ds-check');
-    expect(box.closest('.theme-light')).not.toBeNull();
+    expect(box.closest('.theme-dark')).not.toBeNull();
   });
 
   it('opens the microphone again with echo cancellation on, after letting the first one go', async () => {
@@ -195,7 +195,7 @@ describe('Lobby: the speakers box', () => {
     fireEvent.click(box);
 
     expect(await screen.findByText('Camera or mic is busy')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /join now/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /join now/i })).toHaveAttribute('aria-disabled', 'true');
     expect(box).toHaveAttribute('aria-disabled', 'true');
     expect(box).not.toBeChecked();
     expect(localStorage.getItem('om_listening')).toBeNull();
@@ -213,16 +213,16 @@ describe('Lobby: the speakers box', () => {
     const box = await ready();
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
     const join = screen.getByRole('button', { name: /join now/i });
-    expect(join).not.toBeDisabled();
+    expect(join).not.toHaveAttribute('aria-disabled');
 
     let opened!: (s: MediaStream) => void;
     getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (opened = resolve)));
     fireEvent.click(box);
-    expect(join).toBeDisabled();
+    expect(join).toHaveAttribute('aria-disabled', 'true');
     expect(box).toHaveAttribute('aria-disabled', 'true');
 
     opened(streamWith(true).stream);
-    await waitFor(() => expect(join).not.toBeDisabled());
+    await waitFor(() => expect(join).not.toHaveAttribute('aria-disabled'));
     expect(box).toBeChecked();
   });
 
@@ -453,7 +453,7 @@ describe('Lobby: the answer goes with the join', () => {
   async function join(onJoin: ReturnType<typeof vi.fn>) {
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Alice' } });
     const button = screen.getByRole('button', { name: /join now/i });
-    await waitFor(() => expect(button).not.toBeDisabled());
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(button);
     // The same five arguments as before the question existed.
     await waitFor(() =>

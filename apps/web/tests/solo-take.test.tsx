@@ -237,7 +237,7 @@ describe('the record-alone link', () => {
 
     expect(screen.queryByRole('button', { name: 'Join now' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Your name' })).toBeNull();
-    expect(screen.queryByText(/The host can record this call/)).toBeNull();
+    expect(screen.queryByText(/The host (can|may) record this call/i)).toBeNull();
     expect(screen.getByLabelText('Microphone')).toBeInTheDocument();
     expect(screen.queryByLabelText('Audio channels')).toBeNull();
     expect(join).not.toHaveBeenCalled();
