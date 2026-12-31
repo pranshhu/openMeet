@@ -2986,6 +2986,31 @@ export function guestsMissingFiles(
 }
 
 /**
+ * Those of `people` who have no file in this take. A new connection has a new
+ * id, so one with the name of a file's guest is that guest, unless both are in
+ * the room (`here`) at once.
+ */
+export function guestsWithoutFile<P extends { peerId: string; name: string | null }>(
+  h: RecordingHandles,
+  people: readonly P[],
+  here: ReadonlySet<string>
+): P[] {
+  const slots = new Set([...(h.guestSlots?.values() ?? []), ...(h.slotPeerIds?.keys() ?? [])]);
+  // A resume reopened its file and nothing came: the file is not kept.
+  if (h.receiver && guestSlot0Unused(h)) slots.delete(0);
+  const held = [...slots].map((slot) => ({
+    peerId: h.slotPeerIds?.get(slot) ?? '',
+    name: h.slotNames?.get(slot) ?? null,
+  }));
+  return people.filter(
+    (p) =>
+      !held.some(
+        (s) => s.peerId === p.peerId || (s.name === p.name && !(here.has(s.peerId) && here.has(p.peerId)))
+      )
+  );
+}
+
+/**
  * Every screen file still on disk, each with its start relative to the host
  * recording start. Looked up by file name, so a dropped or late-registered
  * segment can't shift another segment's offset.

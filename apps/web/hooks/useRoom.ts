@@ -80,6 +80,7 @@ import {
   rebindGuestRecordingWhenConnected,
   collectGuestReports,
   guestsMissingFiles,
+  guestsWithoutFile,
   collectScreenSegments,
   collectCallCopies,
   collectFileChecks,
@@ -1168,10 +1169,13 @@ export function useRoom(slug: string) {
 
   // While a take runs, everyone the room holds gets a line in that record,
   // from the render that first lists them. A line is written once, so a pass
-  // over people it already has changes nothing.
+  // over people it already has changes nothing. What their browsers can record
+  // is known only while they are here; phase, for those who said it before the take.
   useEffect(() => {
-    for (const p of state.remotePeers) noticeLogRef.current?.listed(p, Date.now());
-  }, [state.remotePeers]);
+    for (const p of state.remotePeers) {
+      noticeLogRef.current?.listed({ ...p, cannotRecord: state.capabilities[p.peerId]?.mp4 === false }, Date.now());
+    }
+  }, [state.remotePeers, state.capabilities, state.phase]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3816,6 +3820,7 @@ export function useRoom(slug: string) {
             const name = typeof p.name === 'string' ? sanitizeText(p.name).trim() : '';
             if (name) peerNameMap.set(p.peerId, name);
           }
+          const here = new Set(remotePeersRef.current.map((p) => p.peerId));
           // Read before Leave stops the microphone. Anything but false or nothing is on, as in the lobby.
           const hostEcho = Boolean(switchableMediaRef.current?.currentMicTrack?.getSettings?.().echoCancellation);
           const { backup, wavBackup } = await endHostRecording(h, {
@@ -3878,6 +3883,7 @@ export function useRoom(slug: string) {
             ...(h.hostWriter?.fileName ? { hostFile: h.hostWriter.fileName } : {}),
             guests: guestReports,
             missingFor: guestsMissingFiles(h, (peerId) => peerNameMap.get(peerId)),
+            withoutFile: guestsWithoutFile(h, noticeLog?.toBeRecorded() ?? [], here),
             shareLost: [...(h.shareLost ?? [])],
             checks,
             hostStartMs: h.hostStartMs ?? Date.now(),

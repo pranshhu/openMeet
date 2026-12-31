@@ -18,6 +18,8 @@ export interface NoticePeer {
   role?: unknown;
   companion?: unknown;
   notRecorded?: unknown;
+  /** Its page said that its browser cannot record MP4. */
+  cannotRecord?: unknown;
 }
 
 /** One connection's line in the sync file. Times are offsets from the host's recording start. */
@@ -63,6 +65,7 @@ interface Line {
   role: Role | null;
   presentOnly: boolean;
   notRecorded: boolean;
+  cannotRecord: boolean;
   listedAt: number;
   confirmedAt: number | null;
 }
@@ -103,6 +106,13 @@ export class NoticeLog {
     if (line && line.confirmedAt === null) line.confirmedAt = now;
   }
 
+  /** The guests who were to be recorded, one for each connection: no producer, no present-only device and nobody set as not recorded. */
+  toBeRecorded(): { peerId: string; name: string | null; cannotRecord: boolean }[] {
+    return [...this.lines]
+      .filter(([, line]) => line.role === 'guest' && !line.presentOnly && !line.notRecorded)
+      .map(([peerId, { name, cannotRecord }]) => ({ peerId, name, cannotRecord }));
+  }
+
   /** The section for the sync file, every time as an offset from `hostStartMs` like the rest of that file. */
   record(hostStartMs: number): NoticeRecord {
     const at = (ms: number) => Math.max(0, Math.round(ms - hostStartMs));
@@ -133,7 +143,7 @@ export class NoticeLog {
         this.capped = true;
         return undefined;
       }
-      line = { name: null, role: null, presentOnly: false, notRecorded: false, listedAt: now, confirmedAt: null };
+      line = { name: null, role: null, presentOnly: false, notRecorded: false, cannotRecord: false, listedAt: now, confirmedAt: null };
       this.lines.set(id, line);
     }
     // The page can list a connection before the room has said everything
@@ -141,6 +151,7 @@ export class NoticeLog {
     // line already says is never changed back.
     if (peer.notRecorded === true) line.notRecorded = true;
     if (peer.companion === true) line.presentOnly = true;
+    if (peer.cannotRecord === true) line.cannotRecord = true;
     if (line.role === null && isRole(peer.role)) line.role = peer.role;
     if (line.name === null && typeof peer.name === 'string') {
       // Cut before it is cleaned, so a long name costs nothing to clean.

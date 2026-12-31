@@ -152,6 +152,8 @@ export interface SyncReportInput {
   recordingNotice?: NoticeRecord | undefined;
   /** Guests of whom a file is not in the folder at all, so no row can say so. */
   missingFor?: readonly string[] | undefined;
+  /** Guests who were to be recorded and have no file: whether their browser could record at all. */
+  withoutFile?: readonly { name: string | null; cannotRecord: boolean }[] | undefined;
   /** What the host was told about shared screens that are not in the folder, each sentence once. */
   shareLost?: readonly string[] | undefined;
 }
@@ -823,6 +825,13 @@ export function buildSyncReport(input: SyncReportInput): SyncReport {
       : []),
     ...(input.shareLost ?? []),
     ...(missing.length > 0 ? [lateFilesText(missing)] : []),
+    ...new Set(
+      (input.withoutFile ?? []).map((g) =>
+        g.cannotRecord
+          ? `${whoOf(g.name, 'A guest')} was not recorded: their browser can’t record MP4.`
+          : `No recording from ${whoOf(g.name, 'a guest')} arrived. Their browser may still have a safety copy: ask them to open the room link again.`
+      )
+    ),
     ...(input.missingHostCamera && flagged === 0 ? [HOST_MISSING_TEXT] : []),
   ];
   const overallIntegrity = { ok: problems.length === 0, text: problems.join(' ') || 'Every file is complete.' };

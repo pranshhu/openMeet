@@ -2187,7 +2187,12 @@ minute (`readingMinutes`).
    since this page was loaded and is not in the folder, also one the folder refused, and `guestsMissingFiles`
    turns it into the names that `buildSyncReport` gets as `missingFor`. A resumed take starts the set
    empty. Any name there makes `integrity` not ok, with the same sentence, in the summary and in `sync.json`. So does a lost share: `shareLost` holds each
-   sentence the host's page said about one, and the report repeats them in front of the names. A screen
+   sentence the host's page said about one, and the report repeats them in front of the names. A guest whose
+   recording channel never came is in none of these lists. `guestsWithoutFile` compares the guests that
+   `NoticeLog.toBeRecorded` has for the take with the take's slots, and `buildSyncReport` gets the ones without a
+   slot as `withoutFile`: one sentence for each, another one when their page said that it cannot record MP4. A
+   connection that was replaced counts by its name, so two guests of one name are told apart only while both are
+   in the room. A screen
    file that gave no finish signal within the limits, or whose channel closed without one, is
    listed as ended early. So is a guest whose camera or audio file's channel closed before its finish
    signal, or who has no channel at all because they never came back after a resume:

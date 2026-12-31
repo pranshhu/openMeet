@@ -937,6 +937,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   within five seconds of a guest's reconnect.
 - The session summary and the sync file no longer say "Every file is complete." when the page
   said that a shared screen was not saved. They repeat that sentence.
+- They also no longer say it when a guest who was to be recorded has no file at all. A guest whose
+  connection to the host never worked is named, with the advice to have them open the room link
+  again, because their browser may still have a safety copy. So is a guest whose browser can’t
+  record MP4. Both are named also when they left during the take.
 - A guest on a slow connection who pressed **Leave call** during a recording could cut off its last
   moment, or the message that it is complete. Their page now lets what it has sent arrive first,
   for 3 seconds at most. The camera and the microphone are off before that.
