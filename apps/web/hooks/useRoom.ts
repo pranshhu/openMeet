@@ -2165,6 +2165,12 @@ export function useRoom(slug: string) {
               void beginGuestRecording();
             }
           }
+          // The Room's flag went with the last host, and this browser records on. Asked after the
+          // checks above, which may have ended the take.
+          if (capturing() && !peers.some((pp) => pp.role === 'host')) {
+            hostLeftTakeRef.current = !m.recording;
+            setState((s) => ({ ...s, peerRecording: true }));
+          }
         }
         // Tell every peer already in the room what THIS browser can capture.
         // A producer or companion publishes no camera/mic media, so it has nothing to report.

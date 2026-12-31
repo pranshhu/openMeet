@@ -6584,6 +6584,55 @@ describe('a take whose host dropped out of the room', () => {
     });
   });
 
+  describe('the REC badge after this guest’s own reconnect, with the host still gone', () => {
+    const reconnected = (extra: Record<string, unknown> = {}) =>
+      act(async () =>
+        emitSignal('role-assigned', {
+          type: 'role-assigned',
+          role: 'guest',
+          peerId: 'p-me-2',
+          ordinal: 5,
+          peers: [],
+          recording: false,
+          ...extra,
+        })
+      );
+    /** A guest whose capture runs while the connection to the host never opens. */
+    async function connectingGuest() {
+      const connected = vi.mocked(PeerConnection).getMockImplementation() as unknown as () => object;
+      vi.mocked(PeerConnection).mockImplementationOnce(
+        () => ({ ...connected(), connectionState: 'connecting', whenConnected: () => new Promise(() => {}) }) as never
+      );
+      const result = await joinGuest();
+      await hostStartsTake();
+      expect(result.current.state.phase).toBe('connecting');
+      hostLeft();
+      return result;
+    }
+
+    it('stays on a waiting screen while this browser records, and goes when that ends', async () => {
+      const result = await connectingGuest();
+      await reconnected();
+      expect(result.current.state.phase).toBe('peer-left');
+      expect(result.current.state.peerRecording).toBe(true);
+      await act(async () => {
+        await result.current.leave();
+      });
+      expect(result.current.state.peerRecording).toBe(false);
+    });
+
+    it.each([
+      ['the take ended meanwhile', { take: { id: 'rec-x', ended: true } }],
+      ['this guest was left out meanwhile', { notRecorded: true }],
+    ])('goes when %s', async (_label, extra) => {
+      const result = await connectingGuest();
+      await reconnected(extra);
+      expect(vi.mocked(endGuestRecording)).toHaveBeenCalledTimes(1);
+      expect(result.current.state.peerRecording).toBe(false);
+      expect(result.current.state.recordingError).toBeNull();
+    });
+  });
+
   it('goes on for a guest who is still recording it, badge and all, and shows the countdown for a new take', async () => {
     const { result } = await pageOf('recorded guest');
     await started('take-1');

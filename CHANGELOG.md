@@ -504,8 +504,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   part if they come back. To stop recording, press Leave." Before, only a guest left alone in the
   call was told that the host was gone, and not that the recording went on.
 - A guest who joins while a take runs sees the red REC badge from the moment their browser
-  records them, also on the waiting and connecting screens. Before, those screens said only "The
-  host records this call", for as long as the connection took.
+  records them, also on the waiting and connecting screens, and also after their own page
+  reconnects while the host is gone. Before, those screens said only "The host records this call",
+  for as long as the connection took.
 - A host whose connection dropped gets back into their own room when somebody else took the free
   place in the meantime. Before, the host read "This room is full" and was shut out until
   somebody left. Until then the room holds one person more than usual, and a guest whose page
