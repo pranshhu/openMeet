@@ -956,7 +956,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
   the open panel, which hides the control bar on a phone, opens the asked person's own menu for that device (the
-  other menus closed), and moves focus to its arrow button. The box is a `data-picker-container`,
+  other menus closed), and moves focus to its arrow button, or to the first row of the microphone's menu in a five-key bar (below), which has no arrow for it. The box is a `data-picker-container`,
   so the press that opens the menu is not read as a click outside it. Nothing is switched by the
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
   through the existing `handleSwitchMic` / `handleSwitchCamera`, and no device list leaves their
@@ -965,7 +965,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   you last. One container (key `tiles`) holds them however many there are, so somebody who joins or
   leaves never remounts a `<video>`. `tileWidth(count)` gives the widest 16:9 tile of which that many fit the
   container, 12 px apart, as one CSS value in container units (`cqw`, `cqh`): the browser works out
-  the rows, with no breakpoint and no measuring in script. `card` is drawn in the same container before the tiles (key `card`) and
+  the rows, with no breakpoint and no measuring in script. Below 640 px two people alone, with no share and no card, have sizes of their own (`PAIR`):
+  over each other at the full width, 62 % and 38 % of the height, while the container is taller than wide, else two
+  upright tiles side by side. They are classes on the same elements, so no picture is mounted again. `card` is drawn in the same container before the tiles (key `card`) and
   counts as one of them: at least a tile's size and never under 20rem wide, so large text makes it taller, and then the stage's outer
   box scrolls. `CallStage` passes one, "Everyone else left", while a host's take runs, nobody is in `remotePeers` and
   `state.leftInTake` is not empty: **End & save** is `onEnd`, and **Keep recording alone** hides it until somebody has joined and
@@ -1003,8 +1005,14 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
   the text, while somebody shares, when it is never under 14rem, or 18rem when you share, so that the shared picture is never squeezed
   away, while the drawer is open, when it is never under 15rem, so that the message field is in view, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
-  and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
-  a full-width row under the stage and the panel beside it. That panel is one: `panel` in `CallStage` is `chat`, `people`,
+  and the chat sheet may use all the height above the keyboard. `CallStage` draws `<Stage>` in one box at every width. It fills `stage-main`, and
+  over a sheet it ends at the sheet's top edge (`ABOVE_SHEET`, from `NoticeTray`, which ends there too), so both people stay in view beside the chat.
+  The control bar is `flex-wrap` + safe-area,
+  a full-width row under the stage and the panel beside it. A guest who is not a present-only device has five keys in a narrow window (`five`): **Mic**, **Camera** with its
+  arrow, **Chat**, **More** and **Leave**, each with its word, in one row that wraps only with large text. The toolbar then has `data-five`, and the keys
+  follow it through `group-data-five/bar:` classes. Sharing and the microphone's menu are rows of **More** there, and **Stop and save my recording** has a
+  line of its own above the keys. `five` waits while **More** or the Share menu is open, so turning the phone never takes away the
+  field that a chosen file comes to. When it changes and the key with the focus goes, the focus goes to **More**. That panel is one: `panel` in `CallStage` is `chat`, `people`,
   `take` or null, and `shown` is null too while the tab of `panel` is not offered. `take` is **Tracks** on the host's page while a take runs,
   and the summary after it; the start and the end of a take close it, so neither opens in the place of the other by itself.
   The key of **Tracks** is the line in the status bar. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
@@ -1075,7 +1083,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
   over the control bar (never over a sheet), and an alert that is new or has new words is scrolled
   into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
-  Over the sheet of chat or People (`chatSheet`) they start at the very top and end at its top edge, also while the
+  Over the sheet of chat or People (`chatSheet`) they start at the very top and end at its top edge (`ABOVE_SHEET`), as the pictures do, also while the
   keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
@@ -1151,7 +1159,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
   incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
   and **Mark with a note** come first; a producer has Teleprompter, Volume and Keyboard
-  shortcuts. **Teleprompter** and **Rundown** open the **Show** tab on that tool and close the panel when the tool is
+  shortcuts. With a guest's five-key bar the menu also has **Share** (the rows of the Share menu, `PresentRows`, or **Stop sharing** alone
+  while something is shared) and **Microphone options**, which closes the menu and opens the microphone's own. **Teleprompter** and **Rundown** open the **Show** tab on that tool and close the panel when the tool is
   on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
@@ -1260,7 +1269,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   Opened from the keyboard (Enter or Space on its focused trigger, which leaves the trigger
   `:focus-visible`) it focuses its first enabled item (or first reachable item when none is enabled); a click or tap keeps focus on the trigger,
   so no ring shows and the single keys still work. Opened with nothing in its container focused,
-  as **Choose microphone** does, it leaves focus to `CallStage`, which puts it on the arrow.
+  as **Choose microphone** does, it leaves focus to `CallStage`, which puts it on the arrow, or on the first row of the
+  microphone's menu where the bar has no arrow for it. That menu gives the focus to **More** when it closes there, and so does the microphone test.
   `menuKeyDown` moves among the
   reachable `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
   typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
