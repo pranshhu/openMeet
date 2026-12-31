@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { SendFile } from './SendFile';
 import { MAX_CHAT_MESSAGE_LENGTH, type ChatMessage } from '@/lib/sync-report';
@@ -154,6 +154,15 @@ export function ChatPanel({
   const person = labelled.find((r) => r.peerId === to);
   const gone = to !== '' && !person;
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const showTo = recipients.length > 1 || to !== '';
+  // Asked while rendering: To is gone after it, and a letter typed on the page switches the microphone or the camera.
+  const toFocused = document.activeElement?.id === 'chat-to';
+  useLayoutEffect(() => {
+    if (showTo || !toFocused) return;
+    // The sheet takes the focus itself, as a field in it would bring the keyboard up.
+    (sheet ? inputRef.current?.closest<HTMLElement>('[role="dialog"]') : inputRef.current)?.focus();
+  }, [showTo]);
   // Follow new messages only while the reader is at the bottom; scrolling up to
   // read history pins the list until they come back down. Your own send always
   // jumps to the bottom.
@@ -239,6 +248,8 @@ export function ChatPanel({
             if (to) onSend(t, to);
             else onSend(t);
             setText('');
+            // Send switches itself off now and would drop the focus on the page, where a letter is a shortcut.
+            if (!sheet) inputRef.current?.focus();
           }
         }}
         // One block at the sheet's end. Where even that has no room it scrolls by itself, from its end: a reversed column starts there.
@@ -249,7 +260,7 @@ export function ChatPanel({
         }
       >
         <div>
-          {(recipients.length > 1 || to !== '') && (
+          {showTo && (
             <div className={`flex items-center gap-2 ${sheet ? 'px-4 pt-2' : 'mb-2 px-1'}`}>
               <label htmlFor="chat-to" className="shrink-0 text-sm text-white/70">
                 To
@@ -290,6 +301,7 @@ export function ChatPanel({
             }
           >
             <input
+              ref={inputRef}
               // Opening chat means "I want to type". Mouse/trackpad only, so a phone or tablet doesn't throw its
               // keyboard over the call. The sheet takes the focus itself.
               autoFocus={!sheet && !!window.matchMedia?.('(pointer: fine)')?.matches}

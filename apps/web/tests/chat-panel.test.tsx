@@ -131,6 +131,17 @@ describe('ChatPanel', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('puts the focus back into Message when Send was pressed, so the next letter is not a shortcut', () => {
+    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    const input = screen.getByLabelText('Message');
+    const send = screen.getByRole('button', { name: 'Send message' });
+    fireEvent.change(input, { target: { value: 'hello' } });
+    send.focus();
+    fireEvent.click(send);
+    expect(send).toBeDisabled();
+    expect(input).toHaveFocus();
+  });
+
   // Click Chat, then type: no second click into the box. Mouse only, so a
   // touch screen doesn't throw its keyboard over the call.
   it('focuses the composer on open with a mouse, not on a touch screen', () => {
@@ -270,6 +281,8 @@ describe('ChatPanel: in the sheet of a phone', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     };
     say('hello');
+    // The keyboard stays as it was.
+    expect(screen.getByLabelText('Message')).not.toHaveFocus();
     rerender(<ChatPanel {...props} onSend={onSend} to="p-host" variant="sheet" />);
     say('psst');
     expect(onSend.mock.calls).toEqual([['hello'], ['psst', 'p-host']]);

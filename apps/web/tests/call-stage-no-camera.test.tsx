@@ -111,6 +111,19 @@ describe('CallStage for a person who joined without a camera', () => {
     expect(moreRow('Stop incoming video')).toBeEnabled();
   });
 
+  it('focuses the unavailable camera row when opened from the keyboard', async () => {
+    render(<CallStage {...baseProps} localStream={localStream(false)} />);
+    const trigger = screen.getByRole('button', { name: 'Camera off options' });
+    trigger.focus();
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    await waitFor(() => expect(enumerateDevices).toHaveBeenCalled());
+    const row = screen.getByRole('menuitem', { name: 'No camera in this call' });
+    expect(row).toHaveFocus();
+    expect(row).toHaveAccessibleDescription('You joined without a camera. To use one, leave and join again.');
+  });
+
   it('shows their own initial where a picture would be', () => {
     render(<CallStage {...baseProps} localStream={localStream(false)} />);
     expect(screen.getByText('A')).toBeInTheDocument();

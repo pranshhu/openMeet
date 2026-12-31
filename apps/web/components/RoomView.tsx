@@ -221,6 +221,14 @@ export function RoomView({ slug }: { slug: string }) {
   // screen is back, or a message written for them would go to everyone.
   const [chatTo, setChatTo] = useState('');
   const [chatDraft, setChatDraft] = useState('');
+  // The only other person when the text was typed. Once they are gone it stays theirs until the writer chooses: the next
+  // person to join must not get it unseen. Here, because the call screen is unmounted while everyone else is away.
+  const [typedFor, setTypedFor] = useState('');
+  const typing = !chatTo && chatDraft.trim() !== '';
+  const people = typing ? state.remotePeers.filter((p) => !p.companion) : [];
+  const nextFor = typing ? typedFor || (people.length === 1 ? people[0]!.peerId : '') : '';
+  if (nextFor !== typedFor) setTypedFor(nextFor);
+  else if (typedFor && !people.some((p) => p.peerId === typedFor)) setChatTo(typedFor);
   // A take ran in this room: held here, not in the call screen, which is away while everyone else is.
   const [afterTake, setAfterTake] = useState(false);
   if (!afterTake && (state.peerRecording || state.phase === 'recording')) setAfterTake(true);

@@ -4,14 +4,17 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 const ITEM = '[role^="menuitem"]';
 
-const enabled = (item: HTMLElement) =>
+// Native `disabled` and hidden rows cannot take focus; `aria-disabled` stays reachable so screen readers hear why it is off.
+const reachable = (item: HTMLElement) =>
   !(item as HTMLButtonElement).disabled &&
-  item.getAttribute('aria-disabled') !== 'true' &&
-  // A row hidden at this width takes no focus, so the arrows would stop at it.
   item.checkVisibility?.() !== false;
 
+const enabled = (item: HTMLElement) =>
+  reachable(item) && item.getAttribute('aria-disabled') !== 'true';
+
 function focusFirst(panel: Element | null) {
-  Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []).find(enabled)?.focus();
+  const items = Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []);
+  (items.find(enabled) ?? items.find(reachable))?.focus();
 }
 
 // The trigger can unmount before its menu's focus comes back; no other button may stand in for it.
@@ -113,7 +116,7 @@ export function Menu({
 const typedIn = new WeakMap<Element, { typed: string; at: number }>();
 
 /**
- * Up, Down, Home, End and typeahead over a menu's enabled items. Every printable key stops
+ * Up, Down, Home, End and typeahead over a menu's reachable items. Every printable key stops
  * here, so the call's single-key shortcuts stay quiet while a menu has the keyboard.
  */
 export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
@@ -123,7 +126,7 @@ export function menuKeyDown(e: KeyboardEvent<HTMLElement>): void {
   const current = (e.target as Element).closest<HTMLElement>(ITEM);
   if (!current || current.closest('[role="menu"]') !== menu) return;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(ITEM)).filter(
-    (item) => item.closest('[role="menu"]') === menu && enabled(item)
+    (item) => item.closest('[role="menu"]') === menu && reachable(item)
   );
   const at = items.indexOf(current);
   let next: HTMLElement | undefined;

@@ -144,6 +144,35 @@ describe('ChatPanel: choosing who a message is for', () => {
     expect(to().value).toBe('p-bob');
   });
 
+  it('moves focus to Message synchronously when To disappears while focused', () => {
+    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(<ChatPanel {...props} recipients={[bob, pat]} to="" />);
+    to().focus();
+    expect(document.activeElement).toBe(to());
+    rerender(<ChatPanel {...props} recipients={[bob]} to="" />);
+    expect(screen.queryByLabelText('To')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Message'));
+  });
+
+  it('leaves focus alone when To disappears without having focus', () => {
+    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(<ChatPanel {...props} recipients={[bob, pat]} to="" />);
+    const close = screen.getByRole('button', { name: 'Close chat' });
+    close.focus();
+    rerender(<ChatPanel {...props} recipients={[bob]} to="" />);
+    expect(document.activeElement).toBe(close);
+  });
+
+  it('moves focus to Message synchronously when switching To back to Everyone removes To', () => {
+    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(<ChatPanel {...props} recipients={[bob]} to="p-bob" />);
+    to().focus();
+    expect(document.activeElement).toBe(to());
+    rerender(<ChatPanel {...props} recipients={[bob]} to="" />);
+    expect(screen.queryByLabelText('To')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Message'));
+  });
+
   it('sends nothing while the person it was for is gone, and never falls back to everyone', () => {
     const onSend = vi.fn();
     const props = { messages: [], onTo: vi.fn(), onSend, onClose: vi.fn() };

@@ -1126,16 +1126,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   key, which the next Space would press) when focus was in the container; Tab is not prevented,
   so it goes on from the trigger.
   Opened from the keyboard (Enter or Space on its focused trigger, which leaves the trigger
-  `:focus-visible`) it focuses its first enabled item; a click or tap keeps focus on the trigger,
+  `:focus-visible`) it focuses its first enabled item (or first reachable item when none is enabled); a click or tap keeps focus on the trigger,
   so no ring shows and the single keys still work. Opened with nothing in its container focused,
   as **Choose microphone** does, it leaves focus to `CallStage`, which puts it on the arrow.
   `menuKeyDown` moves among the
-  enabled `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
+  reachable `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
   typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
   next entry after the current one whose name starts with it; Space is left to the entry), and
   stops and cancels every printable key there, so no
   single-key shortcut fires from inside a menu and Firefox opens no Quick Find. An entry that is
-  `aria-disabled`, or hidden at this width, is skipped. Down on the trigger of a menu that a pointer
+  `aria-disabled` stays reachable (pressing it does nothing) so screen readers hear why it is off;
+  a natively `disabled` entry, or one hidden at this width, is skipped. Down on the trigger of a menu that a pointer
   opened enters it. Choosing an entry that closes its menu puts focus back on the trigger, unless
   the entry put it somewhere itself: the Share menu's rows put it on the Share key, because sharing
   disables the arrow and a button disabled while it has focus drops the keyboard's place. The Share
@@ -1614,6 +1615,9 @@ minute (`readingMinutes`).
   call. A person already chosen is never replaced, and a message for everyone that arrived after it
   changes nothing. When the chosen id is gone from the list (they left, or reconnected under a new
   id) the panel sends nothing until the sender chooses again; it never falls back to everyone.
+  Text typed while only one other person was there is held the same way once that person is gone,
+  until the sender chooses. When **To** goes away while it has the focus, the message box takes it,
+  or the sheet on a phone.
 
 ### Recording engine (`lib/*`, `hooks/recording-controller.ts`)
 - `recorder.ts` `ChunkRecorder`: `MediaRecorder` @ 2s timeslice; assigns `idx`/`offset`
