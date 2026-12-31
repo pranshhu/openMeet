@@ -36,20 +36,23 @@ function useOwnAudioContext(): React.MutableRefObject<AudioContext | null> {
 
 /**
  * Alerts the user with a sound and, when the tab is hidden, a system notification
- * whenever a recording problem appears during an active take.
+ * whenever a sentence that was not there before appears during an active take.
  */
-export function useProblemAlert(opts: { active: boolean; message: string | null }): void {
-  const { active, message } = opts;
+export function useProblemAlert(opts: { active: boolean; messages: readonly string[] }): void {
+  const { active, messages } = opts;
+  const toldRef = useRef<readonly string[]>([]);
   const audioCtxRef = useOwnAudioContext();
 
   useEffect(() => {
-    if (!active || !message) {
+    const told = toldRef.current;
+    toldRef.current = active ? messages : [];
+    if (!active || messages.every((m) => told.includes(m))) {
       return;
     }
 
     playTones(audioCtxRef, ALARM);
-    showProblemNotification(message);
-  }, [active, message, audioCtxRef]);
+    showProblemNotification(messages.join(' '));
+  }, [active, messages, audioCtxRef]);
 }
 
 // shortcut: the context starts at the first knock, so a browser that wants a gesture to start one (Safari) may stay silent; start it on the Join click if that proves real.

@@ -1117,6 +1117,8 @@ export function useRoom(slug: string) {
 
   /** This sharer's next share is recorded, or they left: the host's line stops naming them. */
   const forgetUnrecordedScreen = useCallback((peerId: string) => {
+    // The end of the take empties the list; a shorter one while it is saved would sound the alarm.
+    if (phaseRef.current === 'finalizing') return;
     if (!unrecordedScreensRef.current.delete(peerId)) return;
     const unrecordedScreens = [...unrecordedScreensRef.current.values()];
     setState((s) => ({ ...s, unrecordedScreens }));
@@ -2196,6 +2198,7 @@ export function useRoom(slug: string) {
           if (here.has(peerId)) continue;
           peer.close();
           peersRef.current.delete(peerId);
+          forgetUnrecordedScreen(peerId);
         }
         // The room got smaller, so everyone left can spend more again.
         syncSendQuality();

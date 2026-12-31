@@ -6178,7 +6178,7 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       ending = result.current.endRecording();
     });
-    // While it is saved the alarm still listens, and a line that went would sound it again.
+    // While it is saved the alarm still listens, and a shorter line would sound it again.
     expect(result.current.state).toMatchObject({ phase: 'finalizing', unrecordedScreens: ['Vera'] });
     await act(async () => {
       saved();
@@ -6194,6 +6194,52 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
     await end(result);
     expect(backup.markFinalized).toHaveBeenCalledTimes(1);
+  });
+
+  // A Room that restarted sends no peer-left: who is gone is only missing from its list.
+  it('stops naming a sharer the Room no longer lists', async () => {
+    const result = await resumedWithVerasShare();
+    await assignHost({ peers: [walt] });
+    expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
+    await end(result);
+  });
+
+  it('stops naming a sharer who is back under a new id, and records their new share', async () => {
+    const result = await resumedWithVerasShare();
+    await assignHost({ peers: [{ ...vera, peerId: 'p-vera-2' }, walt] });
+    expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
+    const shared = channelFrom('p-vera-2', 'recording-screen-1');
+    expect(vi.mocked(bindHostScreenChannel).mock.calls.map(([c]) => c)).toEqual([shared]);
+    await end(result);
+  });
+
+  it('keeps every name while the take is being saved, also of a sharer who leaves', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: twoGuestFiles })]);
+    await assignHost({ peers: [vera, walt, companion] });
+    channelFrom('p-vera', 'recording-screen-1');
+    channelFrom('p-screen', 'recording-screen-1');
+    vi.mocked(resumeHostRecording).mockResolvedValue(resumed);
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    let saved!: () => void;
+    vi.mocked(endHostRecording).mockImplementationOnce(
+      () => new Promise((resolve) => (saved = () => resolve({ backup: null })))
+    );
+    let ending = Promise.resolve();
+    await act(async () => {
+      ending = result.current.endRecording();
+    });
+    act(() => {
+      emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-vera' });
+    });
+    expect(result.current.state).toMatchObject({ phase: 'finalizing', unrecordedScreens: ['Vera', 'Deck'] });
+    await act(async () => {
+      saved();
+      await ending;
+    });
+    expect(result.current.state).toMatchObject({ phase: 'done', unrecordedScreens: [] });
   });
 
   it('names nobody any more when the save fails', async () => {
