@@ -383,27 +383,27 @@ describe('the screens of a person at the door', () => {
   });
 });
 
-describe('Waiting room in the People panel', () => {
-  it('is a second box, ticked from what the Room said, and a click asks for the opposite', () => {
+describe('Ask me first in Room access', () => {
+  it('is not marked in a locked room, and unlocks the room to ask', () => {
     const onChange = vi.fn();
     render(<RoomAccess access={{ locked: true, waitingRoom: true, passcode: false, waiting: [] }} onChange={onChange} />);
-    const box = screen.getByRole('checkbox', { name: 'Waiting room' });
-    expect(box).toBeChecked();
-    expect(box).toHaveAccessibleDescription('New people wait until you let them in.');
-    expect(screen.getByRole('checkbox', { name: 'Lock the room' })).toBeChecked();
+    const ask = screen.getByRole('radio', { name: 'Ask me first' });
+    expect(ask).not.toBeChecked();
+    expect(ask).toHaveAccessibleDescription('Guests wait until you let them in.');
+    expect(screen.getByRole('radio', { name: 'Nobody new' })).toBeChecked();
 
-    fireEvent.click(box);
+    fireEvent.click(ask);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith({ waitingRoom: false });
-    expect(box).toBeChecked();
+    expect(onChange).toHaveBeenCalledWith({ locked: false, waitingRoom: true });
+    expect(ask).not.toBeChecked();
   });
 
-  it('is unticked while people walk in, and asks for the waiting room', () => {
+  it('is not marked while people walk in, and asks for the waiting room', () => {
     const onChange = vi.fn();
     render(<RoomAccess access={{ locked: false, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting room' }));
-    expect(onChange).toHaveBeenCalledWith({ waitingRoom: true });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Lock the room' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Ask me first' }));
+    expect(onChange).toHaveBeenCalledWith({ locked: false, waitingRoom: true });
+    fireEvent.click(screen.getByRole('radio', { name: 'Nobody new' }));
     expect(onChange).toHaveBeenLastCalledWith({ locked: true });
   });
 });

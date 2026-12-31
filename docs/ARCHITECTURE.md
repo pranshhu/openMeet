@@ -889,8 +889,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `WaitingRoom` (post-join, alone, connecting, or after the peer left): self-cam (initial avatar when
   the camera is off) with mic/cam toggles + role-aware copy + host Copy invite link + Leave; a
   host the Room has sent `room-access` also sees, under those buttons, a `KnockNotice` for
-  each person at the door and the lock and waiting room checkboxes and the passcode field or the
-  line saying one is set (`RoomView` passes them as
+  each person at the door and the closed row **Room access** (`RoomView` passes them as
   the optional `extra`, in `waiting`, `connecting` and `peer-left`; a guest gets none);
   CallStage's status bar keeps the host's Copy invite link during `in-call`, except while a count runs.
   Beside both an arrow (`components/RoleLinks.tsx`) opens a panel that copies the producer link,
@@ -915,9 +914,17 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   and a notice that says so, and during their own capture that their recording
   has no sound until they turn it back on. The button is there while someone else is in the
   call and also, with nobody else, once the Room has sent the host `room-access`; then the
-  panel holds the lock and waiting room checkboxes alone. While someone waits at the door the
+  panel holds **Room access** alone. While someone waits at the door the
   key carries the number and is named "People, N waiting to join".
-  Each row also has **Remove**, which asks in the row itself before it calls
+  **Room access** (`components/RoomAccess.tsx`) is one closed row that names the current choice. Its list,
+  "Who can join", sends one `room-access` per choice: **Anyone with the link** (no lock, no waiting room),
+  **Ask me first** (no lock, waiting room) or **Nobody new** (lock). The Room lets in everyone who waits when
+  the waiting room goes off, so with somebody at the door **Anyone with the link** first asks "Let everyone
+  in?", with **Cancel** focused. Under **Advanced** a switch opens the passcode field and sends nothing by
+  itself: until the Room says that a passcode is set, the line under it says that guests are not asked yet.
+  What is typed stays in that component. A control that goes away with the focus in it gives the focus to the
+  marked choice or to the switch, never to the page, where one letter switches the microphone.
+  Each person’s row also has **Remove**, which asks in the row itself before it calls
   `useRoom().removePeer` (a blocking dialog would stall the tab that writes the take), with
   **Cancel** focused and last, at the row's right end where Remove was; during a take, and
   while an interrupted take can still be resumed, the question says that a recorded
@@ -1371,8 +1378,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   component, for a host from a gear on the preview (`hostLobby`, also for a camera that lists no
   controls) and on the other pages from a button under it, on the previewed video track and keyed by its `id`; that track is the
   one handed to the call, so what is set there is what the call and the recording get.
-- **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`,
-  `ds-select` and `ds-seg` draw the browser's own range, checkbox, select and radio group with
+- **Native controls on the tokens** (`app/globals.css`, `ds` layer) — `ds-range`, `ds-switch`, `ds-check`, `ds-radio`,
+  `ds-select` and `ds-seg` draw the browser's own range, checkbox, radio, select and radio group with
   `appearance: none` on the scope's tokens, 24 px minimum targets and borders that survive forced colours. A control
   is restyled only when it carries its class, so a screen not yet moved keeps its native look. The range fill reads
   `--p`, the value as a percentage that React sets inline (no `accent-color`, `progress()` or typed `attr()`).
@@ -1502,7 +1509,7 @@ down when `role-assigned` arrives again on a socket the page opened again by its
 `microphone` or `camera` ask stays.
 `removePeer(peerId)` only sends `peer-remove`; the host's state follows the Room's `peer-left`.
 `setRoomAccess(change)` only sends `room-access`; `state.access` (null until the Room sends one and
-again after a terminal close, kept only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a tick the Room did
+again after a terminal close, kept only in a host tab, read through `readRoomAccess`) follows the Room's answer, so a choice the Room did
 not get never shows; it also takes `waitingRoom` and `passcode` (a string, or `null` to remove it),
 and `state.access` holds `waitingRoom`, `passcode` (true only for `true`) and the
 people at the door, read by `readRoomAccess` (the first eight with a usable `peerId`, names cut
@@ -2966,7 +2973,7 @@ minute (`readingMinutes`).
   in the lobby of an ordinary room link until it is deleted or the browser clears it.
 - **Nobody else is told why a person left.** A removal reaches the other participants as an
   ordinary `peer-left`; its `reason` is `removed`, and all the host's page keeps of it is that it was not a lost connection.
-- **Mute and remove are on the call screen only.** The lock and waiting room checkboxes and
+- **Mute and remove are on the call screen only.** **Room access** and
   the rows for people at the door are also on the host's waiting screen, but a host whose
   page still reads "Connecting to <room>…" cannot mute or remove the person it is connecting to, and a
   removal cannot be undone from the panel: the removed person opens the link in a new tab.

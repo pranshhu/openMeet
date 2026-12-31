@@ -646,9 +646,9 @@ that backup until they press **Stop and save**; their page then offers any camer
 sound as a download. What that browser could store is also listed there, in the lobby of
 any ordinary room link.
 
-The host can also tick **Lock the room** in **People**. Nobody new can join until it is
-unticked; the people already in the call can reconnect. The lock ends with the session,
-and it does not remove anyone who is already in the call.
+The host can also open **Room access** in **People** and choose **Nobody new**. Nobody new
+can join until the host makes another choice; the people already in the call can reconnect.
+The lock ends with the session, and it does not remove anyone who is already in the call.
 
 Each take's `sync_<id>.json` holds a record of who was told (`recordingNotice`): when the
 host's browser announced the take, everyone the room listed then or who joined while it

@@ -238,6 +238,28 @@
     transform: rotate(45deg);
   }
 
+  /* The dot is a border, so forced colours keep it. */
+  .ds-radio {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    inline-size: 24px;
+    block-size: 24px;
+    margin: 0;
+    border: 2px solid var(--edge);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .ds-radio:checked {
+    border-color: var(--fg);
+  }
+  .ds-radio:checked::before {
+    content: "";
+    border: 6px solid var(--fg);
+    border-radius: 50%;
+  }
+
   .ds-select {
     appearance: none;
     min-block-size: 40px;
