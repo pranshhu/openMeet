@@ -8278,4 +8278,123 @@ describe('what a page says about a folder, a codec and a door it does not have',
       present.mockRestore();
     }
   });
+
+  describe('a host who ends a take while a guest’s file is still on its way', () => {
+    /** Presses `end` during a take, with a shared photo on screen, and stops where only the guest's file is missing. */
+    async function hostEnds(end: 'leave' | 'endRecording') {
+      const { file, track: screenTrack, present } = pickedPhoto();
+      try {
+        let arrive!: () => void;
+        const arrived = new Promise<void>((resolve) => (arrive = resolve));
+        vi.mocked(startHostRecording).mockResolvedValueOnce({
+          recordingId: 'rec-host-1',
+          hostStartMs: 1_000_000,
+          hostRecorder: { totalBytes: 1, stopAndFlush: async () => {} },
+          hostWriter: { fileName: 'host_rec-host-1.mp4', size: 1, close: async () => {} },
+          channelRef: { current: { readyState: 'open' } },
+          receiver: {
+            fileName: 'guest_rec-host-1.mp4',
+            whenFinalized: () => arrived,
+            flushAck: () => {},
+            digestHex: async () => 'abc',
+            senderSha256: 'abc',
+            receivedFinalized: true,
+            isAbandoned: false,
+            bytesWritten: 1,
+          },
+        } as never);
+        const { endHostRecording: real } = await vi.importActual<typeof import('@/hooks/recording-controller')>(
+          '@/hooks/recording-controller'
+        );
+        vi.mocked(endHostRecording).mockImplementationOnce(real);
+
+        const track = (kind: string) => {
+          const t = { kind, enabled: true, readyState: 'live', stop: () => void (t.readyState = 'ended'), getSettings: () => ({}) };
+          return t;
+        };
+        // A stopped microphone has no settings to read any more.
+        const mic = track('audio');
+        mic.getSettings = () => (mic.readyState === 'live' ? { echoCancellation: true } : {});
+        const camera = track('video');
+        const { result } = renderHook(() => useRoom('xyz-test-room'));
+        await act(() =>
+          result.current.join(
+            { getTracks: () => [mic, camera], getAudioTracks: () => [mic], getVideoTracks: () => [camera] } as never,
+            'Hana'
+          )
+        );
+        await act(async () =>
+          emitSignal('role-assigned', {
+            ...HOST,
+            type: 'role-assigned',
+            recording: false,
+            peers: [{ peerId: 'p-bob', ordinal: 2, role: 'guest', displayName: 'Bob' }],
+          })
+        );
+        await act(async () => void (await result.current.toggleScreenShare(file)));
+        await act(() => result.current.startRecording());
+        expect(result.current.state.phase).toBe('recording');
+
+        signalSent = [];
+        let ended!: Promise<void>;
+        await act(async () => {
+          ended = result.current[end]();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(result.current.state.phase).toBe('finalizing');
+        const guestArrives = () =>
+          act(async () => {
+            arrive();
+            await ended;
+          });
+        return {
+          result,
+          mic,
+          camera,
+          screenTrack,
+          guestArrives,
+          socket: vi.mocked(SignalClient).mock.results.at(-1)!.value,
+          peer: vi.mocked(PeerConnection).mock.results.at(-1)!.value,
+        };
+      } finally {
+        present.mockRestore();
+      }
+    }
+    const presences = () => signalSent.filter((m) => m.type === 'presence');
+    const reportedEcho = () => vi.mocked(buildSyncReport).mock.calls.at(-1)![0].echoCancelled?.host;
+
+    it('turns the devices off on Leave before the file has arrived, and closes the connections only then', async () => {
+      const { result, mic, camera, screenTrack, guestArrives, socket, peer } = await hostEnds('leave');
+      expect([mic.readyState, camera.readyState]).toEqual(['ended', 'ended']);
+      expect(screenTrack.stop).toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(false);
+      expect(presences()).toEqual([{ type: 'presence', micOn: false, camOn: false, screenSharing: false }]);
+      expect(signalSent.some((m) => m.type === 'leave')).toBe(false);
+      expect(socket.close).not.toHaveBeenCalled();
+      expect(peer.close).not.toHaveBeenCalled();
+      expect(result.current.state.recordingError).toBeNull();
+
+      await guestArrives();
+      expect(signalSent.at(-1)).toEqual({ type: 'leave', reason: 'user-exit' });
+      expect(socket.close).toHaveBeenCalled();
+      expect(peer.close).toHaveBeenCalled();
+      expect(result.current.state.phase).toBe('left');
+      expect(result.current.state.recordingError).toBeNull();
+      expect(result.current.state.takes).toHaveLength(1);
+      expect(reportedEcho()).toBe(true);
+    });
+
+    it('keeps the host live after End & save', async () => {
+      const { result, mic, camera, screenTrack, guestArrives, socket, peer } = await hostEnds('endRecording');
+      await guestArrives();
+      expect(result.current.state.phase).toBe('done');
+      expect([mic.readyState, camera.readyState]).toEqual(['live', 'live']);
+      expect(screenTrack.stop).not.toHaveBeenCalled();
+      expect(result.current.state.screenSharing).toBe(true);
+      expect(presences()).toEqual([]);
+      expect(socket.close).not.toHaveBeenCalled();
+      expect(peer.close).not.toHaveBeenCalled();
+      expect(reportedEcho()).toBe(true);
+    });
+  });
 });

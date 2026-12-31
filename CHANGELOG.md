@@ -484,6 +484,14 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A host who presses **Leave call** during a take has their camera, microphone and shared screen
+  turned off as soon as the last piece of their own recording is there. Before, the others still
+  saw and heard the host until every guest's file had arrived, which could take two minutes. The
+  save goes on as before, and the page leaves the call when it is done.
+- A backup whose recorder in the browser never answers the stop no longer holds the page for
+  ever: after 30 s the save goes on with what that backup has. Before, a removed guest read that
+  the recording was being saved with **Leave** switched off, and the host's **End & save** hung
+  before any file was closed.
 - A host camera recording from before a reload that was not saved, or whose file holds a header
   only, no longer reads "Complete" in the summary or sync file; End & save also waits up to 10 s
   for that pre-reload copy to finish landing in the folder.

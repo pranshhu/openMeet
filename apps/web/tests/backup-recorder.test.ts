@@ -3361,6 +3361,58 @@ describe('BackupRecorder.whenFlushed', () => {
     }
   });
 
+  it('stop gives up on a recorder that never answers after 30 s and keeps the pieces that arrived', async () => {
+    // Only the ticks of the limit: jsdom's FileReader needs the real setTimeout.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const br = new BackupRecorder({
+        stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+        mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+        opfsRoot: async () => {
+          throw new Error('no opfs');
+        },
+      });
+      br.start();
+      FakeMR.last!.stop = () => {};
+      FakeMR.last!.emit(new Uint8Array([1, 2]));
+      FakeMR.last!.emit(new Uint8Array([3]));
+
+      let backup: Blob | null | undefined;
+      void br.stop().then((blob) => (backup = blob));
+      const settle = () => new Promise((r) => setTimeout(r, 50));
+
+      await vi.advanceTimersByTimeAsync(29_999);
+      await settle();
+      expect(backup).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await settle();
+      expect(backup).toBeInstanceOf(Blob);
+      expect(Array.from(new Uint8Array(await backup!.arrayBuffer()))).toEqual([1, 2, 3]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no timer behind when the recorder answers', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const br = new BackupRecorder({
+        stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,
+        mrFactory: () => new FakeMR() as unknown as MediaRecorder,
+        opfsRoot: async () => {
+          throw new Error('no opfs');
+        },
+      });
+      br.start();
+      FakeMR.last!.emit(4);
+      await br.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('resolves whenFlushed when the recorder’s stop throws', async () => {
     const br = new BackupRecorder({
       stream: { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream,

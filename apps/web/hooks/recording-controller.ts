@@ -1987,22 +1987,31 @@ export async function endHostRecording(
   opts?: {
     onProgress?: (pendingGuests: string[]) => void;
     getPeerName?: (peerId: string) => string | undefined;
+    /** Called once when everything that records the host has handed over its last piece; the guests' files can still be on their way. */
+    onCaptured?: () => void;
   }
 ): Promise<{ backup: Blob | null; wavBackup?: Blob | null }> {
   // Copies for streams that arrive from here on would never be closed.
   h.callCopiesClosed = true;
   // Begun before the screen stop, so a failure there cannot leave them running.
   const callCopies = Promise.all((h.callCopies ?? []).map((c) => finishCallCopy(h, c)));
-  await stopScreenRecording(h);
-  // Stop host capture first so End & save halts the host's own capture
-  // immediately without waiting for guests' tails (45s without progress per
-  // file, two minutes in all).
-  const [, , backup, wavBackup] = await Promise.all([
+  let resolveScreenFlushed!: () => void;
+  const screenFlushed = new Promise<void>((resolve) => (resolveScreenFlushed = resolve));
+  // Everything that records the host is told to stop in one turn, before
+  // anything waits: neither the close of the screen's file nor the guests'
+  // tails (45s without progress per file, two minutes in all) keep it recording.
+  const stops = [
+    stopScreenRecording(h, resolveScreenFlushed),
     h.hostRecorder?.stopAndFlush(),
     h.hostPcm?.stopAndFlush(),
-    h.backup ? h.backup.stop() : Promise.resolve(null),
-    h.wavBackup ? h.wavBackup.stop() : Promise.resolve(null),
-  ]);
+    h.backup ? h.backup.stop() : null,
+    h.wavBackup ? h.wavBackup.stop() : null,
+  ] as const;
+  // A callback that throws must not fail the save.
+  if (opts?.onCaptured) void Promise.allSettled([stops[1], stops[2], screenFlushed, h.backup?.whenFlushed(), h.wavBackup?.whenFlushed()]).then(opts.onCaptured).catch(() => {});
+  // Settled first: the caller closes every file on a failure, and that must not cut off the last piece of another one.
+  await Promise.allSettled(stops);
+  const [, , , backup, wavBackup] = await Promise.all(stops);
 
   // A guest file still opening gets its writer and receiver only when the open
   // settles; collecting before that would leave it unclosed and unwaited. A
