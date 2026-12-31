@@ -364,6 +364,16 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- The producer page and the Present-only page are dark like the other lobbies and say what will
+  happen before anything starts. A producer reads that their camera and microphone stay off and
+  that only their name and chat are saved, with the take, and presses **Join to watch**. The
+  Present-only page asks to **Name this device**, shows the name as the others will see it, and
+  its button is **Join and share screen**.
+- A view link that waits says who it waits for and what will appear, in larger text that wraps.
+  An incomplete one says that the host can copy it again in the call. **Turn on sound** is larger.
+- On the page of a closed door, **Try again** no longer moves when **Copy a message for the
+  host** changes to "Copied".
+- A long room name no longer cuts "You’re joining …" in a guest's lobby.
 - Somebody who cannot get into a room reads why, with **Copy a message for the host** first:
   it copies who they are, the room's link and what to ask for, also when the room is locked or
   full. A person the host did not let in reads the name they asked with. View links, which run

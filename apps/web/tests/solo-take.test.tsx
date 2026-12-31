@@ -338,12 +338,14 @@ describe('the record-alone link', () => {
 
   it('keeps the producer lobby for ?producer=1 and the check page when ?solo is absent', async () => {
     const producer = await openSolo('?solo=1&producer=1');
-    expect(screen.getByRole('heading', { name: 'Join as a producer' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Join to watch' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start recording' })).toBeNull();
+    await noViolations(producer.container);
     producer.unmount();
 
     const present = await openSolo('?solo=1&present=1');
-    expect(screen.getByRole('heading', { name: 'Ready to present?' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Share a screen from this device' })).toBeInTheDocument();
+    await noViolations(present.container);
     present.unmount();
 
     const check = await openSolo('?check=1');

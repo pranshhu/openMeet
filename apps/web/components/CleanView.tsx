@@ -7,11 +7,27 @@ import type { RemoteScreen } from '@/lib/remote-screens';
 import { followSpeaker } from '@/lib/speaker';
 import { isStagePeer } from '@/lib/stage-peers';
 import { findViewed, viewCamOff, type ViewLink } from '@/lib/view-link';
+import { Icon, type IconName } from './Icon';
 import { PasscodeForm } from './PasscodeForm';
+import { Button } from './ui/Button';
 import { initial } from './VideoTile';
 
-function Line({ children }: { children: ReactNode }) {
-  return <p className="max-w-full truncate text-center text-sm text-white/70">{children}</p>;
+/** Not `StatusScreen`: this page runs inside somebody's stream, so it draws no logo and leaves the focus alone. */
+function Message({ icon, title, children }: { icon: IconName; title: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex max-w-full flex-col items-center gap-6 text-center wrap-anywhere">
+      <span
+        aria-hidden="true"
+        className="flex size-12 shrink-0 items-center justify-center rounded-full border border-hairline bg-control text-fg-2"
+      >
+        <Icon name={icon} size={24} />
+      </span>
+      <div className="flex max-w-full flex-col gap-3">
+        <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em]">{title}</h1>
+        {children && <p className="text-base/6 text-fg-2">{children}</p>}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -101,7 +117,7 @@ function ViewCell({
       />
       {camOff && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[#5f6368] text-3xl font-medium text-white select-none">
+          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-(--stage-3) text-3xl font-medium select-none">
             {initial(label)}
           </div>
         </div>
@@ -154,38 +170,52 @@ export function CleanView({
   const sound = useSharedSound();
   const viewed = findViewed(peers, link);
   const cells = link.kind === 'stage' ? stageCells(peers, screens) : viewed ? [peerCell(viewed)] : [];
-  const who = link.kind === 'guest' ? <bdi>{link.name}</bdi> : 'the host';
   let body: ReactNode;
   if (door === 'passcode' || door === 'wrong-passcode') {
     body = (
-      <div className="flex w-full max-w-xs flex-col items-center gap-3">
-        <Line>This room needs a passcode</Line>
+      <div className="flex w-full max-w-xs flex-col gap-6">
+        <Message icon="lock" title="This room needs a passcode" />
         <PasscodeForm wrong={door === 'wrong-passcode'} onSubmit={onPasscode} />
       </div>
     );
   } else if (door === 'waiting') {
-    body = <Line>Waiting for the host to let this view in</Line>;
+    body = <Message icon="hourglass_empty" title="Waiting for the host to let this view in" />;
   } else if (link.kind === 'incomplete') {
-    body = <Line>This view link is incomplete. Ask the host to copy it again.</Line>;
+    body = (
+      <Message icon="link_off" title="This view link is incomplete">
+        The host can copy it again in the call.
+      </Message>
+    );
   } else if (cells.length === 0) {
-    body = <Line>Waiting for {link.kind === 'stage' ? 'someone' : who} to join</Line>;
+    body =
+      link.kind === 'stage' ? (
+        <Message icon="hourglass_empty" title="Waiting for someone to join">
+          Cameras and sound appear here as soon as someone joins.
+        </Message>
+      ) : (
+        <Message
+          icon="hourglass_empty"
+          title={<>Waiting for {link.kind === 'guest' ? <bdi>{link.name}</bdi> : 'the host'} to join</>}
+        >
+          Their camera and sound appear here as soon as they join.
+        </Message>
+      );
   } else {
     return (
-      <div className={`fixed inset-0 grid auto-rows-fr bg-black ${columnsOf(cells.length)}`}>
+      <div className={`theme-dark fixed inset-0 grid auto-rows-fr bg-black ${columnsOf(cells.length)}`}>
         {cells.map(({ key, ...cell }) => (
           <ViewCell key={key} {...cell} add={sound.add} refuse={sound.refuse} />
         ))}
         {sound.blocked && (
-          <button
-            type="button"
-            onClick={sound.turnOn}
-            className="absolute bottom-4 left-1/2 inline-flex min-h-11 -translate-x-1/2 items-center rounded-full bg-[#8ab4f8] px-5 text-sm font-medium text-[#202124] hover:bg-[#a8c7fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            Turn on sound
-          </button>
+          <div className="absolute inset-x-4 bottom-4 flex justify-center">
+            <Button size="lg" onClick={sound.turnOn}>
+              Turn on sound
+            </Button>
+          </div>
         )}
       </div>
     );
   }
-  return <div className="theme-dark fixed inset-0 flex items-center justify-center bg-black px-4">{body}</div>;
+  // Auto margins, not items-center: a page taller than its window scrolls and loses nothing at the top.
+  return <div className="theme-dark fixed inset-0 flex overflow-y-auto bg-black p-4 *:m-auto">{body}</div>;
 }

@@ -483,6 +483,10 @@ describe('a closed door', () => {
     });
     expect(writeText.mock.calls).toEqual([[message]]);
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    // The first words stay in the row, unseen and unsaid, so neither button moves under the finger.
+    expect(screen.getByText('Copy a message for the host').closest('[aria-hidden="true"]')).toHaveClass('invisible');
+    expect(screen.queryByRole('button', { name: 'Copy a message for the host' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('says of a broken link what may be wrong with it, with one way on', async () => {

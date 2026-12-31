@@ -650,9 +650,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   blank. Which page it is comes from the host token: `isHost` starts from
   `getHostToken(slug, { promote: false })`, a read that writes nothing, so the first paint is
   already the host's; the effect after it copies a token that an old version left in session storage
-  into local storage (`lib/host-token.ts`). `HostLobby`, `GuestLobby`, `CheckLobby` and
-  `SoloLobby` are `theme-dark` and share `LobbyHeader`;
-  `ProducerLobby` and `PresentLobby` remain `theme-light`, and the parts they share (`PreviewTile`,
+  into local storage (`lib/host-token.ts`). All six lobbies (`HostLobby`, `GuestLobby`, `CheckLobby`,
+  `SoloLobby`, `ProducerLobby`, `PresentLobby`) are `theme-dark` and share `LobbyHeader`; the parts they share (`PreviewTile`,
   `DevicePickers`, `TroubleRow`, `BrowserNote`, `NameField`, `RecordingDisclosure`, `InviteLinks`) take their colours from that scope. The name is kept for the tab in session storage (`lib/join-name.ts`,
   `om_name`), so Try again, Rejoin and Back to the lobby, which reload the page, find it again;
   another tab or browser starts with an empty field. Directly under it the main join form has an optional **title** field
@@ -841,7 +840,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   producer or a Present-only device. A browser that refuses sound to a page nobody clicked
   (`NotAllowedError` from `play()`) gets the element muted so the picture runs, and a **Turn on
   sound** button; any other refusal is ignored. A view with no `name`, or any other `view` value,
-  joins nothing and reads "This view link is incomplete."
+  joins nothing and reads "This view link is incomplete" and "The host can copy it again in the call."
+  While it waits, the page is a heading and a second line (`Message`), with no logo and no focus of its own: it runs inside a stream.
   `?view=stage` makes the page the stage view: `stageCells` draws one cell per presented screen
   (`remoteScreens` order), then one per person `isStagePeer` accepts (`remotePeers` order), in an
   equal grid that fills the page (one column for one cell, two for two to four, three for five or

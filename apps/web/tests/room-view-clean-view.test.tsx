@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { Icon, type IconName } from '@/components/Icon';
 import { RoomView } from '@/components/RoomView';
 import { axe } from './helpers/axe';
 
@@ -37,14 +38,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The page's one heading, its second line (null when it has none) and its icon. */
+function message() {
+  const h1 = screen.getByRole('heading', { level: 1 });
+  return { title: h1.textContent, line: h1.nextElementSibling?.textContent ?? null };
+}
+
+/** True when the page's icon is this one. */
+function showsIcon(name: IconName): boolean {
+  const { container, unmount } = render(<Icon name={name} />);
+  const drawing = container.querySelector('svg')!.innerHTML;
+  unmount();
+  return document.querySelector('svg')?.innerHTML === drawing;
+}
+
+const THEIRS = 'Their camera and sound appear here as soon as they join.';
+
 const refusal = () => new DOMException('no gesture', 'NotAllowedError');
 
 describe('joining', () => {
-  it('joins once, under the view’s name as a producer with no media, with no lobby', () => {
-    state.phase = 'lobby';
+  it('joins once, under the view’s name as a producer with no media, with no lobby', async () => {
+    Object.assign(state, { phase: 'lobby', remotePeers: [] });
     const join = vi.fn();
     hook.join = join;
-    render(
+    const { container } = render(
       <StrictMode>
         <RoomView slug="abc-defg-hij" />
       </StrictMode>
@@ -54,31 +71,40 @@ describe('joining', () => {
     const [stream, name, producer] = join.mock.calls[0]!;
     expect((stream as MediaStream).getTracks()).toEqual([]);
     expect([name, producer]).toEqual(['View of Ana', true]);
+    expect(message()).toEqual({ title: 'Waiting for Ana to join', line: THEIRS });
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(screen.queryByRole('button', { name: /join/i })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('shows no lobby for a producer link, a check link or a Present-only link that is also a view link', () => {
+  it('shows no lobby for a producer link, a check link or a Present-only link that is also a view link', async () => {
     state.phase = 'lobby';
     hook.join = vi.fn();
     for (const flags of ['producer=1', 'check=1', 'present=1', 'audio=1']) {
       open(`?${flags}&view=host`);
-      const { unmount } = render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.queryByRole('heading')).toBeNull();
+      const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
+      expect(message()).toEqual({ title: 'Waiting for the host to join', line: THEIRS });
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
       expect(hook.join).toHaveBeenLastCalledWith(expect.anything(), 'View of the host', true);
       unmount();
     }
   });
 
-  it('joins nothing for a link that is not complete, and says so', () => {
+  it('joins nothing for a link that is not complete, and says so', async () => {
     state.phase = 'lobby';
     const join = vi.fn();
     hook.join = join;
     for (const search of ['?view=nope', '?view=guest']) {
       open(search);
-      const { unmount } = render(<RoomView slug="abc-defg-hij" />);
-      expect(screen.getByText('This view link is incomplete. Ask the host to copy it again.')).toBeInTheDocument();
+      const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
+      expect(message()).toEqual({
+        title: 'This view link is incomplete',
+        line: 'The host can copy it again in the call.',
+      });
+      expect(showsIcon('link_off')).toBe(true);
+      expect(await axe(container)).toHaveNoViolations();
       unmount();
     }
     expect(join).not.toHaveBeenCalled();
@@ -197,36 +223,54 @@ describe('the picture', () => {
 });
 
 describe('the lines', () => {
-  it('waits for the host, or for the guest by name', () => {
+  it('waits for the host, or for the guest by name, in a heading and a second line on black', async () => {
     state.remotePeers = [];
     const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
-    expect(container).toHaveTextContent('Waiting for Ana to join');
+    expect(message()).toEqual({ title: 'Waiting for Ana to join', line: THEIRS });
+    expect(showsIcon('hourglass_empty')).toBe(true);
     expect(container.querySelector('bdi')).toHaveTextContent('Ana');
     expect(container.querySelector('video')).toBeNull();
+    expect(container.firstElementChild).toHaveClass('theme-dark', 'bg-black', 'fixed', 'inset-0');
+    expect(await axe(container)).toHaveNoViolations();
     unmount();
 
     open('?view=host');
-    const second = render(<RoomView slug="abc-defg-hij" />);
-    expect(second.container).toHaveTextContent('Waiting for the host to join');
+    render(<RoomView slug="abc-defg-hij" />);
+    expect(message()).toEqual({ title: 'Waiting for the host to join', line: THEIRS });
   });
 
-  it('is one centred, truncating line on black', () => {
-    state.remotePeers = [];
-    const { container } = render(<RoomView slug="abc-defg-hij" />);
-    const line = container.querySelector('p')!;
-    expect(line.className).toMatch(/text-sm/);
-    expect(line.className).toMatch(/text-white\/70/);
-    expect(line.className).toMatch(/truncate/);
-    expect(line.className).toMatch(/text-center/);
-    expect(container.firstElementChild!.className).toMatch(/fixed inset-0/);
-    expect(container.firstElementChild!.className).toMatch(/bg-black/);
-  });
-
-  it('says it is waiting to be let in while the door is waiting, and not the picture', () => {
+  it('says it is waiting to be let in while the door is waiting, and not the picture', async () => {
     state.door = 'waiting';
     const { container } = render(<RoomView slug="abc-defg-hij" />);
-    expect(container).toHaveTextContent('Waiting for the host to let this view in');
+    expect(message()).toEqual({ title: 'Waiting for the host to let this view in', line: null });
+    expect(showsIcon('hourglass_empty')).toBe(true);
     expect(container.querySelector('video')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // The page runs inside somebody's stream.
+  it('leaves the focus where it is from one state to the next, and never draws the logo or moves', () => {
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+    try {
+      const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
+      for (const next of [
+        { phase: 'lobby', remotePeers: [] },
+        { phase: 'connecting' },
+        { phase: 'in-call', door: 'waiting' },
+        { door: null },
+        { remotePeers: [ana] },
+        { remotePeers: [] },
+      ]) {
+        state = { ...state, ...next };
+        rerender(<RoomView slug="abc-defg-hij" />);
+        expect(outside).toHaveFocus();
+        expect(document.body).not.toHaveTextContent(/openMeet/i);
+        expect(container.querySelector('[aria-label*="openMeet"], [class*="animate-"], [class*="transition"]')).toBeNull();
+      }
+    } finally {
+      outside.remove();
+    }
   });
 
   it('asks for the passcode and sends it, on the dark theme its field is drawn in', async () => {
@@ -235,7 +279,9 @@ describe('the lines', () => {
     hook.sendPasscode = sendPasscode;
     const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByText('This room needs a passcode')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'This room needs a passcode' })).toBeInTheDocument();
+    expect(container.querySelector('p')).toBeNull();
+    expect(showsIcon('lock')).toBe(true);
     expect(container.firstElementChild).toHaveClass('theme-dark', 'bg-black', 'fixed', 'inset-0');
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.change(screen.getByLabelText('Passcode'), { target: { value: 'hunter2' } });
@@ -330,13 +376,13 @@ describe('the sound', () => {
     const button = await screen.findByRole('button', { name: 'Turn on sound' });
     expect(video.muted).toBe(true);
     expect(play).toHaveBeenCalledTimes(2);
-    expect(button.className).toMatch(/min-h-11/);
-    expect(button.className).toMatch(/bottom-4/);
-    expect(button.className).toMatch(/left-1\/2/);
+    expect(container.firstElementChild).toHaveClass('theme-dark', 'bg-black', 'fixed', 'inset-0');
+    expect(await axe(container)).toHaveNoViolations();
 
     await act(async () => {
       fireEvent.click(button);
     });
+    expect(container.querySelector('video')).toBe(video);
     expect(video.muted).toBe(false);
     expect(play).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('button', { name: 'Turn on sound' })).toBeNull();
@@ -435,11 +481,15 @@ describe('the stage view', () => {
     for (const video of container.querySelectorAll('video')) expect(video.className).toMatch(/object-contain/);
   });
 
-  it('waits for someone when there is no cell', () => {
+  it('waits for someone when there is no cell', async () => {
     state.remotePeers = [producer];
     state.remoteScreens = [];
     const { container } = render(<RoomView slug="abc-defg-hij" />);
-    expect(container).toHaveTextContent('Waiting for someone to join');
+    expect(message()).toEqual({
+      title: 'Waiting for someone to join',
+      line: 'Cameras and sound appear here as soon as someone joins.',
+    });
+    expect(await axe(container)).toHaveNoViolations();
     expect(container.querySelector('video')).toBeNull();
   });
 

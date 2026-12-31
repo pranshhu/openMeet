@@ -6,7 +6,7 @@ export const DATA_MAP_URL = 'https://github.com/pranshhu/openMeet/blob/main/docs
  */
 export function TelemetryNotice({
   short = false,
-  className = 'text-[13px] leading-relaxed text-[#5f6368]',
+  className = 'text-sm/5 text-fg-2',
   privacyLink = true,
 }: {
   short?: boolean;

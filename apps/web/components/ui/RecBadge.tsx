@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 
-export type RecBadgeState = 'idle' | 'guest-idle' | 'countdown' | 'recording' | 'saving' | 'stopped';
+export type RecBadgeState = 'idle' | 'guest-idle' | 'watching' | 'countdown' | 'recording' | 'saving' | 'stopped';
 
 const LOOK: Record<RecBadgeState, string> = {
   idle: 'border-hairline bg-control text-fg',
   'guest-idle': 'border-hairline bg-control text-fg',
+  watching: 'border-hairline bg-control text-fg',
   countdown: 'border-rec-line bg-rec-tint text-fg',
   recording: 'border-transparent bg-rec-fill text-on-fill',
   saving: 'border-hairline bg-control text-fg',
@@ -53,6 +54,12 @@ export function RecBadge({
         <>
           {ring}
           <span>{afterTake ? 'The host records this call' : 'The host may record this call'}</span>
+        </>
+      )}
+      {state === 'watching' && (
+        <>
+          {ring}
+          <span>You’re watching · camera and voice not recorded</span>
         </>
       )}
       {state === 'countdown' && (

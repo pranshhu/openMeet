@@ -232,6 +232,8 @@ const REFUSALS: Record<
   },
 };
 
+const COPY_MESSAGE = 'Copy a message for the host';
+
 /** The row under a door that stayed closed. With no message, Try again leads. */
 function DoorActions({ message }: { message: string | null }): ReactNode {
   const { state, copy } = useCopy();
@@ -239,9 +241,19 @@ function DoorActions({ message }: { message: string | null }): ReactNode {
     <>
       <div className="flex flex-wrap justify-center gap-2">
         {message && (
-          <Button size="lg" icon="content_copy" onClick={() => void copy(message)}>
-            {state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy a message for the host'}
-          </Button>
+          <div className="grid *:[grid-area:1/1]">
+            {/* The longest words hold the place, so no button moves under the finger that pressed. */}
+            {state !== 'idle' && (
+              <div aria-hidden="true" className="invisible">
+                <Button size="lg" icon="content_copy">
+                  {COPY_MESSAGE}
+                </Button>
+              </div>
+            )}
+            <Button size="lg" icon="content_copy" onClick={() => void copy(message)}>
+              {state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : COPY_MESSAGE}
+            </Button>
+          </div>
         )}
         <Button kind={message ? 'ghost' : 'primary'} size="lg" onClick={() => window.location.reload()}>
           Try again

@@ -1608,8 +1608,9 @@ describe('Lobby', () => {
   it('tells a producer about error reporting too', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
-      expect(screen.getByText(/sends error reports and page-load timings to Sentry/)).toBeInTheDocument();
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
+      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1618,10 +1619,11 @@ describe('Lobby', () => {
   it('tells a present-only screen about error reporting, under its recording notice', async () => {
     vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
-      const notice = screen.getByText(/sends error reports and page-load timings to Sentry/);
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
+      const notice = screen.getByText(/Error reports and page-load timings go to Sentry\./);
       const consent = screen.getByText(/your shared screen is not saved\. Your chat is saved on the host’s computer/);
       expect(consent.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(await axe(container)).toHaveNoViolations();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1698,25 +1700,29 @@ describe('Lobby', () => {
     }
   });
 
-  it('producer copy in lobby says watching and not recorded, with no recording claim or quality picker', async () => {
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
-    expect(screen.getByText(/You’ll watch the call without being recorded/)).toBeInTheDocument();
+  it('producer copy in lobby says what is and is not recorded, with no recording claim or quality picker', async () => {
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
+    expect(screen.getByText('Only your name and chat are saved, with the take.')).toBeInTheDocument();
     expect(screen.queryByLabelText(/recording quality/i)).toBeNull();
     expect(screen.queryByText(/capturing/i)).toBeNull();
     expect(screen.queryByText(/The host (can|may) record this call/i)).toBeNull();
     expect(screen.queryByText(/You can record this call/i)).toBeNull();
     // A producer publishes nothing, so the lobby never opens (and lights) the camera.
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: /join as a producer/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Join to watch' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('lets a producer join with a name alone, with a stream that has no tracks', () => {
+  it('lets a producer join with a name alone, with a stream that has no tracks', async () => {
     const onJoin = vi.fn();
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} producer />);
-    const join = screen.getByRole('button', { name: /join now/i });
-    expect(join).toBeDisabled();
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} producer />);
+    const join = screen.getByRole('button', { name: 'Join to watch' });
+    expect(join).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(join);
+    expect(onJoin).not.toHaveBeenCalled();
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Pat' } });
-    expect(join).not.toBeDisabled();
+    expect(join).not.toHaveAttribute('aria-disabled');
+    expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(join);
     expect(onJoin).toHaveBeenCalledTimes(1);
     const [stream, name, companion] = onJoin.mock.calls[0]!;
@@ -1727,14 +1733,15 @@ describe('Lobby', () => {
 
   // A producer joins recvonly and never sends the screen it picked, so the
   // people already in the room would never see it.
-  it('offers a producer no Present only, even on a ?present=1 link', () => {
+  it('offers a producer no Present only, even on a ?present=1 link', async () => {
     navigator.mediaDevices.getDisplayMedia = vi.fn();
     const { unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
     expect(screen.queryByRole('button', { name: /present only/i })).toBeNull();
     unmount();
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer present />);
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer present />);
     expect(screen.queryByRole('button', { name: /share screen/i })).toBeNull();
-    expect(screen.getByRole('heading', { name: /join as a producer/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Join to watch' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('estimates disk for the preset the camera can deliver, not a remembered one it cannot', async () => {
@@ -2236,12 +2243,13 @@ describe('Lobby', () => {
     window.history.replaceState({}, '', '/r/xyz-abcd-pqr?present=1');
 
     try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present={true} />);
-      expect(getUserMedia).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: /share screen/i })).toBeInTheDocument();
-      expect(screen.getByText(/This device joins only to share its screen — no camera or mic/)).toBeInTheDocument();
+      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present={true} />);
+      expect(screen.getByRole('button', { name: 'Join and share screen' })).toBeInTheDocument();
+      expect(screen.getByText('This device joins without camera or microphone.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /join now/i })).toBeNull();
-      expect(screen.getByPlaceholderText(/your name/i)).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Name this device' })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+      expect(getUserMedia).not.toHaveBeenCalled();
     } finally {
       window.history.replaceState({}, '', '/');
     }
@@ -2254,12 +2262,11 @@ describe('Lobby', () => {
     expect(screen.queryByRole('button', { name: /present only/i })).toBeNull();
   });
 
-  it('replaces Present-only button with unsupported message on device without screen share support', () => {
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present={true} />);
-    expect(screen.queryByRole('button', { name: /present only/i })).toBeNull();
-    expect(
-      screen.getByText("This device can't share its screen — open this link on a computer.")
-    ).toBeInTheDocument();
+  it('replaces the share button with a sentence on a device that cannot share its screen', async () => {
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present={true} />);
+    expect(screen.queryByRole('button', { name: /share screen/i })).toBeNull();
+    expect(screen.getByText('This device can’t share its screen. Open this link on a computer.')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows Present-only button when screen share is supported, saying what it does', () => {
@@ -2491,7 +2498,7 @@ describe('Lobby', () => {
     navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValue(shared);
     const onJoin = vi.fn();
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} present />);
-    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
+    fireEvent.change(screen.getByLabelText('Name this device'), { target: { value: 'Bob' } });
     fireEvent.click(screen.getByRole('button', { name: /share screen/i }));
     await settle();
 
@@ -2505,8 +2512,9 @@ describe('Lobby', () => {
     const [first, second] = [sharedScreen(), sharedScreen()];
     navigator.mediaDevices.getDisplayMedia = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
     const onJoin = vi.fn();
-    render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} present />);
-    fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Bob' } });
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} present />);
+    fireEvent.change(screen.getByLabelText('Name this device'), { target: { value: 'Bob' } });
+    expect(await axe(container)).toHaveNoViolations();
     const share = screen.getByRole('button', { name: /share screen/i });
     fireEvent.click(share);
     fireEvent.click(share);
@@ -2523,7 +2531,7 @@ describe('Lobby', () => {
     const onJoin = vi.fn();
     const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={onJoin} producer />);
     fireEvent.change(screen.getByPlaceholderText(/your name/i), { target: { value: 'Pat' } });
-    fireEvent.click(screen.getByRole('button', { name: /join now/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Join to watch' }));
     await settle();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(onJoin).toHaveBeenCalledTimes(1);

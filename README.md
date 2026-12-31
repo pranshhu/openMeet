@@ -527,14 +527,17 @@ leaves. It also has 2 unrecorded slots, shared by these three:
 
 - **Producer.** Add `?producer=1` to the invite link
   (`https://<your-site>/r/<room>/?producer=1`). A producer joins with no camera or
-  mic, sees and hears everyone, can chat and present, and is never recorded. The host's
+  mic, sees and hears everyone, and can chat and present. Their camera and voice are never
+  recorded; only their name and chat are saved, with the take. The host's
   **Copy invite link** always copies the plain link; the arrow beside it, in the
   waiting room and in the call, copies this link, the Present-only link, the
   microphone-only link, the host and stage view links, and the record-alone link.
 - **Present only.** On a computer, open **More ways to join** and choose **Present only** in the lobby (or open the
   invite link with `?present=1`) to join just to share that device's screen, with no
-  camera or mic. It's for a phone-plus-laptop setup: the phone carries your face and
-  voice, the laptop the screen. The screen is recorded; it takes no recorded seat.
+  camera or mic. That link asks for a name for the device and then has **Join and share
+  screen**. The others see the screen as "Maya’s laptop · Present only". It's for a
+  phone-plus-laptop setup: the phone carries your face and voice, the laptop the screen.
+  The screen is recorded; it takes no recorded seat.
 - **View link.** Copy it from the arrow beside **Copy invite link** (the host's own view
   and the stage view) or from **View link** on a guest's row in **People**; or add
   `?view=host` or `?view=guest&name=<name>` to the invite link

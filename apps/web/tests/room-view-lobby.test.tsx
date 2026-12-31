@@ -147,13 +147,14 @@ describe('lobby, on the microphone-only link', () => {
     expect(getUserMedia.mock.calls[0]![0].video).not.toBe(false);
   });
 
-  it('is the producer’s lobby, with no capture, when the link also says producer', () => {
+  it('is the producer’s lobby, with no capture, when the link also says producer', async () => {
     const getUserMedia = stubMics();
     window.history.replaceState({}, '', '/r/abc-defg-hij/?audio=1&producer=1');
     Object.assign(state, { phase: 'lobby' });
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByRole('heading', { name: /join as a producer/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Join to watch' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 });

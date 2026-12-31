@@ -1,10 +1,9 @@
 {
   "components/CallStage.tsx": [12, 1],
   "components/ChatPanel.tsx": [13, 3],
-  "components/CleanView.tsx": [4, 1],
   "components/FramingGuide.tsx": [1, 0],
   "components/LevelsPanel.tsx": [3, 0],
-  "components/Logo.tsx": [4, 0],
+  "components/Logo.tsx": [3, 0],
   "components/MarkerNote.tsx": [5, 3],
   "components/MediaBoardPanel.tsx": [9, 3],
   "components/PeoplePanel.tsx": [7, 2],
@@ -14,10 +13,6 @@
   "components/SendFile.tsx": [3, 0],
   "components/SessionSummary.tsx": [17, 6],
   "components/Shortcuts.tsx": [1, 1],
-  "components/TelemetryNotice.tsx": [1, 0],
   "components/Teleprompter.tsx": [5, 0],
-  "components/WaitingRoom.tsx": [7, 1],
-  "components/lobby/PresentLobby.tsx": [4, 0],
-  "components/lobby/ProducerLobby.tsx": [2, 0],
-  "components/lobby/classes.ts": [6, 1]
+  "components/WaitingRoom.tsx": [7, 1]
 }
