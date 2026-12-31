@@ -1793,7 +1793,7 @@ describe('chat', () => {
     hook.sendChat = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
 
-    fireEvent.click(screen.getByLabelText('Chat'));
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-dan' } });
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'psst' } });
     fireEvent.submit(screen.getByTestId('chat-form'));
@@ -1816,7 +1816,7 @@ describe('chat', () => {
       messages: [{ from: 'host', text: 'for Ana', ts: 1, self: true, private: true, toPeerId: 'p-ana', toRole: 'guest' }],
     });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect(options()).toEqual(['Everyone', 'Guest 1: Ana', 'Guest 2: Bob']);
     expect(mark()).toBe('Private · to Guest 1');
 
@@ -1832,7 +1832,7 @@ describe('chat', () => {
       ],
     });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect(options()).toEqual(['Everyone', 'Guest 3: Ana', 'Guest 4: Ned']);
     expect(mark()).toBe('Private · to Guest 1');
   });
@@ -1847,7 +1847,7 @@ describe('chat', () => {
     });
     hook.sendChat = vi.fn();
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-ana' } });
 
     Object.assign(state, { phase: 'peer-left', remotePeers: [] });
@@ -1856,7 +1856,7 @@ describe('chat', () => {
 
     Object.assign(state, { phase: 'in-call', remotePeers: guests([['p-bob-2', 'Bob']]) });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     const to = screen.getByLabelText('To') as HTMLSelectElement;
     expect(to.selectedOptions[0]?.textContent).toBe('Not available');
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -1878,7 +1878,7 @@ describe('chat', () => {
     Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana, bob] });
     hook.sendChat = vi.fn();
     const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-ana' } });
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
 
@@ -1889,7 +1889,7 @@ describe('chat', () => {
 
     Object.assign(state, { phase: 'in-call', remotePeers: [ana, bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect(screen.getByLabelText('Message')).toHaveValue('hello');
     expect(screen.getByLabelText('To')).toHaveValue('p-ana');
     expect(hook.sendChat).not.toHaveBeenCalled();
@@ -1906,14 +1906,14 @@ describe('chat', () => {
     Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana] });
     hook.sendChat = vi.fn();
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Ana' } });
 
     Object.assign(state, { phase: 'peer-left', remotePeers: [] });
     rerender(<RoomView slug="abc-defg-hij" />);
     Object.assign(state, { phase: 'in-call', remotePeers: [bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
 
     const to = screen.getByLabelText('To') as HTMLSelectElement;
     expect(screen.getByLabelText('Message')).toHaveValue('for Ana');
@@ -1939,20 +1939,20 @@ describe('chat', () => {
     Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana] });
     hook.sendChat = vi.fn();
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Ana' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
 
     Object.assign(state, { remotePeers: [ana, bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect((screen.getByLabelText('To') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Everyone');
     expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
 
     Object.assign(state, { remotePeers: [bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect((screen.getByLabelText('To') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Not available');
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
     fireEvent.submit(screen.getByTestId('chat-form'));
@@ -1964,7 +1964,7 @@ describe('chat', () => {
     const screenPeer = { peerId: 'p-screen', name: 'Slides', stream: null, role: 'guest', companion: true };
     Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana, screenPeer] });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Ana' } });
 
     // Straight from two to the device alone: a render with only Ana would remember her without the filter.
@@ -1980,7 +1980,7 @@ describe('chat', () => {
     Object.assign(state, inCall, { role: 'host', localStream: empty, remotePeers: [ana] });
     hook.sendChat = vi.fn();
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: kind } });
     if (kind === 'sent') fireEvent.submit(screen.getByTestId('chat-form'));
 
@@ -1988,7 +1988,7 @@ describe('chat', () => {
     rerender(<RoomView slug="abc-defg-hij" />);
     Object.assign(state, { phase: 'in-call', remotePeers: [bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
-    fireEvent.click(screen.getByLabelText(/^Chat/));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
 
     expect(screen.queryByLabelText('To')).toBeNull();
     expect(screen.getByLabelText('Message')).toHaveValue(kind === 'sent' ? '' : kind);

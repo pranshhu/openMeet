@@ -362,15 +362,16 @@ describe('CallStage control bar from the keyboard', () => {
 
     fireEvent.click(button('Mic, turn off microphone'));
     fireEvent.click(button('Camera, turn off camera'));
+    // One panel at a time: People takes the place of the summary.
     fireEvent.click(button('People'));
-    fireEvent.click(button('Summary, hide session summary'));
+    expect(button('People')).toHaveAttribute('aria-expanded', 'true');
     rerender(<CallStage {...props} screenSharing messages={[{ from: 'guest', text: 'hi', ts: 1 }]} />);
     expect(words()).toEqual([
       ['Muted', 'Muted, turn on microphone'],
       ['Camera off', 'Camera off, turn on camera'],
       ['Stop', 'Stop, stop sharing'],
       ['Chat', 'Chat, 1 unread'],
-      ['People', 'People, hide'],
+      ['People', 'People'],
       ['Summary', 'Summary, show session summary'],
       ['Record', 'Start recording'],
       ['More', 'More'],

@@ -909,8 +909,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   recorder, capture or message ever does. Producers get no mic/cam
   controls and no media board in the call.
   `components/PeoplePanel.tsx` is the host's list of everyone else in the call, opened by
-  **People** in the control bar and laid out like the media board (on a phone the two share a
-  place, so opening one closes the other): a row per person with **Mute**, which a producer
+  **People** in the control bar as a tab of the `Drawer` (on a phone, in a `Sheet`; below), either
+  of which gives it its title and its close button: a row per person with **Mute**, which a producer
   and a present-only device do not get. A person the host muted sees their own mic button off
   and a notice that says so, and during their own capture that their recording
   has no sound until they turn it back on. The button is there while someone else is in the
@@ -943,7 +943,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   spoken politely, once. For
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
-  chat, which hides the control bar on a phone, opens the asked person's own menu for that device (the
+  the open panel, which hides the control bar on a phone, opens the asked person's own menu for that device (the
   other menus closed), and moves focus to its arrow button. The box is a `data-picker-container`,
   so the press that opens the menu is not read as a click outside it. Nothing is switched by the
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
@@ -984,11 +984,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
   the text, while somebody shares, when it is never under 14rem, or 18rem when you share, so that the shared picture is never squeezed
-  away, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
+  away, while the drawer is open, when it is never under 15rem, so that the message field is in view, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
   and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
-  and on a phone chat is a sheet with the control bar hidden while open. `CallStage` mounts one
+  a full-width row under the stage and the panel beside it. That panel is one: `panel` in `CallStage` is `chat`, `people`,
+  `take` (the summary) or null, and `shown` is null too while the tab of `panel` is not offered, so the start of a take
+  closes the summary. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
+  change the tab, Escape closes it and the focus goes to the key of that tab. A key of the bar moves the focus into the
+  panel, to the message field where there is a mouse and to its tab otherwise; a drawer that opens by itself, as at the end of a take, takes none,
+  and a take that ends while the host is in chat or has the focus in a panel leaves that panel open. On a phone
+  there is no drawer: chat and People are a sheet each, the summary stands under the stage, and the control bar is hidden while
+  one is open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
-  `matchMedia` change events) puts it in the column beside the stage or, as `variant="sheet"`, in
+  `matchMedia` change events) puts it in the drawer or, as `variant="sheet"`, in
   `components/ui/Sheet.tsx`. The sheet is a `dialog` that is not modal, takes the focus itself so
   that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
   over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
@@ -996,8 +1003,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
-  other place, as long as it is still shown: the marker's note hides while chat is a sheet. While the sheet is shown the People panel and the media board are closed, also when a
-  wide window with chat open turns narrow; the teleprompter stays. The sheet says "Chat is saved
+  other place, as long as it is still shown: the marker's note hides while a panel covers the bar. On a phone the media board is closed while a panel is open, also when a
+  wide window with one open turns narrow; the teleprompter stays. The chat sheet says "Chat is saved
   with the recording while a take runs." only while **To** is on Everyone, and not to a person the
   host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
@@ -1042,13 +1049,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   what a dismiss does; the only thing a `Notice` times is its own fade (`fadeMs`), which waits
   while it is hovered or holds the focus. `components/ui/NoticeTray.tsx`, inside `stage-main`, only
   lays them out by kind: alerts, knocks and offers, and warnings from the top, toasts above the
-  control bar, or at the top on a phone while chat or the summary hides that bar.
+  control bar, or at the top on a phone while a panel hides that bar.
   When they are taller than the stage they scroll inside it; "Recording started." stands under the box that
   scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
-  over the control bar (never over the chat sheet), and an alert that is new or has new words is scrolled
+  over the control bar (never over a sheet), and an alert that is new or has new words is scrolled
   into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
-  Over the chat sheet (`chatSheet`) they start at the very top and end at its top edge, also while the
+  Over the sheet of chat or People (`chatSheet`) they start at the very top and end at its top edge, also while the
   keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
@@ -1991,8 +1998,8 @@ minute (`readingMinutes`).
   past `peer-left` (`echoPeersRef` in `useRoom`, at most 64 ids). When a recorded person gave a
   title, the report has a `nameTags` section: each recorded person's name, title and files, for an
   editor's lower thirds. The host's title is the one it joined with; a guest's is kept by peer id
-  past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is a column beside the stage
-  (under it on phones, where opening it closes People and the media board) that shares that side with chat; "Record another take" runs `newTake` then
+  past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is the **Summary** tab of the drawer
+  (under the stage on phones, where opening it closes the media board); "Record another take" runs `newTake` then
   `recordWithCountdown` in one click (same folder, no second prompt). It is offered with nobody else
   in the room too: the take that follows is the host's alone, and `RoomView` keeps the call screen up
   through the count. The summary's file list leaves out a

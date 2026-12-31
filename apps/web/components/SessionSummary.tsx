@@ -244,7 +244,7 @@ export function SessionSummary({
             {takes.map((t) => (
               // Only the label dims: fading the row took Keep, the one way to
               // undo a discard, below readable contrast.
-              <li key={t.take} className="flex items-center justify-between gap-3 rounded-xl bg-white/5 py-1 pl-3 pr-1">
+              <li key={t.take} className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl bg-white/5 py-1 pl-3 pr-1">
                 <span className={t.discarded ? 'line-through text-white/60' : ''}>
                   Take {t.take} · {formatTimecode(t.durationMs)}
                 </span>

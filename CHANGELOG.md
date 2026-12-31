@@ -364,6 +364,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- Chat, People and the summary share one panel at the right of the call, with a tab for each. It
+  is always 360 px wide, so the pictures keep their height, and the control bar goes on under
+  it. Left, Right, Home and End move between the tabs and Escape closes the panel. Opening People
+  no longer covers a picture, and the teleprompter and the sounds stay open beside it. On a
+  phone People opens as a sheet, as chat does. A summary that opens at the end of a take no longer
+  replaces the People panel while you are using it.
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and

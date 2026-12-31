@@ -7,7 +7,6 @@ import { isStagePeer } from '@/lib/stage-peers';
 import { announce } from '@/lib/announce';
 import { copyText } from '@/lib/copy';
 import { presentOnlyLabel } from '@/lib/remote-screens';
-import { Icon } from './Icon';
 
 const rowButton =
   'min-h-11 shrink-0 rounded-full px-3 text-xs font-medium text-white ring-1 ring-white/30 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:min-h-8';
@@ -23,9 +22,9 @@ const DEVICE_ASKS: [string, HelpAsk][] = [
 ];
 
 /**
- * The host's list of everyone else in the call, opened from the control bar
- * and laid out like the media board. Each row carries its own buttons,
- * reached with Tab.
+ * The host's list of everyone else in the call, the People panel of the
+ * drawer and of a phone's sheet, which name it and close it. Each row carries
+ * its own buttons, reached with Tab.
  */
 export function PeoplePanel({
   people,
@@ -33,7 +32,6 @@ export function PeoplePanel({
   onMute,
   onRemove,
   onAsk,
-  onClose,
   children,
 }: {
   people: RemotePeer[];
@@ -45,7 +43,6 @@ export function PeoplePanel({
   onRemove?: ((peerId: string) => void) | undefined;
   /** Ask this person to do something about their connection. True when it went out. Without it no row offers Help. */
   onAsk?: ((peerId: string, ask: HelpAsk) => boolean) | undefined;
-  onClose: () => void;
   /** Drawn above the list. */
   children?: ReactNode;
 }) {
@@ -74,25 +71,10 @@ export function PeoplePanel({
   }
 
   return (
-    <section
-      aria-label="People"
-      className="pointer-events-auto absolute inset-x-2 bottom-24 z-20 mx-auto max-w-md rounded-xl bg-black/85 p-3 ring-1 ring-white/10 backdrop-blur sm:inset-x-auto sm:bottom-40 sm:left-6 sm:w-80"
-    >
-      <div className="mb-1 flex items-center">
-        <span className="text-sm font-medium text-white">People</span>
-        {/* Focus comes here when the panel opens, so the rows are the next Tab. */}
-        <button
-          type="button"
-          autoFocus
-          onClick={onClose}
-          aria-label="Close people"
-          className="ml-auto rounded-full p-3.5 text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:p-2"
-        >
-          <Icon name="close" className="h-4 w-4" />
-        </button>
-      </div>
+    // The sheet gives a panel no box that scrolls; the drawer does.
+    <div className="min-h-0 overflow-y-auto px-4 py-2">
       {children}
-      <ul className="max-h-[40dvh] overflow-y-auto">
+      <ul>
         {people.map((p) => {
           const name = p.name || 'Guest';
           // A producer and a present-only device join with no microphone.
@@ -178,8 +160,9 @@ export function PeoplePanel({
             );
           }
           return (
-            <li key={p.peerId} className="flex min-h-11 items-center gap-2 text-sm text-white">
-              <span className="min-w-0 flex-1 truncate">{label}</span>
+            // The buttons go on to a second line where large text leaves them no room.
+            <li key={p.peerId} className="flex min-h-11 flex-wrap items-center gap-2 text-sm text-white">
+              <span className="min-w-11 flex-1 truncate">{label}</span>
               {hasMic && (
                 // The same button once they are muted, so focus stays where it was.
                 <button
@@ -233,6 +216,6 @@ export function PeoplePanel({
         })}
       </ul>
       {askedLine && <p className="mt-1 text-xs text-[#fdd663] wrap-anywhere">{askedLine.text}</p>}
-    </section>
+    </div>
   );
 }

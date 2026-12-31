@@ -10,9 +10,9 @@ export function NoticeTray({
   last,
   children,
 }: {
-  /** On a phone chat or the summary hides the bar. Chat that is no sheet has its close button at the top, so the notices start under it. */
+  /** On a phone an open panel hides the bar. The summary is no sheet and has its close button at the top, so the notices start lower. */
   covered: boolean;
-  /** On a phone only chat's sheet is open: the top is free, so the notices start there. */
+  /** The panel is a sheet, chat or People: the top is free, so the notices start there. */
   chatSheet?: boolean | undefined;
   last?: ReactNode;
   children: ReactNode;

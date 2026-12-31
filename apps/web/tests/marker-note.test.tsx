@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { MAX_MARKER_LABEL_LENGTH } from '@/lib/sync-report';
 import { axe } from './helpers/axe';
@@ -162,6 +162,8 @@ describe('CallStage: a marker with a typed note', () => {
   });
 
   it('is drawn under the recording notice, and leaves a phone screen with the control bar', async () => {
+    const phone = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => phone);
     const { container } = render(<CallStage {...props} role="guest" roomRecording />);
     fireEvent.click(noteButton());
     const band = field()!.closest('form')!.parentElement!;
@@ -170,9 +172,16 @@ describe('CallStage: a marker with a typed note', () => {
     expect(band).toHaveClass('top-3', 'flex');
     expect(await axe(container)).toHaveNoViolations();
 
-    fireEvent.click(screen.getByLabelText('Chat'));
-    expect(band).toHaveClass('hidden', 'sm:flex');
-    expect(band).not.toHaveClass('flex');
+    // Beside the drawer it stays: the bar is there too.
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    expect(band).toHaveClass('flex');
+    act(() => {
+      phone.matches = true;
+      phone.dispatchEvent(new Event('change'));
+    });
+    expect(band).toHaveClass('hidden');
+    expect(band).not.toHaveClass('flex', 'sm:flex');
+    vi.unstubAllGlobals();
   });
 
   it('lights the note button while the field is open, and a second press closes the field', () => {

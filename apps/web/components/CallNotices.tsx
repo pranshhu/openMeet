@@ -16,7 +16,7 @@ import { Notice } from './ui/Notice';
 import { NoticeTray } from './ui/NoticeTray';
 
 export interface CallNoticesProps {
-  /** On a phone chat or the summary hides the bar. */
+  /** On a phone an open panel hides the bar. */
   covered: boolean;
   chatSheet?: boolean | undefined;
   role: Role | null;
