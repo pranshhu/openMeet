@@ -365,6 +365,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Everyone in a call is shown at the same size, other people first and you last. When somebody
   joins or leaves, the pictures only change size: none goes black, and no sound breaks off. In
   a call of two, the small picture in the corner and the click that swapped it are gone.
+- While a guest connects, the page says which room it connects to, and after about 10 seconds
+  that it is still trying. A guest who cannot reach the call is told so after 25 seconds, "We
+  couldn’t connect you to the call", with what often helps, **Try again** and the technical
+  reason under **Details**, and their camera and microphone are turned off. A guest who is being
+  recorded is never stopped by this.
 - The check-setup link (`?check=1`) is now a dark, verdict-first page that waits for the
   connection check and microphone sound before saying **You’re all set**, lets visitors open
   **Trouble with camera or mic?** straight to **Microphone** when the mic needs attention, and

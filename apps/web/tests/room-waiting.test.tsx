@@ -339,11 +339,12 @@ describe('the screens of a person at the door', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('keeps the spinner of the plain connecting screen when there is no door', () => {
+  it('keeps the spinner of the plain connecting screen when there is no door, and gives it a name', async () => {
     fake = { state: { ...baseState, phase: 'connecting', door: null }, hook: {} };
     const { container } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
-    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Loading' })).toHaveClass('animate-spin');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('keeps the microphone and camera buttons', () => {
