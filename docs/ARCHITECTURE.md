@@ -2125,9 +2125,10 @@ minute (`readingMinutes`).
   the part that arrived. Nothing is written until the
   host accepts, and a Save covers only the offers that were on screen when it was clicked; each
   accepted file is opened under a free name that never replaces an existing file in the folder
-  (`…_2.<ext>`). When opening fails because the folder is gone or refuses the write (`FOLDER_GONE`), the
+  (`…_2.<ext>`). When opening fails because the folder is gone or refuses the write (`folderGone`), the
   offer waits again and `accept` hands it back; its sender hears nothing. An offer whose channel has closed is
-  dropped. An accepted
+  dropped. A name too long for the disk gives the errors of a folder that is gone, so the folder's listing is
+  read first: when it answers, only that transfer fails and the folder stays. An accepted
   transfer is written through a `ChunkReceiver` bounded to the size its sender declared, and answers a
   `resume_query` only with the key of the offer that holds it. On the sender's finalize the file is
   closed first, then its digest and byte count are compared with the sender's, and a saved transfer
@@ -2153,7 +2154,7 @@ minute (`readingMinutes`).
   offer away before it is listed unless `sharedFileName` (`lib/shared-file.ts`) accepts the name
   (a string of at most 255 characters whose extension is on a fixed list of pictures, documents,
   slides, sound and video) and the size is at most `MAX_SHARED_FILE_BYTES` (100 MB). The file is
-  opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart`, and the host is
+  opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart` and to 96 bytes, and the host is
   shown that name, never the one the sender gave. It gets no note, and one that is stopped, cut
   off or fails its check is removed from the folder whole. `decline` takes the offers to turn
   down, so backups and picked files can be answered apart.

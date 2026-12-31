@@ -435,6 +435,68 @@ describe('a host taking returned backups', () => {
       );
     });
 
+    it('asks for another one when its listing fails too', async () => {
+      const { result, picker, save, old } = await folderGone('InvalidStateError');
+      old.values = async function* () {
+        throw refusal('NotFoundError');
+      };
+      const next = fakeFolder();
+      picker.mockResolvedValueOnce(next);
+      await save();
+      expect(picker).toHaveBeenCalledTimes(2);
+      expect(second(result)).toBe('active');
+      expect(next.files.size).toBe(1);
+    });
+
+    /** A folder that is there and lists what it holds, on a disk that refuses every name over 60 characters with `why`. */
+    function shortNamesOnly(why: string) {
+      const folder = fakeFolder();
+      const real = folder.getFileHandle.bind(folder);
+      folder.getFileHandle = async (name, o) => {
+        if (name.length > 60) throw refusal(why);
+        return real(name, o);
+      };
+      folder.values = async function* () {
+        yield* folder.files.keys();
+      };
+      return folder;
+    }
+    const LONG_NAME = { ...GUEST, displayName: 'L'.repeat(40) };
+
+    it.each(['InvalidStateError', 'NotFoundError'])(
+      'keeps a folder that is there when one name is too long for the disk (%s), and saves the other offers',
+      async (why) => {
+        const folder = shortNamesOnly(why);
+        folder.files.set('notes.txt', { bytes: new Uint8Array([1]), closed: true });
+        const picker = usePicker(folder);
+        const { result } = await joined('host', [LONG_NAME, OTHER_GUEST]);
+        const long = await offerBackup(optsFor(LONG_NAME.peerId));
+        await offerBackup(optsFor(OTHER_GUEST.peerId), BACKUP_2);
+        await act(async () => {
+          await result.current.acceptBackups();
+        });
+        expect(result.current.state.backupTransfers.map((t) => t.status)).toEqual(['failed', 'active']);
+        expect([...folder.files.keys()]).toEqual(['notes.txt', 'backup_bo_camera_20231114T221320001Z.mp4']);
+        expect(long.readyState).toBe('closed');
+        expect(picker).toHaveBeenCalledTimes(1);
+        expect(result.current.state.folderName).toBe('your folder');
+        expect(result.current.state.recordingError).toBeNull();
+      }
+    );
+
+    it('keeps an empty folder that is there when the only name is too long for the disk', async () => {
+      const picker = usePicker(shortNamesOnly('InvalidStateError'));
+      const { result, opts } = await joined('host', [LONG_NAME]);
+      await offerBackup(opts);
+      await act(async () => {
+        await result.current.acceptBackups();
+      });
+      expect(result.current.state.backupTransfers.map((t) => t.status)).toEqual(['failed']);
+      expect(picker).toHaveBeenCalledTimes(1);
+      expect(result.current.state.folderName).toBe('your folder');
+      expect(result.current.state.recordingError).toBeNull();
+    });
+
     it('drops the offer of a guest who left meanwhile and asks nothing', async () => {
       const { result, picker, channel, save, old } = await folderGone();
       old.getFileHandle = async () => {
