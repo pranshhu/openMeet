@@ -1077,6 +1077,8 @@ export function useRoom(slug: string) {
   // starts closes the offer, which only a new join brings back, and a join
   // rebuilds every connection.
   const idleScreensRef = useRef(new WeakMap<PeerConnection, RTCDataChannel>());
+  /** Who sent one, by peer id, with their name then: the stretch until the resume is missing also when they stopped or left before it. */
+  const idleSharersRef = useRef(new Map<string, string>());
   // The sharers a resume named as not recorded, by peer id: `unrecordedScreens`
   // holds their names.
   const unrecordedScreensRef = useRef(new Map<string, string>());
@@ -2207,6 +2209,7 @@ export function useRoom(slug: string) {
                 // Not kept for a resume, only remembered, one per connection.
                 // A producer is never recorded, so its channel says nothing.
                 idleScreensRef.current.set(peer, channel);
+                idleSharersRef.current.set(remotePeerId, remotePeersRef.current.find((r) => r.peerId === remotePeerId)?.name ?? '');
               }
               return;
             }
@@ -3116,13 +3119,13 @@ export function useRoom(slug: string) {
         const screen = idleScreensRef.current.get(connection);
         // A share that has stopped closed its channel.
         if (!screen || screen.readyState === 'closed') continue;
-        const name = remotePeersRef.current.find((r) => r.peerId === id)?.name ?? '';
-        unrecorded.set(id, name);
-        // The notice goes when they share again; that a part is missing stays true.
-        noteLost(h, unrecordedShareText(name));
+        unrecorded.set(id, remotePeersRef.current.find((r) => r.peerId === id)?.name ?? '');
         // The close is what tells the sharer's page, too.
         screen.close();
       }
+      // The notice goes when they share again; that a part is missing stays true.
+      for (const [id, name] of idleSharersRef.current) noteLost(h, unrecordedShareText(unrecorded.get(id) || name));
+      idleSharersRef.current.clear();
       unrecordedScreensRef.current = unrecorded;
       if (h.shareLost) void h.journal?.flushNotes();
       // The take after this one must not reuse its number: the summary lists
@@ -3852,6 +3855,7 @@ export function useRoom(slug: string) {
     };
     takeTroubleRef.current = false;
     unrecordedScreensRef.current.clear();
+    idleSharersRef.current.clear();
     setState((s) => ({ ...s, ...NOTHING_SAID, unrecordedScreens: [], resumeOffer: null, takeNotice: null }));
     resumeJournalRef.current = null;
     // Every failure below used to vanish: RoomView called this as

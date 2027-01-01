@@ -6643,11 +6643,11 @@ describe('resuming a crashed take from inside the call', () => {
   });
 
   /** A resumed take with a present-only device, which has no file but its share. */
-  async function resumedWithDeck(over: Partial<RecordingHandles> = {}, shares = true) {
+  async function resumedWithDeck(over: Partial<RecordingHandles> = {}, shares = true, before = (_: RTCDataChannel) => {}) {
     const { result } = await hostAfterReload();
     vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: [] })]);
     await assignHost({ peers: [companion] });
-    if (shares) channelFrom('p-screen', 'recording-screen-1');
+    if (shares) before(channelFrom('p-screen', 'recording-screen-1'));
     vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, ...over });
     await act(async () => void (await result.current.resumeRecording()));
     return result;
@@ -6671,6 +6671,29 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state.summary!.lost).toEqual([unrecordedShareText('Deck')]);
     expect(result.current.state.summary!.warnings.join()).toContain(unrecordedShareText('Deck'));
     expect(result.current.state.takes.at(-1)).toMatchObject({ verdict: 'attention' });
+  });
+
+  it.each<[string, (channel: RTCDataChannel) => void]>([
+    ['had stopped sharing', (channel) => void Object.assign(channel, { readyState: 'closed' })],
+    ['had left', () => act(() => emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-screen' }))],
+  ])('says it too when the sharer %s before the resume, and asks for no new share', async (_, before) => {
+    const result = await resumedWithDeck({}, true, before);
+    expect(result.current.state.unrecordedScreens).toEqual([]);
+    await end(result);
+    expect(result.current.state.summary!.lost).toEqual([unrecordedShareText('Deck')]);
+    expect(result.current.state.takes.at(-1)).toMatchObject({ verdict: 'attention' });
+  });
+
+  it('says it of no take after the one that was resumed', async () => {
+    const result = await resumedWithDeck();
+    await end(result);
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: [], recordingId: 'rec-2', take: 2 })]);
+    await assignHost({ peers: [companion] });
+    vi.mocked(resumeHostRecording).mockResolvedValue({ recordingId: 'rec-2', take: 2, hostStartMs: 2_000 });
+    await act(async () => void (await result.current.resumeRecording()));
+    await end(result);
+    expect(result.current.state.takes.at(-1)).toMatchObject({ take: 2 });
+    expect(result.current.state.summary!.lost).toEqual([]);
   });
 
   it('says nothing of a missing share when none was running', async () => {

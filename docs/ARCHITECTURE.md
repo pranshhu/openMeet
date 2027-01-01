@@ -2822,7 +2822,9 @@ minute (`readingMinutes`).
   recorded: `own-screen` is for a share whose recording never started. The notice goes when the share stops, when another one is
   recorded, when the host takes the running one on a rebuilt connection (it then gets a new file by itself), and after the take.
   The part that is missing is a sentence in `shareLost` (`unrecordedShareText`), kept in the crash copy, so the take reads
-  "something is missing" also when the person shares again, and also when their copy is added later.
+  "something is missing" also when the person shares again, and also when their copy is added later. Everybody whose channel
+  came while the take waited is noted for it (`idleSharersRef`), so a sharer who stopped or left before the resume counts too.
+  Not one who stopped before their connection to the reloaded page was made: nothing came from them.
 - **After a resume the host's timer starts again from 0:00.**
 - **Only the page whose save failed knows what its guests' files lack.** `endTake` keeps it in the entry of the take
   (`stillMissing`: a file that is not whole (`ChunkReceiver.isWhole`), because the folder refused a piece, which the crash copy then
