@@ -1085,6 +1085,8 @@ export function useRoom(slug: string) {
   const recordingRef = useRef<RecordingHandles | null>(null);
   /** One object for each ended take of this visit that is `backupUnsent`. */
   const unsentTakesRef = useRef(new Set<object>());
+  /** A share that this browser did not record (`screenMissed`): of the last take, or only of an earlier one, which is said again after leaving. */
+  const missedShareRef = useRef<'last' | 'earlier' | null>(null);
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
@@ -4037,7 +4039,7 @@ export function useRoom(slug: string) {
       const followUnsent = (isUnsent: () => boolean): boolean => {
         ask = () => {
           unsentTakesRef.current[isUnsent() ? 'add' : 'delete'](thisTake);
-          return unsentTakesRef.current.size > 0;
+          return unsentTakesRef.current.size > 0 || missedShareRef.current === 'last';
         };
         h.onScreenArrived = () => {
           const backupUnsent = ask();
@@ -4119,7 +4121,8 @@ export function useRoom(slug: string) {
           screenByUrl.set(url, sb);
           lastTakeBackups.push({ url, kind: 'screen', transferId, tabOnly, notArrived, startedAtMs });
         }
-        const backupUnsent = followUnsent(() => Boolean(h.screenMissed) || made.isUnsent());
+        missedShareRef.current = h.screenMissed ? 'last' : missedShareRef.current && 'earlier';
+        const backupUnsent = followUnsent(made.isUnsent);
         return {
           backupUnsent,
           // Only a running take can be lost in a crash, and the next one can leave this guest out.
@@ -4808,6 +4811,8 @@ export function useRoom(slug: string) {
     }
     signalRef.current?.send({ type: 'leave', reason: 'user-exit' });
     release();
+    if (missedShareRef.current) missedShareRef.current = 'last';
+    const missedShare = missedShareRef.current !== null;
     // Actually tell the UI. Everything above is teardown; without this the user
     // stays on the call stage watching frozen tiles of a connection that no
     // longer exists.
@@ -4815,6 +4820,7 @@ export function useRoom(slug: string) {
       withRemoteScreens([], {
         ...s,
         phase: 'left',
+        backupUnsent: s.backupUnsent || missedShare,
         localStream: null,
         remoteStream: null,
         remotePeers: [],

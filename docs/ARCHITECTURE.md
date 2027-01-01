@@ -1675,7 +1675,8 @@ ninth one, or all of them when the take ended another way. A shared screen count
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
 it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true, and so does a share that this browser did not
-record at all (`screenMissed`), which has no copy to offer. The host's word can come after the take
+record at all (`screenMissed`), which has no copy to offer: after its own take and on the page after leaving, and not again
+after a later take that arrived (`missedShareRef`). The host's word can come after the take
 has ended. `backupUnsent` is then false again, unless something else of that take or another take of
 this visit (`unsentTakesRef`) still keeps it true. A camera or WAV file counts the same way while the
 host has not confirmed its last piece (`unconfirmed` from `endGuestRecording`). When that word can no longer

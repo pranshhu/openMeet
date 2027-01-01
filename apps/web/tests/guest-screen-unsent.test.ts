@@ -856,6 +856,26 @@ describe('a shared screen that this browser did not record at all', () => {
     await endTake(room);
     expect(room.current.state).toMatchObject({ recordingError: null, recordingReason: null, backupUnsent: true });
   }, 60_000);
+
+  it('is said after its own take and on the page after leaving, and not again after a later take that arrived', async () => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest('who is also on camera');
+    await startTake(room, 'take-1');
+    noScreenChannel = true;
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    await stopPresenting(room);
+    await endTake(room);
+    expect(room.current.state.backupUnsent).toBe(true);
+
+    await startTake(room, 'take-2');
+    await settled();
+    await emitSignal('recording-stop', { recordingId: 'take-2' });
+    await until(room, 'done');
+    await untilSafe(room);
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent('Part of your recording may not have reached Hana');
+  }, 60_000);
 });
 
 describe('a take in which a guest who only presents recorded no screen', () => {
