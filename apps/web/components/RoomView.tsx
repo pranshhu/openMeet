@@ -307,6 +307,9 @@ export function RoomView({ slug }: { slug: string }) {
   const host = state.remotePeers?.find((p) => p.role === 'host');
   const nameNow = host ? firstName(host.name ?? '') || null : hostName;
   if (nameNow !== hostName) setHostName(nameNow);
+  // The host removed this guest during a take. The save that Leave makes takes that reason back, and the page after it needs it.
+  const [removedInTake, setRemovedInTake] = useState(false);
+  if (!removedInTake && state.recordingReason === 'removed') setRemovedInTake(true);
   // The media board this page made, held here for the same reason: a board
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
@@ -738,7 +741,14 @@ export function RoomView({ slug }: { slug: string }) {
         </StatusScreen>
       );
     }
-    return <LeftScreen slug={slug} state={state} hostName={hostName} onDownload={markBackupDownloaded} />;
+    return (
+      <LeftScreen
+        slug={slug}
+        state={removedInTake ? { ...state, recordingReason: 'removed' } : state}
+        hostName={hostName}
+        onDownload={markBackupDownloaded}
+      />
+    );
   }
 
   // Only a host who went on alone gets here without a call. The call screen

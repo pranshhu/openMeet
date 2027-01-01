@@ -5,8 +5,8 @@ import { FileLinks, tabFiles } from './RoomView';
 import { StatusScreen } from './StatusScreen';
 import { Named, TakeIcon } from './TakePanel';
 import { Button } from './ui/Button';
-import type { BackupTransfer } from '@/hooks/backup-return';
-import { reachedHost, type RoomState } from '@/hooks/useRoom';
+import { latestBackupStatuses, type BackupTransfer } from '@/hooks/backup-return';
+import { isBackupSaved, reachedHost, type RoomState } from '@/hooks/useRoom';
 import { formatBytes, formatTimecode } from '@/lib/sync-report';
 import { firstName } from '@/lib/problem';
 import { copyAdded, KIND, takeWords, type TakeEntry } from '@/lib/take-words';
@@ -30,20 +30,27 @@ export function leftView(
   return s.recordedHere ? 'guest-reached' : 'plain';
 }
 
+/** The files of an earlier take that no lobby lists: a reload drops them. */
+const onlyInTab = (t: TakeEntry, s: RoomState) =>
+  s.earlierTakeBackups.filter((f) => f.tabOnly && f.startedAtMs === t.startedAt);
+
 /**
- * Where the browser's copy of the host's own part is, when that part or the whole take did not finish saving: `here` in
- * this tab, or in the `lobby`. The tab's links are those of the last take only. A full disk without a named file counts
- * too: a report made without checking the files names none.
+ * Where the browser's copy of the host's own part is, when that part or the whole take did not finish saving: `here`,
+ * among the links to the last take, `tab` for an earlier one that is nowhere but in this tab, or in the `lobby`. A full
+ * disk without a named file counts too: a report made without checking the files names none.
  */
-function ownCopy(t: TakeEntry, s: RoomState): 'here' | 'lobby' | null {
+function ownCopy(t: TakeEntry, s: RoomState): 'here' | 'tab' | 'lobby' | null {
   const own = t.trouble.filter((f) => f.own);
   const whole = t.verdict === 'failed' || (!t.trouble.some((f) => f.kind) && s.diskFullTakes.includes(t.take));
   if (!whole && own.length === 0) return null;
   const camera = Boolean(s.backupBlobUrl || s.wavBackupBlobUrl);
   const screens = s.lastTakeBackups.some((f) => f.kind === 'screen');
   const held = whole ? camera || screens : own.some((f) => (f.kind === 'screen' ? screens : camera));
-  return held && t === s.takes.at(-1) ? 'here' : 'lobby';
+  if (held && t === s.takes.at(-1)) return 'here';
+  return onlyInTab(t, s).length > 0 ? 'tab' : 'lobby';
 }
+
+const ONLY_IN_TAB = 'Your recording is only in this tab. Download it before you close it.';
 
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
 const sized = (label: string, bytes: number | null) => (bytes === null ? label : `${label} (${formatBytes(bytes)})`);
@@ -111,9 +118,11 @@ function Trouble({ t, state }: { t: TakeEntry; state: RoomState }): ReactNode {
         <p>
           {copy === 'lobby'
             ? 'Rejoin: the lobby lists this browser’s safety copies.'
-            : full
-              ? 'Free up some space, then download this browser’s safety copy.'
-              : 'Download this browser’s safety copy.'}
+            : copy === 'tab'
+              ? ONLY_IN_TAB
+              : full
+                ? 'Free up some space, then download this browser’s safety copy.'
+                : 'Download this browser’s safety copy.'}
         </p>
       )}
     </>
@@ -162,7 +171,7 @@ export function LeftScreen({
   hostName: string | null;
   onDownload: (url: string) => void;
 }): ReactNode {
-  const { takes, backupBlobUrl, wavBackupBlobUrl, sidecarFiles } = state;
+  const { takes, backupBlobUrl, wavBackupBlobUrl, sidecarFiles, recordingReason } = state;
   const view = leftView(state);
   const kept = takes.filter((t) => t.verdict !== 'failed');
   const troubled = takes.filter((t) => !t.discarded && inTrouble(t, state.backupTransfers, takes));
@@ -176,15 +185,29 @@ export function LeftScreen({
         : f
   );
   const tabOnly = state.heldInTab || held.anyTabOnly;
-  const asButtons =
-    view === 'host-tab-only' || view === 'guest-unsent' || troubled.some((t) => ownCopy(t, state) === 'here');
-  const buttons = asButtons ? files.filter((f) => f.url === backupBlobUrl || f.url === wavBackupBlobUrl) : [];
+  const sidecars = files.filter((f) => f.url === state.syncReportUrl || f.url === state.chaptersUrl);
+  const ofLast = files.filter((f) => f.url === backupBlobUrl || f.url === wavBackupBlobUrl);
+
+  // A guest: the files here of what the host lacks. A copy of what did arrive is the wrong one to point to.
+  const latest = latestBackupStatuses(state.backupTransfers);
+  const own = [...state.lastTakeBackups, ...state.earlierTakeBackups];
+  const withHost = own.filter((f) => !f.notArrived || isBackupSaved(f, latest));
+  const missing = files.filter((f) => !sidecars.includes(f) && !withHost.some((w) => w.url === f.url));
+  const missingInTab = state.heldInTab || own.some((f) => f.tabOnly && missing.some((m) => m.url === f.url));
+  // An older copy that was to be sent from this browser, and is none of the files here.
+  const oldUnsent = [...latest].some(([id, status]) => status !== 'saved' && !own.some((f) => f.transferId === id));
+
+  // A host: the files of the earlier takes that a reload would drop, before those of the last take.
+  const alone = troubled.filter((t) => ownCopy(t, state) === 'tab').flatMap((t) => onlyInTab(t, state));
+  const lastIsNeeded = view === 'host-tab-only' || troubled.some((t) => ownCopy(t, state) === 'here');
+  const buttons =
+    view === 'guest-unsent'
+      ? missing
+      : [...files.filter((f) => alone.some((a) => a.url === f.url)), ...(lastIsNeeded ? ofLast : [])];
+  const asButtons = lastIsNeeded || buttons.length > 0;
   const links = files.filter((f) => !buttons.includes(f));
   // The other screens say it of all their files, or have these in the folder too.
-  const onlyHere =
-    view === 'host-risk' && !sidecarFiles
-      ? links.filter((f) => f.url === state.syncReportUrl || f.url === state.chaptersUrl)
-      : [];
+  const onlyHere = view === 'host-risk' && !sidecarFiles ? sidecars : [];
   const others = links.filter((f) => !onlyHere.includes(f));
   const linkRows = links.length > 0 && (
     <div>
@@ -201,6 +224,8 @@ export function LeftScreen({
   const theHost = hostName ? <bdi>{hostName}</bdi> : 'the host';
   // The name ends the heading, so text that runs the other way has nothing behind it to turn.
   const nameLast = hostName ?? 'the host';
+  // The room refuses this tab until the call has ended.
+  const removed = recordingReason === 'removed';
 
   let title: string;
   let words: ReactNode;
@@ -224,7 +249,7 @@ export function LeftScreen({
           <p>No recording was uploaded.</p>
         </>
       );
-      note = 'Give this folder to your editor. You can close this tab.';
+      note = `Give ${foldersOf(kept).length > 1 ? 'these folders' : 'this folder'} to your editor. You can close this tab.`;
       break;
     case 'host-risk': {
       const [first] = troubled;
@@ -277,15 +302,16 @@ export function LeftScreen({
       break;
     case 'guest-unsent':
       title = `Part of your recording may not have reached ${nameLast}`;
-      words =
-        files.length > 0
-          ? tabOnly
-            ? 'Your recording is only in this tab. Download it before you close it.'
-            : 'Your recording is in this browser. Download it now, or send it next time you open the room.'
-          : // Not one copy waits to be sent: what is unsent left nothing in this browser.
-            reachedHost({ ...state, backupUnsent: false })
-            ? 'You can close this tab.'
-            : 'Your recording is in this browser. Send it next time you open the room.';
+      if (missing.length > 0) {
+        words = missingInTab
+          ? ONLY_IN_TAB
+          : `Your recording is in this browser. Download it now${removed ? '.' : ', or send it next time you open the room.'}`;
+      } else if (oldUnsent) {
+        words = `Your recording is in this browser. ${removed ? 'This tab can’t rejoin until the call has ended.' : 'Send it next time you open the room.'}`;
+      } else {
+        // What is missing left nothing in this browser, and the files here are not it.
+        words = files.length === 0 && 'You can close this tab.';
+      }
       break;
     default:
       title = 'You left the call';
@@ -349,7 +375,7 @@ export function LeftScreen({
             </Button>
           ))}
           {asButtons && linkRows}
-          <div className="flex flex-wrap justify-center gap-2">{isHost ? [rejoin, home] : [home, rejoin]}</div>
+          <div className="flex flex-wrap justify-center gap-2">{isHost ? [rejoin, home] : [home, !removed && rejoin]}</div>
         </>
       }
     >

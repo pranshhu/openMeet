@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { fireEvent, render, screen, act } from '@testing-library/react';
 import { renderHook } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
 import { CallStage } from '@/components/CallStage';
+import { RoomView } from '@/components/RoomView';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { endGuestRecording, startGuestRecording } from '@/hooks/recording-controller';
 import { PeerConnection } from '@/lib/peer';
@@ -37,6 +38,13 @@ vi.mock('@/lib/signal', () => ({
       }),
     };
   }),
+}));
+
+vi.mock('@/components/Lobby', () => ({
+  Lobby: ({ onJoin }: { onJoin: (s: MediaStream, name: string) => void }) => {
+    const stream = Object.assign(new EventTarget(), { getTracks: () => [], getAudioTracks: () => [], getVideoTracks: () => [] });
+    return <button onClick={() => onJoin(stream as unknown as MediaStream, 'Guest Bob')}>Join now</button>;
+  },
 }));
 
 vi.mock('@/lib/media', () => ({
@@ -373,6 +381,52 @@ describe('a guest the host removes during a take', () => {
     expect(result.current.state.phase).toBe('removed');
     expect(vi.mocked(MediaManager).mock.results[0]!.value.stop).toHaveBeenCalled();
     expect(result.current.state.backupBlobUrl).toBeTruthy();
+  });
+
+  // The save that Leave makes takes back what was said of the removal.
+  it('who presses Leave call is not sent back into the call by the page after it', async () => {
+    vi.mocked(BackupRecorder).mockImplementationOnce(
+      () =>
+        ({
+          start: vi.fn(),
+          stop: vi.fn().mockResolvedValue(new Blob(['backup-bytes'])),
+          markFinalized: vi.fn(),
+          wholeOnDisk: true,
+        }) as never
+    );
+    vi.mocked(endGuestRecording).mockResolvedValueOnce({ drained: false, backup: new Blob(['backup-bytes']) } as never);
+    render(<RoomView slug="xyz-test-room" />);
+    const join = await screen.findByRole('button', { name: 'Join now' });
+    await act(async () => void fireEvent.click(join));
+    act(() => {
+      emitSignal('role-assigned', {
+        type: 'role-assigned',
+        role: 'guest',
+        peerId: 'p-guest',
+        ordinal: 2,
+        peers: [HOST],
+        recording: false,
+      });
+    });
+    await act(async () => {
+      emitSignal('recording-started', {
+        type: 'recording-started',
+        from: 'host',
+        recordingId: 'rec-host-6',
+        kind: 'camera',
+        filename: 'host_rec-host-6.mp4',
+      });
+    });
+    act(() => onFatalCloseCallback?.(4007, 'removed'));
+    expect(screen.getByText('The host removed you from this call')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Leave' })));
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+      'Part of your recording may not have reached Host'
+    );
+    expect(screen.getByText('Your recording is in this browser. Download it now.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rejoin' })).toBeNull();
   });
 
   it('is not ended a second time when the room closes on them again while it saves', async () => {
