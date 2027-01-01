@@ -40,6 +40,16 @@ describe('WaitingRoom', () => {
     expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toHaveClass('text-base/6');
   });
 
+  // jsdom lays nothing out. A field is wider by itself than a small phone, so the box takes its width from the page.
+  it.each([
+    ['guest', 'max-w-sm'],
+    ['host', 'max-w-100'],
+  ] as const)('keeps the box under the picture no wider than a phone, for a %s', (role, limit) => {
+    render(<WaitingRoom role={role} localStream={null} localName="Bo" onLeave={vi.fn()} title="Enter the room passcode" />);
+    const box = screen.getByRole('heading', { level: 1 }).closest('[role="status"]')!.parentElement!;
+    expect(box).toHaveClass('w-full', 'min-w-0', limit);
+  });
+
   describe('the recording badge in the top bar', () => {
     const badge = () => within(screen.getByRole('banner')).queryByText(/^The host (may record|records) this call$/);
 

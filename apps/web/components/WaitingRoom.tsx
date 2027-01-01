@@ -177,7 +177,7 @@ export function WaitingRoom({
         </div>
 
         <div
-          className={`flex flex-col items-center gap-4 text-center lg:items-start lg:text-left ${isHost ? 'w-full max-w-100 min-w-0' : 'max-w-sm'}`}
+          className={`flex w-full min-w-0 flex-col items-center gap-4 text-center lg:items-start lg:text-left ${isHost ? 'max-w-100' : 'max-w-sm lg:w-auto'}`}
         >
           {busy && (
             <span
