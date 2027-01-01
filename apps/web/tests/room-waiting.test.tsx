@@ -339,11 +339,12 @@ describe('the screens of a person at the door', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('keeps the spinner of the plain connecting screen when there is no door', () => {
+  it('keeps the spinner of the plain connecting screen when there is no door, and gives it a name', async () => {
     fake = { state: { ...baseState, phase: 'connecting', door: null }, hook: {} };
     const { container } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
-    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Loading' })).toHaveClass('animate-spin');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('keeps the microphone and camera buttons', () => {
@@ -361,46 +362,48 @@ describe('the screens of a person at the door', () => {
     expect(screen.getByRole('button', { name: 'Turn off camera' })).toBeInTheDocument();
   });
 
-  it('says the host did not let them in, with a way to try again and a way home', () => {
+  it('says the host did not let them in, with a way to try again and a way out', async () => {
     fake = { state: { ...baseState, phase: 'refused', refusal: 'refused', door: null }, hook: {} };
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'The host didn’t let you in' })).toBeInTheDocument();
-    expect(screen.getByText('Ask the host, then try again.')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveTextContent('You asked to join as Bo.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('says the waiting list is full, with a way to try again and a way home', () => {
+  it('says the waiting list is full, with a way to try again and a way out', async () => {
     fake = { state: { ...baseState, phase: 'refused', refusal: 'busy', door: null }, hook: {} };
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'Too many people are waiting' })).toBeInTheDocument();
     expect(screen.getByText('The room’s waiting list is full. Try again in a minute.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 });
 
-describe('Waiting room in the People panel', () => {
-  it('is a second box, ticked from what the Room said, and a click asks for the opposite', () => {
+describe('Ask me first in Room access', () => {
+  it('is not marked in a locked room, and unlocks the room to ask', () => {
     const onChange = vi.fn();
     render(<RoomAccess access={{ locked: true, waitingRoom: true, passcode: false, waiting: [] }} onChange={onChange} />);
-    const box = screen.getByRole('checkbox', { name: 'Waiting room' });
-    expect(box).toBeChecked();
-    expect(box).toHaveAccessibleDescription('New people wait until you let them in.');
-    expect(screen.getByRole('checkbox', { name: 'Lock the room' })).toBeChecked();
+    const ask = screen.getByRole('radio', { name: 'Ask me first' });
+    expect(ask).not.toBeChecked();
+    expect(ask).toHaveAccessibleDescription('Guests wait until you let them in.');
+    expect(screen.getByRole('radio', { name: 'Nobody new' })).toBeChecked();
 
-    fireEvent.click(box);
+    fireEvent.click(ask);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith({ waitingRoom: false });
-    expect(box).toBeChecked();
+    expect(onChange).toHaveBeenCalledWith({ locked: false, waitingRoom: true });
+    expect(ask).not.toBeChecked();
   });
 
-  it('is unticked while people walk in, and asks for the waiting room', () => {
+  it('is not marked while people walk in, and asks for the waiting room', () => {
     const onChange = vi.fn();
     render(<RoomAccess access={{ locked: false, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting room' }));
-    expect(onChange).toHaveBeenCalledWith({ waitingRoom: true });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Lock the room' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Ask me first' }));
+    expect(onChange).toHaveBeenCalledWith({ locked: false, waitingRoom: true });
+    fireEvent.click(screen.getByRole('radio', { name: 'Nobody new' }));
     expect(onChange).toHaveBeenLastCalledWith({ locked: true });
   });
 });
@@ -439,7 +442,7 @@ describe('KnockNotice', () => {
     expect(Array.from(container.querySelectorAll('[data-kind="knock"]')).map((n) => n.textContent)).toEqual([
       'GGuest wants to joinLet inRefuse',
       'PMPia Moss (Producer) wants to joinLet inRefuse',
-      'CCam (Presenting) wants to joinLet inRefuse',
+      'CCam · Present only wants to joinLet inRefuse',
     ]);
     expect(screen.getByRole('button', { name: 'Let Pia Moss (Producer) in' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refuse Guest' })).toBeInTheDocument();
@@ -509,8 +512,8 @@ describe('KnockNotice speaks each knock once', () => {
         person({ peerId: 'w-5', displayName: 'Cam', companion: true }),
       ])
     );
-    expect(said()).toEqual(['Guest, Pia (Producer), Cam (Presenting) want to join']);
-    expect(liveRegion().textContent).toBe('Guest, Pia (Producer), Cam (Presenting) want to join');
+    expect(said()).toEqual(['Guest, Pia (Producer), Cam · Present only want to join']);
+    expect(liveRegion().textContent).toBe('Guest, Pia (Producer), Cam · Present only want to join');
   });
 
   it('says the people who are already waiting when it first draws', () => {
@@ -590,6 +593,8 @@ describe('CallStage and the notice', () => {
     wavBackupUrl: null,
     syncReportUrl: null,
     recordingError: null,
+    recordingReason: null,
+    recordingWho: null,
     recordUnavailableReason: null,
     onToggleMic: vi.fn(),
     onToggleCam: vi.fn(),

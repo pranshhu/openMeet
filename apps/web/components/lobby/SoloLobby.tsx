@@ -1,161 +1,91 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { MAX_TITLE_LENGTH } from '@openmeet/protocol';
-import { NO_CAMERA } from '@/lib/media';
-import { isScreenShareSupported } from '@/lib/screen';
-import type { CheckLevel } from '@/lib/preflight';
-import { recallName, rememberName } from '@/lib/join-name';
+import { isRecordingSupported } from '@/lib/recorder';
+import { recallName } from '@/lib/join-name';
 import { PreflightPanel } from '@/components/PreflightPanel';
-import { SiteHeader } from '@/components/Logo';
-import { SoloTake } from '@/components/SoloTake';
+import { CountdownLeft } from '@/components/RecordingNotice';
+import { SoloTake, type SoloPhase } from '@/components/SoloTake';
+import { Elapsed } from '@/components/StatusBar';
 import { TelemetryNotice } from '@/components/TelemetryNotice';
-import { primaryBtn, focusRing, textInput } from './classes';
+import { Button } from '@/components/ui/Button';
+import { Chip } from '@/components/ui/Chip';
+import { RecBadge } from '@/components/ui/RecBadge';
 import type { LobbyBodyProps, MicStatus } from './types';
-import { NameField } from './NameField';
+import { LobbyHeader } from './LobbyHeader';
 import { InviteLinks } from './InviteLinks';
-import { ListeningField } from './ListeningField';
 import { PreviewTile } from './PreviewTile';
 import { TroubleRow } from './TroubleRow';
 import { BackupsPanel } from './BackupsPanel';
 
-export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresentOnly }: LobbyBodyProps): ReactNode {
-  const {
-    stream,
-    reopening,
-    pendingCam,
-    camId,
-    shownQuality,
-    shownBitrate,
-    deliveredFps,
-  } = capture;
-  const canShareScreen = isScreenShareSupported();
-  // Kept for this tab, so a reload from a status screen does not ask again.
-  const [name, setName] = useState(recallName);
-  // Typed per visit: nothing keeps it for the next one.
-  const [title, setTitle] = useState('');
-  const [checkLevel, setCheckLevel] = useState<CheckLevel>('ok');
+export function SoloLobby({ slug, isHost, capture, kept }: LobbyBodyProps): ReactNode {
+  const { stream, previewError, shownQuality, shownBitrate, deliveredFps } = capture;
+  const [name] = useState(recallName);
   const [micStatus, setMicStatus] = useState<MicStatus>('waiting');
+  const [{ phase, take, endsAt }, setTake] = useState<{ phase: SoloPhase; take: number; endsAt: number | null }>({
+    phase: 'idle',
+    take: 1,
+    endsAt: null,
+  });
+
+  function onPhase(phase: SoloPhase, take: number, endsAt: number | null) {
+    capture.markLive(phase !== 'idle');
+    setTake({ phase, take, endsAt });
+  }
+
+  // On a phone too: it holds the clock.
+  const badge =
+    phase === 'counting' ? (
+      <RecBadge state="countdown" time={<CountdownLeft endsAt={endsAt} />} />
+    ) : phase === 'recording' ? (
+      // Wraps here only: with the text at double size its one line is wider than a phone.
+      <span className="contents *:flex-wrap">
+        <RecBadge state="recording" time={<Elapsed />} take={take} />
+      </span>
+    ) : phase === 'saving' ? (
+      <RecBadge state="saving" take={take} />
+    ) : (
+      <RecBadge state="idle" />
+    );
 
   return (
-    <main className="theme-light min-h-screen bg-white text-[#202124]">
-      <SiteHeader />
+    <main className="theme-dark min-h-dvh bg-bg text-fg">
+      <LobbyHeader slug={slug} badge={!isHost && isRecordingSupported() && !previewError ? badge : undefined} />
 
-      <div className="mx-auto flex max-w-6xl flex-col items-center gap-10 px-4 pb-16 pt-6 sm:px-6 lg:grid lg:grid-cols-[minmax(0,42rem)_minmax(0,24rem)] lg:justify-center lg:gap-x-16 lg:gap-y-0 lg:pb-8 lg:pt-10">
-        {/* Preview */}
+      <div className="mx-auto flex max-w-302 flex-col items-center gap-10 px-4 pt-2 pb-12 sm:px-6 lg:grid lg:grid-cols-[minmax(0,42rem)_25rem] lg:grid-rows-[auto_1fr] lg:items-start lg:justify-center lg:gap-y-0 lg:pt-4">
         <PreviewTile
           slug={slug}
           solo
           isHost={isHost}
           name={name}
           capture={capture}
+          recording={phase === 'recording'}
           onMicStatus={setMicStatus}
         />
 
-        {/* Join panel. Top-aligned with the preview, so it stays put while the
-            column under the preview fills in. */}
-        <div className="flex w-full max-w-sm flex-col items-center gap-6 text-center lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-          <h1 className="text-[28px] font-normal leading-tight tracking-tight">Record on your own</h1>
-          <div className="flex w-full flex-col items-center gap-2">
-            <p className="text-[15px] leading-relaxed text-[#5f6368]">
-              You’re not in the room, and nobody sees or hears you. Record yourself here and send the files to the host later.
+        {/* Top-aligned with the preview, so it stays put while the column under the preview fills in. */}
+        <div className="flex w-full max-w-100 min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <p className="flex items-center">
+            <Chip kind="role">You’re not in the call</Chip>
+          </p>
+          <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em]">
+            Record on your own
+          </h1>
+          <SoloTake slug={slug} stream={stream} bitrateId={shownBitrate} isHost={isHost} onPhase={onPhase} />
+          {phase === 'idle' && (
+            <p className="text-center">
+              <Button kind="link" quiet size="lg" href={`/r/${encodeURIComponent(slug)}/`}>
+                Join the call instead
+              </Button>
             </p>
-            <a
-              href={`/r/${encodeURIComponent(slug)}/`}
-              className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0b57d0] transition-colors hover:bg-[#0b57d0]/10 ${focusRing}`}
-            >
-              Go to the room
-            </a>
+          )}
+          <div className="flex flex-col items-center gap-3">
+            <InviteLinks slug={slug} isHost={isHost} />
           </div>
-          <SoloTake
-            slug={slug}
-            stream={stream}
-            bitrateId={shownBitrate}
-            isHost={isHost}
-            onLive={capture.markLive}
-          />
-          {/* The record-alone link has no way in: the name field, Join and Present only
-              are hidden with the form. */}
-          <form
-            className="flex w-full flex-col gap-6"
-            hidden
-            onSubmit={(e) => {
-              e.preventDefault();
-              void onSubmitJoin(name, title);
-            }}
-          >
-            <NameField
-              name={name}
-              onName={(value) => {
-                setName(value);
-                rememberName(value);
-              }}
-            />
-            <label htmlFor="lobby-title" className="sr-only">
-              Your title, optional
-            </label>
-            <input
-              id="lobby-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Title or company (optional)"
-              maxLength={MAX_TITLE_LENGTH}
-              autoComplete="organization-title"
-              enterKeyHint="go"
-              className={textInput}
-            />
-            <ListeningField isHost={isHost} capture={capture} />
-            <div className="flex w-full flex-col gap-3">
-              <button
-                type="submit"
-                disabled={!stream || !name.trim() || reopening}
-                className={`w-full ${primaryBtn}`}
-              >
-                Join now
-              </button>
-              {(!stream || reopening) && (
-                <p className="text-sm text-[#5f6368]">
-                  Join opens once your {(pendingCam ?? camId) === NO_CAMERA ? 'microphone is' : 'camera and mic are'} on.
-                </p>
-              )}
-              {/* A quiet alternative, not a twin of Join: picked by mistake, it
-                  joins a guest unrecorded. What it does is said on screen, not
-                  only in a tooltip a phone never shows. */}
-              {canShareScreen && (
-                <div className="flex flex-col items-center">
-                  <button
-                    type="button"
-                    disabled={!name.trim()}
-                    onClick={() => void onPresentOnly(name)}
-                    aria-describedby="present-only-hint"
-                    className={`min-h-11 rounded-full px-4 text-sm font-medium text-[#0b57d0] transition-colors enabled:hover:bg-[#0b57d0]/10 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
-                  >
-                    Present only
-                  </button>
-                  <span id="present-only-hint" className="text-xs text-[#5f6368]">
-                    Joins from this device only to share a screen, with no camera or mic.
-                  </span>
-                </div>
-              )}
-              {/* On a phone the checklist sits below the fold, after Join. */}
-              {checkLevel === 'fail' && (
-                <a
-                  href="#preflight"
-                  className={`inline-flex min-h-11 items-center self-center rounded-full px-3 text-sm font-medium text-[#b3261e] underline underline-offset-4 lg:hidden ${focusRing}`}
-                >
-                  Fix before recording — see checks below ↓
-                </a>
-              )}
-            </div>
-          </form>
-          <TelemetryNotice />
-          <InviteLinks slug={slug} isHost={isHost} />
           <BackupsPanel solo kept={kept} />
         </div>
 
-        {/* Devices + preflight. After the Join panel in the DOM, so a phone's
-            single column reaches Join without scrolling past the checklist; on
-            desktop the grid puts it back under the preview. */}
+        {/* After the column in the DOM, so a phone reaches Start recording before the checklist. */}
         <div className="w-full max-w-2xl lg:col-start-1 lg:row-start-2">
           <TroubleRow capture={capture} solo />
           {stream && (
@@ -167,7 +97,6 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
                 bitrateId={shownBitrate}
                 frameRate={deliveredFps}
                 isHost={isHost}
-                onLevel={setCheckLevel}
                 micStatus={micStatus}
               />
               <p className="mt-3 text-sm/5 text-fg-2">
@@ -177,6 +106,7 @@ export function SoloLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresent
           )}
         </div>
       </div>
+      <TelemetryNotice short className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
     </main>
   );
 }

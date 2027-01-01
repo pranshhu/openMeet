@@ -101,32 +101,58 @@ describe('useProblemAlert and requestProblemNotifications', () => {
 
       // 1. Not while inactive
       const { rerender } = renderHook(
-        ({ active, message }: { active: boolean; message: string | null }) =>
-          useProblemAlert({ active, message }),
-        { initialProps: { active: false, message: 'Disk is full' as string | null } }
+        ({ active, messages }: { active: boolean; messages: string[] }) =>
+          useProblemAlert({ active, messages }),
+        { initialProps: { active: false, messages: ['Disk is full'] } }
       );
       expect(FakeNotification.instances).toHaveLength(0);
 
       // 2. Once when active turns true with a message already present
-      rerender({ active: true, message: 'Disk is full' });
+      rerender({ active: true, messages: ['Disk is full'] });
       expect(FakeNotification.instances).toHaveLength(1);
       expect(FakeNotification.instances[0]?.options?.body).toBe('Disk is full');
 
       // 3. Not again on a re-render with the same message
-      rerender({ active: true, message: 'Disk is full' });
+      rerender({ active: true, messages: ['Disk is full'] });
       expect(FakeNotification.instances).toHaveLength(1);
 
       // 4. Again for a different message
-      rerender({ active: true, message: 'Connection lost' });
+      rerender({ active: true, messages: ['Connection lost'] });
       expect(FakeNotification.instances).toHaveLength(2);
       expect(FakeNotification.instances[1]?.options?.body).toBe('Connection lost');
 
-      // 5. Fires once for a new message while active (transitioning from null to message)
-      rerender({ active: true, message: null });
+      // 5. Fires once for a new message while active (transitioning from none to one)
+      rerender({ active: true, messages: [] });
       expect(FakeNotification.instances).toHaveLength(2);
-      rerender({ active: true, message: 'Stalled track' });
+      rerender({ active: true, messages: ['Stalled track'] });
       expect(FakeNotification.instances).toHaveLength(3);
       expect(FakeNotification.instances[2]?.options?.body).toBe('Stalled track');
+    });
+
+    it('rings only for a sentence that was not there before, and says all of them', () => {
+      FakeNotification.permission = 'granted';
+      const bodies = () => FakeNotification.instances.map((n) => n.options?.body);
+      const messages = ['Disk is full.', 'Sam is not recorded.'];
+      const both = 'Disk is full. Sam is not recorded.';
+      const { rerender } = renderHook(
+        (props: { active: boolean; messages: string[] }) => useProblemAlert(props),
+        { initialProps: { active: true, messages } }
+      );
+      expect(bodies()).toEqual([both]);
+
+      // One goes: the one that stays is no news.
+      rerender({ active: true, messages: ['Sam is not recorded.'] });
+      expect(bodies()).toEqual([both]);
+
+      // It comes back.
+      rerender({ active: true, messages });
+      expect(bodies()).toEqual([both, both]);
+
+      // Off forgets what was told, so on tells it again.
+      rerender({ active: false, messages });
+      expect(bodies()).toEqual([both, both]);
+      rerender({ active: true, messages });
+      expect(bodies()).toEqual([both, both, both]);
     });
   });
 
@@ -134,9 +160,9 @@ describe('useProblemAlert and requestProblemNotifications', () => {
     it('creates a notification only when the page is hidden and permission is granted', () => {
       FakeNotification.permission = 'default';
       const { rerender } = renderHook(
-        ({ active, message }: { active: boolean; message: string | null }) =>
-          useProblemAlert({ active, message }),
-        { initialProps: { active: true, message: 'First error' } }
+        ({ active, messages }: { active: boolean; messages: string[] }) =>
+          useProblemAlert({ active, messages }),
+        { initialProps: { active: true, messages: ['First error'] } }
       );
       // Not granted -> no notification
       expect(FakeNotification.instances).toHaveLength(0);
@@ -147,7 +173,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         get: () => false,
       });
       FakeNotification.permission = 'granted';
-      rerender({ active: true, message: 'Second error' });
+      rerender({ active: true, messages: ['Second error'] });
       expect(FakeNotification.instances).toHaveLength(0);
 
       // Hidden = true and granted -> notification created
@@ -155,7 +181,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
         configurable: true,
         get: () => true,
       });
-      rerender({ active: true, message: 'Third error' });
+      rerender({ active: true, messages: ['Third error'] });
       expect(FakeNotification.instances).toHaveLength(1);
       const notif = FakeNotification.instances[0]!;
       expect(notif.title).toBe('openMeet: recording needs attention');
@@ -179,7 +205,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       delete (globalThis as unknown as { Notification?: unknown }).Notification;
 
       expect(() => {
-        renderHook(() => useProblemAlert({ active: true, message: 'Problem occurred' }));
+        renderHook(() => useProblemAlert({ active: true, messages: ['Problem occurred'] }));
       }).not.toThrow();
     });
 
@@ -195,9 +221,9 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       (globalThis as unknown as { AudioContext: typeof TrackingAudioContext }).AudioContext = TrackingAudioContext;
 
       const { rerender, unmount } = renderHook(
-        ({ active, message }: { active: boolean; message: string | null }) =>
-          useProblemAlert({ active, message }),
-        { initialProps: { active: true, message: 'Error 1' } }
+        ({ active, messages }: { active: boolean; messages: string[] }) =>
+          useProblemAlert({ active, messages }),
+        { initialProps: { active: true, messages: ['Error 1'] } }
       );
 
       await Promise.resolve();
@@ -207,7 +233,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(ctx.createGain).toHaveBeenCalled();
 
       // Second alert reuses the same context
-      rerender({ active: true, message: 'Error 2' });
+      rerender({ active: true, messages: ['Error 2'] });
       await Promise.resolve();
       expect(createdContext).toBe(ctx);
 
@@ -226,7 +252,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       }
       (globalThis as unknown as { AudioContext: typeof TrackingAudioContext }).AudioContext = TrackingAudioContext;
 
-      renderHook(() => useProblemAlert({ active: true, message: 'Disk is full' }));
+      renderHook(() => useProblemAlert({ active: true, messages: ['Disk is full'] }));
       await act(async () => {});
 
       expect(ctx!.createOscillator).toHaveBeenCalledTimes(1);
@@ -251,7 +277,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       (globalThis as unknown as { AudioContext: typeof RejectingAudioContext }).AudioContext = RejectingAudioContext;
 
       expect(() => {
-        renderHook(() => useProblemAlert({ active: true, message: 'Error' }));
+        renderHook(() => useProblemAlert({ active: true, messages: ['Error'] }));
       }).not.toThrow();
     });
   });
@@ -382,6 +408,8 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       wavBackupUrl: null,
       syncReportUrl: null,
       recordingError: null,
+      recordingReason: null,
+      recordingWho: null,
       recordUnavailableReason: null,
       onToggleMic: vi.fn(),
       onToggleCam: vi.fn(),
@@ -427,6 +455,46 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       );
       expect(FakeNotification.instances).toHaveLength(1);
       expect(FakeNotification.instances[0]?.options?.body).toBe('Disk is full');
+    });
+
+    it('alerts once when everyone else left the take, and names another problem first', () => {
+      FakeNotification.permission = 'granted';
+      const left = { phase: 'recording' as const, leftInTake: [{ peerId: 'p1', name: 'Sam', recorded: true, lost: true }] };
+      const { rerender } = render(<CallStage {...baseCallStageProps} {...left} />);
+      rerender(<CallStage {...baseCallStageProps} {...left} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual(['Everyone else left. Your recording is still running.']);
+      rerender(<CallStage {...baseCallStageProps} {...left} recordingError="Disk is full" />);
+      expect(FakeNotification.instances.at(-1)?.options?.body).toBe(
+        'Disk is full Everyone else left. Your recording is still running.'
+      );
+      rerender(<CallStage {...baseCallStageProps} {...left} />);
+      expect(FakeNotification.instances).toHaveLength(2);
+    });
+
+    it('does not alert again that everyone else left after Keep recording alone, when another problem comes and clears', () => {
+      FakeNotification.permission = 'granted';
+      const left = { phase: 'recording' as const, leftInTake: [{ peerId: 'p1', name: 'Sam', recorded: true, lost: true }] };
+      const { rerender } = render(<CallStage {...baseCallStageProps} {...left} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep recording alone' }));
+      rerender(<CallStage {...baseCallStageProps} {...left} recordingError="Disk is full" />);
+      rerender(<CallStage {...baseCallStageProps} {...left} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
+        'Everyone else left. Your recording is still running.',
+        'Disk is full',
+      ]);
+    });
+
+    it('sounds once for a problem and the screen shares that are not recorded, and says both', () => {
+      FakeNotification.permission = 'granted';
+      const line = 'The screen share from Sam is not being recorded until they stop sharing and share again.';
+      const props = { ...baseCallStageProps, phase: 'recording' as const, unrecordedScreens: ['Sam'] };
+      const { rerender } = render(<CallStage {...props} recordingError="Disk is full" />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([`Disk is full ${line}`]);
+      rerender(<CallStage {...props} recordingError="Disk is full" unrecordedScreens={['Sam']} />);
+      expect(FakeNotification.instances).toHaveLength(1);
+      rerender(<CallStage {...props} />);
+      // The line that stays is not told a second time.
+      expect(FakeNotification.instances).toHaveLength(1);
     });
 
     it('does not sound or raise system notification for silent mic', () => {

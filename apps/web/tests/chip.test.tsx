@@ -18,6 +18,22 @@ describe('Chip', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('lets a long role take more lines, and cuts a long room name', () => {
+    render(
+      <>
+        <Chip kind="role">Producer · camera and voice not recorded</Chip>
+        <Chip kind="room">my-show</Chip>
+      </>
+    );
+    const role = screen.getByText('Producer · camera and voice not recorded');
+    expect(role).toHaveClass('wrap-anywhere');
+    expect(role).not.toHaveClass('truncate');
+    expect(role.parentElement).toHaveClass('min-h-6');
+    expect(role.parentElement).not.toHaveClass('h-6');
+    expect(role.parentElement).not.toHaveClass('whitespace-nowrap');
+    expect(screen.getByText('my-show')).toHaveClass('truncate');
+  });
+
   it.each([
     ['delivered', 'Delivered'],
     ['unconfirmed', 'Not confirmed'],

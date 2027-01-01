@@ -35,6 +35,13 @@ describe('RecBadge', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('watching: says what is not recorded of a producer, behind the ring of a badge that waits', async () => {
+    const { container } = draw(<RecBadge state="watching" />);
+    expect(container).toHaveTextContent(/^You’re watching · camera and voice not recorded$/);
+    expect(container.querySelector('[aria-hidden="true"]')).toHaveClass('border-2', 'border-fg-3');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('recording: says Recording to a screen reader, shows REC, the clock and the take, with a steady dot', async () => {
     const { container } = draw(<RecBadge state="recording" time={<span role="timer">00:12:31</span>} take={2} />);
     expect(screen.getByText('Recording')).toHaveClass('sr-only');

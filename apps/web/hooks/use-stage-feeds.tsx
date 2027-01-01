@@ -5,7 +5,9 @@ import type { BrowserNote, Listening, Role } from '@openmeet/protocol';
 import type { StageFeed } from '@/components/Stage';
 import { PresenceBadge } from '@/components/PresenceBadge';
 import { ReactionBadge } from '@/components/ReactionBadge';
+import { LaneChip } from '@/components/RecordingHealth';
 import type { RemotePeer } from '@/hooks/useRoom';
+import type { TrackHealth } from '@/hooks/use-track-health';
 import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
 import { LISTENING_TAG } from '@/lib/listening';
 import { joinedTitle } from '@/lib/name-tag';
@@ -64,14 +66,18 @@ export interface StageFeedsInput {
   remoteScreenStream: MediaStream | null;
   localScreenStream: MediaStream | null;
   presentingRearCamera: boolean;
+  /** Given to the host while a take runs: every recorded person's tile then says how their recording does. */
+  health?: TrackHealth | undefined;
 }
 
 export interface StageFeeds {
   local: StageFeed;
   remote: StageFeed | null;
   others: StageFeed[];
-  otherScreens: { stream: MediaStream; label: string; muted: boolean }[];
+  otherScreens: { stream: MediaStream; label: string; muted: boolean; own: boolean }[];
   screenLabel: string;
+  /** Whose the first shared screen is, as a sentence; undefined while nobody else shares. */
+  sharingNote: string | undefined;
   stagePeers: RemotePeer[];
   raisedNames: string[];
   volumes: ReadonlyMap<string, number>;
@@ -102,6 +108,7 @@ export function useStageFeeds({
   remoteScreenStream,
   localScreenStream,
   presentingRearCamera,
+  health,
 }: StageFeedsInput): StageFeeds {
   const marks = (
     p: { camOn: boolean; screenSharing: boolean; handRaised?: boolean | undefined } | null | undefined,
@@ -117,6 +124,9 @@ export function useStageFeeds({
     );
   };
 
+  // Who is not recorded has no chip: that place on their tile says so.
+  const chip = (p: RemotePeer) => health && !p.notRecorded && <LaneChip health={health} peerId={p.peerId} />;
+
   const local: StageFeed = {
     id: 'local',
     stream: localStream,
@@ -130,6 +140,7 @@ export function useStageFeeds({
     // The mark the others see on this tile, so a raised hand is not forgotten,
     // and this person's own reaction, so they see that it went out.
     presence: marks({ camOn: true, screenSharing: false, handRaised }, OWN_REACTION),
+    laneChip: health && <LaneChip health={health} />,
   };
   const stagePeers = remotePeers.filter(isStagePeer);
   // Who has a hand raised, in tile order. Only people with a tile: a mark
@@ -160,6 +171,7 @@ export function useStageFeeds({
         isHost: firstRemote.role === 'host',
         micOff: firstRemotePresence?.micOn === false,
         notRecorded: firstRemote.notRecorded,
+        laneChip: chip(firstRemote),
         presence: marks(firstRemotePresence, firstRemote.peerId),
       }
     : null;
@@ -177,13 +189,14 @@ export function useStageFeeds({
       isHost: r.role === 'host',
       micOff: presence?.micOn === false,
       notRecorded: r.notRecorded,
+      laneChip: chip(r),
       presence: marks(presence, r.peerId),
     };
   });
   const otherScreens = [
     ...(remoteScreens ?? []).slice(1).map((r) => {
       const peer = remotePeers.find((p) => p.peerId === r.peerId);
-      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion };
+      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion, own: false };
     }),
     ...(remoteScreenStream && localScreenStream
       ? [
@@ -191,20 +204,30 @@ export function useStageFeeds({
             stream: localScreenStream,
             label: presentingRearCamera ? 'Your rear camera' : 'What you’re presenting',
             muted: true,
+            own: true,
           },
         ]
       : []),
   ];
-  const screenLabel = (() => {
-    if (!remoteScreenStream) return presentingRearCamera ? 'Your rear camera' : 'What you’re presenting';
-    const shownPeer = remotePeers.find((r) => r.peerId === remoteScreens?.[0]?.peerId);
-    if (shownPeer) return screenLabelOf(shownPeer);
-    const sharingPeer =
-      remotePeers.find((r) => r.presence?.screenSharing) ??
-      remotePeers.find((r) => r.companion);
-    if (sharingPeer) return screenLabelOf(sharingPeer);
-    const name = peerName ?? remotePeers[0]?.name ?? (role === 'host' ? 'Guest' : 'Host');
-    return `${name}'s screen`;
+  const sharer =
+    remotePeers.find((r) => r.peerId === remoteScreens?.[0]?.peerId) ??
+    remotePeers.find((r) => r.presence?.screenSharing) ??
+    remotePeers.find((r) => r.companion);
+  const screenLabel = !remoteScreenStream
+    ? presentingRearCamera
+      ? 'Your rear camera'
+      : 'What you’re presenting'
+    : sharer
+      ? screenLabelOf(sharer)
+      : `${peerName ?? remotePeers[0]?.name ?? (role === 'host' ? 'Guest' : 'Host')}’s screen`;
+  const sharingNote = (() => {
+    if (!remoteScreenStream) return undefined;
+    const name = (sharer ? sharer.name : (peerName ?? remotePeers[0]?.name))?.trim();
+    const nobody = (sharer ? sharer.role === 'host' : role !== 'host') ? 'The host' : 'A guest';
+    // A Present-only device is not a person, and its name is not a first name and a last one.
+    return sharer?.companion
+      ? `${name || nobody} is sharing a screen`
+      : `${name?.split(/\s+/)[0] || nobody} is sharing their screen`;
   })();
 
   return {
@@ -213,6 +236,7 @@ export function useStageFeeds({
     others,
     otherScreens,
     screenLabel,
+    sharingNote,
     stagePeers,
     raisedNames,
     volumes,

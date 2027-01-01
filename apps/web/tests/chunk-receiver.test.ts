@@ -2534,7 +2534,8 @@ describe('ChunkReceiver — journal-backed acks', () => {
     await settle();
     expect(onWarn).toHaveBeenCalledTimes(1);
     expect(onWarn).toHaveBeenCalledWith(
-      'Crash protection stopped for this take — browser storage would not take it.'
+      'Crash protection stopped for this take — browser storage would not take it.',
+      'no-crash-copy'
     );
     expect(acks(sent)).toEqual([
       { type: 'ack', recordingId: 'r1', uptoIdx: 4, uptoOffset: 20 },
@@ -2861,7 +2862,8 @@ describe('ChunkReceiver — journal-backed acks', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(onWarn).toHaveBeenCalledTimes(1);
     expect(onWarn).toHaveBeenCalledWith(
-      'Crash protection stopped for this take — browser storage would not take it.'
+      'Crash protection stopped for this take — browser storage would not take it.',
+      'no-crash-copy'
     );
     // Everything the folder holds, not only what the stalled commit covered.
     expect(acks(sent)).toEqual([
@@ -2978,7 +2980,8 @@ describe('ChunkReceiver — journal-backed acks', () => {
     // notice, tell the host, and ack the bytes the folder holds.
     expect(onWarn).toHaveBeenCalledTimes(1);
     expect(onWarn).toHaveBeenCalledWith(
-      'Crash protection stopped for this take — browser storage would not take it.'
+      'Crash protection stopped for this take — browser storage would not take it.',
+      'no-crash-copy'
     );
     expect(acks(sent)).toEqual([
       { type: 'ack', recordingId: 'r1', uptoIdx: 1, uptoOffset: 8 },

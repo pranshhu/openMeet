@@ -31,6 +31,8 @@ const callProps = {
   wavBackupUrl: null,
   syncReportUrl: null,
   recordingError: null,
+  recordingReason: null,
+  recordingWho: null,
   recordUnavailableReason: null,
   onToggleMic: vi.fn(),
   onToggleCam: vi.fn(),
@@ -913,7 +915,7 @@ describe('Shortcuts: the switch for the single keys', () => {
   it('switched off, A, V, C, T, M and N do nothing in a take, and their buttons still work', () => {
     const onToggleMic = vi.fn();
     const onToggleCam = vi.fn();
-    const onMark = vi.fn();
+    const onMark = vi.fn(() => ({ atMs: 1_000, label: '', from: 'host' as const }));
     off();
     render(
       <CallStage
@@ -925,7 +927,7 @@ describe('Shortcuts: the switch for the single keys', () => {
         onMark={onMark}
       />
     );
-    const note = () => screen.queryByLabelText('Note for this marker');
+    const note = () => screen.queryByRole('textbox', { name: 'Note for this marker' });
     for (const key of ['a', 'v', 'c', 't', 'm', 'M', 'N']) press(key);
     // true: not cancelled, so the letter is left to the browser.
     expect(press('n')).toBe(true);
@@ -939,7 +941,7 @@ describe('Shortcuts: the switch for the single keys', () => {
     // Only the keys are off.
     fireEvent.click(screen.getByRole('button', { name: /^Marker, mark this moment/ }));
     expect(onMark).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: /^Mark with a note/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
     expect(note()).not.toBeNull();
     fireEvent.keyDown(note()!, { key: 'Escape' });
     expect(note()).toBeNull();
@@ -1006,9 +1008,8 @@ describe('Shortcuts: the switch for the single keys', () => {
       'aria-keyshortcuts',
       'Alt+S'
     );
-    // The whole name is matched: neither holds a key.
+    // The whole name is matched: it holds no key.
     expect(screen.getByRole('button', { name: 'Marker, mark this moment — 2 so far' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mark with a note' })).toBeInTheDocument();
 
     // Switched on, each button names its key again without being mounted again.
     on();
@@ -1016,7 +1017,6 @@ describe('Shortcuts: the switch for the single keys', () => {
     expect(mic).toHaveAttribute('aria-keyshortcuts', 'A');
     expect(mic).toHaveAttribute('title', 'Mic, turn off microphone (A)');
     expect(screen.getByRole('button', { name: 'Marker, mark this moment (M) — 2 so far' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mark with a note (N)' })).toBeInTheDocument();
   });
 
   it('a button follows the switch by itself: switched on again, its key is named and presses it', () => {
@@ -1042,12 +1042,14 @@ describe('Shortcuts: the switch for the single keys', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it('switched off, closing the note field still hands focus back to its button', async () => {
+  it('switched off, closing the note field still hands focus back to the Marker key', async () => {
     off();
-    render(<CallStage {...callProps} phase="recording" roomRecording />);
-    const button = screen.getByRole('button', { name: 'Mark with a note' });
+    const onMark = vi.fn(() => ({ atMs: 1_000, label: '', from: 'host' as const }));
+    render(<CallStage {...callProps} phase="recording" roomRecording onMark={onMark} />);
+    const button = screen.getByRole('button', { name: 'Marker, mark this moment' });
     fireEvent.click(button);
-    fireEvent.keyDown(screen.getByLabelText('Note for this marker'), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Note for this marker' }), { key: 'Escape' });
     await waitFor(() => expect(button).toHaveFocus());
   });
 

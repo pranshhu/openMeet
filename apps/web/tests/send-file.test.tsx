@@ -90,12 +90,12 @@ describe('SendFile', () => {
 
 describe('ChatPanel: send a file', () => {
   it('offers it only when it is given somewhere to send', () => {
-    const { unmount } = render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    const { unmount } = render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.queryByLabelText('Send a file to the host')).toBeNull();
     unmount();
 
     const onSendFile = vi.fn();
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} onSendFile={onSendFile} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} onSendFile={onSendFile} />);
     const file = fileOf('bio.txt', 10);
     pick(file);
     expect(onSendFile.mock.calls).toEqual([[file]]);

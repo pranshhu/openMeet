@@ -96,11 +96,12 @@ metadata are kept, with no end date, and the
   for guests, under the preview for hosts) joins a person with their microphone alone
 - Record alone: a host with nobody else in the room presses **Continue alone** and
   records from the call screen; anyone who joins during the take is recorded from then on
-- Record alone as a guest: open the room link with `?solo=1`, press **Record** and record
-  your own camera and microphone, with the teleprompter, and nobody else present. The take is
-  then only in your browser, and the browser can delete it by itself. Send it soon: from the
-  room's ordinary link, open **Safety copies in this browser**, press **Send to host** on it
-  and join while the host is there
+- Record alone as a guest: open the room link with `?solo=1`, press **Start recording** and
+  record your own camera and microphone, with the teleprompter, and nobody else present. The
+  take is then only in your browser, and the browser can delete it by itself. In Chrome and Edge
+  on a computer, press **Save to folder** to keep a copy on it; elsewhere, download it. Then send it
+  soon: from the room's ordinary link, open **Safety copies in this browser**, press **Send to
+  host** on it and join while the host is there
 
 **During the session**
 - Up to **4 recorded participants**, or **8** when everyone recorded, the host too,
@@ -113,8 +114,8 @@ metadata are kept, with no end date, and the
   someone from the room
 - Teleprompter, chapter markers, and a media board for stingers, ad reads and looping
   music beds
-- A typed note on a chapter marker: press **N** during a take, type a few words and
-  press Enter, and the note is that marker's line in `chapters.txt`
+- A typed note on a chapter marker: press **N** during a take, or **Add note** after a
+  marker, type a few words and press Enter, and the note is that marker's line in `chapters.txt`
 - Keyboard shortcuts: **A** microphone, **V** camera, **C** chat, **T** teleprompter,
   **M** marker, **N** marker with a note, and for the host **Alt+R** to record and
   **Alt+S** to end and save; **Keyboard shortcuts** in the call's **More** menu lists them, and a
@@ -190,8 +191,10 @@ metadata are kept, with no end date, and the
   to the browser (Linux has none), and it is in your recording as well. In the lobby, the
   host has it on the gear on the preview; guests and the check page have it in the closed
   **Trouble with camera or mic?** row
-- A live track panel during a take: every camera, WAV and screen file with its size
-  growing, and a warning when one stops getting data
+- During a take a red border around the stage, the size of each person's recording on their
+  tile on the host's page, and one line that says whose recording is not arriving; behind it
+  the list of every camera, WAV and screen file with its size. A guest reads whether their own
+  recording is reaching the host
 
 **Afterwards**
 - A session summary beside the stage, with one-click **Record another take**
@@ -526,14 +529,17 @@ leaves. It also has 2 unrecorded slots, shared by these three:
 
 - **Producer.** Add `?producer=1` to the invite link
   (`https://<your-site>/r/<room>/?producer=1`). A producer joins with no camera or
-  mic, sees and hears everyone, can chat and present, and is never recorded. The host's
+  mic, sees and hears everyone, and can chat and present. Their camera and voice are never
+  recorded; only their name and chat are saved, with the take. The host's
   **Copy invite link** always copies the plain link; the arrow beside it, in the
   waiting room and in the call, copies this link, the Present-only link, the
   microphone-only link, the host and stage view links, and the record-alone link.
 - **Present only.** On a computer, open **More ways to join** and choose **Present only** in the lobby (or open the
   invite link with `?present=1`) to join just to share that device's screen, with no
-  camera or mic. It's for a phone-plus-laptop setup: the phone carries your face and
-  voice, the laptop the screen. The screen is recorded; it takes no recorded seat.
+  camera or mic. That link asks for a name for the device and then has **Join and share
+  screen**. The others see the screen as "Maya’s laptop · Present only". It's for a
+  phone-plus-laptop setup: the phone carries your face and voice, the laptop the screen.
+  The screen is recorded; it takes no recorded seat.
 - **View link.** Copy it from the arrow beside **Copy invite link** (the host's own view
   and the stage view) or from **View link** on a guest's row in **People**; or add
   `?view=host` or `?view=guest&name=<name>` to the invite link
@@ -640,9 +646,9 @@ that backup until they press **Stop and save**; their page then offers any camer
 sound as a download. What that browser could store is also listed there, in the lobby of
 any ordinary room link.
 
-The host can also tick **Lock the room** in **People**. Nobody new can join until it is
-unticked; the people already in the call can reconnect. The lock ends with the session,
-and it does not remove anyone who is already in the call.
+The host can also open **Room access** in **People** and choose **Nobody new**. Nobody new
+can join until the host makes another choice; the people already in the call can reconnect.
+The lock ends with the session, and it does not remove anyone who is already in the call.
 
 Each take's `sync_<id>.json` holds a record of who was told (`recordingNotice`): when the
 host's browser announced the take, everyone the room listed then or who joined while it
@@ -720,7 +726,8 @@ the screen that follows offers them too.
    by itself as soon as the host ends the take: the host gets the same **Save to folder** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
    `"recordedAlone": true`. It is never ticked by itself. The `?solo=1` page lists the takes kept in that browser too, under
-   **Backups on this device**, with Download and Delete.
+   **Backups on this device**, with Download and Delete. A take just recorded there also has **Save to folder**, for the
+   guest's own copy: `openmeet-solo-<room>-take<n>_<UTC start>.mp4` and `.wav`.
 4. **Constant frame rate (only if needed):** The files can have a variable frame rate. `sync.json` (`frameRate`) lists the rate cameras are asked for by default and, where known, the rate each one reported, with two commands per video file: `measure` shows how much the frame intervals vary, and `conform` re-encodes the file to a constant rate. Conforming is not lossless and is slow; run it only if an editor drifts or refuses a file.
 5. **Smaller audio masters (optional):** openMeet records WAV. `sync.json` (`flac`) and
    Editor commands in the summary give two commands for each WAV master. The first

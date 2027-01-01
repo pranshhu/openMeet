@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Role, WaitingPerson } from '@openmeet/protocol';
 import { announce } from '@/lib/announce';
+import { presentOnlyLabel } from '@/lib/remote-screens';
 import { useChime } from '@/hooks/use-problem-alert';
 import { Notice } from './ui/Notice';
 
@@ -12,7 +13,7 @@ const MAX_ROWS = 3;
 /** A waiting person as the People panel writes them. */
 export function knockLabel(p: WaitingPerson): string {
   const name = p.displayName || 'Guest';
-  return p.role === 'producer' ? `${name} (Producer)` : p.companion ? `${name} (Presenting)` : name;
+  return p.role === 'producer' ? `${name} (Producer)` : p.companion ? presentOnlyLabel(name) : name;
 }
 
 /** The waiting screen and the call each draw this, so the names are said here, once, and not by each Notice. */

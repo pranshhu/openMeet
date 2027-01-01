@@ -24,11 +24,11 @@ export function VideoTile({
   laneChip,
   camOff = false,
   fit = 'cover',
-  // Outer-box sizing. Default 16:9 (waiting room); pass 'h-full w-full' to fill
-  // a positioned parent (Stage spotlight / PiP).
+  // Outer-box sizing. Default 16:9 (waiting room); the stage passes the width of
+  // its tiles, or 'h-full w-full' for a shared screen that fills its place.
   className = 'aspect-video w-full',
-  // Width cap for the name tag, which truncates to it. Stage's focused spotlight
-  // passes a tighter one so the tag ends left of the corner PiP.
+  // Width cap for the name tag, which truncates to it. The waiting room passes a
+  // tighter one, and the lobby preview hides the tag.
   tagClassName = 'max-w-[calc(100%-0.5rem)] @[320px]:max-w-[calc(100%-1.5rem)]',
   // Flip the picture like a mirror, as a self-view should be. Display only: the
   // stream (and so the recording) is untouched.
@@ -154,14 +154,9 @@ export function VideoTile({
         )}
         {title && <span className="hidden truncate pb-1.5 text-xs/4 font-normal @[320px]:block">{title}</span>}
       </span>
-      {/* It wraps for a wide but low tile, where a reaction under the hand would reach the name tag. */}
-      {presence && (
-        <div className="absolute left-1 top-[var(--om-marks-top,0.25rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
-          {presence}
-        </div>
-      )}
+      {/* Before the marks, which are painted over it where a narrow tile has no room for both. */}
       {(laneChip || notRecorded) && (
-        <div className="absolute right-1 top-1 @[320px]:right-3 @[320px]:top-3">
+        <div className="absolute right-1 top-1 max-w-[calc(100%-0.5rem)] @[320px]:right-3 @[320px]:top-3 @[320px]:max-w-[calc(100%-1.5rem)]">
           {laneChip || (
             <span
               role="img"
@@ -173,6 +168,12 @@ export function VideoTile({
               <span className="hidden @[320px]:inline">Not recorded</span>
             </span>
           )}
+        </div>
+      )}
+      {/* It wraps for a wide but low tile, where a reaction under the hand would reach the name tag. */}
+      {presence && (
+        <div className="absolute left-1 top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)] flex items-start gap-1 @[320px]:bottom-16 @[320px]:left-3 @[320px]:top-[var(--om-marks-top,0.75rem)] @[320px]:flex-col @[320px]:flex-wrap @[320px]:content-start">
+          {presence}
         </div>
       )}
     </div>

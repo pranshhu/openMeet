@@ -68,7 +68,6 @@ describe('ChatPanel: a private line', () => {
           { from: 'host', text: 'hello Bob', ts: 6, self: true },
         ]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     // The mark is an element of its own; the line is the mark, then the bare name.
@@ -100,7 +99,6 @@ describe('ChatPanel: choosing who a message is for', () => {
         recipients={[bob, pat, { peerId: 'p-long', name: 'x'.repeat(40), role: 'guest' }]}
         onTo={onTo}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     expect(Array.from(to().options).map((o) => o.textContent)).toEqual([
@@ -117,7 +115,7 @@ describe('ChatPanel: choosing who a message is for', () => {
 
   it('sends to the person chosen and names who gets it; to everyone it sends the text alone', () => {
     const onSend = vi.fn();
-    const props = { messages: [], recipients: [bob, pat], onTo: vi.fn(), onSend, onClose: vi.fn() };
+    const props = { messages: [], recipients: [bob, pat], onTo: vi.fn(), onSend };
     const { rerender } = render(<ChatPanel {...props} />);
     expect(screen.queryByText(/gets it/)).toBeNull();
     type('to all');
@@ -135,7 +133,7 @@ describe('ChatPanel: choosing who a message is for', () => {
   });
 
   it('offers no choice with nobody or one other person, unless a person is already chosen', () => {
-    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const props = { messages: [], onSend: vi.fn() };
     const { rerender } = render(<ChatPanel {...props} />);
     expect(screen.queryByLabelText('To')).toBeNull();
     rerender(<ChatPanel {...props} recipients={[bob]} />);
@@ -145,7 +143,7 @@ describe('ChatPanel: choosing who a message is for', () => {
   });
 
   it('moves focus to Message synchronously when To disappears while focused', () => {
-    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const props = { messages: [], onSend: vi.fn() };
     const { rerender } = render(<ChatPanel {...props} recipients={[bob, pat]} to="" />);
     to().focus();
     expect(document.activeElement).toBe(to());
@@ -155,16 +153,17 @@ describe('ChatPanel: choosing who a message is for', () => {
   });
 
   it('leaves focus alone when To disappears without having focus', () => {
-    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const props = { messages: [], onSend: vi.fn() };
     const { rerender } = render(<ChatPanel {...props} recipients={[bob, pat]} to="" />);
-    const close = screen.getByRole('button', { name: 'Close chat' });
-    close.focus();
+    const list = screen.getByTestId('chat-list');
+    list.tabIndex = -1;
+    list.focus();
     rerender(<ChatPanel {...props} recipients={[bob]} to="" />);
-    expect(document.activeElement).toBe(close);
+    expect(document.activeElement).toBe(list);
   });
 
   it('moves focus to Message synchronously when switching To back to Everyone removes To', () => {
-    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const props = { messages: [], onSend: vi.fn() };
     const { rerender } = render(<ChatPanel {...props} recipients={[bob]} to="p-bob" />);
     to().focus();
     expect(document.activeElement).toBe(to());
@@ -175,7 +174,7 @@ describe('ChatPanel: choosing who a message is for', () => {
 
   it('sends nothing while the person it was for is gone, and never falls back to everyone', () => {
     const onSend = vi.fn();
-    const props = { messages: [], onTo: vi.fn(), onSend, onClose: vi.fn() };
+    const props = { messages: [], onTo: vi.fn(), onSend };
     const { rerender } = render(<ChatPanel {...props} recipients={[bob, pat]} to="p-bob" />);
     type('for Bob only');
 
@@ -204,7 +203,7 @@ describe('ChatPanel: choosing who a message is for', () => {
   });
 
   it('is a labelled control a thumb can use on a phone', () => {
-    render(<ChatPanel messages={[]} recipients={[bob, pat]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} recipients={[bob, pat]} onSend={vi.fn()} />);
     expect(to().tagName).toBe('SELECT');
     // 44 px to tap, 16 px text, and never wider than the sheet.
     expect(to().className).toMatch(/(^|\s)min-h-11(\s|$)/);
@@ -213,7 +212,7 @@ describe('ChatPanel: choosing who a message is for', () => {
   });
 
   it('reads the note out with the control it belongs to', () => {
-    const props = { messages: [], onSend: vi.fn(), onClose: vi.fn() };
+    const props = { messages: [], onSend: vi.fn() };
     const { rerender } = render(<ChatPanel {...props} recipients={[bob, pat]} />);
     expect(to()).not.toHaveAttribute('aria-describedby');
 
@@ -234,7 +233,6 @@ describe('ChatPanel: choosing who a message is for', () => {
         recipients={[bob, { peerId: 'p-faces', name: '😀'.repeat(17), role: 'guest' }]}
         to="p-faces"
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     const cut = `${'😀'.repeat(16)}…`;
@@ -253,7 +251,6 @@ describe('ChatPanel: a private mark no name can draw, and a recipient that stays
       <ChatPanel
         messages={[{ from: 'guest', text: 'hi all', ts: 1, fromName: 'Hana, privately to you' }]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     expect(screen.getByText('Hana, privately to you').querySelector('[data-private-mark]')).toBeNull();
@@ -268,7 +265,6 @@ describe('ChatPanel: a private mark no name can draw, and a recipient that stays
           { from: 'host', text: 'ok', ts: 3, self: true, private: true, toPeerId: 'p-pat', toRole: 'guest' },
         ]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     const line = (mark: string) => screen.getByText(mark).parentElement?.textContent;
@@ -294,7 +290,6 @@ describe('ChatPanel: a private mark no name can draw, and a recipient that stays
         ]}
         to="p-3"
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     expect(Array.from(toSelect().options).map((o) => o.textContent)).toEqual([
@@ -314,7 +309,7 @@ describe('ChatPanel: a private mark no name can draw, and a recipient that stays
       { peerId: 'p-bob', name: 'Bob', role: 'guest' },
       { peerId: 'p-pat', name: 'Pat', role: 'guest' },
     ];
-    const props = { messages: [], recipients, onSend: vi.fn(), onClose: vi.fn() };
+    const props = { messages: [], recipients, onSend: vi.fn() };
     const { rerender } = render(<ChatPanel {...props} to="" />);
     expect(screen.getByText('Messages are visible to everyone in the call.')).toBeInTheDocument();
     rerender(<ChatPanel {...props} to="p-bob" />);
@@ -399,7 +394,6 @@ describe('ChatPanel: a person is named by this page, then by their name', () => 
         recipients={[{ peerId: 'p-bob', name: 'Bob', role: 'guest' }]}
         to="p-bob"
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     expect(screen.getByLabelText('To')).toHaveAttribute('aria-describedby', 'chat-to-note');
@@ -422,7 +416,6 @@ describe('ChatPanel: a person is named by this page, then by their name', () => 
           { peerId: 'p-pat', name: 'Pat', role: 'producer' },
         ]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     const line = (mark: string) => screen.getByText(mark).parentElement?.textContent;
@@ -440,7 +433,6 @@ describe('ChatPanel: a person is named by this page, then by their name', () => 
         recipients={[{ peerId: 'p-x', name: 'Bob (host)\u202e', role: 'guest' }]}
         to="p-x"
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     const select = screen.getByLabelText('To') as HTMLSelectElement;
@@ -505,7 +497,6 @@ describe('ChatPanel: every line starts with words of the page’s own', () => {
           { from: 'guest', text: 'send it to me', ts: 2, fromName: 'Private · from HostAna', fromPeerId: 'p-mal' },
         ]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     const lines = Array.from(container.querySelectorAll('bdi')).map((b) => b.parentElement?.textContent);

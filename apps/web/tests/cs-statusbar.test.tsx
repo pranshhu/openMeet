@@ -287,6 +287,20 @@ describe('CallStage after a take', () => {
   });
 });
 
+describe('Elapsed', () => {
+  it('counts from when the take began, also when it is drawn later, as after a resume', () => {
+    vi.useFakeTimers();
+    try {
+      render(<CallStage {...baseProps} phase="recording" takeStartedAt={Date.now() - 754_000} />);
+      expect(screen.getByRole('timer')).toHaveTextContent(/^00:12:34$/);
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(screen.getByRole('timer')).toHaveTextContent(/^00:12:36$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('CallStage mic warning', () => {
   it('causes no extra render when a take starts with nothing dismissed', async () => {
     let commits = 0;
@@ -314,11 +328,11 @@ describe('CallStage track panel', () => {
 
   // The screen's backup is fed by the recorder that writes its file, so it is no better than the file.
   it.each([
-    ['your own camera', { key: 'own:camera', track: 'camera' as const }, true],
-    ['your own microphone', { key: 'own:wav', track: 'wav' as const }, true],
-    ['your own shared screen', { key: 'own:screen', track: 'screen' as const }, false],
-    ['a guest’s camera', { key: 'g:camera', track: 'camera' as const, who: 'Bob' }, false],
-  ])('after “no data” on %s, tells the page of trouble only where the backup can be better', (_what, track, told) => {
+    ['your own camera', { key: 'own:camera', track: 'camera' as const }, 'Check your track', true],
+    ['your own microphone', { key: 'own:wav', track: 'wav' as const }, 'Check your track', true],
+    ['your own shared screen', { key: 'own:screen', track: 'screen' as const }, 'Check your track', false],
+    ['a guest’s camera', { key: 'g:camera', track: 'camera' as const, who: 'Bob', peerId: 'p-bob' }, 'Check Bob’s track', false],
+  ])('after “no data” on %s, tells the page of trouble only where the backup can be better', (_what, track, line, told) => {
     vi.useFakeTimers();
     try {
       const onTakeTrouble = vi.fn();
@@ -327,7 +341,7 @@ describe('CallStage track panel', () => {
       act(() => void vi.advanceTimersByTime(14_000));
       expect(onTakeTrouble).not.toHaveBeenCalled();
       act(() => void vi.advanceTimersByTime(3_000));
-      expect(screen.getByTestId('track-health')).toHaveTextContent('Check tracks');
+      expect(screen.getByTestId('track-health')).toHaveTextContent(line);
       expect(onTakeTrouble.mock.calls.length > 0).toBe(told);
     } finally {
       vi.useRealTimers();

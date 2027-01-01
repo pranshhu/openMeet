@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
 import { WaitingRoom } from '@/components/WaitingRoom';
+import { axe } from './helpers/axe';
 
 /**
  * The screens of a host with nobody else in the room. The hook is replaced by
@@ -89,18 +90,19 @@ describe('a host who can record, with nobody else in the room', () => {
     expect(hook.recordWithCountdown).toHaveBeenCalledTimes(1);
   });
 
-  it('stays on the call screen while someone connects and after everyone has left', () => {
+  it('stays on the call screen while someone connects and after everyone has left', async () => {
     canRecord();
-    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'Continue alone' }));
 
     for (const phase of ['connecting', 'peer-left', 'waiting']) {
       state = { ...state, phase };
       rerender(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
-      expect(screen.queryByText('Connecting…')).toBeNull();
+      expect(screen.queryByText('Connecting to abc-defg-hij…')).toBeNull();
       expect(screen.queryByText('Everyone else left')).toBeNull();
       expect(screen.queryByText('Waiting for others to join')).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
     }
   });
 

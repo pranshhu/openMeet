@@ -12,6 +12,7 @@ import {
   type HealthPeer,
   type RecordingHandles,
 } from '@/hooks/recording-controller';
+import { problemOf, recordingErrorMessage } from '@/hooks/useRoom';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { FileWriter } from '@/lib/fs-writer';
 import { fileVerdict } from '@/lib/sync-report';
@@ -216,7 +217,7 @@ describe('screen recording', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(onWarn.mock.calls).toEqual([['Local storage is unavailable — backup lives in memory only.']]);
+    expect(onWarn.mock.calls).toEqual([['Local storage is unavailable — backup lives in memory only.', 'no-crash-copy']]);
   });
 
   it('a guest’s screen backup warns through the callback its camera backup warns through', async () => {
@@ -236,8 +237,8 @@ describe('screen recording', () => {
 
     expect(h.screenBackup).toBeDefined();
     expect(onWarn.mock.calls).toEqual([
-      ['Local storage is unavailable — backup lives in memory only.'],
-      ['Local storage is unavailable — backup lives in memory only.'],
+      ['Local storage is unavailable — backup lives in memory only.', 'no-crash-copy'],
+      ['Local storage is unavailable — backup lives in memory only.', 'no-crash-copy'],
     ]);
   });
 
@@ -980,8 +981,8 @@ describe('screen recording', () => {
     ];
     await vi.waitFor(() =>
       expect(collectTrackHealth(h, peers)).toEqual([
-        { key: 's1', who: 'Bo', track: 'screen', bytes: 0 },
-        { key: 's2', who: 'Cy', track: 'screen', bytes: 4 },
+        { key: 's1', who: 'Bo', peerId: 'peer-b', track: 'screen', bytes: 0 },
+        { key: 's2', who: 'Cy', peerId: 'peer-c', track: 'screen', bytes: 4 },
       ])
     );
   });
@@ -1348,6 +1349,8 @@ describe('a screen share after a resume', () => {
     expect(errors.map((e) => (e as Error).message)).toEqual([
       'Your screen is not being recorded: the folder has no free file name left for it.',
     ]);
+    expect(recordingErrorMessage(errors[0])).toBe((errors[0] as Error).message);
+    expect(problemOf(errors[0])).toBe('own-screen');
   });
 });
 
@@ -1494,6 +1497,8 @@ describe('screen files from before the reload', () => {
     expect(errors.map((e) => (e as Error).message)).toEqual([
       'A screen recording from before the reload could not be fully rebuilt from the crash copy. The sharer has it in their own backup.',
     ]);
+    expect(recordingErrorMessage(errors[0])).toBe(`Recording failed: ${(errors[0] as Error).message}`);
+    expect(errors[0]).toMatchObject({ reason: 'guest-part', who: 'Bo' });
     // Both are listed: the one with a hole, and the one after it, which is whole.
     expect(collectScreenSegments(h, () => undefined).map((s) => [s.file, s.offsetMs])).toEqual([
       ['guest_screen_rec.mp4', 6800],
@@ -1813,7 +1818,7 @@ describe('the key of a guest screen stretch', () => {
     expect(h.screenKey).toBeUndefined();
   });
 
-  it('is not kept when its channel never opens', async () => {
+  it('is not kept when its channel never opens, and the sharer is told that the screen is not recorded', async () => {
     // Removal that must fail this test: clearing the key where the channel did not open.
     installMediaRecorder();
     vi.useFakeTimers();
@@ -1821,11 +1826,15 @@ describe('the key of a guest screen stretch', () => {
       const h: RecordingHandles = { recordingId: 'rec-key-unopened' };
       const ch = Object.assign(new EventTarget(), { readyState: 'connecting', close: vi.fn() }) as unknown as RTCDataChannel;
 
-      const started = startScreenRecording(h, fakeScreen(), 'guest', peerWith(ch).peer);
+      const errors: unknown[] = [];
+      const started = startScreenRecording(h, fakeScreen(), 'guest', peerWith(ch).peer, (e) => errors.push(e));
       await vi.advanceTimersByTimeAsync(15_000);
       await started;
 
       expect(h.screenKey).toBeUndefined();
+      expect(errors.map((e) => [problemOf(e), recordingErrorMessage(e)])).toEqual([
+        ['own-screen', 'Recording failed: The screen-recording channel did not open; the screen is not being recorded.'],
+      ]);
     } finally {
       vi.useRealTimers();
     }

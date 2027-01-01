@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
-import { Logo, SiteHeader } from '@/components/Logo';
+import { Logo } from '@/components/Logo';
 import { axe } from './helpers/axe';
 
 describe('Logo', () => {
@@ -45,10 +45,5 @@ describe('Logo', () => {
     const meetSpan = root.querySelector('span')!;
     expect(meetSpan.textContent).toBe('Meet');
     expect(meetSpan.className).toMatch(/text-\[#0b57d0\]/);
-  });
-
-  it('SiteHeader links the logo home', () => {
-    const { getByRole } = render(<SiteHeader />);
-    expect(getByRole('link', { name: 'openMeet home' }).getAttribute('href')).toBe('/');
   });
 });

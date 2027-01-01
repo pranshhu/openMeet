@@ -249,9 +249,10 @@ describe('the guest’s safety copies in the lobby', () => {
       navigator.mediaDevices.getDisplayMedia = vi
         .fn()
         .mockResolvedValue({ getTracks: () => [screenTrack], getVideoTracks: () => [screenTrack], getAudioTracks: () => [] });
-      await lobby([cam()], [], { present: true });
+      const { container } = await lobby([cam()], [], { present: true });
+      expect(await axe(container)).toHaveNoViolations();
       fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ana' } });
-      fireEvent.click(button('Share screen & join'));
+      fireEvent.click(button('Join and share screen'));
       await waitFor(() => expect(onJoin).toHaveBeenCalled());
       expect(onSendBackups).not.toHaveBeenCalled();
     });

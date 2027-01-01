@@ -19,6 +19,7 @@ import {
   undoHostStart,
   type RecordingHandles,
 } from '@/hooks/recording-controller';
+import { problemOf, recordingErrorMessage } from '@/hooks/useRoom';
 import { CHUNK_TIMESLICE_MS } from '@openmeet/protocol';
 import { fakeFolder } from './backup-fakes';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
@@ -256,6 +257,34 @@ async function call({
   return { h, g, folder, page, peer, hostEnds, guestEnds, told, guestTold, share, settled, end, files, expectWhole, reconnect };
 }
 
+/** A host that reloaded: it closes the channel of a share that nothing reads. */
+describe('a share whose channel the host closed', () => {
+  it(
+    'is reported once, records on, and is whole in a new file when the connection is rebuilt later',
+    plays(async () => {
+      const x = await call({ opens: 2 });
+      Object.assign(x.peer, { rawConnection: { sctp: { state: 'connected' } } });
+      x.page.listens = false;
+      const p = await x.share();
+      await sleep(2 * CHUNK_TIMESLICE_MS);
+      const recorder = recorders.at(-1)!;
+      x.hostEnds.at(-1)!.close();
+      await sleep(3 * CHUNK_TIMESLICE_MS);
+      expect(x.guestTold.map((e) => e.name)).toEqual(['ShareTurnedAwayError']);
+      expect(recorder.state).toBe('recording');
+      expect(x.guestEnds).toHaveLength(1);
+
+      x.page.listens = true;
+      await x.reconnect(p);
+      await sleep(CHUNK_TIMESLICE_MS);
+      await x.end();
+      await x.expectWhole(p);
+      expect(x.guestTold).toHaveLength(1);
+      expect(x.told).toEqual([]);
+    })
+  );
+});
+
 /** A share made by hand on a channel of its own: `say` puts one message on the host's end, `got` has what the host answered. */
 function byHand(x: Awaited<ReturnType<typeof call>>, label = 'recording-screen-1#by-hand') {
   const channel = Object.assign(new End(label), { readyState: 'open', other: new End('') });
@@ -489,6 +518,7 @@ describe('a guest’s shared screen whose file is slow to open', () => {
       expect(took.host).toBeGreaterThan(10_000);
       expect(took.host).toBeLessThan(11_500);
       expect(new Set(x.told.map((e) => `${e.name}: ${e.message}`))).toEqual(new Set([`GuestLimitError: ${NOT_IN_TIME}`]));
+      for (const e of x.told) expect([problemOf(e), recordingErrorMessage(e)]).toEqual(['guest-part', NOT_IN_TIME]);
       expect(took.guest).toBeLessThan(took.host + 1000);
       expect(x.g.screenUnsent?.size).toBe(1);
       expect(late.readyState).not.toBe('open');
@@ -807,6 +837,7 @@ describe('a share that is sent again once its file is open', () => {
       expect(receiver.isTimedOut).toBe(told.length > 0);
       expect(Date.now() - at).toBeLessThan(told.length ? 46_000 : 100);
       expect(x.told.map((e) => `${e.name}: ${e.message}`)).toEqual(told);
+      for (const e of x.told) expect([problemOf(e), recordingErrorMessage(e)]).toEqual(['guest-part', NOT_ARRIVED]);
       expect([...(x.h.shareLost ?? [])]).toEqual(told.length ? [NOT_ARRIVED] : []);
     })
   );

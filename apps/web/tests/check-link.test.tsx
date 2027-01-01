@@ -282,16 +282,19 @@ describe('check link', () => {
     window.history.replaceState({}, '', `/r/${SLUG}/?check=1&producer=1`);
     const first = render(<RoomView slug={SLUG} />);
     await settle();
-    expect(screen.getByRole('heading', { name: 'Join as a producer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Join now' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Join to watch' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join to watch' })).toBeInTheDocument();
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(await axe(first.container)).toHaveNoViolations();
     first.unmount();
 
     window.history.replaceState({}, '', `/r/${SLUG}/?check=1&present=1`);
-    render(<RoomView slug={SLUG} />);
+    const second = render(<RoomView slug={SLUG} />);
     await settle();
-    expect(screen.getByRole('heading', { name: 'Ready to present?' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Share screen & join' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Share a screen from this device' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join and share screen' })).toBeInTheDocument();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(await axe(second.container)).toHaveNoViolations();
   });
 });
 

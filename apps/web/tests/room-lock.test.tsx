@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, renderHook, act } from '@testing-library/react';
 import { WS_CLOSE_NOT_ADMITTED } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
+import { axe } from './helpers/axe';
 import { PeoplePanel } from '@/components/PeoplePanel';
 import { RoomAccess } from '@/components/RoomAccess';
 import { phaseOnConnectionStateChange, phaseOnFatalClose, useRoom, type RemotePeer } from '@/hooks/useRoom';
@@ -255,15 +256,17 @@ describe('the refused screen', () => {
     wavBackupBlobUrl: null,
   };
 
-  it('says the room is locked, and offers the lobby and a way home', () => {
+  it('says the room is locked, with a message for the host, a way to try again and a way out', async () => {
     fake = { state: { ...baseState, phase: 'refused', refusal: 'locked' }, hook: {} };
-    render(<RoomView slug="abc-defg-hij" />);
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'This room is locked' })).toBeInTheDocument();
-    expect(
-      screen.getByText('The host locked it, so nobody new can join. Ask the host to unlock it, then try again.')
-    ).toBeInTheDocument();
+    expect(screen.getByText(/The host isn’t letting anyone new in right now\./)).toHaveTextContent(
+      'The host isn’t letting anyone new in right now. Ask them to unlock it, then try again.'
+    );
+    expect(screen.getByRole('button', { name: 'Copy a message for the host' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('says less when it was not told why', () => {
@@ -275,7 +278,7 @@ describe('the refused screen', () => {
   });
 });
 
-describe('Lock the room in the People panel', () => {
+describe('Nobody new in the People panel', () => {
   const bo: RemotePeer = { peerId: 'p-bo', name: 'Bo', stream: null, role: 'guest' };
 
   const hostCall = (access: { locked: boolean; waitingRoom: boolean; passcode: boolean; waiting: never[] } | null) => ({
@@ -307,40 +310,40 @@ describe('Lock the room in the People panel', () => {
     access,
   });
 
-  it('is ticked from what the Room said, and a click only asks for the opposite', () => {
+  it('is marked from what the Room said, and a click only asks for another choice', () => {
     const onChange = vi.fn();
     render(
-      <PeoplePanel people={[bo]} onMute={vi.fn()} onClose={vi.fn()}>
+      <PeoplePanel people={[bo]} onMute={vi.fn()}>
         <RoomAccess access={{ locked: true, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />
       </PeoplePanel>
     );
-    const box = screen.getByRole('checkbox', { name: 'Lock the room' });
-    expect(box).toBeChecked();
-    expect(box).toHaveAccessibleDescription('Nobody new can join. People already here can reconnect.');
+    const nobody = screen.getByRole('radio', { name: 'Nobody new' });
+    expect(nobody).toBeChecked();
+    expect(nobody).toHaveAccessibleDescription('The room is locked. People already here can reconnect.');
 
-    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith({ locked: false });
-    expect(box).toBeChecked();
+    expect(onChange).toHaveBeenCalledWith({ locked: false, waitingRoom: false });
+    expect(nobody).toBeChecked();
   });
 
-  it('is unticked while the room is open, and asks to lock it', () => {
+  it('is not marked while the room is open, and asks to lock it', () => {
     const onChange = vi.fn();
     render(
-      <PeoplePanel people={[bo]} onMute={vi.fn()} onClose={vi.fn()}>
+      <PeoplePanel people={[bo]} onMute={vi.fn()}>
         <RoomAccess access={{ locked: false, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />
       </PeoplePanel>
     );
-    const box = screen.getByRole('checkbox', { name: 'Lock the room' });
-    expect(box).not.toBeChecked();
-    fireEvent.click(box);
+    const nobody = screen.getByRole('radio', { name: 'Nobody new' });
+    expect(nobody).not.toBeChecked();
+    fireEvent.click(nobody);
     expect(onChange).toHaveBeenCalledWith({ locked: true });
-    expect(box).not.toBeChecked();
+    expect(nobody).not.toBeChecked();
   });
 
   it('is not there when the panel is given nothing to draw above its list', () => {
-    render(<PeoplePanel people={[bo]} onMute={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    render(<PeoplePanel people={[bo]} onMute={vi.fn()} />);
+    expect(screen.queryByText('Room access')).toBeNull();
   });
 
   it('is drawn by the call screen for a host who has been told, and sends the change', () => {
@@ -351,7 +354,7 @@ describe('Lock the room in the People panel', () => {
     };
     render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Lock the room' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Nobody new' }));
     expect(setRoomAccess).toHaveBeenCalledWith({ locked: true });
   });
 
@@ -362,7 +365,7 @@ describe('Lock the room in the People panel', () => {
     };
     render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
+    expect(screen.queryByText('Room access')).toBeNull();
   });
 });

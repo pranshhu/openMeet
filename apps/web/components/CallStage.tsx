@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, useCallback, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import type { BrowserNote, HelpAsk as HelpAskCode, Listening, Role } from '@openmeet/protocol';
 import { Stage } from './Stage';
 import { ControlBar, type MenuState } from './ControlBar';
+import { Drawer, type PanelId } from './Drawer';
+import { SlideControls } from './SlideControls';
+import { Button } from './ui/Button';
 import { Teleprompter } from './Teleprompter';
 import { SessionSummary } from './SessionSummary';
 import { MediaBoardPanel } from './MediaBoardPanel';
@@ -12,10 +15,10 @@ import { RoomAccess } from './RoomAccess';
 import type { RoomAccess as Access } from '@/lib/room-access';
 import type { MediaBoard } from '@/lib/media-board';
 import { ACCENT_HEX, type Look } from '@/lib/look';
-import type { CallPhase, GuestBackupFile, LoadSample, PresentSource, RemotePeer } from '@/hooks/useRoom';
+import { SCREEN_NOT_SAVED, type CallPhase, type GuestBackupFile, type LoadSample, type PresentSource, type RemotePeer, type RoomState } from '@/hooks/useRoom';
 import type { PresentedSlides } from '@/lib/slides';
 import type { TrackReading } from '@/hooks/recording-controller';
-import type { SyncReportData } from '@/lib/sync-report';
+import { formatTimecode, type ChapterMarker, type SyncReportData } from '@/lib/sync-report';
 import { ChatPanel, chatSenderLabel, numberPeers, PrivateMark, PublicMark, privateDetail, type ChatMessage } from './ChatPanel';
 import { Icon } from './Icon';
 import { MicTest } from './MicTest';
@@ -24,7 +27,9 @@ import { CallNotices } from './CallNotices';
 import { CountdownOverlay } from './RecordingNotice';
 import { MarkerNote, useMarkerNote } from './MarkerNote';
 import { Shortcuts } from './Shortcuts';
+import { RecordingHealth } from './RecordingHealth';
 import { StatusBar } from './StatusBar';
+import { StatusLine } from './StatusLine';
 import { guestBackupLinks } from './guest-backup-links';
 import { Sheet } from './ui/Sheet';
 import { useNarrow } from '@/hooks/use-narrow';
@@ -40,11 +45,24 @@ import { useCopy } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { downloadNamesFor } from '@/lib/file-names';
 import { useOverloadWatch } from '@/hooks/use-overload-watch';
+import { useTrackHealth } from '@/hooks/use-track-health';
 import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
+import { unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import type { RemoteScreen } from '@/lib/remote-screens';
+import { shareNote } from '@/lib/share-note';
+
+function everySecond(ask: () => void): () => void {
+  const id = setInterval(ask, 1000);
+  return () => clearInterval(id);
+}
+const never = () => () => {};
+const EVERYONE_LEFT = 'Everyone else left. Your recording is still running.';
+
+/** The word on a panel's tab, which the name of its key in the bar starts with. */
+const PANEL_WORD: Record<PanelId, string> = { chat: 'Chat', people: 'People', take: 'Summary' };
 
 export function CallStage({
   role,
@@ -53,6 +71,7 @@ export function CallStage({
   localStream,
   remoteStream,
   remotePeers,
+  leftInTake = [],
   remoteScreens,
   remoteScreenStream,
   localScreenStream,
@@ -69,6 +88,9 @@ export function CallStage({
   backupUrl,
   wavBackupUrl,
   recordingError,
+  recordingReason,
+  recordingWho,
+  unrecordedScreens,
   micWarning = null,
   recordUnavailableReason,
   syncReportUrl,
@@ -97,6 +119,7 @@ export function CallStage({
   onBoard,
   slug,
   onMark,
+  onNoteMarker,
   markerCount,
   chaptersUrl,
   summary,
@@ -121,6 +144,7 @@ export function CallStage({
   slides = null,
   readLoad,
   readTrackHealth,
+  readOwnShare,
   onTakeTrouble,
   lowPower = false,
   onSetLowPower,
@@ -162,6 +186,7 @@ export function CallStage({
   heardKnocks,
   countdownEndsAt = null,
   take,
+  takeStartedAt,
   afterTake,
   onUnread,
 }: {
@@ -172,6 +197,8 @@ export function CallStage({
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   remotePeers: RemotePeer[];
+  /** Host: who left while this take ran and is not back. */
+  leftInTake?: RoomState['leftInTake'];
   /** One screen per presenter, oldest first. The first one is named after its presenter. */
   remoteScreens?: RemoteScreen[];
   remoteScreenStream: MediaStream | null;
@@ -210,6 +237,10 @@ export function CallStage({
   lastTakeRecorded?: boolean | undefined;
   // Non-fatal: it does not end the call.
   recordingError: string | null;
+  recordingReason: ProblemReason | null;
+  recordingWho: string | null;
+  /** The sharers whose screen a resumed take does not record. */
+  unrecordedScreens?: readonly string[] | undefined;
   micWarning?: MicWarning | null;
   // Why Record is disabled, if it is. Computed by the caller so the capability
   // rules live in one place — and so the message names the ACTUAL cause rather
@@ -237,8 +268,10 @@ export function CallStage({
   board?: MediaBoard | null;
   onBoard?: (board: MediaBoard | null) => void;
   slug: string;
-  /** `at`: when the marked moment was, on this page's clock; left out, it is now. */
-  onMark: (label: string, at?: number) => void;
+  /** `at`: when the marked moment was, on this page's clock; left out, it is now. Null: it is not in the take. */
+  onMark: (label: string, at?: number) => ChapterMarker | null;
+  /** Host: put a note on a marker that is in the take. */
+  onNoteMarker?: ((marker: ChapterMarker, note: string) => void) | undefined;
   markerCount: number;
   chaptersUrl: string | null;
   summary: SyncReportData | null;
@@ -269,8 +302,10 @@ export function CallStage({
   slides?: PresentedSlides | null;
   /** One reading of how this device is coping; polled only while a take records. */
   readLoad?: () => Promise<LoadSample>;
-  /** Read on a timer by the track panel; it must keep its identity between renders. */
+  /** Read once a second while a take runs; it must keep its identity between renders. */
   readTrackHealth?: () => TrackReading[];
+  /** What the recorder does now with what this person shares: null is neither. Left out, the call screen goes by who is here. */
+  readOwnShare?: (() => 'saved' | 'later' | null) | undefined;
   /** The running take may have lost something of this person's own, so the page keeps its backup. It must keep its identity between renders. */
   onTakeTrouble?: (() => void) | undefined;
   /** This device is sending everyone a smaller live picture to spare its processor. */
@@ -342,6 +377,8 @@ export function CallStage({
   countdownEndsAt?: number | null;
   /** Host: the number of the take that runs; a guest is not told it. */
   take?: number | undefined;
+  /** When the running take began, on this page's clock. */
+  takeStartedAt?: number | undefined;
   /** A take has run while this page was in the room. */
   afterTake?: boolean | undefined;
   /** The number of chat messages not seen yet, as it changes; 0 on unmount. */
@@ -415,6 +452,7 @@ export function CallStage({
   useEffect(() => {
     if (overloaded) onTakeTrouble?.();
   }, [overloaded, onTakeTrouble]);
+  const health = useTrackHealth(readTrackHealth, phase === 'recording', onTakeTrouble);
 
   // The invite link is only in the waiting room otherwise, and the host leaves
   // that as soon as the first guest arrives. origin+pathname drops ?producer=1
@@ -477,7 +515,23 @@ export function CallStage({
     }
   }
 
-  const [chatOpen, setChatOpen] = useState(false);
+  const summaryOffered = phase === 'done' && !!summary;
+  const peopleOffered = role === 'host' && !!onMutePeer && (remotePeers.length > 0 || !!roomAccess);
+  const offered = { chat: true, people: peopleOffered, take: summaryOffered };
+  const panelTabs = (['chat', 'people', 'take'] as const)
+    .filter((id) => offered[id])
+    .map((id) => ({ id, label: PANEL_WORD[id] }));
+  // The one panel beside the stage, or on a phone over or under it.
+  const [panel, setPanel] = useState<PanelId | null>(summaryOffered ? 'take' : null);
+  // A panel whose tab is gone is not drawn, so the start of a take closes the summary.
+  const shown = panel && offered[panel] ? panel : null;
+  const chatOpen = shown === 'chat';
+  // Around whatever draws the panel. Asked while rendering: what held the focus may be gone after it.
+  const panelBox = useRef<HTMLDivElement>(null);
+  const inPanel = () => !!panelBox.current?.contains(document.activeElement);
+  const wasInPanel = inPanel();
+  // True only for the render that follows a press, so a drawer that a wider window or a guest who is back brings takes no focus.
+  const pressed = useRef(false);
   // Who the next chat message is for: '' is everyone, otherwise a peerId. Kept
   // outside the panel, which unmounts when chat closes: a person chosen for
   // one message must still be chosen when chat opens again, or the next
@@ -498,27 +552,34 @@ export function CallStage({
   const chatNumbers = roomNumbers ?? ownNumbers;
   // People are numbered as they are listed, not as each one first writes.
   useEffect(() => numberPeers(remotePeers, chatNumbers), [remotePeers, chatNumbers]);
-  // Hand focus back to the Chat button, as the device menus do for theirs. A
-  // tick later, because on phones the control bar is hidden until chat closes.
-  function closeChat() {
-    setChatOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Chat"]')?.focus());
+  const keyOf = (id: PanelId) => document.querySelector<HTMLElement>(`button[aria-label^="${PANEL_WORD[id]}"]`);
+  function closePanel() {
+    pressed.current = true;
+    setPanel(null);
   }
-  // The summary is a column beside the stage, so the host still sees the
-  // guests between takes. It shares that side with chat (never both, so the
-  // stage isn't squeezed) and opens again at the end of every take, unless
-  // chat is open: someone may be typing there.
-  const [summaryOpen, setSummaryOpen] = useState(true);
+  // Hand focus back to the panel's key, as the device menus do for theirs, also when its tab went away with the focus in
+  // it. Not when something else holds the focus, such as a dialog. After the render: on phones the control bar is hidden until then.
+  const lastShown = useRef(shown);
   useEffect(() => {
-    if (phase !== 'done' || !summary) return;
-    // chatOpen is read, not a dependency: this runs when a take ends, never
-    // because chat closed.
-    setSummaryOpen(!chatOpen);
+    const last = lastShown.current;
+    lastShown.current = shown;
+    if (last && !shown && (pressed.current || wasInPanel) && document.activeElement === document.body) {
+      (keyOf(last) ?? keyOf('chat'))?.focus();
+    }
+  }, [shown]);
+  useEffect(() => {
+    pressed.current = false;
+  });
+  // The summary opens at the end of every take, unless the host is busy in
+  // another panel: someone may be typing there. Both are read, not
+  // dependencies: this runs when a take ends, never because a panel closed.
+  useEffect(() => {
+    if (summaryOffered && !chatOpen && !inPanel()) setPanel('take');
   }, [phase, summary]);
-  const showSummary = phase === 'done' && !!summary && summaryOpen;
-  function openChat(open: boolean) {
-    setChatOpen(open);
-    if (open) setSummaryOpen(false);
+  function openPanel(id: PanelId) {
+    pressed.current = id !== shown;
+    setPanel(id);
+    if (id !== 'chat') return;
     // Opened on "Everyone" with a private message among those that arrived
     // while chat was closed: address the sender of the newest one, so the
     // answer does not go to everyone. A person the reader chose is never
@@ -534,18 +595,14 @@ export function CallStage({
   // is switched here: that is a press on an item of the list.
   function chooseDevice(device: 'microphone' | 'camera') {
     onDismissHelpAsk?.();
-    // On a phone the control bar is hidden while chat is open.
-    if (chatOpen) openChat(false);
+    // On a phone the control bar is hidden while a panel is open. Not closePanel(): the focus goes to the arrow, not to that panel's key.
+    setPanel(null);
     setMicMenuOpen(device === 'microphone');
     setCamMenuOpen(device === 'camera');
     setPresentMenuOpen(false);
     setRecordMenuOpen(false);
     setMoreMenuOpen(false);
     setFocusArrow({ device });
-  }
-  function closeSummary() {
-    setSummaryOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Summary"]')?.focus());
   }
   // Messages up to here were on screen; anything past it arrived while chat was closed.
   const [seenCount, setSeenCount] = useState(0);
@@ -614,12 +671,6 @@ export function CallStage({
   const board = roomBoard ?? ownBoard;
   const setBoard = onBoard ?? setOwnBoard;
   const [boardOpen, setBoardOpen] = useState(false);
-  const [peopleOpen, setPeopleOpen] = useState(false);
-  // Hand focus back to the People button, as closing chat does for its own.
-  function closePeople() {
-    setPeopleOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="People"]')?.focus());
-  }
   // Made mid-take: that take's recorder keeps the track it has (a running
   // MediaRecorder can't swap tracks). Its pads reach the file only where the
   // board could mix them into that track, and only while the mic is on. Only
@@ -628,6 +679,40 @@ export function CallStage({
   useEffect(() => {
     if (phase !== 'recording') setBoardMidTake(false);
   }, [phase]);
+  const { note, openNote, closeNote: shutNote } = useMarkerNote(phase === 'recording');
+  const [marked, setMarked] = useState<ComponentProps<typeof CallNotices>['marked']>(null);
+  const markSeq = useRef(0);
+  useEffect(() => {
+    // A note written after the take ends is in no file.
+    if (phase !== 'recording') setMarked(null);
+  }, [phase]);
+  function addNote(marker: ChapterMarker) {
+    // The field says the marker's time itself, and a second press would empty it.
+    setMarked(null);
+    openNote(marker);
+  }
+  /** Says what became of a press: a marker with this note, or none. */
+  function showMarked(marker: ChapterMarker | null, text: string) {
+    setMarked({
+      seq: ++markSeq.current,
+      title: !marker ? (
+        'Marker not added: the host can’t be reached.'
+      ) : isHost ? (
+        <>
+          Marker at <span className="font-mono font-medium">{formatTimecode(marker.atMs)}</span>
+        </>
+      ) : (
+        'Marker added'
+      ),
+      text: text || undefined,
+      actions: marker && isHost && !text ? [{ label: 'Add note', onClick: () => addNote(marker) }] : undefined,
+    });
+  }
+  // A pad and a segment of the rundown show their own press, so they call onMark themselves.
+  function mark(...press: Parameters<typeof onMark>) {
+    showMarked(onMark(...press), press[0]);
+  }
+  const markNow = useEffectEvent(() => mark(''));
   // 'M' marks the moment. Ignored while typing so it can't fire from chat or
   // the teleprompter editor.
   useEffect(() => {
@@ -640,27 +725,87 @@ export function CallStage({
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (modalOpen()) return;
-      onMark('');
+      markNow();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, onMark]);
-  // N opens a field for a marker with a typed note; it closes with the take.
-  const [noteOpen, setNoteOpen] = useMarkerNote(phase === 'recording');
-  // The two marker buttons name their keys only while those keys work.
+  }, [phase]);
+  // The Marker key names its key only while that key works.
   const singleKeys = useSingleKeys();
-  // Hand focus back to the note button, as closing chat does for its own.
+  // Hand focus back to the Marker key, or to More where a guest has none, as closing chat does for its own.
   function closeNote() {
-    setNoteOpen(false);
-    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Mark with a note"]')?.focus());
+    shutNote();
+    setTimeout(() => document.querySelector<HTMLElement>('button[aria-label^="Marker"], button[aria-label^="More"]')?.focus());
   }
+  function saveNote(text: string) {
+    if (note?.marker) {
+      onNoteMarker?.(note.marker, text);
+      showMarked(note.marker, text);
+    } else mark(text, note?.openedAt);
+    closeNote();
+  }
+
+  const everyoneLeft = role === 'host' && phase === 'recording' && remotePeers.length === 0 && leftInTake.length > 0;
+  const [aloneOk, setAloneOk] = useState(false);
+  if (aloneOk && remotePeers.length > 0) setAloneOk(false);
+  const stageRef = useRef<HTMLElement>(null);
+  // Runs as the card goes, while it is still in the page: a key that had the focus gives it to the stage.
+  const leftCardRef = useCallback(
+    (card: HTMLDivElement) => () => {
+      if (card.contains(document.activeElement)) stageRef.current?.focus();
+    },
+    []
+  );
+  useEffect(() => {
+    if (everyoneLeft) announce(EVERYONE_LEFT, 'assertive');
+  }, [everyoneLeft]);
+  const leftCard = everyoneLeft && !aloneOk && (
+    <div ref={leftCardRef} className="flex w-full items-center rounded-2xl border border-warn bg-surface p-[16px] sm:p-[24px]">
+      {/* Where the words have no room beside the triangle, they go under it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap gap-[12px]">
+        <Icon name="warning" size={24} className="mt-0.5 shrink-0 text-warn" />
+        <div className="min-w-0 flex-1 basis-64 wrap-anywhere">
+          <h2 className="text-xl/7 font-semibold text-fg">Everyone else left</h2>
+          <p className="mt-2 text-base/6 text-fg-2">
+            {leftInTake.map(({ peerId, name }, i) => (
+              <Fragment key={peerId}>
+                {i > 0 && (i === leftInTake.length - 1 ? ' and ' : ', ')}
+                {name ? <bdi>{name}</bdi> : i > 0 ? 'a guest' : 'A guest'}
+              </Fragment>
+            ))}
+            {' left. Your recording is still running.'}
+            {leftInTake.some((p) => p.recorded) &&
+              ' If they only lost connection, they’re picked up automatically when they come back.'}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button size="lg" onClick={onEnd}>
+              End & save
+            </Button>
+            <Button
+              kind="secondary"
+              size="lg"
+              onClick={() => {
+                setAloneOk(true);
+                // Never to the bar's End & save key: a second Enter there would end the take.
+                stageRef.current?.focus();
+              }}
+            >
+              Keep recording alone
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 
   useProblemAlert({
     active: phase === 'recording' || phase === 'finalizing',
-    message: recordingError,
+    messages: [
+      recordingError,
+      unrecordedScreenLine(unrecordedScreens ?? []),
+      everyoneLeft && !aloneOk ? EVERYONE_LEFT : null,
+    ].filter((m) => m != null),
   });
-
-  const [spotlight, setSpotlight] = useState<'local' | 'remote'>('remote');
 
   const peerFallback = role === 'host' ? 'Guest' : 'Host';
   const isHost = role === 'host';
@@ -694,7 +839,7 @@ export function CallStage({
   const rearCameraEndsFace = !!presentingRearCamera && (phone || !!isFallbackMedia || faceTrackEnded);
 
   const mirror = useSyncExternalStore(onMirrorChange, mirrorOn, () => true);
-  const { local, remote, others, otherScreens, screenLabel, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
+  const { local, remote, others, otherScreens, screenLabel, sharingNote, stagePeers, raisedNames, volumes, onVolume, turnedDown } =
     useStageFeeds({
       role,
       companion,
@@ -718,7 +863,24 @@ export function CallStage({
       remoteScreenStream,
       localScreenStream,
       presentingRearCamera,
+      health: isHost && phase === 'recording' ? health : undefined,
     });
+  const readShare = screenSharing && phase === 'recording' ? readOwnShare : undefined;
+  // Undefined while nothing is asked, which leaves it to what this page knows by itself.
+  const ownShare = useSyncExternalStore(readShare ? everySecond : never, () => readShare?.(), () => undefined);
+  const share = {
+    recorded: isHost ? canRecord : role === 'guest' && !notRecorded && !recordBlocked,
+    // A guest's page stays in 'recording' after its host is gone, and then nothing is saved.
+    recording:
+      phase === 'recording' &&
+      recordingError !== SCREEN_NOT_SAVED &&
+      (ownShare === undefined ? isHost || remotePeers.some((p) => p.role === 'host') : ownShare !== null),
+    later: sendLater && sendLaterOffered && (ownShare === undefined || ownShare === 'later'),
+  };
+  // The take runs without this share. The alert says so, and "If you’re recording, …" beside it would be untrue.
+  const shareMissed = ownShare !== undefined && share.recorded && !share.recording && !share.later;
+  // A Present-only device records nothing but its share, and has no file until the channel of that share is open.
+  const presentsFile = useSyncExternalStore(health.subscribe, () => !!companion && health.rows().length > 0, () => false);
   const [levelsOpen, setLevelsOpen] = useState(false);
   // Pop out: one other person's picture in the browser's floating window, to
   // sit just under the webcam. `popped` is the stream that floats, or null.
@@ -749,7 +911,31 @@ export function CallStage({
 
   // "Record another take" has to record, and newTake only resets the refs, so the button presses Record too.
   const canRecordNext = isHost && canRecord;
-  const { confirm, dialog } = useConfirm();
+  const { confirm, dismiss, dialog } = useConfirm();
+  // As the question about leaving goes with the take. Only then: the folder question of the next take stays.
+  useEffect(() => (phase === 'recording' ? dismiss : undefined), [phase]);
+  const livePhase = useRef(phase);
+  livePhase.current = phase;
+  async function handleLeave() {
+    // A guest's Present-only device records nothing but what it shares.
+    const asks = phase === 'recording' && (isHost || !companion || screenSharing);
+    if (!asks) return onLeave();
+    const takeName = take ? `Take ${take}` : 'the take';
+    const yes = await confirm({
+      ...(isHost
+        ? {
+            title: `End ${takeName} and leave?`,
+            body: `Everyone stops recording, and ${takeName} is saved first.`,
+            confirmLabel: 'End & leave',
+          }
+        : { title: 'Leave the call?', body: 'Your recording stops now.', confirmLabel: 'Leave' }),
+      cancelLabel: 'Stay',
+      danger: true,
+      width: 480,
+    });
+    // The take can have ended behind the question. A second save tears down the connections the last seconds come on.
+    if (yes && livePhase.current === 'recording') onLeave();
+  }
   // One press of Record at a time: the dialog hands the focus back to Record before the picker is up.
   const askingRef = useRef(false);
   const handleRecord = async () => {
@@ -788,7 +974,6 @@ export function CallStage({
     onCancelCountdown?.();
     setTimeout(() => document.querySelector<HTMLElement>('button[aria-label="Start recording"]')?.focus());
   };
-  const toastPlace = prompterOpen ? 'top-3 sm:top-auto sm:bottom-3' : 'top-3';
   // 44px to tap on a phone, and underlined so they aren't told apart by colour alone.
   const guestLink = 'inline-flex min-h-11 items-center text-[#8ab4f8] underline underline-offset-2 sm:min-h-0';
 
@@ -799,19 +984,34 @@ export function CallStage({
       : 'Saving your files. Keep this tab open.';
 
   const narrow = useNarrow();
-  const chatSheet = narrow && chatOpen;
-  // Above the sheet or the summary only a strip of People would show, and nothing of the media board. The teleprompter stays:
-  // the host reads it. Closed while rendering, so the effect below does not give the focus back to a panel that is about to go.
-  if ((chatSheet || (narrow && showSummary)) && (peopleOpen || boardOpen)) {
-    setPeopleOpen(false);
-    setBoardOpen(false);
+  const covered = narrow && shown !== null;
+  const chatSheet = covered && shown !== 'take';
+  const underStage = covered && shown === 'take';
+  // Above a sheet or the summary nothing of the media board would show. The teleprompter stays: the host reads it. Closed
+  // while rendering, so the effect below does not give the focus back to a panel that is about to go.
+  if (covered && boardOpen) setBoardOpen(false);
+  // On a phone the note field is hidden while a panel is open, so opening it closes the panel. Closed while rendering:
+  // a field that is not displayed cannot take the focus.
+  const [openedNote, setOpenedNote] = useState(note);
+  if (note !== openedNote) {
+    setOpenedNote(note);
+    if (note && covered) setPanel(null);
   }
-  // A change of width puts chat in another place, with new fields, and chat may take the focus as it opens there. Asked
+  useEffect(() => {
+    // One that was open under the panel is not drawn anew, so it does not take the focus itself.
+    if (note) document.querySelector<HTMLElement>('[data-note] input')?.focus();
+  }, [note]);
+  // A change of width puts the panel in another place, with new fields, and a sheet takes the focus as it opens there. Asked
   // while rendering: an old field is gone after it.
   const focused = document.activeElement as HTMLElement | null;
   useEffect(() => {
-    const chatField = ['[aria-label="Message"]', '#chat-to'].find((field) => focused?.matches(field));
-    (chatField ? document.querySelector<HTMLElement>(chatField) : focused)?.focus();
+    const chatField = ['#chat-message', '#chat-to'].find((field) => focused?.matches(field));
+    if (chatField) document.querySelector<HTMLElement>(chatField)?.focus();
+    else if (!wasInPanel) focused?.focus();
+    else if (!inPanel()) {
+      const box = panelBox.current;
+      (box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? box?.querySelector('button'))?.focus();
+    }
   }, [narrow]);
   const chatPanel = (
     <ChatPanel
@@ -824,11 +1024,61 @@ export function CallStage({
       draft={chatDraft}
       onDraft={setChatDraft}
       onSend={onSendChat}
-      onClose={closeChat}
       onSendFile={onSendFile}
       notRecorded={!!notRecorded}
     />
   );
+
+  const peoplePanel = onMutePeer && (
+    <PeoplePanel
+      people={remotePeers}
+      recording={takeActive || Boolean(resumeOffer)}
+      onMute={onMutePeer}
+      onAsk={onAskPeer}
+      onRemove={onRemovePeer}
+    >
+      {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
+    </PeoplePanel>
+  );
+  const summaryPanel = summary && (
+    <SessionSummary
+      files={summaryFiles}
+      markers={summary.markers}
+      warnings={summary.warnings}
+      integrity={summary.integrity}
+      alignment={summary.alignment}
+      commands={summary.commands}
+      syncReportUrl={syncReportUrl}
+      chaptersUrl={chaptersUrl}
+      backupUrl={backupUrl}
+      wavBackupUrl={wavBackupUrl}
+      screenBackups={backupLinks}
+      downloadNames={downloadNames}
+      takes={takes}
+      sidecarsSaved={sidecarsSaved ?? false}
+      onNewTake={recordNextTake}
+      onDiscardTake={onDiscardTake}
+      {...(narrow && { onClose: closePanel })}
+    />
+  );
+  // The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it. While
+  // somebody shares it is never less than their picture needs, and more for your own, which has the sentence over it and
+  // the slide keys: a page that is too low for it scrolls. Beside the drawer it is never less than a message field needs.
+  const drawer = shown && !narrow;
+  const stageMin = screenSharing
+    ? 'min-h-[max(18rem,52rem_-_832px)]'
+    : remoteScreenStream
+      ? 'min-h-[max(14rem,35rem_-_560px)]'
+      : drawer
+        ? 'min-h-[max(15rem,35rem_-_560px)]'
+        : 'min-h-[max(0px,35rem_-_560px)]';
+  const stageLowMin =
+    screenSharing || remoteScreenStream
+      ? 'max-sm:[@media(max-height:20rem)]:min-h-96'
+      : drawer
+        ? ''
+        : 'max-sm:[@media(max-height:20rem)]:min-h-32';
+  const togglePanel = (id: PanelId) => () => (shown === id ? closePanel() : openPanel(id));
 
   const popupEl = popup ? (
     // z-30: above the phone summary sheet, which hides the bar and its badge.
@@ -836,7 +1086,7 @@ export function CallStage({
       <button
         type="button"
         onClick={() => {
-          openChat(true);
+          openPanel('chat');
           setPopup(null);
         }}
         className="w-full rounded-xl bg-[#202124]/95 p-3 text-left shadow-2xl ring-1 ring-white/10 backdrop-blur transition hover:bg-[#2d2f34] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
@@ -856,7 +1106,7 @@ export function CallStage({
       style={
         {
           ...(look?.accent ? { '--om-tag-bar': `3px solid ${ACCENT_HEX[look.accent]}` } : {}),
-          // The logo lies over the first tile's top left corner, where the marks are: they start below it.
+          // The logo can lie over the first tile's top left corner, where the marks are: they start below it.
           ...(look?.logo ? { '--om-marks-top': '3rem' } : {}),
         } as React.CSSProperties
       }
@@ -872,12 +1122,20 @@ export function CallStage({
         // Why there is no Record button, when that is just how the room works (a guest or producer).
         hint={!canRecord && recordUnavailableReason && phase === 'in-call' && !recordBlocked ? recordUnavailableReason : null}
         take={take}
+        takeStartedAt={takeStartedAt}
         afterTake={afterTake}
         peopleCount={1 + remotePeers.filter((p) => !p.companion).length}
         markerCount={markerCount}
         unprotectedRecording={unprotectedRecording}
-        readTrackHealth={readTrackHealth}
-        onTakeTrouble={onTakeTrouble}
+        line={
+          phase === 'recording' &&
+          (presentsFile && ownShare === null ? (
+            // A screen is judged on what this browser recorded, so its own row cannot say this.
+            <StatusLine dot="warn" text={`Your recording isn’t reaching ${hostName ?? 'the host'}`} />
+          ) : (
+            <RecordingHealth health={health} isHost={isHost} hostName={hostName} silent={hostMuted} alone={everyoneLeft} />
+          ))
+        }
         shortcuts={companion && shortcuts}
         spoken={[
           // Said from the bar, a live region that is always mounted: many screen readers skip one inserted with its text.
@@ -969,34 +1227,35 @@ export function CallStage({
         }
       />
 
-      {/* Body: stage column (stage/summary, then the control bar) + optional
-          chat. The bar lives in the stage column so it is centred under the
-          stage, not under the chat column beside it. `relative` here is the box
-          a phone's chat sheet is placed in, so it never covers the status bar
-          and its Recording pill. */}
+      {/* Body: the stage and the panel beside it, with the control bar under both. `relative` here is the box a phone's
+          sheet is placed in, so it never covers the status bar and its Recording pill. No `z-index`, here or on the stage
+          column: a red notice lies over the bar. It is as high as the stage needs at least, or the bar would lie over it. */}
       <div
-        className={`relative flex min-h-0 flex-1 ${showSummary ? 'max-sm:flex-col' : ''} ${chatSheet ? '[@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]' : 'max-sm:[@media(max-height:20rem)]:min-h-56'}`}
+        className={`relative flex flex-1 ${underStage ? 'min-h-0 flex-col max-sm:[@media(max-height:20rem)]:min-h-56' : chatSheet ? `${stageMin} [@media(max-height:20rem)]:min-h-[calc(100dvh+8rem)]` : `${stageMin} ${stageLowMin}`}`}
       >
         <div data-testid="stage-column" className="relative flex min-h-0 min-w-0 flex-1 flex-col max-sm:[@media(max-height:20rem)]:min-h-32">
-          {/* The height grows with the browser's text size, as the bars do, and is 0 at normal size: the countdown fits in it. */}
           <main
+            ref={stageRef}
+            tabIndex={-1}
             data-testid="stage-main"
-            className={`relative min-h-[max(0px,35rem_-_560px)] flex-1 max-sm:[@media(max-height:20rem)]:min-h-32 ${showSummary ? 'max-sm:min-h-0' : ''}`}
+            className={`relative border-2 ${takeActive ? 'border-rec' : 'border-transparent'} ${underStage ? 'min-h-0' : stageMin} flex-1 ${stageLowMin}`}
           >
             {/* Before the notices in the page, so the recording notice is drawn
                 over the field and never hidden by it. On a phone it leaves the
-                screen with the control bar, whose button opened it. */}
-            {noteOpen && (
+                screen with the control bar, and is at the top: the keyboard covers the bottom. */}
+            {note && (
               <MarkerNote
-                onMark={onMark}
+                key={note.openedAt}
+                at={isHost ? formatTimecode(note.marker?.atMs ?? note.openedAt - (takeStartedAt ?? note.openedAt)) : null}
+                onSave={saveNote}
                 onClose={closeNote}
-                className={`${toastPlace} ${chatOpen ? 'hidden sm:flex' : 'flex'}`}
+                className={`top-3 sm:top-auto sm:bottom-4 ${covered ? 'hidden' : 'flex'}`}
               />
             )}
             {/* Before the tray, so a message that arrives as a take starts never covers the recording notice. */}
             {popupEl}
             <CallNotices
-              covered={chatOpen || showSummary}
+              covered={covered}
               chatSheet={chatSheet}
               role={role}
               phase={phase}
@@ -1034,6 +1293,9 @@ export function CallStage({
               sendLater={sendLater}
               sendLaterOffered={sendLaterOffered}
               recordingError={recordingError}
+              recordingReason={recordingReason}
+              recordingWho={recordingWho}
+              unrecordedScreens={unrecordedScreens}
               deviceError={deviceError}
               finalizingCopy={finalizingCopy}
               backupTransfers={backupTransfers ?? []}
@@ -1049,6 +1311,8 @@ export function CallStage({
               waiting={roomAccess?.waiting ?? []}
               onAdmit={onAdmit}
               heardKnocks={heardKnocks}
+              marked={marked}
+              onMarkedDone={() => setMarked(null)}
             />
             <Stage
               companion={companion}
@@ -1061,8 +1325,15 @@ export function CallStage({
               localPresenting={screenSharing}
               hasViewers={remotePeers.length > 0}
               screenLabel={screenLabel}
-              spotlight={spotlight}
-              onSwapSpotlight={() => setSpotlight((s) => (s === 'remote' ? 'local' : 'remote'))}
+              sharingNote={sharingNote}
+              ownNote={
+                screenSharing && !shareMissed
+                  ? shareNote({ what: slides ? 'slides' : localScreenStream ? 'other' : 'screen', role, hostName, ...share })
+                  : undefined
+              }
+              ownNoteLive={share.recorded && share.recording && !share.later}
+              slideStrip={slides && <SlideControls key={slides.stream.id} slides={slides} covered={chatSheet} />}
+              card={leftCard}
               onStopPresenting={() => onToggleScreen()}
               onShowVideo={incomingVideoOff ? () => onSetIncomingVideoOff?.(false) : undefined}
             />
@@ -1093,18 +1364,6 @@ export function CallStage({
                 onClose={() => setBoardOpen(false)}
               />
             )}
-            {peopleOpen && isHost && onMutePeer && (remotePeers.length > 0 || roomAccess) && (
-              <PeoplePanel
-                people={remotePeers}
-                recording={takeActive || Boolean(resumeOffer)}
-                onMute={onMutePeer}
-                onAsk={onAskPeer}
-                onRemove={onRemovePeer}
-                onClose={closePeople}
-              >
-                {roomAccess && onRoomAccess && <RoomAccess access={roomAccess} onChange={onRoomAccess} />}
-              </PeoplePanel>
-            )}
             <CountdownOverlay
               endsAt={countdownEndsAt}
               host={role === 'host'}
@@ -1112,197 +1371,161 @@ export function CallStage({
               onCancel={role === 'host' && onCancelCountdown ? cancelCountdown : undefined}
             />
           </main>
-
-          <ControlBar
-            covered={chatOpen || showSummary}
-            strips={{
-              levels: levelsOpen ? { peers: stagePeers, volumes, onVolume } : null,
-              cameraSettings:
-                cameraSettingsOpen && cameraTrack
-                  ? { track: cameraTrack, key: currentCamId, onClose: () => setCameraSettingsOpen(false) }
-                  : null,
-              slides,
-              rundown: hasRundown ? { slug, open: rundownOpen, recording: phase === 'recording', onMark } : null,
-            }}
-            devices={{
-              role,
-              companion,
-              onDeviceError: setDeviceError,
-              mic: {
-                micOn,
-                setMicOn,
-                onToggleMic,
-                micArrowRef,
-                menu: micMenu,
-                devices,
-                showFallbackNotice,
-                audioInputs,
-                currentMicId,
-                handleSwitchMic,
-                test: { blocked: micTestBlocked, onOpen: () => setMicTestOpen(true) },
-              },
-              camera: {
-                camOn,
-                setCamOn,
-                onToggleCam,
-                noCamera,
-                camArrowRef,
-                menu: camMenu,
-                offersCameraSettings,
-                setCameraSettingsOpen,
-                showFallbackNotice,
-                hasFacingMode,
-                currentFacingMode,
-                handleSwitchCamera,
-                videoInputs,
-                currentCamId,
-                mirror: { on: mirror, onChange: setMirror },
-              },
-              present: { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu },
-            }}
-            panels={{
-              chat: { open: chatOpen, unread, onToggle: () => openChat(!chatOpen) },
-              people:
-                isHost && onMutePeer && (remotePeers.length > 0 || roomAccess)
-                  ? {
-                      open: peopleOpen,
-                      waiting: waitingCount,
-                      onToggle: () => {
-                        setPeopleOpen((o) => !o);
-                        setBoardOpen(false);
-                      },
-                    }
-                  : null,
-              summary:
-                phase === 'done' && summary
-                  ? {
-                      open: summaryOpen,
-                      onToggle: () => {
-                        setSummaryOpen(!summaryOpen);
-                        if (!summaryOpen) setChatOpen(false);
-                      },
-                    }
-                  : null,
-            }}
-            more={{
-              menu: moreMenu,
-              role,
-              companion,
-              hostName,
-              levels: { open: levelsOpen, turnedDown, onToggle: () => setLevelsOpen((o) => !o) },
-              prompter: { open: prompterOpen, scriptWaiting, onToggle: togglePrompter },
-              board: {
-                open: boardOpen,
-                onToggle: () => {
-                  if (!boardOpen && !board) {
-                    setBoard(onOpenMediaBoard());
-                    setBoardMidTake(phase === 'recording');
-                  }
-                  setBoardOpen((o) => !o);
-                  setPeopleOpen(false);
-                },
-              },
-              rundown: hasRundown ? { open: rundownOpen, onToggle: () => setRundownOpen((o) => !o) } : null,
-              hand: onSetHandRaised ? { raised: handRaised, onToggle: () => onSetHandRaised(!handRaised) } : null,
-              onReact,
-              popOut:
-                !phone && !incomingVideoOff && canPopOut()
-                  ? {
-                      peers: stagePeers,
-                      popped,
-                      onPopOut: (stream) => {
-                        setDeviceError(null);
-                        setPopped(stream);
-                      },
-                    }
-                  : null,
-              incomingVideo: onSetIncomingVideoOff ? { off: incomingVideoOff, onChange: onSetIncomingVideoOff } : null,
-              sendLater:
-                onSetSendLater && sendLaterOffered
-                  ? {
-                      on: sendLater,
-                      // A take that was deferred cannot be streamed again, and the
-                      // choice is not changed while a take is being saved.
-                      locked: phase === 'finalizing' || (sendLater && phase === 'recording'),
-                      onChange: onSetSendLater,
-                    }
-                  : null,
-              onShortcuts: () => setShortcutsOpen(true),
-            }}
-            record={{
-              phase,
-              canRecord,
-              canRecordNext,
-              recoveryBusy,
-              countdownEndsAt,
-              recordNextTake,
-              handleRecord,
-              onSetPeerRecorded,
-              roomRecording,
-              resumeOffer,
-              choosable,
-              folderName,
-              onChooseFolder,
-              menu: recordMenu,
-              singleKeys,
-              markerCount,
-              onMark,
-              noteOpen,
-              setNoteOpen,
-              isHost,
-              onEnd,
-              recordingError,
-            }}
-            leave={{ phase, onLeave }}
-          />
         </div>
 
-        {/* On a phone the control bar hides while chat is open, so the message box and the bar never collide. */}
-        {chatOpen &&
-          (narrow ? (
-            <Sheet title="Chat" onClose={closeChat}>
-              {chatPanel}
+        <div ref={panelBox} data-testid={chatOpen && !narrow ? 'chat-column' : undefined} className="contents">
+          {drawer && (
+            <Drawer tabs={panelTabs} value={shown} onChange={openPanel} onClose={closePanel} takeFocus={pressed.current}>
+              {chatOpen ? (
+                chatPanel
+              ) : shown === 'people' ? (
+                peoplePanel
+              ) : (
+                <div data-testid="summary-column" className="p-4">
+                  {summaryPanel}
+                </div>
+              )}
+            </Drawer>
+          )}
+          {/* A key each: a sheet takes the focus as it mounts, and the chat pop-up puts one in the place of the other. */}
+          {chatSheet && (
+            <Sheet key={shown} title={PANEL_WORD[shown]} onClose={closePanel}>
+              {chatOpen ? chatPanel : peoplePanel}
             </Sheet>
-          ) : (
-            <div
-              data-testid="chat-column"
-              className="absolute inset-0 z-20 sm:static sm:z-0 sm:w-80 sm:shrink-0 sm:pb-5 sm:pr-2 sm:pt-2"
-            >
-              {chatPanel}
-            </div>
-          ))}
-
-        {/* A column beside the stage, as chat is; on a phone it stands under the stage, so no notice lies over its buttons. */}
-        {showSummary && (
-          <aside
-            data-testid="summary-column"
-            aria-label="Session summary"
-            className="relative z-20 min-h-0 shrink-0 max-sm:basis-3/5 sm:static sm:z-0 sm:w-80 sm:pb-5 sm:pr-2 sm:pt-2 lg:w-[26rem]"
-          >
-            <div className="h-full overflow-y-auto bg-[#202124] px-4 py-5 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin] sm:rounded-2xl sm:bg-[#2a2b2e] sm:px-5">
-              <SessionSummary
-                files={summaryFiles}
-                markers={summary.markers}
-                warnings={summary.warnings}
-                integrity={summary.integrity}
-                alignment={summary.alignment}
-                commands={summary.commands}
-                syncReportUrl={syncReportUrl}
-                chaptersUrl={chaptersUrl}
-                backupUrl={backupUrl}
-                wavBackupUrl={wavBackupUrl}
-                screenBackups={backupLinks}
-                downloadNames={downloadNames}
-                takes={takes}
-                sidecarsSaved={sidecarsSaved ?? false}
-                onNewTake={recordNextTake}
-                onDiscardTake={onDiscardTake}
-                onClose={closeSummary}
-              />
-            </div>
-          </aside>
-        )}
+          )}
+          {/* On a phone the summary stands under the stage, so no notice lies over its buttons. */}
+          {underStage && (
+            <aside data-testid="summary-column" aria-label="Session summary" className="relative z-20 min-h-0 shrink-0 basis-3/5">
+              <div className="h-full overflow-y-auto bg-[#202124] px-4 py-5 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]">
+                {summaryPanel}
+              </div>
+            </aside>
+          )}
+        </div>
       </div>
+      <ControlBar
+        covered={covered}
+        strips={{
+          levels: levelsOpen ? { peers: stagePeers, volumes, onVolume } : null,
+          cameraSettings:
+            cameraSettingsOpen && cameraTrack
+              ? { track: cameraTrack, key: currentCamId, onClose: () => setCameraSettingsOpen(false) }
+              : null,
+          slides: !!slides,
+          rundown: hasRundown ? { slug, open: rundownOpen, recording: phase === 'recording', onMark } : null,
+        }}
+        devices={{
+          role,
+          companion,
+          onDeviceError: setDeviceError,
+          mic: {
+            micOn,
+            setMicOn,
+            onToggleMic,
+            micArrowRef,
+            menu: micMenu,
+            devices,
+            showFallbackNotice,
+            audioInputs,
+            currentMicId,
+            handleSwitchMic,
+            test: { blocked: micTestBlocked, onOpen: () => setMicTestOpen(true) },
+          },
+          camera: {
+            camOn,
+            setCamOn,
+            onToggleCam,
+            noCamera,
+            camArrowRef,
+            menu: camMenu,
+            offersCameraSettings,
+            setCameraSettingsOpen,
+            showFallbackNotice,
+            hasFacingMode,
+            currentFacingMode,
+            handleSwitchCamera,
+            videoInputs,
+            currentCamId,
+            mirror: { on: mirror, onChange: setMirror },
+          },
+          present: { screenSharing, screenShareSupported, onToggleScreen, menu: presentMenu },
+        }}
+        panels={{
+          chat: { open: chatOpen, unread, onToggle: togglePanel('chat') },
+          people: peopleOffered ? { open: shown === 'people', waiting: waitingCount, onToggle: togglePanel('people') } : null,
+          summary: summaryOffered ? { open: shown === 'take', onToggle: togglePanel('take') } : null,
+        }}
+        more={{
+          menu: moreMenu,
+          role,
+          companion,
+          hostName,
+          levels: { open: levelsOpen, turnedDown, onToggle: () => setLevelsOpen((o) => !o) },
+          prompter: { open: prompterOpen, scriptWaiting, onToggle: togglePrompter },
+          board: {
+            open: boardOpen,
+            onToggle: () => {
+              if (!boardOpen && !board) {
+                setBoard(onOpenMediaBoard());
+                setBoardMidTake(phase === 'recording');
+              }
+              setBoardOpen((o) => !o);
+            },
+          },
+          rundown: hasRundown ? { open: rundownOpen, onToggle: () => setRundownOpen((o) => !o) } : null,
+          markers:
+            role === 'guest' && phase === 'recording' ? { onMark: () => mark(''), onNote: () => openNote() } : null,
+          hand: onSetHandRaised ? { raised: handRaised, onToggle: () => onSetHandRaised(!handRaised) } : null,
+          onReact,
+          popOut:
+            !phone && !incomingVideoOff && canPopOut()
+              ? {
+                  peers: stagePeers,
+                  popped,
+                  onPopOut: (stream) => {
+                    setDeviceError(null);
+                    setPopped(stream);
+                  },
+                }
+              : null,
+          incomingVideo: onSetIncomingVideoOff ? { off: incomingVideoOff, onChange: onSetIncomingVideoOff } : null,
+          sendLater:
+            onSetSendLater && sendLaterOffered
+              ? {
+                  on: sendLater,
+                  // A take that was deferred cannot be streamed again, and the
+                  // choice is not changed while a take is being saved.
+                  locked: phase === 'finalizing' || (sendLater && phase === 'recording'),
+                  onChange: onSetSendLater,
+                }
+              : null,
+          onShortcuts: () => setShortcutsOpen(true),
+        }}
+        record={{
+          phase,
+          canRecord,
+          canRecordNext,
+          recoveryBusy,
+          countdownEndsAt,
+          recordNextTake,
+          handleRecord,
+          onSetPeerRecorded,
+          roomRecording,
+          resumeOffer,
+          choosable,
+          folderName,
+          onChooseFolder,
+          menu: recordMenu,
+          singleKeys,
+          markerCount,
+          onMark: mark,
+          isHost,
+          companion,
+          onEnd,
+          recordingReason,
+        }}
+        leave={{ phase, onLeave: () => void handleLeave() }}
+      />
       {dialog}
       {!companion && shortcuts}
       {micTestOpen && (

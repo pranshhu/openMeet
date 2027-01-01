@@ -71,33 +71,26 @@ describe('VideoTile: the chosen speaker', () => {
     expect(video.sinkId).toBe('out-a');
   });
 
-  it('keeps the other person on the chosen speaker when the spotlight is swapped', async () => {
+  it('keeps the other person on the chosen speaker when a second guest joins', async () => {
     setSpeaker('out-a');
     const local: StageFeed = { id: 'local', stream: null, name: 'Alice', muted: true, camOff: true };
     const remote: StageFeed = { id: 'p-bob', stream, name: 'Bob', muted: false, camOff: false };
-    const stage = (spotlight: 'local' | 'remote') => (
-      <Stage
-        local={local}
-        remote={remote}
-        remoteScreen={null}
-        localPresenting={false}
-        spotlight={spotlight}
-        onSwapSpotlight={() => {}}
-      />
+    const cara: StageFeed = { id: 'p-cara', stream: null, name: 'Cara', muted: false, camOff: true };
+    const stage = (others: StageFeed[]) => (
+      <Stage local={local} remote={remote} others={others} remoteScreen={null} localPresenting={false} />
     );
-    const { container, rerender } = render(stage('remote'));
+    const { container, rerender } = render(stage([]));
     const playsBob = () =>
       Array.from(container.querySelectorAll('video')).find(
         (v) => (v as { srcObject?: unknown }).srcObject === stream
       )!;
-    const big = playsBob();
-    expect(big.sinkId).toBe('out-a');
+    const before = playsBob();
+    expect(before.sinkId).toBe('out-a');
 
-    // The two tiles swap what they show; neither is mounted again.
-    rerender(stage('local'));
-    expect(playsBob()).not.toBe(big);
-    expect(playsBob().muted).toBe(false);
-    expect(playsBob().sinkId).toBe('out-a');
+    rerender(stage([cara]));
+    expect(playsBob()).toBe(before);
+    expect(before.muted).toBe(false);
+    expect(before.sinkId).toBe('out-a');
     expect(await axe(container)).toHaveNoViolations();
   });
 });

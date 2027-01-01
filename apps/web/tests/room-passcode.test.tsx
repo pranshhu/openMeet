@@ -487,14 +487,15 @@ describe('the screens of a person asked for a passcode', () => {
       expect(screen.getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
     });
 
-    it('leaves the other refusals their words and buttons', () => {
+    it('keeps its words and its key off the other refusals', async () => {
       fake = { state: { ...lockedOut, refusal: 'locked' }, hook: {} };
       const { container } = render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('heading', { name: 'This room is locked' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
-      expect(screen.queryByRole('button', { name: 'Copy a message for the host' })).toBeNull();
+      expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('href', '/');
+      expect(screen.queryByText(/passcode/)).toBeNull();
       expect(keyGlyph(container)).toBeNull();
+      expect(await axe(document.body)).toHaveNoViolations();
     });
   });
 });
@@ -573,25 +574,29 @@ describe('PasscodeForm', () => {
 
 describe('Passcode in the People panel', () => {
   const none = { locked: false, waitingRoom: false, passcode: false, waiting: [] };
+  const flip = () => fireEvent.click(screen.getByRole('switch', { name: 'Ask guests for a passcode' }));
 
-  it('shows a field and a Set passcode button, disabled under six characters, while none is set', () => {
+  it('shows a field and a Set passcode button, off under six characters, once the switch is on', () => {
     const onChange = vi.fn();
     render(<RoomAccess access={none} onChange={onChange} />);
+    flip();
     const field = screen.getByLabelText('Passcode');
     expect(field).toHaveAttribute('type', 'text');
     expect(field).toHaveAttribute('maxlength', '64');
     expect(field).toHaveAttribute('autocomplete', 'off');
-    expect(field).toHaveAccessibleDescription('6 to 64 characters. Guests type it before they join.');
+    expect(field).toHaveAccessibleDescription(
+      '6 to 64 characters. Guests type it before they join. openMeet can’t show it again, so keep a copy.'
+    );
     expect(screen.queryByRole('button', { name: 'Remove passcode' })).toBeNull();
 
     const set = screen.getByRole('button', { name: 'Set passcode' });
     fireEvent.change(field, { target: { value: 'abcde' } });
-    expect(set).toBeDisabled();
+    expect(set).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(set);
     expect(onChange).not.toHaveBeenCalled();
 
     fireEvent.change(field, { target: { value: 'abcdef' } });
-    expect(set).toBeEnabled();
+    expect(set).not.toHaveAttribute('aria-disabled');
     fireEvent.click(set);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ passcode: 'abcdef' });
@@ -599,6 +604,7 @@ describe('Passcode in the People panel', () => {
 
   it('keeps showing the field after a click, until the Room says a passcode is set, and then empties it', () => {
     const { rerender } = render(<RoomAccess access={none} onChange={vi.fn()} />);
+    flip();
     fireEvent.change(screen.getByLabelText('Passcode'), { target: { value: 'abcdef' } });
     fireEvent.click(screen.getByRole('button', { name: 'Set passcode' }));
     expect(screen.getByLabelText('Passcode')).toHaveValue('abcdef');
@@ -606,6 +612,8 @@ describe('Passcode in the People panel', () => {
     rerender(<RoomAccess access={{ ...none, passcode: true }} onChange={vi.fn()} />);
     expect(screen.queryByLabelText('Passcode')).toBeNull();
     rerender(<RoomAccess access={none} onChange={vi.fn()} />);
+    expect(screen.queryByLabelText('Passcode')).toBeNull();
+    flip();
     expect(screen.getByLabelText('Passcode')).toHaveValue('');
   });
 

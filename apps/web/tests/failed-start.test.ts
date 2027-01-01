@@ -321,7 +321,7 @@ async function expectNextTakeIsTheFirst(room: Room, screens: number) {
   expect([...folder.files.keys()].some((n) => /_take\d/.test(n))).toBe(false);
 }
 
-const NOT_SAVED = 'Your screen isn’t being saved in this take. Stop presenting, then present again to retry.';
+const NOT_SAVED = 'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
 const GONE = 'That folder is not there any more. Press Record and choose a folder.';
 
 beforeEach(async () => {
@@ -838,6 +838,47 @@ describe('a shared screen that cannot be saved while a take runs', () => {
       expect(folder.closes.filter((n) => SCREEN.test(n))).toHaveLength(1);
     }
   );
+
+  it('tells whether the host’s own share is being written', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    const read = () => room.current.readOwnShare();
+    expect(read()).toBeNull();
+    await present(room);
+    expect(read()).toBe('saved');
+    await present(room);
+    expect(read()).toBeNull();
+    for (let i = 0; i < 2; i += 1) {
+      Object.assign(folder.mode, { refuse: SCREEN, error: named('NotFoundError') });
+      await present(room);
+      expect(read()).toBeNull();
+      await present(room);
+    }
+    await end(room);
+    expect(read()).toBeNull();
+  });
+
+  it('knows that the host’s own share is not being written once the disk is full', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    const open = folder.dir.getFileHandle;
+    folder.dir.getFileHandle = async (name, o) => {
+      const handle = await open(name, o);
+      const full = async () => {
+        throw named('QuotaExceededError');
+      };
+      return { ...handle, createWritable: async () => ({ ...(await handle.createWritable()), write: full }) };
+    };
+    await present(room);
+    const screen = FakeMediaRecorder.all.at(-1)!;
+    // One piece that is not in the file yet is only on its way.
+    expect(room.current.readOwnShare()).toBe('saved');
+    const size = 17 * 1024 * 1024;
+    screen.ondataavailable?.({ data: { size, arrayBuffer: async () => new ArrayBuffer(size) } });
+    await act(flush);
+    expect(room.current.readOwnShare()).toBeNull();
+    expect(room.current.state.recordingError).toContain('Disk full');
+  });
 
   describe('when it was not the share that is on now', () => {
     const FIRST = /^host-hana_screen_[^_]+\.mp4$/;

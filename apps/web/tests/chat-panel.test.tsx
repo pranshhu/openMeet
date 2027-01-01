@@ -11,7 +11,6 @@ describe('ChatPanel', () => {
       <ChatPanel
         messages={[{ from: 'guest', text: 'hi', ts: 1 }]}
         onSend={onSend}
-        onClose={vi.fn()}
       />
     );
     expect(screen.getByText('hi')).toBeInTheDocument();
@@ -22,7 +21,7 @@ describe('ChatPanel', () => {
   });
 
   it('shows empty state copy visible to everyone', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.getByText('Messages are visible to everyone in the call.')).toBeInTheDocument();
     expect(screen.queryByText(/the other participant/i)).not.toBeInTheDocument();
   });
@@ -35,7 +34,6 @@ describe('ChatPanel', () => {
           { from: 'host', text: 'hi Bob', ts: 2, self: true },
         ]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     const log = screen.getByRole('log');
@@ -47,7 +45,7 @@ describe('ChatPanel', () => {
 
   // "To everyone:" is placed absolutely: outside the list it would make the page behind the column scroll.
   it('keeps the words only a screen reader reads inside the list that scrolls', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.getByTestId('chat-list')).toHaveClass('relative');
     expect(screen.getByTestId('chat-list')).not.toHaveClass('min-h-12');
   });
@@ -61,7 +59,6 @@ describe('ChatPanel', () => {
           { from: 'guest', text: 'message without name', ts: 3 },
         ]}
         onSend={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     expect(screen.getByText('Bob')).toBeInTheDocument();
@@ -70,45 +67,32 @@ describe('ChatPanel', () => {
   });
 
   it('shows a focus ring around the message box, since the input drops its own outline', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.getByLabelText('Message').parentElement?.className).toMatch(/focus-within:ring/);
   });
 
   it('wraps long unbroken text inside the bubble and fills its column instead of fixing its own width', () => {
     const long = 'x'.repeat(240);
     const { container } = render(
-      <ChatPanel messages={[{ from: 'guest', text: long, ts: 1 }]} onSend={vi.fn()} onClose={vi.fn()} />
+      <ChatPanel messages={[{ from: 'guest', text: long, ts: 1 }]} onSend={vi.fn()} />
     );
     expect(screen.getByText(long).className).toMatch(/\bwrap-anywhere\b/);
-    // The desktop column already sizes the panel; a second fixed width overflowed it by its border.
-    expect(container.querySelector('aside')?.className).not.toMatch(/sm:w-/);
+    // The drawer already sizes the panel; a second fixed width overflowed it by its border.
+    expect(container.firstElementChild!.className).not.toMatch(/\bw-/);
   });
 
-  it('is a labelled region that closes on Escape', () => {
-    const onClose = vi.fn();
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={onClose} />);
-    const panel = screen.getByRole('complementary', { name: 'In-call messages' });
-    expect(screen.getByRole('heading', { name: 'In-call messages' })).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(panel).toBeInTheDocument();
-  });
-
-  it.each([
-    ['while a composition is open', { isComposing: true }],
-    ['on the key that ends one in Safari', { isComposing: false, keyCode: 229 }],
-  ])('stays open on Escape %s', async (_when, init) => {
-    const onClose = vi.fn();
-    const { container } = render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={onClose} />);
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape', ...init });
-    expect(onClose).not.toHaveBeenCalled();
+  it.each(['panel', 'sheet'] as const)('leaves the title and the close button to what it is in (%s)', async (variant) => {
+    const { container } = render(<ChatPanel messages={[]} onSend={vi.fn()} variant={variant} />);
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows the draft its caller keeps, reports typing to it, and clears it on a send', async () => {
     const onSend = vi.fn();
     const onDraft = vi.fn();
-    const props = { messages: [], onSend, onClose: vi.fn(), onDraft };
+    const props = { messages: [], onSend, onDraft };
     const { container, rerender } = render(<ChatPanel {...props} draft="" />);
     const send = screen.getByRole('button', { name: 'Send message' });
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
@@ -128,7 +112,7 @@ describe('ChatPanel', () => {
 
   it('keeps its own text when no caller keeps it, and empties it on a send', async () => {
     const onSend = vi.fn();
-    const { container } = render(<ChatPanel messages={[]} onSend={onSend} onClose={vi.fn()} />);
+    const { container } = render(<ChatPanel messages={[]} onSend={onSend} />);
     const input = screen.getByLabelText('Message');
     fireEvent.change(input, { target: { value: 'hello' } });
     expect(input).toHaveValue('hello');
@@ -139,7 +123,7 @@ describe('ChatPanel', () => {
   });
 
   it('puts the focus back into Message when Send was pressed, so the next letter is not a shortcut', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     const input = screen.getByLabelText('Message');
     const send = screen.getByRole('button', { name: 'Send message' });
     fireEvent.change(input, { target: { value: 'hello' } });
@@ -150,25 +134,26 @@ describe('ChatPanel', () => {
   });
 
   // Click Chat, then type: no second click into the box. Mouse only, so a
-  // touch screen doesn't throw its keyboard over the call.
-  it('focuses the composer on open with a mouse, not on a touch screen', () => {
+  // touch screen doesn't throw its keyboard over the call. The drawer reads the mark, and only for a press.
+  it('marks the composer for the focus with a mouse, not on a touch screen, and takes none itself', () => {
     const original = window.matchMedia;
     try {
       window.matchMedia = vi.fn((q: string) => ({ matches: q === '(pointer: fine)' })) as unknown as typeof window.matchMedia;
-      const { unmount } = render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
-      expect(document.activeElement).toBe(screen.getByLabelText('Message'));
+      const { unmount } = render(<ChatPanel messages={[]} onSend={vi.fn()} />);
+      expect(screen.getByLabelText('Message')).toHaveAttribute('data-autofocus');
+      expect(document.body).toHaveFocus();
       unmount();
 
       window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia;
-      render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
-      expect(document.activeElement).not.toBe(screen.getByLabelText('Message'));
+      render(<ChatPanel messages={[]} onSend={vi.fn()} />);
+      expect(screen.getByLabelText('Message')).not.toHaveAttribute('data-autofocus');
     } finally {
       window.matchMedia = original;
     }
   });
 
   it('keeps the composer text at 16px on phones so iOS does not zoom the call on focus', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.getByLabelText('Message').className).toMatch(/(^|\s)text-base(\s|$)/);
   });
 
@@ -176,7 +161,7 @@ describe('ChatPanel', () => {
     // jsdom has no layout: give the list a fixed geometry to scroll within.
     function setup() {
       const msgs = [{ from: 'guest' as const, text: 'one', ts: 1 }];
-      const props = { onSend: vi.fn(), onClose: vi.fn() };
+      const props = { onSend: vi.fn() };
       const { rerender } = render(<ChatPanel messages={msgs} {...props} />);
       const list = screen.getByTestId('chat-list');
       Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
@@ -208,7 +193,7 @@ describe('ChatPanel', () => {
 describe('ChatPanel: a line that was not handed to someone', () => {
   const own = { from: 'host' as const, text: 'hello', ts: 1, self: true };
   const show = (...messages: ChatMessage[]) =>
-    render(<ChatPanel messages={messages} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={messages} onSend={vi.fn()} />);
 
   it('says to whom a line for everyone did not get through, in the page’s own words', () => {
     show({
@@ -254,7 +239,7 @@ describe('ChatPanel: a line that was not handed to someone', () => {
   });
 
   it('tells in the empty panel that lines go straight to each person', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} onClose={vi.fn()} />);
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.getByText('Messages are visible to everyone in the call.')).toBeInTheDocument();
     expect(screen.getByText('They go straight to each person, not through the server.')).toBeInTheDocument();
   });
@@ -266,18 +251,7 @@ describe('ChatPanel: in the sheet of a phone', () => {
     { peerId: 'p-host', name: 'Maya', role: 'host' },
     { peerId: 'p-bob', name: 'Bob', role: 'guest' },
   ];
-  const props = { messages: [], recipients: people, onTo: vi.fn(), onSend: vi.fn(), onClose: vi.fn() };
-
-  it('leaves the title, the close button and Escape to the sheet', async () => {
-    const onClose = vi.fn();
-    const { container } = render(<ChatPanel {...props} onClose={onClose} variant="sheet" />);
-    expect(screen.queryByRole('heading', { name: 'In-call messages' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Close chat' })).toBeNull();
-    expect(screen.queryByRole('complementary')).toBeNull();
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
-    expect(onClose).not.toHaveBeenCalled();
-    expect(await axe(container)).toHaveNoViolations();
-  });
+  const props = { messages: [], recipients: people, onTo: vi.fn(), onSend: vi.fn() };
 
   it('names the list, and sends what is typed to everyone or to the person chosen', () => {
     const onSend = vi.fn();
@@ -330,7 +304,7 @@ describe('ChatPanel: in the sheet of a phone', () => {
     const block = screen.getByTestId('chat-form');
     expect(block).toHaveClass('sticky', 'bottom-0');
     const parts = block.querySelectorAll('#chat-to, #chat-to-note, [aria-label="Message"]');
-    expect(Array.from(parts, (el) => el.id || el.getAttribute('aria-label'))).toEqual(['chat-to', 'chat-to-note', 'Message']);
+    expect(Array.from(parts, (el) => el.id || el.getAttribute('aria-label'))).toEqual(['chat-to', 'chat-to-note', 'chat-message']);
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -367,6 +341,7 @@ describe('ChatPanel: in the sheet of a phone', () => {
     try {
       render(<ChatPanel {...props} variant="sheet" />);
       expect(screen.getByLabelText('Message')).not.toHaveFocus();
+      expect(screen.getByLabelText('Message')).not.toHaveAttribute('data-autofocus');
     } finally {
       vi.unstubAllGlobals();
     }

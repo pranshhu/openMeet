@@ -5,18 +5,18 @@ import type { HelpAsk as HelpAskCode, Role, WaitingPerson } from '@openmeet/prot
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { useCopy } from '@/hooks/use-copy';
 import type { CallPhase } from '@/hooks/useRoom';
-import { asksToKeepTake } from '@/lib/keep-take';
+import { asksToKeepTake, unrecordedScreenLine, type ProblemReason } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { BackupNotice } from './BackupNotice';
 import { FileNotice } from './FileNotice';
 import { HelpAsk } from './HelpAsk';
 import { KnockNotice } from './KnockNotice';
-import { RecordingNotice } from './RecordingNotice';
-import { Notice } from './ui/Notice';
+import { NOTICE_MS, RecordingNotice } from './RecordingNotice';
+import { Notice, type NoticeActions } from './ui/Notice';
 import { NoticeTray } from './ui/NoticeTray';
 
 export interface CallNoticesProps {
-  /** On a phone chat or the summary hides the bar. */
+  /** On a phone an open panel hides the bar. */
   covered: boolean;
   chatSheet?: boolean | undefined;
   role: Role | null;
@@ -55,6 +55,9 @@ export interface CallNoticesProps {
   sendLater: boolean;
   sendLaterOffered: boolean;
   recordingError: string | null;
+  recordingReason: ProblemReason | null;
+  recordingWho: string | null;
+  unrecordedScreens?: readonly string[] | undefined;
   deviceError: string | null;
   finalizingCopy: string;
   backupTransfers: BackupTransfer[];
@@ -71,11 +74,15 @@ export interface CallNoticesProps {
   waiting: WaitingPerson[];
   onAdmit?: ((peerId: string, admit: boolean) => void) | undefined;
   heardKnocks?: Set<string> | undefined;
+  /** What the last press of Marker came to. A new `seq` shows it, says it and starts its time again. */
+  marked: { seq: number; title: ReactNode; text?: string | undefined; actions?: NoticeActions | undefined } | null;
+  onMarkedDone: () => void;
 }
 
 /** Every notice of the call. The tray sorts them by kind; within a kind they keep the order they have here. */
 export function CallNotices(props: CallNoticesProps): ReactNode {
-  const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, recordingError } = props;
+  const { role, phase, notRecordedNames, helpAsk, resumeOffer, overloaded, lowPower, recordingError, marked } = props;
+  const screenLine = unrecordedScreenLine(props.unrecordedScreens ?? []);
   const address = useCopy();
   const saveRecording = {
     label: 'Save what was recorded',
@@ -229,9 +236,10 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         />
       )}
       {/* After End & save there is nothing left to keep. */}
-      {recordingError && !(phase === 'done' && asksToKeepTake(recordingError)) && (
+      {recordingError && !(phase === 'done' && asksToKeepTake(props.recordingReason)) && (
         <Notice kind="alert" title={recordingError} />
       )}
+      {screenLine && <Notice kind="alert" title={screenLine} />}
       {props.deviceError && <Notice kind="alert" title={props.deviceError} />}
       {helpAsk && phase !== 'finalizing' && (
         <HelpAsk
@@ -264,6 +272,17 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         onStop={props.onStopBackup}
       />
       <KnockNotice role={role} waiting={props.waiting} onAdmit={props.onAdmit} heard={props.heardKnocks} />
+      {marked && (
+        <Notice
+          key={marked.seq}
+          kind="toast"
+          title={marked.title}
+          text={marked.text}
+          actions={marked.actions}
+          fadeMs={NOTICE_MS}
+          onDismiss={props.onMarkedDone}
+        />
+      )}
       {/* Drawn only: the status bar, a live region that is always there, says it. */}
       {phase === 'finalizing' && <Notice kind="toast" title={props.finalizingCopy} hidden />}
     </NoticeTray>

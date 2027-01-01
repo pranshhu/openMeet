@@ -5,6 +5,7 @@ import {
   ROOM_SLUG_PATTERN,
 } from '@openmeet/protocol';
 import { PcmRecorder, isPcmCaptureSupported, type FrameSource } from './pcm-recorder';
+import type { OnWarn } from './problem';
 import { cameraVideoBps } from './quality';
 import { BACKUP_STOP_TIMEOUT_MS, mimeForStream, RECORDER_STOP_TIMEOUT_MS } from './recorder';
 import { afterRunningTime } from './running-time';
@@ -348,7 +349,7 @@ export interface BackupRecorderOpts {
   fileName?: string;
   /** Room slug, carried in the backup's name so the lobby can say where it came from. */
   room?: string;
-  onWarn?: (msg: string) => void;
+  onWarn?: OnWarn;
   frameSource?: FrameSource;
   onError?: (err: unknown) => void;
 }
@@ -570,7 +571,7 @@ export class BackupRecorder {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.openGivenUp = true;
-        this.opts.onWarn?.(MEMORY_ONLY_WARNING);
+        this.opts.onWarn?.(MEMORY_ONLY_WARNING, 'no-crash-copy');
         resolve();
       }, OPEN_LIMIT_MS);
       void this.tryOpenOpfs().then(() => {
@@ -586,7 +587,7 @@ export class BackupRecorder {
       this.opfsOk = false;
       this.backupDir = null;
       this.backupDirName = null;
-      this.opts.onWarn?.(MEMORY_ONLY_WARNING);
+      this.opts.onWarn?.(MEMORY_ONLY_WARNING, 'no-crash-copy');
       return;
     }
     try {
@@ -622,7 +623,7 @@ export class BackupRecorder {
       this.opfsOk = false;
       this.backupDir = null;
       this.backupDirName = null;
-      this.opts.onWarn?.(MEMORY_ONLY_WARNING);
+      this.opts.onWarn?.(MEMORY_ONLY_WARNING, 'no-crash-copy');
     }
   }
 
@@ -652,7 +653,7 @@ export class BackupRecorder {
           this.opfsOk = false;
           if (!this.warnedStorageFailure) {
             this.warnedStorageFailure = true;
-            this.opts.onWarn?.('Storage write failed — backup is continuing in memory only.');
+            this.opts.onWarn?.('Storage write failed — backup is continuing in memory only.', 'no-crash-copy');
           }
         }
       }

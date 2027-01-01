@@ -10,7 +10,9 @@ import { describe, expect, it } from 'vitest';
  * each scope assigns, which is what a screen paints with. axe's contrast rule is off (tests/helpers/axe.ts), so this
  * file is the only contrast guard.
  */
-const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'globals.css'), 'utf8');
+const appFile = (name: string) =>
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', name), 'utf8');
+const css = appFile('globals.css');
 
 // ---- a reader for this one stylesheet: rules nested the way the file nests them, with their declarations
 interface Rule {
@@ -262,27 +264,37 @@ describe('scopes', () => {
     expect(scope('.theme-light')['color-scheme']).toBe('light');
   });
 
-  it('switch the font to Geist inside the scope, and keep Roboto on :root for every other screen', () => {
+  it('set the font to Geist and Geist Mono', () => {
     for (const selector of ['.theme-dark', '.theme-light']) {
       expect(scope(selector)['--font-sans']).toMatch(/^var\(--font-geist\),/);
       expect(scope(selector)['--font-mono']).toMatch(/^var\(--font-geist-mono\),/);
       expect(scope(selector)['font-family']).toBe('var(--font-sans)');
     }
-    expect(scope(':root')['--font-sans']).toMatch(/^var\(--font-roboto\)/);
-    expect(scope(':root')).not.toHaveProperty(['--font-mono']);
   });
 
-  it('keep the legacy --ink, --ink-2 and --line values: the design-system ones are --desk-ink, --desk-ink-2, --desk-line', () => {
-    expect(scope(':root')['--ink']).toBe('#202124');
-    expect(scope(':root')['--ink-2']).toBe('#5f6368');
-    expect(scope(':root')['--line']).toBe('#e1e5ea');
-    expect(resolve('--desk-ink', '.theme-light')).toBe('#111214');
-    expect(resolve('--fg', '.theme-light')).toBe('#111214');
+  it('smooth the text', () => {
+    for (const selector of ['.theme-dark', '.theme-light']) {
+      expect(scope(selector)['-webkit-font-smoothing']).toBe('antialiased');
+      expect(scope(selector)['text-rendering']).toBe('optimizeLegibility');
+    }
+  });
+
+  it.each([
+    '--font-sans', '--font-mono', '--blue', '--blue-hover', '--red', '--red-hover', '--call-bg', '--tile',
+    '--tile-hover', '--ink', '--ink-2', '--surface-2', '--blue-soft', '--panel', '--line', '--cell', '--cell-hover',
+  ])('leave no %s on :root', (name) => {
+    expect(scope(':root')).not.toHaveProperty([name]);
+  });
+
+  it('are given no Roboto by the layout', () => {
+    expect(appFile('layout.tsx')).not.toMatch(/roboto/i);
   });
 
   // Contrast cannot see --fg pointed at --fg-3 or --hover at --bg, since both still read, so every role's value is pinned.
   // A role changed on purpose means updating this snapshot (vitest -u) in the same PR.
   it('give every role the value pinned here', () => {
+    expect(resolve('--desk-ink', '.theme-light')).toBe('#111214');
+    expect(resolve('--fg', '.theme-light')).toBe('#111214');
     const roles = (selector: string) =>
       Object.fromEntries(
         Object.keys(scope(selector))

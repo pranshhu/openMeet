@@ -317,22 +317,20 @@ describe('CallStage recording-capability labels', () => {
   it('goes on showing, on the saved summary, whose file is missing, whatever that guest is called', () => {
     const missing =
       'The folder did not open every file for keep this recording in time, so a file is missing or incomplete here. They may still have it in their own backup.';
-    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} />);
+    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} recordingReason="guest-part" />);
     expect(screen.getByText(missing)).toBeInTheDocument();
   });
 
-  it('never shows the disconnect banner on the saved summary', () => {
-    render(
-      <CallStage
-        {...baseProps}
-        role="host"
-        phase="done"
-        recordingError="The other person disconnected. Press End & save to keep this recording."
-      />
-    );
-    expect(
-      screen.queryByText('The other person disconnected. Press End & save to keep this recording.')
-    ).toBeNull();
+  it('says whose screen share is not recorded beside another problem, each in its own alert', async () => {
+    const line = 'The screen share from Sam, Ana is not being recorded until they stop sharing and share again.';
+    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'disk-full' as const };
+    const { container, rerender } = render(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
+    expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full', line]);
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...props} unrecordedScreens={[]} />);
+    expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full']);
+    rerender(<CallStage {...props} recordingError={null} recordingReason={null} unrecordedScreens={['Sam', 'Ana']} />);
+    expect(notices('alert').map((n) => n.textContent)).toEqual([line]);
   });
 });
 
@@ -1575,18 +1573,20 @@ describe('CallStage: what the notices are drawn over', () => {
     expect(screen.getByTestId('notice-tray').className).not.toMatch(/z-\d/);
   });
 
-  it('starts the notices under the header of chat while chat covers a phone', () => {
-    render(<CallStage {...baseProps} />);
+  it('starts the notices lower while the summary takes most of a phone, and never beside the drawer', () => {
+    const { unmount } = render(<CallStage {...doneProps} />);
     expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-    fireEvent.click(screen.getByLabelText('Chat'));
-    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-  });
-
-  it('starts the notices under the header of the summary while the summary covers a phone', () => {
-    render(<CallStage {...doneProps} />);
-    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+    unmount();
+    const original = window.matchMedia;
+    window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
+    try {
+      render(<CallStage {...doneProps} />);
+      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
+      fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
+      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('starts the notices at the top over the chat sheet of a phone, and under the header of the summary that takes its place', async () => {

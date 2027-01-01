@@ -1,22 +1,20 @@
 import type { ReactNode, RefObject } from 'react';
 import { Field } from '@/components/ui/Field';
 
-/** The caller keeps the name and remembers it. */
-export function NameField({
-  name,
-  onName,
-  error,
-  autoFocus,
-  inputRef,
-}: {
+interface NameFieldProps {
   name: string;
   onName(value: string): void;
   error?: ReactNode;
   autoFocus?: boolean | undefined;
   inputRef?: RefObject<HTMLInputElement | null> | undefined;
-}): ReactNode {
+  label?: string | undefined;
+  hint?: ReactNode;
+}
+
+/** A person's name, or with `label` the name of something else. The caller keeps the name and remembers it. */
+export function NameField({ name, onName, error, autoFocus, inputRef, label, hint }: NameFieldProps): ReactNode {
   return (
-    <Field label="Your name" error={error}>
+    <Field label={label ?? 'Your name'} error={error} hint={hint}>
       {(control) => (
         <input
           {...control}
@@ -24,8 +22,8 @@ export function NameField({
           autoFocus={autoFocus}
           value={name}
           onChange={(e) => onName(e.target.value)}
-          placeholder="What’s your name?"
-          autoComplete="name"
+          placeholder={label ? undefined : 'What’s your name?'}
+          autoComplete={label ? 'off' : 'name'}
           enterKeyHint="go"
           className="h-full min-w-0 flex-1 bg-transparent outline-hidden"
         />

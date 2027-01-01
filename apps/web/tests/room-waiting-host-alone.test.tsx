@@ -85,17 +85,19 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     // Inline in the waiting screen's column: the tray belongs to the call.
     expect(screen.queryByTestId('notice-tray')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
-    expect(screen.getByRole('checkbox', { name: 'Waiting room' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Lock the room' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Ask me first' })).toBeChecked();
 
     fireEvent.click(screen.getByRole('button', { name: 'Let Wanda in' }));
     expect(hook.admitPeer).toHaveBeenCalledWith('w-1', true);
     fireEvent.click(screen.getByRole('button', { name: 'Refuse Wanda' }));
     expect(hook.admitPeer).toHaveBeenLastCalledWith('w-1', false);
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting room' }));
-    expect(hook.setRoomAccess).toHaveBeenCalledWith({ waitingRoom: false });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Lock the room' }));
+    // Wanda waits, so opening the door asks first.
+    fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
+    expect(hook.setRoomAccess).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Let in' }));
+    expect(hook.setRoomAccess).toHaveBeenCalledWith({ locked: false, waitingRoom: false });
+    fireEvent.click(screen.getByRole('radio', { name: 'Nobody new' }));
     expect(hook.setRoomAccess).toHaveBeenLastCalledWith({ locked: true });
   });
 
@@ -103,14 +105,14 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     state.access = access([]);
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/wants to join/)).toBeNull();
-    expect(screen.getByRole('checkbox', { name: 'Waiting room' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
   });
 
   it('shows a guest neither the rows nor the controls', () => {
     Object.assign(state, { role: 'guest', access: access() });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/wants to join/)).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText('Room access')).toBeNull();
     expect(screen.queryByRole('button', { name: /Let .* in/ })).toBeNull();
   });
 
@@ -119,17 +121,18 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByText(/wants to join/)).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText('Room access')).toBeNull();
   });
 });
 
 describe('a host connecting', () => {
-  it('sees the rows and the controls under the spinner’s note', () => {
+  it('sees the rows and the controls under the spinner’s note', async () => {
     state.phase = 'connecting';
-    render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Connecting…' })).toBeInTheDocument();
+    const { container } = render(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('button', { name: 'Let Wanda in' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Waiting room' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
   });
 });
 
@@ -155,6 +158,8 @@ describe('CallStage with nobody else in the call', () => {
     wavBackupUrl: null,
     syncReportUrl: null,
     recordingError: null,
+    recordingReason: null,
+    recordingWho: null,
     recordUnavailableReason: null,
     onToggleMic: vi.fn(),
     onToggleCam: vi.fn(),
@@ -181,9 +186,8 @@ describe('CallStage with nobody else in the call', () => {
   it('offers People to a host with room access, and the panel holds the controls alone', () => {
     render(<CallStage {...baseProps} roomAccess={access([])} />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    const panel = screen.getByRole('region', { name: 'People' });
-    expect(within(panel).getByRole('checkbox', { name: 'Lock the room' })).toBeInTheDocument();
-    expect(within(panel).getByRole('checkbox', { name: 'Waiting room' })).toBeInTheDocument();
+    const panel = screen.getByRole('tabpanel', { name: 'People' });
+    expect(within(panel).getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
     expect(within(panel).queryByRole('listitem')).toBeNull();
   });
 
@@ -192,7 +196,7 @@ describe('CallStage with nobody else in the call', () => {
     expect(screen.queryByRole('button', { name: 'People' })).toBeNull();
   });
 
-  it('says how many wait on the People button, and offers to hide the panel while open', () => {
+  it('says how many wait on the People button, open or not', () => {
     render(
       <CallStage
         {...baseProps}
@@ -201,8 +205,9 @@ describe('CallStage with nobody else in the call', () => {
     );
     const button = screen.getByRole('button', { name: 'People, 2 waiting to join' });
     expect(within(button).getByTestId('badge')).toHaveTextContent('2');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button);
-    expect(screen.getByRole('button', { name: 'People, hide' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'People, 2 waiting to join' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('names the button People, with no dot, while nobody waits', () => {

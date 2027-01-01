@@ -65,10 +65,7 @@ export function StatusScreen({
                 {title}
               </h1>
             )}
-            {/* FileLinks (RoomView) still draws its links in the light theme's blue: the link colour and ring here. */}
-            <div className="text-base/6 text-balance text-fg-2 [&_a]:text-link [&_a:focus-visible]:outline-ring">
-              {children}
-            </div>
+            <div className="text-base/6 text-balance text-fg-2">{children}</div>
           </div>
           {actions && <div className="flex w-full flex-col items-center gap-3">{actions}</div>}
           {!actions && (action || secondary) && (

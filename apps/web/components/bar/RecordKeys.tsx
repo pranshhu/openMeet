@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
+import type { ProblemReason } from '@/lib/problem';
 import { ControlButton } from '../ControlButton';
 import { Icon, type IconName } from '../Icon';
 import { Menu } from '../ui/Menu';
@@ -26,12 +27,11 @@ export interface RecordKeysProps {
   menu: MenuState;
   singleKeys: boolean;
   markerCount: number;
-  onMark: (label: string, at?: number) => void;
-  noteOpen: boolean;
-  setNoteOpen: (open: boolean) => void;
+  onMark: (label: string) => void;
   isHost: boolean;
+  companion: boolean | undefined;
   onEnd: () => void;
-  recordingError: string | null;
+  recordingReason: ProblemReason | null;
 }
 
 // Each half has a fill of its own: in the second after a save only Record is off.
@@ -99,11 +99,10 @@ export function RecordKeys({
   singleKeys,
   markerCount,
   onMark,
-  noteOpen,
-  setNoteOpen,
   isHost,
+  companion,
   onEnd,
-  recordingError,
+  recordingReason,
 }: RecordKeysProps) {
   const folderId = useId();
   const [lastPhase, setLastPhase] = useState(phase);
@@ -216,18 +215,15 @@ export function RecordKeys({
       )}
       {phase === 'recording' && (
         <>
-          <ControlButton
-            icon="bookmark"
-            text="Marker"
-            label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
-            onClick={() => onMark('')}
-          />
-          <ControlButton
-            icon="edit"
-            label={`Mark with a note${singleKeys ? ' (N)' : ''}`}
-            variant={noteOpen ? 'open' : 'default'}
-            onClick={() => setNoteOpen(!noteOpen)}
-          />
+          {/* Every other guest marks from the More menu, which a Present-only device does not have. */}
+          {(isHost || companion) && (
+            <ControlButton
+              icon="bookmark"
+              text="Marker"
+              label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
+              onClick={() => onMark('')}
+            />
+          )}
           {isHost ? (
             <PillKey
               icon="stop"
@@ -238,7 +234,8 @@ export function RecordKeys({
               onClick={onEnd}
             />
           ) : (
-            recordingError && recordingError.includes('Stop and save my recording') && (
+            // A guest whose host is gone is told to press Leave instead: the host can still come back.
+            (recordingReason === 'disconnected' || recordingReason === 'removed') && (
               <ControlButton
                 icon="stop"
                 text="Stop and save"

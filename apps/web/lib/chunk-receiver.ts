@@ -13,6 +13,7 @@ import {
 } from '@openmeet/protocol';
 import type { FileWriter } from './fs-writer';
 import { StreamingSha256, type Sha256State } from './sha256';
+import type { OnWarn } from './problem';
 import { cleanFps } from './quality';
 import { afterRunningTime } from './running-time';
 import type { JournalFile } from './take-journal';
@@ -32,7 +33,7 @@ export interface ChunkReceiverOpts {
   /** The take's crash copy for this file. Without it acks behave exactly as before. */
   journalFile?: JournalFile;
   /** One message when the journal dies or a commit does not answer in time, and the receiver falls back to acking the folder write. */
-  onWarn?: (msg: string) => void;
+  onWarn?: OnWarn;
   /**
    * The guest's start on the host clock and the clock-sync round trip, as this
    * receiver holds them after a `recording_meta` it took a value from; null for
@@ -91,7 +92,7 @@ export class ChunkReceiver {
   private readonly onError: ((err: unknown) => void) | undefined;
   private readonly maxBytes: number | undefined;
   private readonly journalFile: JournalFile | undefined;
-  private readonly onWarn: ((msg: string) => void) | undefined;
+  private readonly onWarn: OnWarn | undefined;
   private readonly onMeta: ChunkReceiverOpts['onMeta'];
   /** The wire index the next accepted fragment must carry. Claimed before the write, since the next frame can arrive while it is pending. */
   private nextIdx = 0;
@@ -626,7 +627,7 @@ export class ChunkReceiver {
       // the guest without the folder-write ack or the next commit unlatched.
       this.journalDead = true;
       try {
-        this.onWarn?.('Crash protection stopped for this take — browser storage would not take it.');
+        this.onWarn?.('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy');
       } finally {
         if (this.lastIdx >= 0) this.emitAckAt(this.lastIdx, this.lastOffset);
       }

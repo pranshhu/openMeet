@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Icon } from './Icon';
 import { SendFile } from './SendFile';
 import { MAX_CHAT_MESSAGE_LENGTH, type ChatMessage } from '@/lib/sync-report';
-import { isComposing } from '@/lib/ime';
 
 export type { ChatMessage };
 
@@ -109,7 +107,6 @@ export function ChatPanel({
   draft,
   onDraft,
   onSend,
-  onClose,
   onSendFile,
   variant = 'panel',
   notRecorded,
@@ -132,10 +129,9 @@ export function ChatPanel({
   draft?: string | undefined;
   onDraft?: ((text: string) => void) | undefined;
   onSend: (text: string, to?: string) => void;
-  onClose: () => void;
   /** Offer the host one file from this device. Left out on the host's own page. */
   onSendFile?: ((file: File) => void) | undefined;
-  /** `sheet`: inside a phone's `Sheet`, which owns the title, the close button and Escape. */
+  /** `sheet`: inside a phone's `Sheet`, not the `Drawer`. Either owns the title, the close button and Escape. */
   variant?: 'panel' | 'sheet' | undefined;
   /** The host set this viewer as not recorded: their lines are left out of the saved chat. */
   notRecorded?: boolean | undefined;
@@ -302,9 +298,10 @@ export function ChatPanel({
           >
             <input
               ref={inputRef}
-              // Opening chat means "I want to type". Mouse/trackpad only, so a phone or tablet doesn't throw its
-              // keyboard over the call. The sheet takes the focus itself.
-              autoFocus={!sheet && !!window.matchMedia?.('(pointer: fine)')?.matches}
+              id="chat-message"
+              // Opening chat means "I want to type", so Drawer puts the focus here. Mouse/trackpad only, so a phone or
+              // tablet doesn't throw its keyboard over the call. The sheet takes the focus itself.
+              data-autofocus={!sheet && window.matchMedia?.('(pointer: fine)')?.matches ? '' : undefined}
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
@@ -313,7 +310,7 @@ export function ChatPanel({
               className={
                 sheet
                   ? 'min-h-12 min-w-0 flex-1 rounded-lg border border-edge bg-control px-4 text-base text-fg placeholder:text-fg-2'
-                  : 'flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm'
+                  : 'min-w-0 flex-1 bg-transparent py-2.5 text-base text-white placeholder:text-white/70 focus:outline-none sm:text-sm'
               }
             />
             <button
@@ -342,29 +339,6 @@ export function ChatPanel({
     );
   }
   return (
-    <aside
-      aria-labelledby="chat-title"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !isComposing(e)) onClose();
-      }}
-      className="flex h-full w-full flex-col bg-[#202124] text-white sm:overflow-hidden sm:rounded-2xl sm:bg-[#2a2b2e]"
-    >
-      <header className="flex items-center justify-between px-4 py-3">
-        <h2 id="chat-title" className="text-base font-medium">
-          In-call messages
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close chat"
-          title="Close chat"
-          className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:h-9 sm:w-9"
-        >
-          <Icon name="close" size={20} />
-        </button>
-      </header>
-
-      {content}
-    </aside>
+    <div className="flex h-full flex-col">{content}</div>
   );
 }

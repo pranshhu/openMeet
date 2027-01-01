@@ -45,8 +45,8 @@ describe('Lobby: the switch for the single keys', () => {
   it('is on each of the three ways in: a ticked box with its words, in a row tall enough for a thumb', async () => {
     for (const [props, heading] of [
       [{}, 'Ready to join?'],
-      [{ producer: true }, 'Join as a producer'],
-      [{ present: true }, 'Ready to present?'],
+      [{ producer: true }, 'Join to watch'],
+      [{ present: true }, 'Share a screen from this device'],
     ] as const) {
       const { container, unmount } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} {...props} />);
       await settle();

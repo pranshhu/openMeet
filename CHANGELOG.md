@@ -29,8 +29,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
-- Guests can record on their own from the room link with `?solo=1`, with the teleprompter; the
-  recording is only in their browser until they send it to the host from the lobby.
+- Guests can record on their own from the room link with `?solo=1`, with the teleprompter. The page
+  is dark like the lobbies and shows a clock and a red ring while it records. The recording is only
+  in their browser until they press **Save to folder** (Chrome and Edge on a computer), download it, or
+  send it to the host from the lobby. A second visit never replaces the files of the first.
 - Present a PDF as slides: pick one PDF in the Present menu and turn its pages like a deck
   of pictures. It is read in your own browser and never sent.
 - A PDF or a set of files that cannot be presented as slides says why: too big, a password,
@@ -260,8 +262,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - The host can send their teleprompter script to everyone else in the call, from
   the teleprompter's editor. Each person uses it in their own teleprompter or
   ignores it, and nobody's own script is replaced without their click.
-- A chapter marker can carry a typed note: during a take press **N**, or the pencil
-  button beside the marker button, type and press Enter. The note is that marker's
+- A chapter marker can carry a typed note: during a take press **N**, type and
+  press Enter. The note is that marker's
   line in the chapters file and its label in `sync.json`, and a take that is resumed
   or recovered after a reload keeps it. The host's own note is placed at the moment the
   note field opened. A note with no space in it, such as a pasted link, wraps in the
@@ -362,6 +364,79 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- When everyone else leaves during a recording, the host sees a card in their place that says who
+  left and that the recording is still running, with **End & save** and **Keep recording alone**.
+  The status bar reads "Recording alone", and the card comes back when somebody returns and leaves
+  again. It replaces the alert "The other person disconnected".
+- The host chooses who can join from one list, **Room access** in **People** and on the waiting
+  page: **Anyone with the link**, **Ask me first** or **Nobody new**. It replaces the boxes
+  **Lock the room** and **Waiting room**. Choosing **Anyone with the link** while somebody waits
+  first asks "Let everyone in?". The passcode is under **Advanced**, behind the switch **Ask
+  guests for a passcode**, which says that nobody is asked until **Set passcode** is pressed;
+  what the host types can be hidden with **Hide**.
+- **Leave** asks first while you are being recorded. The host reads "End Take 2 and leave?", a guest
+  "Leave the call?", and **Stay** keeps everything running. Outside a take Leave still leaves at once.
+- A press of **Marker** or **M** says that it landed: "Marker at 12:31" for the host, with **Add
+  note** to type a note on that marker, and "Marker added" for a guest. The pencil button is gone,
+  and the note's button reads **Save**. A guest who is being recorded finds **Mark this moment** and
+  **Mark with a note** in **More**. From 640 px up the note field is at the bottom of the stage.
+- Chat, People and the summary share one panel at the right of the call, with a tab for each. It
+  is always 360 px wide, so the pictures keep their height, and the control bar goes on under
+  it. Left, Right, Home and End move between the tabs and Escape closes the panel. Opening People
+  no longer covers a picture, and the teleprompter and the sounds stay open beside it. On a
+  phone People opens as a sheet, as chat does. A summary that opens at the end of a take no longer
+  replaces the People panel while you are using it.
+- Pages load less: the browser no longer downloads the old font, which nothing used any more.
+- The producer page and the Present-only page are dark like the other lobbies and say what will
+  happen before anything starts. A producer reads that their camera and microphone stay off and
+  that only their name and chat are saved, with the take, and presses **Join to watch**. The
+  Present-only page asks to **Name this device**, shows the name as the others will see it, and
+  its button is **Join and share screen**.
+- A view link that waits says who it waits for and what will appear, in larger text that wraps.
+  An incomplete one says that the host can copy it again in the call. **Turn on sound** is larger.
+- On the page of a closed door, **Try again** no longer moves when **Copy a message for the
+  host** changes to "Copied".
+- A long room name no longer cuts "You’re joining …" in a guest's lobby.
+- Somebody who cannot get into a room reads why, with **Copy a message for the host** first:
+  it copies who they are, the room's link and what to ask for, also when the room is locked or
+  full. A person the host did not let in reads the name they asked with. View links, which run
+  in OBS, get no such button.
+- A room link that does not work says that it may have expired or be incomplete, and what to do.
+- A guest who leaves before getting into the call reads "You left the waiting room", with
+  **Join again**.
+- A guest the host removed gets **Download my copy** as the main button when the tab holds
+  their recording.
+- A tab whose call was opened somewhere else says "This call is open in another tab or device"
+  and leads with **Back to home**; **Use this tab instead** stays beside it.
+- "Can’t reach openMeet" says that openMeet itself may be down for a moment when the
+  connection works.
+- While a take runs the stage has a red border, and on the host's page each recorded person's
+  tile shows how large their recording is, or "Behind 15 s", "Not arriving" or "Stopped"; a
+  small tile shows only the dot with its mark. The status bar says it in one line: the host
+  reads "All tracks receiving" or whose track to check, "Check Sam’s track", and a guest
+  "Your recording is reaching Maya" or "Your recording isn’t reaching Maya". The list of files
+  is still behind that line. A guest who chose **Send my recording later** reads "Your
+  recording is offered to Maya after the take", no longer "Stopped".
+- While a take runs that is not saving what you share, no sentence beside the red message
+  says any more where the share is saved.
+- While somebody shares a screen, everyone still sees everyone: the people are a column beside
+  the screen on a computer and on a phone held sideways, and one row of small pictures under it
+  on a phone held upright, where only one person was shown before and was heard twice. No
+  picture goes black when a share starts or ends. The screen says who shares it, "Sam is
+  sharing their screen".
+- Whoever shares a screen, slides, a photo, a video or a rear camera reads whether it is being
+  recorded and where it is saved: "Maya is recording. Your slides are saved on Maya’s
+  computer.", or "Your screen isn’t recorded." **Previous** and **Next** stand under the
+  slides. **Stop presenting** is now **Stop sharing**, and a Present-only device is named
+  "Maya’s laptop · Present only".
+- Everyone in a call is shown at the same size, other people first and you last. When somebody
+  joins or leaves, the pictures only change size: none goes black, and no sound breaks off. In
+  a call of two, the small picture in the corner and the click that swapped it are gone.
+- While a guest connects, the page says which room it connects to, and after about 10 seconds
+  that it is still trying. A guest who cannot reach the call is told so after 25 seconds, "We
+  couldn’t connect you to the call", with what often helps, **Try again** and the technical
+  reason under **Details**, and their camera and microphone are turned off. A guest who is being
+  recorded is never stopped by this.
 - The check-setup link (`?check=1`) is now a dark, verdict-first page that waits for the
   connection check and microphone sound before saying **You’re all set**, lets visitors open
   **Trouble with camera or mic?** straight to **Microphone** when the mic needs attention, and
@@ -490,6 +565,13 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- After **Resume recording** the clock of the take counts from the take's start again. Before, it
+  began at zero.
+- A guest whose marker cannot reach the host reads "Marker not added: the host can’t be reached."
+  Before, it was lost and the guest's count still rose.
+- After **Resume recording**, the line that says whose screen share is not being recorded stays up
+  beside another problem, as an alert of its own, until that person shares again or leaves. It goes
+  when the take ends. Before, the next problem took its place, and it could stay after the save.
 - The host's own safety copy of a take that was saved well is listed under **Backups on this
   device** for seven days after the take began. The first lobby opened in that browser after that
   deletes it. Before, the next lobby deleted it before the host could see it. The list no longer

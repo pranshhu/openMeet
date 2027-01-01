@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act, cleanup } from '@testing-library/react';
+import { createElement } from 'react';
+import { render, renderHook, act, cleanup, screen } from '@testing-library/react';
 import { useRoom, MAX_RELAYED_MARKERS } from '@/hooks/useRoom';
 import { MediaManager } from '@/lib/media';
 import { PeerConnection } from '@/lib/peer';
@@ -13,10 +14,13 @@ import { pickRecordingMime } from '@/lib/recorder';
 import { SignalClient } from '@/lib/signal';
 import * as screenLib from '@/lib/screen';
 import { patchRecording } from '@/lib/api';
+import type { ProblemReason } from '@/lib/problem';
 import { buildSyncReport } from '@/lib/sync-report';
 import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
 import type { ServerMessage } from '@openmeet/protocol';
+import { CallStage } from '@/components/CallStage';
+import { baseProps } from './helpers/call-stage';
 
 let signalHandlers: Record<string, ((m: any) => void)[]> = {};
 let signalSent: any[] = [];
@@ -793,7 +797,7 @@ describe('guest recording lifecycle in useRoom', () => {
     expect(result.current.state.phase).toBe('recording');
   });
 
-  it('a recording host whose guest leaves is still told to press End & save', async () => {
+  it('a recording host whose guest leaves has the guest in leftInTake, no alert, and a take that goes on', async () => {
     const { result } = renderHook(() => useRoom('xyz-test-room'));
     const fakeStream = {
       getTracks: () => [],
@@ -832,9 +836,9 @@ describe('guest recording lifecycle in useRoom', () => {
       emitSignal('peer-left', { type: 'peer-left', peerId: 'p-bob', role: 'guest' });
     });
 
-    expect(result.current.state.recordingError).toBe(
-      'The other person disconnected. Press End & save to keep this recording.'
-    );
+    expect(result.current.state.leftInTake).toEqual([{ peerId: 'p-bob', name: 'Bob', recorded: true, lost: false }]);
+    expect(result.current.state.recordingError).toBeNull();
+    expect(result.current.state.phase).toBe('recording');
 
     // End the take so unmounting does not close the mocked writers.
     await act(async () => {
@@ -1184,12 +1188,12 @@ describe('host backup after a take in useRoom', () => {
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
 
     // A warning of another kind, with the crash copy alive, is only a banner.
-    act(() => warn('Local storage is unavailable — backup lives in memory only.'));
-    expect(result.current.state.recordingError).toBe('Local storage is unavailable — backup lives in memory only.');
+    act(() => warn('Some files were late.', 'guest-part'));
+    expect(result.current.state.recordingError).toBe('Some files were late.');
     expect(result.current.state.unprotectedRecording).toBe(false);
 
     // The receiver's words when a commit never answers: the journal lives on.
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(journal.dead).toBe(false);
     expect(result.current.state.unprotectedRecording).toBe(true);
 
@@ -1199,6 +1203,62 @@ describe('host backup after a take in useRoom', () => {
     await act(async () => {
       await result.current.endRecording();
     });
+  });
+
+  // Nothing else holds the host's own track after a crash.
+  it('says it too when the host’s own Backup falls back to memory', async () => {
+    const { result } = await startHostTake({ journal: { note: vi.fn(), finish: vi.fn(), dead: false } });
+    const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
+    act(() => warn('Storage write failed — backup is continuing in memory only.', 'no-crash-copy'));
+    expect(result.current.state).toMatchObject({ unprotectedRecording: true, recordingReason: 'no-crash-copy' });
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  /** One whole take in which this one warning came. */
+  const doneAfter = async (text: string, reason?: ProblemReason, who?: string) =>
+    (
+      await hostTake(() => vi.mocked(startHostRecording).mock.calls.at(-1)![0].onWarn!(text, reason, who))
+    ).result.current.state;
+
+  it.each(['disconnected', 'removed', 'host-gone'] as const)('drops an alert that asked to keep the take once it is saved: %s', async (reason) => {
+    expect(await doneAfter('Press End & save.', reason)).toMatchObject({
+      recordingError: null,
+      recordingReason: null,
+      recordingWho: null,
+    });
+  });
+
+  it.each([
+    ['guest-part', 'The connection to the room ended. Press'],
+    ['disk-full', undefined],
+    ['no-crash-copy', undefined],
+    [undefined, undefined],
+  ] as const)('keeps every other alert after the save: %s, about %s', async (reason, who) => {
+    const text = `${who ?? 'The connection to the room ended.'} Press End & save to keep this recording.`;
+    expect(await doneAfter(text, reason, who)).toMatchObject({
+      recordingError: text,
+      recordingReason: reason ?? 'failed',
+      recordingWho: who ?? null,
+    });
+  });
+
+  it('puts back the whole problem that a folder alert replaced', async () => {
+    const { result } = await hostTake(() =>
+      vi.mocked(startHostRecording).mock.calls.at(-1)![0].onWarn!('A file is missing.', 'guest-part', 'Gita')
+    );
+    const missing = { recordingError: 'A file is missing.', recordingReason: 'guest-part', recordingWho: 'Gita' };
+    expect(result.current.state).toMatchObject(missing);
+
+    for (const name of ['NotAllowedError', 'NotFoundError']) {
+      vi.mocked(pickRecordingDirectory).mockRejectedValueOnce(Object.assign(new Error('no'), { name }));
+      await act(async () => result.current.chooseFolder());
+      expect(result.current.state).toMatchObject({ recordingReason: 'folder', recordingWho: null });
+    }
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce(fakeDirectory().dir as never);
+    await act(async () => result.current.chooseFolder());
+    expect(result.current.state).toMatchObject(missing);
   });
 
   it('reads a dead crash copy from the journal whatever the warning says', async () => {
@@ -1218,7 +1278,7 @@ describe('host backup after a take in useRoom', () => {
     const { result } = await hostTake(undefined, { journal });
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
     const before = result.current.state.recordingError;
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toBe(before);
     expect(result.current.state.unprotectedRecording).toBe(false);
   });
@@ -1491,6 +1551,142 @@ describe('host backup after a take in useRoom', () => {
     expect(result.current.state.heldInTab).toBe(true);
   });
 
+  const leaves = (peerId: string, reason = 'disconnect') =>
+    emitSignal('peer-left', { type: 'peer-left', peerId, role: 'guest', reason });
+  const joins = (peerId: string, displayName: string, extra: Record<string, unknown> = {}) =>
+    emitSignal('peer-joined', { type: 'peer-joined', peerId, displayName, ordinal: 9, role: 'guest', ...extra });
+  const person = (peerId: string, displayName: string | null, extra: Record<string, unknown> = {}) => ({
+    peerId, ordinal: 2, role: 'guest', displayName, ...extra,
+  });
+
+  it.each([
+    ['the only guest leaves', [person('p-sam', 'Sam')], ['p-sam']],
+    ['a Present-only device is the last to leave', [person('p-tv', 'Sam’s laptop', { companion: true })], ['p-tv']],
+    // Both in one tick: no render comes between them.
+    ['two guests leave together', [person('p-sam', 'Sam'), person('p-ana', 'Ana')], ['p-sam', 'p-ana']],
+  ])('keeps the host’s backups when %s during the take', async (_, people, ids) => {
+    const { backup, wavBackup, screenBackup } = await hostTake(() => ids.forEach((id) => leaves(id)), {}, people);
+    for (const b of [backup, wavBackup, screenBackup]) expect(b.markFinalized).not.toHaveBeenCalled();
+  });
+
+  it('keeps the host’s backup when the last guest leaves while the take is being saved', async () => {
+    let saved!: (v: { backup: Blob }) => void;
+    vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
+    const { result, backup } = await startHostTake();
+    let ended!: Promise<void>;
+    act(() => {
+      ended = result.current.endRecording();
+    });
+    act(() => leaves('p-guest'));
+    expect(result.current.state.phase).toBe('finalizing');
+    expect(result.current.state.leftInTake).toEqual([]);
+    await act(async () => {
+      saved({ backup: new Blob(['b']) });
+      await ended;
+    });
+    expect(result.current.state.phase).toBe('done');
+    expect(backup.markFinalized).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one of two guests leaves', () => leaves('p-sam')],
+    ['somebody this page never knew leaves', () => leaves('p-stranger')],
+  ])('marks the host’s backup as before when %s', async (_, during) => {
+    const { backup } = await hostTake(during, {}, [person('p-sam', 'Sam'), person('p-ana', 'Ana')]);
+    expect(backup.markFinalized).toHaveBeenCalled();
+  });
+
+  it('lists who left the take in order: who was recorded, who only lost connection, and no Present-only device', async () => {
+    const { result } = await startHostTake({}, [
+      person('p-sam', 'Sam'),
+      person('p-ana', 'Ana'),
+      person('p-out', 'Lee', { notRecorded: true }),
+      person('p-pat', 'Pat', { role: 'producer' }),
+      person('p-none', null),
+      person('p-tv', 'Sam’s laptop', { companion: true }),
+    ]);
+    act(() => emitSignal('recording-capability', { type: 'recording-capability', from: 'guest', fromPeerId: 'p-ana', mp4: false, wav: true }));
+    act(() => {
+      leaves('p-sam');
+      leaves('p-ana', 'leave');
+      leaves('p-out', 'removed');
+      leaves('p-pat');
+      leaves('p-none');
+      leaves('p-tv');
+      leaves('p-stranger');
+    });
+    expect(result.current.state.leftInTake).toEqual([
+      { peerId: 'p-sam', name: 'Sam', recorded: true, lost: true },
+      { peerId: 'p-ana', name: 'Ana', recorded: false, lost: false },
+      { peerId: 'p-out', name: 'Lee', recorded: false, lost: false },
+      { peerId: 'p-pat', name: 'Pat', recorded: false, lost: true },
+      { peerId: 'p-none', name: '', recorded: true, lost: true },
+    ]);
+    expect(result.current.state.phase).toBe('recording');
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('takes a person who is back off the list by name, and lists them once when they leave again', async () => {
+    const { result } = await startHostTake({}, [person('p-sam', 'Sam'), person('p-ana', 'Ana')]);
+    const names = () => result.current.state.leftInTake.map((p) => p.name);
+    act(() => { leaves('p-sam'); leaves('p-ana'); });
+    expect(names()).toEqual(['Sam', 'Ana']);
+    act(() => joins('p-sam2', 'Sam'));
+    expect(names()).toEqual(['Ana']);
+    act(() => leaves('p-sam2'));
+    expect(names()).toEqual(['Ana', 'Sam']);
+    // The host's own reconnect lists who is here now.
+    act(() => emitSignal('role-assigned', {
+      type: 'role-assigned', role: 'host', peerId: 'p-host2', ordinal: 5, peers: [person('p-ana2', 'Ana')], recording: true,
+    }));
+    expect(names()).toEqual(['Sam']);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('does not list a person whose new connection came before their old one closed', async () => {
+    const { result } = await startHostTake({}, [person('p-sam', 'Sam')]);
+    act(() => joins('p-sam2', 'Sam'));
+    act(() => leaves('p-sam'));
+    expect(result.current.state.leftInTake).toEqual([]);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('lists a person who left although their own Present-only device, under the same name, stayed or joined', async () => {
+    const { result } = await startHostTake({}, [person('p-sam', 'Sam'), person('p-tv', 'Sam', { companion: true })]);
+    act(() => leaves('p-sam'));
+    act(() => joins('p-tv2', 'Sam', { companion: true }));
+    expect(result.current.state.leftInTake.map((p) => p.peerId)).toEqual(['p-sam']);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('starts the next take with nobody in leftInTake', async () => {
+    const { result } = await startHostTake();
+    act(() => leaves('p-guest'));
+    expect(result.current.state.leftInTake).toHaveLength(1);
+    await act(async () => { await result.current.endRecording(); });
+    expect(result.current.state.leftInTake).toEqual([]);
+    act(() => result.current.newTake());
+    await act(async () => { await result.current.startRecording(); });
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.leftInTake).toEqual([]);
+    await act(async () => { await result.current.endRecording(); });
+  });
+
+  it('promises nobody is picked up once the room closed the host’s tab, and still keeps the backup', async () => {
+    const { result, backup } = await startHostTake();
+    act(() => leaves('p-guest'));
+    const { onFatalClose } = vi.mocked(SignalClient).mock.calls.at(-1)![0];
+    act(() => onFatalClose?.(4006, 'replaced'));
+    const { phase, remotePeers, leftInTake, recordingError } = result.current.state;
+    render(createElement(CallStage, { ...baseProps, phase: 'recording' as const, remotePeers, leftInTake, recordingError }));
+    expect(phase).toBe('recording');
+    expect(screen.queryByText(/picked up automatically/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Everyone else left' })).toBeNull();
+    expect(screen.getByText('The connection to the room ended. Press End & save to keep this recording.')).toBeInTheDocument();
+    await act(async () => { await result.current.endRecording(); });
+    expect(backup.markFinalized).not.toHaveBeenCalled();
+  });
+
   it('does not count trouble reported while the take is being saved', async () => {
     let saved!: (v: { backup: Blob }) => void;
     vi.mocked(endHostRecording).mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
@@ -1744,6 +1940,7 @@ describe('host backup after a take in useRoom', () => {
     expect(startGuestRecording).not.toHaveBeenCalled();
     expect(startScreenRecording).toHaveBeenCalled();
     expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.takeStartedAt).toEqual(expect.any(Number));
 
     // The screen backup of a presenter-only device warns on the page, as a camera backup does.
     const handles = vi.mocked(startScreenRecording).mock.calls[0]![0];
@@ -2864,7 +3061,7 @@ describe('host backup after a take in useRoom', () => {
     const notes = fakeNotes();
 
     await hostTake(
-      (_onError, hook) => hook.current.addMarker('host mark'),
+      (_onError, hook) => void hook.current.addMarker('host mark'),
       { journal: fakeJournal(notes) }
     );
 
@@ -3674,7 +3871,7 @@ describe('track panel readings in useRoom', () => {
     const result = await hostTakeWith(takeHandles);
     expect(result.current.readTrackHealth()).toEqual([
       { key: 'own:camera', track: 'camera', bytes: 2048 },
-      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 512 },
+      { key: 'g0:mp4', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 512 },
     ]);
   });
 
@@ -3694,7 +3891,7 @@ describe('track panel readings in useRoom', () => {
       ]
     );
     expect(result.current.readTrackHealth()).toEqual([
-      { key: 'p:p-guest', who: 'Bob', track: 'camera', bytes: 0 },
+      { key: 'p:p-guest', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 0 },
     ]);
     const says = (mp4: unknown, wav: boolean) =>
       act(() => {
@@ -3711,7 +3908,7 @@ describe('track panel readings in useRoom', () => {
     for (const mp4 of [true, 0, null, 'no']) {
       says(mp4, false);
       expect(result.current.readTrackHealth()).toEqual([
-        { key: 'p:p-guest', who: 'Bob', track: 'camera', bytes: 0 },
+        { key: 'p:p-guest', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 0 },
       ]);
     }
     says(false, true);
@@ -3725,7 +3922,7 @@ describe('track panel readings in useRoom', () => {
     ]);
     expect(result.current.readTrackHealth()).toEqual([
       { key: 'own:camera', track: 'camera', bytes: 2048 },
-      { key: 'g0:mp4', who: 'Bob', track: 'camera', bytes: 512 },
+      { key: 'g0:mp4', who: 'Bob', peerId: 'p-guest', track: 'camera', bytes: 512 },
     ]);
   });
 
@@ -3785,7 +3982,7 @@ describe('track panel readings in useRoom', () => {
       [{ peerId: 'p-deck', ordinal: 4, role: 'guest', displayName: 'Deck', companion: true }]
     );
     expect(result.current.readTrackHealth()).toEqual([
-      { key: 's1', who: 'Deck', track: 'screen', bytes: 64 },
+      { key: 's1', who: 'Deck', peerId: 'p-deck', track: 'screen', bytes: 64 },
     ]);
   });
 
@@ -3806,6 +4003,7 @@ describe('track panel readings in useRoom', () => {
       expect(result.current.readTrackHealth()).toContainEqual({
         key: 's1',
         who: 'Bob',
+        peerId: 'p-guest',
         track: 'screen',
         bytes: 0,
       })
@@ -4424,6 +4622,7 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state.phase).toBe('recording');
     expect(result.current.state.peerRecording).toBe(true);
     expect(result.current.state.resumeOffer).toBeNull();
+    expect(result.current.state.takeStartedAt).toBe(1_000);
 
     // A marker taken now still sits on the original take's timeline: the
     // resumed take anchors it to the crash's hostStartMs (1_000 here), not to
@@ -5779,12 +5978,12 @@ describe('resuming a crashed take from inside the call', () => {
     const warn = vi.mocked(resumeHostRecording).mock.calls[0]![0].onWarn!;
 
     // A warning of another kind, with the crash copy alive, is only a banner.
-    act(() => warn('Local storage is unavailable — backup lives in memory only.'));
-    expect(result.current.state.recordingError).toBe('Local storage is unavailable — backup lives in memory only.');
+    act(() => warn('Some files were late.', 'guest-part'));
+    expect(result.current.state.recordingError).toBe('Some files were late.');
     expect(result.current.state.unprotectedRecording).toBe(false);
 
     // One file's crash copy stopping is said by the receiver in these words.
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toMatch(/^Crash protection stopped/);
     expect(result.current.state.unprotectedRecording).toBe(true);
 
@@ -5829,7 +6028,7 @@ describe('resuming a crashed take from inside the call', () => {
     });
     expect(result.current.state.phase).toBe('done');
 
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toBeNull();
     expect(result.current.state.unprotectedRecording).toBe(false);
 
@@ -5841,7 +6040,7 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.startRecording();
     });
-    act(() => warn('Crash protection stopped for this take — browser storage would not take it.'));
+    act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
     expect(result.current.state.recordingError).toBeNull();
     await act(async () => {
       await result.current.endRecording();
@@ -5856,8 +6055,7 @@ describe('resuming a crashed take from inside the call', () => {
     // Vera was presenting when the host reloaded, and so was the present-only
     // device; a producer is never recorded, so its channel says nothing.
     channelFrom('p-vera', 'recording-screen-2');
-    channelFrom('p-vera', 'recording-screen-3');
-    channelFrom('p-screen', 'recording-screen-1');
+    const idle = [channelFrom('p-vera', 'recording-screen-3'), channelFrom('p-screen', 'recording-screen-1')];
     channelFrom('p-producer', 'recording-screen-1');
 
     vi.mocked(resumeHostRecording).mockImplementationOnce(async (args) => {
@@ -5867,11 +6065,24 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.resumeRecording();
     });
-    // Added to what the resume itself reported, never in its place.
+    // Beside what the resume itself reported, never in its place.
     expect(result.current.state.recordingError).toBe(
-      'Recording failed: A guest file could not be fully rebuilt from the crash copy. ' +
-        'The screen share from Vera, Deck is not being recorded until they stop sharing and share again.'
+      'Recording failed: A guest file could not be fully rebuilt from the crash copy.'
     );
+    expect(result.current.state.unrecordedScreens).toEqual(['Vera', 'Deck']);
+    // Nothing reads those channels. The close is what tells the sharers.
+    for (const channel of idle) expect(channel.close).toHaveBeenCalledTimes(1);
+    expect(bindHostScreenChannel).not.toHaveBeenCalled();
+
+    // Vera's connection is rebuilt later: the channel it brings is taken up.
+    act(() => {
+      emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-vera' });
+      emitSignal('peer-joined', { type: 'peer-joined', ...vera });
+    });
+    // She has a new id then, so nothing else would take her name off.
+    expect(result.current.state.unrecordedScreens).toEqual(['Deck']);
+    const rebuilt = channelFrom('p-vera', 'recording-screen-1');
+    expect(vi.mocked(bindHostScreenChannel).mock.calls.map(([c]) => c)).toEqual([rebuilt]);
 
     await act(async () => {
       await result.current.endRecording();
@@ -5889,18 +6100,15 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.resumeRecording();
     });
-    expect(result.current.state.recordingError).toBe(
-      'The screen share from Vera, Deck is not being recorded until they stop sharing and share again.'
-    );
+    expect(result.current.state.unrecordedScreens).toEqual(['Vera', 'Deck']);
+    expect(result.current.state.recordingError).toBeNull();
 
     // Vera stops and shares again: that share is bound, so only Deck is named.
     channelFrom('p-vera', 'recording-screen-3');
-    expect(result.current.state.recordingError).toBe(
-      'The screen share from Deck is not being recorded until they stop sharing and share again.'
-    );
+    expect(result.current.state.unrecordedScreens).toEqual(['Deck']);
     // Deck shares again too: nothing is left to say.
     channelFrom('p-screen', 'recording-screen-2');
-    expect(result.current.state.recordingError).toBeNull();
+    expect(result.current.state.unrecordedScreens).toEqual([]);
 
     await act(async () => {
       await result.current.endRecording();
@@ -5924,13 +6132,143 @@ describe('resuming a crashed take from inside the call', () => {
     await act(async () => {
       await result.current.resumeRecording();
     });
-    expect(result.current.state.recordingError).toBe(
-      'The screen share from Deck is not being recorded until they stop sharing and share again.'
-    );
+    expect(result.current.state.unrecordedScreens).toEqual(['Deck']);
 
     await act(async () => {
       await result.current.endRecording();
     });
+  });
+
+  /** A resumed take while Vera's share, which was running through the reload, is not recorded. */
+  async function resumedWithVerasShare(over: Partial<RecordingHandles> = {}, shares = true) {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: twoGuestFiles })]);
+    await assignHost({ peers: [vera, walt] });
+    channelFrom('p-vera', 'recording#RV');
+    if (shares) channelFrom('p-vera', 'recording-screen-1');
+    vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, ...over });
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    expect(result.current.state.unrecordedScreens).toEqual(shares ? ['Vera'] : []);
+    return result;
+  }
+  const hostBackup = () => ({ markFinalized: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(null) });
+  const end = (result: { current: ReturnType<typeof useRoom> }) => act(async () => result.current.endRecording());
+
+  // Marked as finished, a Backup is deleted by the lobby. A part of Vera's share is in no file of this take.
+  it.each([[true], [false]])('keeps the host’s Backup when a screen share went unrecorded for a while (%s)', async (shares) => {
+    const backup = hostBackup();
+    const result = await resumedWithVerasShare({ backup: backup as never }, shares);
+    if (shares) channelFrom('p-vera', 'recording-screen-2');
+    expect(result.current.state).toMatchObject({ unrecordedScreens: [], recordingError: null });
+
+    await end(result);
+    expect(result.current.state.phase).toBe('done');
+    expect(backup.markFinalized).toHaveBeenCalledTimes(shares ? 0 : 1);
+  });
+
+  it('says whose share is not recorded until the take is over, and starts the next one with nobody named', async () => {
+    const result = await resumedWithVerasShare();
+    let saved!: () => void;
+    vi.mocked(endHostRecording).mockImplementationOnce(
+      () => new Promise((resolve) => (saved = () => resolve({ backup: null })))
+    );
+    let ending = Promise.resolve();
+    await act(async () => {
+      ending = result.current.endRecording();
+    });
+    // While it is saved the alarm still listens, and a shorter line would sound it again.
+    expect(result.current.state).toMatchObject({ phase: 'finalizing', unrecordedScreens: ['Vera'] });
+    await act(async () => {
+      saved();
+      await ending;
+    });
+    expect(result.current.state).toMatchObject({ phase: 'done', unrecordedScreens: [] });
+
+    vi.mocked(findTakeJournals).mockResolvedValue([]);
+    act(() => result.current.newTake());
+    const backup = hostBackup();
+    vi.mocked(startHostRecording).mockResolvedValueOnce({ recordingId: 'rec-2', hostStartMs: 1_000, backup } as never);
+    await act(async () => result.current.startRecording());
+    expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
+    await end(result);
+    expect(backup.markFinalized).toHaveBeenCalledTimes(1);
+  });
+
+  // A Room that restarted sends no peer-left: who is gone is only missing from its list.
+  it('stops naming a sharer the Room no longer lists', async () => {
+    const result = await resumedWithVerasShare();
+    await assignHost({ peers: [walt] });
+    expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
+    await end(result);
+  });
+
+  it('stops naming a sharer who is back under a new id, and records their new share', async () => {
+    const result = await resumedWithVerasShare();
+    await assignHost({ peers: [{ ...vera, peerId: 'p-vera-2' }, walt] });
+    expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
+    const shared = channelFrom('p-vera-2', 'recording-screen-1');
+    expect(vi.mocked(bindHostScreenChannel).mock.calls.map(([c]) => c)).toEqual([shared]);
+    await end(result);
+  });
+
+  it('keeps every name while the take is being saved, also of a sharer who leaves', async () => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: twoGuestFiles })]);
+    await assignHost({ peers: [vera, walt, companion] });
+    channelFrom('p-vera', 'recording-screen-1');
+    channelFrom('p-screen', 'recording-screen-1');
+    vi.mocked(resumeHostRecording).mockResolvedValue(resumed);
+    await act(async () => {
+      await result.current.resumeRecording();
+    });
+    let saved!: () => void;
+    vi.mocked(endHostRecording).mockImplementationOnce(
+      () => new Promise((resolve) => (saved = () => resolve({ backup: null })))
+    );
+    let ending = Promise.resolve();
+    await act(async () => {
+      ending = result.current.endRecording();
+    });
+    act(() => {
+      emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-vera' });
+    });
+    expect(result.current.state).toMatchObject({ phase: 'finalizing', unrecordedScreens: ['Vera', 'Deck'] });
+    await act(async () => {
+      saved();
+      await ending;
+    });
+    expect(result.current.state).toMatchObject({ phase: 'done', unrecordedScreens: [] });
+  });
+
+  it('names nobody any more when the save fails', async () => {
+    const result = await resumedWithVerasShare();
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    await end(result);
+    expect(result.current.state).toMatchObject({ phase: 'done', unrecordedScreens: [], recordingReason: 'save-failed' });
+  });
+
+  it.each([
+    ['fails, bound just after the resume', new Error('no'), 'Recording failed: no', 'guest-failed', 'Walt'],
+    ['fails, bound during the take', new Error('no'), 'Recording failed: no', 'guest-failed', 'Walt'],
+    // A full disk is nobody's own trouble.
+    ['finds the disk full', Object.assign(new Error('full'), { name: 'DiskFullError' }), expect.stringMatching(/^Disk full/), 'disk-full', null],
+  ])('names the guest whose file %s', async (when, error, recordingError, recordingReason, recordingWho) => {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: twoGuestFiles })]);
+    await assignHost({ peers: [vera, walt] });
+    channelFrom('p-vera', 'recording#RV');
+    const during = when.endsWith('the take');
+    vi.mocked(resumeHostRecording).mockImplementationOnce(async () => {
+      if (!during) channelFrom('p-walt', 'recording#RW');
+      return resumed;
+    });
+    vi.mocked(bindHostGuestChannel).mockRejectedValueOnce(error);
+    await act(async () => result.current.resumeRecording());
+    if (during) await act(async () => void channelFrom('p-walt', 'recording#RW'));
+    expect(result.current.state).toMatchObject({ recordingError, recordingReason, recordingWho });
+    await end(result);
   });
 
   it('forgets a waiting screen share once a take has started', async () => {
@@ -7589,6 +7927,7 @@ describe('the countdown before a take', () => {
     });
     expect(result.current.state.folderName).toBeNull();
     expect(result.current.state.recordingError).toMatch(says);
+    expect(result.current.state.recordingReason).toBe('folder');
 
     signalSent = [];
     vi.mocked(pickRecordingDirectory).mockClear();
@@ -7598,7 +7937,10 @@ describe('the countdown before a take', () => {
     expect(vi.mocked(startHostRecording)).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['DiskFullError', 'UnsupportedCodecError'])('keeps the folder when the take fails for another reason (%s)', async (name) => {
+  it.each([
+    ['DiskFullError', 'disk-full'],
+    ['UnsupportedCodecError', 'cannot-record'],
+  ])('keeps the folder when the take fails for another reason (%s)', async (name, reason) => {
     const { result } = await hostWithFolder();
     vi.mocked(startHostRecording).mockRejectedValueOnce(named(name));
     vi.useFakeTimers();
@@ -7606,7 +7948,7 @@ describe('the countdown before a take', () => {
     await act(async () => {
       await done;
     });
-    expect(result.current.state.recordingError).not.toBeNull();
+    expect(result.current.state.recordingReason).toBe(reason);
     expect(result.current.state.folderName).toBe('your folder');
   });
 
@@ -7919,7 +8261,7 @@ describe('marker labels and positions where they enter', () => {
   afterEach(() => vi.clearAllMocks());
 
   /** A host whose take started `agoMs` ago, and the folder its sidecars are written to. */
-  async function hostRecording(agoMs: number) {
+  async function hostRecording(agoMs: number, extra: Record<string, unknown> = {}, hook = () => useRoom('xyz-test-room')) {
     const { dir, writtenFiles } = fakeDirectory();
     const start = Date.now() - agoMs;
     vi.mocked(startHostRecording).mockImplementationOnce(async () => ({
@@ -7937,9 +8279,10 @@ describe('marker labels and positions where they enter', () => {
         syncRttMs: 10,
         bytesWritten: 1,
       },
+      ...extra,
     } as never));
 
-    const { result } = renderHook(() => useRoom('xyz-test-room'));
+    const { result } = renderHook(hook);
     const stream = Object.assign(new EventTarget(), {
       getTracks: () => [{ kind: 'video' }, { kind: 'audio' }],
       getAudioTracks: () => [{ kind: 'audio' }],
@@ -8063,6 +8406,121 @@ describe('marker labels and positions where they enter', () => {
     const sync = JSON.parse(new TextDecoder().decode(writtenFiles.get('sync_rec-notes.json')?.data));
     expect(sync.markers.map((m: { label: string }) => m.label)).toEqual(['started earlier', '']);
     expect(result.current.state.summary?.markers.map((m) => m.label)).toEqual(['started earlier', '']);
+  });
+
+  it('answers a press with its marker, and puts a note on that one of two in the same second, in the crash copy and the chapters file too', async () => {
+    const notes = { files: [], markers: [] as unknown[] };
+    const journal = {
+      notes,
+      note: (change: (n: typeof notes) => void) => change(notes),
+      finish: vi.fn().mockResolvedValue(undefined),
+    };
+    const { result, start, writtenFiles } = await hostRecording(60_000, { journal });
+    const [first, second] = await act(async () => [
+      result.current.addMarker('', start + 12_000),
+      result.current.addMarker('', start + 12_000),
+    ]);
+    expect(result.current.state.markers).toEqual([first, second]);
+    act(() => result.current.noteMarker(second!, 'great answer'));
+    const noted = [
+      { atMs: 12_000, label: '', from: 'host', name: 'Host Ana' },
+      { atMs: 12_000, label: 'great answer', from: 'host', name: 'Host Ana' },
+    ];
+    expect(result.current.state.markers).toEqual(noted);
+    expect(notes.markers).toEqual(noted);
+
+    // A look-alike is not the marker itself.
+    act(() => result.current.noteMarker({ ...first! }, 'somewhere else'));
+    expect(result.current.state.markers).toEqual(noted);
+
+    act(() => result.current.noteMarker(first!, 'n'.repeat(250)));
+    expect(result.current.state.markers[0]!.label).toBe('n'.repeat(200));
+
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    const chapters = new TextDecoder().decode(writtenFiles.get('chapters_rec-notes.txt')?.data);
+    expect(chapters).toBe(`0:00 Start\n0:12 ${'n'.repeat(200)}\n0:12 great answer\n`);
+  });
+
+  const hostReloads = () => {
+    act(() => emitSignal('peer-left', { type: 'peer-left', peerId: 'p-host', role: 'host', recordingEnded: true }));
+    act(() =>
+      emitSignal('peer-joined', { type: 'peer-joined', peerId: 'p-host-2', ordinal: 3, role: 'host', displayName: 'Host' })
+    );
+  };
+
+  it('answers null to a guest whose socket is closed, or whose host is away or back without the take, and counts nothing', async () => {
+    const result = await joinGuest();
+    await hostStartsTake();
+    const client = vi.mocked(SignalClient).mock.results.at(-1)!.value as { send: ReturnType<typeof vi.fn> };
+    const press = () => act(async () => result.current.addMarker('great answer'));
+
+    expect(await press()).toMatchObject({ label: 'great answer', from: 'guest' });
+    expect(result.current.state.markers).toHaveLength(1);
+
+    client.send.mockReturnValueOnce(false);
+    expect(await press()).toBeNull();
+    expect(result.current.state.markers).toHaveLength(1);
+
+    act(() => emitSignal('peer-left', { type: 'peer-left', peerId: 'p-host', role: 'host' }));
+    expect(await press()).toBeNull();
+    expect(result.current.state.markers).toHaveLength(1);
+
+    // Back in the room, and Resume recording not pressed: the host's page would drop it.
+    hostReloads();
+    expect(result.current.state.remotePeers.map((p) => p.role)).toEqual(['host']);
+    client.send.mockClear();
+    expect(await press()).toBeNull();
+    expect(client.send).not.toHaveBeenCalled();
+    expect(result.current.state.markers).toHaveLength(1);
+    await stopTake();
+  });
+
+  it('answers a guest its marker again once the host has resumed the take', async () => {
+    const result = await joinGuest();
+    await hostStartsTake();
+    hostReloads();
+    const press = () => act(async () => result.current.addMarker('great answer'));
+    expect(await press()).toBeNull();
+
+    // A resumed host announces the same take again.
+    await hostStartsTake();
+    expect(await press()).toMatchObject({ label: 'great answer', from: 'guest' });
+    expect(result.current.state.markers).toHaveLength(1);
+    await stopTake();
+  });
+
+  it('answers null to a host with no take running', async () => {
+    const { result } = await hostRecording(1_000);
+    await act(async () => {
+      await result.current.endRecording();
+    });
+    act(() => result.current.newTake());
+    expect(result.current.addMarker('')).toBeNull();
+  });
+
+  it('knows when the take began in the very render that says it records, on the clock its markers use', async () => {
+    const seen: (number | undefined)[] = [];
+    const { result, start } = await hostRecording(60_000, {}, () => {
+      const room = useRoom('xyz-test-room');
+      if (room.state.phase === 'recording') seen.push(room.state.takeStartedAt);
+      return room;
+    });
+    expect([...new Set(seen)]).toEqual([start]);
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  it('knows when a guest’s own recording began', async () => {
+    const before = Date.now();
+    const result = await joinGuest();
+    await hostStartsTake();
+    expect(result.current.state.phase).toBe('recording');
+    expect(result.current.state.takeStartedAt).toBeGreaterThanOrEqual(before);
+    expect(result.current.state.takeStartedAt).toBeLessThanOrEqual(Date.now());
+    await stopTake();
   });
 });
 

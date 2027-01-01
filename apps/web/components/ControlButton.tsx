@@ -23,6 +23,8 @@ export type ControlButtonProps = {
   /** True is a dot in the corner, a number above 0 a count. Put the count in `label` too. */
   badge?: boolean | number | undefined;
   popup?: { open: boolean } | undefined;
+  /** The key opens a panel that is no menu, and it is open or not. */
+  expanded?: boolean | undefined;
 };
 
 const FILL: Record<ControlVariant, string> = {
@@ -45,6 +47,7 @@ export function ControlButton({
   describedBy,
   badge = false,
   popup,
+  expanded,
 }: ControlButtonProps): ReactNode {
   // A single key that is switched off presses nothing, so the button does not
   // name it. A chord such as Alt+R is longer than one character and stays.
@@ -68,7 +71,7 @@ export function ControlButton({
       aria-label={label}
       aria-keyshortcuts={named}
       aria-haspopup={popup && 'menu'}
-      aria-expanded={popup?.open}
+      aria-expanded={popup ? popup.open : expanded}
       title={named ? `${label} (${named})` : label}
       className={`relative inline-flex shrink-0 items-center justify-center transition-colors duration-150 aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 ${shape} ${FILL[variant]}`}
     >

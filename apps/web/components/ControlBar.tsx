@@ -2,10 +2,8 @@
 
 import type { ReactNode } from 'react';
 import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
-import type { PresentedSlides } from '@/lib/slides';
 import { LevelsPanel } from './LevelsPanel';
 import { CameraSettings } from './CameraSettings';
-import { SlideControls } from './SlideControls';
 import { Rundown } from './Rundown';
 import { ControlButton } from './ControlButton';
 import { toolbarKeyDown } from './ui/Menu';
@@ -23,7 +21,8 @@ export interface MenuState {
 export interface BarStrips {
   levels: { peers: RemotePeer[]; volumes: ReadonlyMap<string, number>; onVolume(peerId: string, volume: number): void } | null;
   cameraSettings: { track: MediaStreamTrack; key: string | undefined; onClose(): void } | null;
-  slides: PresentedSlides | null;
+  /** A deck is shown: its strip on the stage has the arrow keys, so the bar leaves them alone. */
+  slides: boolean;
   rundown: { slug: string; open: boolean; recording: boolean; onMark(label: string): void } | null;
 }
 
@@ -66,14 +65,14 @@ export function ControlBar({
 }): ReactNode {
   // Control bar: in the flow below the stage, never over it, so the
   // stage ends where the bar begins at every width and however many
-  // rows the bar wraps to. Hidden on a phone while chat or the summary
-  // is open.
+  // rows the bar wraps to. Hidden on a phone while a panel is open;
+  // plain `hidden`, as `sm:` asks in rem and the panels in px.
   return (
     <div
-      className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden sm:flex' : 'flex'}`}
+      className={`relative z-35 shrink-0 flex-col items-center px-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${covered ? 'hidden' : 'flex'}`}
     >
       {/* In the flow above the bar, so it covers no face and no other
-          panel, and it hides with the bar while chat is open on a phone. */}
+          panel, and it hides with the bar while a panel is open on a phone. */}
       {strips.levels && (
         <LevelsPanel peers={strips.levels.peers} volumes={strips.levels.volumes} onVolume={strips.levels.onVolume} />
       )}
@@ -84,7 +83,6 @@ export function ControlBar({
           onClose={strips.cameraSettings.onClose}
         />
       )}
-      {strips.slides && <SlideControls key={strips.slides.stream.id} slides={strips.slides} />}
       {/* Mounted while hidden too: its place in the show must survive
           hiding the strip in the middle of a take. */}
       {strips.rundown && (

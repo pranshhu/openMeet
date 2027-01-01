@@ -21,7 +21,8 @@ import { notice } from './helpers/notices';
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 
-vi.mock('@/hooks/useRoom', () => ({
+vi.mock('@/hooks/useRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRoom')>()),
   useRoom: () => ({ state, join: vi.fn(), leave: vi.fn(), setMic: vi.fn(), setCam: vi.fn(), ...hook }),
 }));
 
@@ -63,15 +64,15 @@ describe('the host mutes a person', () => {
   it('opens People from the control bar and hands the mute to the room', () => {
     hook.mutePeer = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: 'People' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mute Bo' }));
     expect(hook.mutePeer).toHaveBeenCalledTimes(1);
     expect(hook.mutePeer).toHaveBeenCalledWith('p-bo');
 
-    fireEvent.click(screen.getByRole('button', { name: 'People, hide' }));
-    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    expect(screen.queryByRole('tabpanel', { name: 'People' })).toBeNull();
   });
 
   it('is offered to the host only, and only while someone else is in the call', () => {
@@ -86,8 +87,8 @@ describe('the host mutes a person', () => {
     expect(screen.queryByRole('button', { name: 'People' })).toBeNull();
   });
 
-  // On a phone the two panels sit in the same place.
-  it('shares its place with the media board: opening one closes the other', () => {
+  // The media board lies on the stage and People stands beside it. A phone has room for one (cs-drawer.test.tsx).
+  it('stays open with the media board on a computer, whichever opens first', () => {
     hook.mutePeer = vi.fn();
     hook.openMediaBoard = vi.fn(() => null);
     render(<RoomView slug="abc-defg-hij" />);
@@ -95,11 +96,12 @@ describe('the host mutes a person', () => {
     pressMore('Sounds');
     expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    expect(screen.queryByRole('button', { name: 'Close media board' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Close media board' }));
     pressMore('Sounds');
-    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
+    expect(screen.getByRole('tabpanel', { name: 'People' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close media board' })).toBeInTheDocument();
   });
 });
@@ -109,8 +111,8 @@ describe('the People panel in the call', () => {
     hook.mutePeer = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'People' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close people' }));
-    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(screen.queryByRole('tabpanel', { name: 'People' })).toBeNull();
     await waitFor(() => expect(screen.getByRole('button', { name: 'People' })).toHaveFocus());
   });
 });
@@ -158,25 +160,24 @@ describe('PeoplePanel', () => {
 
   it('lists everyone else, and asks for the microphone of the person whose Mute is pressed', () => {
     const onMute = vi.fn();
-    render(<PeoplePanel people={people} onMute={onMute} onClose={vi.fn()} />);
+    render(<PeoplePanel people={people} onMute={onMute} />);
 
-    const panel = screen.getByRole('region', { name: 'People' });
-    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'AnaMuteView link',
       'BoMutedView link',
       'Cy (Producer)',
-      'Di (Presenting)',
+      'Di · Present only',
       'GuestMute',
     ]);
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Mute Ana' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Ana' }));
     expect(onMute).toHaveBeenCalledTimes(1);
     expect(onMute).toHaveBeenCalledWith('p-ana');
   });
 
   it('asks nothing of a person who is muted already', () => {
     const onMute = vi.fn();
-    render(<PeoplePanel people={people} onMute={onMute} onClose={vi.fn()} />);
+    render(<PeoplePanel people={people} onMute={onMute} />);
 
     const muted = screen.getByRole('button', { name: 'Bo is muted' });
     expect(muted).toHaveAttribute('aria-disabled', 'true');
@@ -184,20 +185,17 @@ describe('PeoplePanel', () => {
     expect(onMute).not.toHaveBeenCalled();
   });
 
-  it('takes focus when it opens, and its close button closes it', () => {
-    const onClose = vi.fn();
-    render(<PeoplePanel people={people} onMute={vi.fn()} onClose={onClose} />);
-
-    const close = screen.getByRole('button', { name: 'Close people' });
-    expect(close).toHaveFocus();
-    fireEvent.click(close);
-    expect(onClose).toHaveBeenCalledTimes(1);
+  it('leaves its name, its close button and the focus to what it is in', () => {
+    render(<PeoplePanel people={people} onMute={vi.fn()} />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
+    expect(document.body).toHaveFocus();
   });
 
   it('acts on the person whose row is pressed, not on the first', () => {
     const onMute = vi.fn();
     const onRemove = vi.fn();
-    render(<PeoplePanel people={people} onMute={onMute} onRemove={onRemove} onClose={vi.fn()} />);
+    render(<PeoplePanel people={people} onMute={onMute} onRemove={onRemove} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute Guest' }));
     expect(onMute).toHaveBeenCalledTimes(1);
@@ -284,7 +282,7 @@ describe('PeoplePanel: the host asks a person for help', () => {
   ];
   const panel = (onAsk?: (peerId: string, ask: HelpAsk) => boolean) => (
     <>
-      <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} onClose={vi.fn()} />
+      <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} />
       <Announcer />
     </>
   );
@@ -399,7 +397,7 @@ describe('PeoplePanel: the host asks a person for help', () => {
     expect(rows.map((li) => li.textContent)).toEqual([
       'AnaMuteHelpView linkRemove',
       'Cy (Producer)HelpRemove',
-      'Di (Presenting)HelpRemove',
+      'Di · Present onlyHelpRemove',
     ]);
     expect(screen.getByRole('button', { name: 'Help Cy' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Help Di' })).toBeInTheDocument();
@@ -541,7 +539,7 @@ describe('PeoplePanel: the host asks a person to switch microphone or camera', (
   const open = (name: string, onAsk = vi.fn().mockReturnValue(true)) => {
     render(
       <>
-        <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} onClose={vi.fn()} />
+        <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={onAsk} />
         <Announcer />
       </>
     );
@@ -613,6 +611,8 @@ describe('the person asked to switch microphone or camera', () => {
     wavBackupUrl: null,
     syncReportUrl: null,
     recordingError: null,
+    recordingReason: null,
+    recordingWho: null,
     recordUnavailableReason: null,
     onToggleMic: vi.fn(),
     onToggleCam: vi.fn(),
@@ -741,11 +741,12 @@ describe('the person asked to switch microphone or camera', () => {
     }
   );
 
-  it('opens the list in the control bar even when chat had covered it', async () => {
+  it('opens the list in the control bar even when chat had covered it on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
     draw('microphone');
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: /chat/i }));
-    expect(screen.getByTestId('stage-column').querySelector('.hidden')).not.toBeNull();
+    expect(screen.getByRole('toolbar', { name: 'Call controls' }).closest('.hidden')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose microphone' }));
     const arrow = screen.getByRole('button', { name: 'Mic options' });
@@ -779,7 +780,7 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
   function draw() {
     render(
       <>
-        <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={vi.fn()} onClose={vi.fn()} />
+        <PeoplePanel people={people} onMute={vi.fn()} onRemove={vi.fn()} onAsk={vi.fn()} />
         <Announcer />
       </>
     );
@@ -809,7 +810,6 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
         <PeoplePanel
           people={[{ peerId: 'p-x', name, stream: null, role: 'guest' }]}
           onMute={vi.fn()}
-          onClose={vi.fn()}
         />
         <Announcer />
       </>
@@ -838,7 +838,7 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
   it('gives no View link to a producer, a Present-only device, a host or a guest with no name', () => {
     draw();
     expect(screen.getAllByRole('button', { name: /^Copy view link for / })).toHaveLength(1);
-    for (const text of ['Cy (Producer)', 'Di (Presenting)', 'Guest', 'Hal']) {
+    for (const text of ['Cy (Producer)', 'Di · Present only', 'Guest', 'Hal']) {
       const row = screen.getByText(text).closest('li')!;
       expect(within(row).queryByRole('button', { name: /view link/i })).toBeNull();
     }
@@ -852,7 +852,6 @@ describe('PeoplePanel: the host copies a guest’s view link', () => {
           { peerId: 'p-ana', name: 'Ana Lee', stream: null, role: 'guest' },
         ]}
         onMute={vi.fn()}
-        onClose={vi.fn()}
       />
     );
     expect(screen.getAllByRole('button', { name: /view link/i })).toHaveLength(1);

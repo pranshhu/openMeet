@@ -17,9 +17,10 @@ vi.mock('@/lib/mic-test', async (original) => ({
 // The host can't tell who is actually being captured until it's too
 // late (playback). This label is that warning, shown before Record is pressed.
 describe('CallStage recording-capability labels', () => {
-  it('gives a guest the Marker key during recording, but not "End & save recording"', () => {
+  it('gives a guest neither the Marker key, which is in More, nor "End & save recording" during recording', () => {
     render(<CallStage {...baseProps} role="guest" phase="recording" />);
-    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M)' })).toHaveTextContent(/^Marker$/);
+    expect(screen.queryByRole('button', { name: /^Marker/ })).toBeNull();
+    expect(moreRow('Mark this moment')).toBeInTheDocument();
     expect(screen.queryByLabelText('End & save recording')).toBeNull();
   });
 
@@ -28,6 +29,7 @@ describe('CallStage recording-capability labels', () => {
     const onEnd = vi.fn();
     const props = { ...baseProps, role: 'host' as const, phase: 'recording' as const, onMark, onEnd };
     const { container, rerender } = render(<CallStage {...props} />);
+    expect(screen.getByRole('button', { name: 'Marker, mark this moment (M)' })).toHaveTextContent(/^Marker$/);
     fireEvent.click(screen.getByRole('button', { name: 'Marker, mark this moment (M)' }));
     expect(onMark.mock.calls).toEqual([['']]);
     rerender(<CallStage {...props} markerCount={1} />);
@@ -80,11 +82,38 @@ describe('CallStage recording-capability labels', () => {
         role="guest"
         phase="recording"
         recordingError="The connection to the room ended. Press Stop and save my recording to keep this recording."
+        recordingReason="disconnected"
       />
     );
     const stop = screen.getByRole('button', { name: 'Stop and save my recording' });
     expect(stop).toHaveTextContent('Stop and save');
     expect(stop.querySelector('svg path')).not.toBeNull();
+  });
+
+  // Whatever the sentence says: a guest whose host is gone reads "To stop recording, press Leave."
+  it.each([
+    ['disconnected', true],
+    ['removed', true],
+    ['host-gone', false],
+    ['disk-full', false],
+    ['failed', false],
+    [null, false],
+  ] as const)('gives a recording guest Stop and save for %s: %s', (recordingReason, offered) => {
+    const onEnd = vi.fn();
+    render(
+      <CallStage
+        {...baseProps}
+        role="guest"
+        phase="recording"
+        recordingError={offered ? 'Something happened.' : 'Press Stop and save my recording.'}
+        recordingReason={recordingReason}
+        onEnd={onEnd}
+      />
+    );
+    const stop = screen.queryByRole('button', { name: 'Stop and save my recording' });
+    expect(stop !== null).toBe(offered);
+    if (stop) fireEvent.click(stop);
+    expect(onEnd).toHaveBeenCalledTimes(offered ? 1 : 0);
   });
 
   it('without getDisplayMedia the Present control offers photo/video and rear camera options', () => {
@@ -362,15 +391,16 @@ describe('CallStage control bar from the keyboard', () => {
 
     fireEvent.click(button('Mic, turn off microphone'));
     fireEvent.click(button('Camera, turn off camera'));
+    // One panel at a time: People takes the place of the summary.
     fireEvent.click(button('People'));
-    fireEvent.click(button('Summary, hide session summary'));
+    expect(button('People')).toHaveAttribute('aria-expanded', 'true');
     rerender(<CallStage {...props} screenSharing messages={[{ from: 'guest', text: 'hi', ts: 1 }]} />);
     expect(words()).toEqual([
       ['Muted', 'Muted, turn on microphone'],
       ['Camera off', 'Camera off, turn on camera'],
       ['Stop', 'Stop, stop sharing'],
       ['Chat', 'Chat, 1 unread'],
-      ['People', 'People, hide'],
+      ['People', 'People'],
       ['Summary', 'Summary, show session summary'],
       ['Record', 'Start recording'],
       ['More', 'More'],
@@ -427,7 +457,7 @@ describe('CallStage control bar from the keyboard', () => {
       stop: vi.fn(),
       stream: Object.assign(new EventTarget(), { id: 'stream-deck' }) as unknown as MediaStream,
     } satisfies PresentedSlides;
-    render(<CallStage {...baseProps} slides={deck} />);
+    render(<CallStage {...baseProps} screenSharing localScreenStream={deck.stream} slides={deck} />);
     button('Mic, turn off microphone').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(button('Mic, turn off microphone'));
