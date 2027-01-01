@@ -89,7 +89,7 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('radio', { name: 'Ask me first' })).toBeChecked();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Let Wanda in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Let in Wanda' }));
     expect(hook.admitPeer).toHaveBeenCalledWith('w-1', true);
     fireEvent.click(screen.getByRole('button', { name: 'Refuse Wanda' }));
     expect(hook.admitPeer).toHaveBeenLastCalledWith('w-1', false);
@@ -130,7 +130,7 @@ describe.each(['waiting', 'peer-left'] as const)('a host alone, phase %s', (phas
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/wants to join/)).toBeNull();
     expect(screen.queryByText('Who can join')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Let .* in/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Let in ./ })).toBeNull();
   });
 
   it('shows a host the Room has sent no access neither', () => {
@@ -148,7 +148,7 @@ describe('a host connecting', () => {
     const { container } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
-    expect(screen.getByRole('button', { name: 'Let Wanda in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Let in Wanda' })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Who can join' })).toBeInTheDocument();
   });
 });

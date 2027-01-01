@@ -153,10 +153,10 @@ describe('Notice draws', () => {
   });
 
   it('its actions by their label, or by a longer name, and a disabled one that answers no press', () => {
-    const letIn = action('Let in', { name: 'Let Wanda in' });
+    const letIn = action('Let in', { name: 'Let in Wanda' });
     const refuse = action('Refuse', { disabled: true });
     render(notice({ kind: 'knock', actions: [letIn, refuse] }));
-    const first = screen.getByRole('button', { name: 'Let Wanda in' });
+    const first = screen.getByRole('button', { name: 'Let in Wanda' });
     expect(first).toHaveTextContent(/^Let in$/);
     fireEvent.click(first);
     expect(letIn.onClick).toHaveBeenCalledTimes(1);
@@ -217,6 +217,22 @@ describe('Notice draws', () => {
     const { container } = render(<Notice kind="warn" title="A warning." actions={[{ label: 'Do it', onClick: () => {} }]} onDismiss={() => {}} />);
     expect(screen.getAllByRole('button')).toHaveLength(2);
     expect(container.firstElementChild).toHaveClass('max-sm:[&_button]:min-h-11', 'max-sm:[&_button]:min-w-11');
+  });
+
+  // jsdom lays nothing out. The row of the × does not wrap; what is in the box beside it does.
+  it.each(['warn', 'toast'] as const)('the × of a %s at the end of the first line, and the other button below the words where it must', (kind) => {
+    render(notice({ kind, tone: 'ok', actions: [action('Unmute')], onDismiss: vi.fn() }));
+    const close = screen.getByRole('button', { name: 'Dismiss' });
+    const row = boxOf('Saved');
+    expect(close.parentElement).toBe(row);
+    expect(row).not.toHaveClass('flex-wrap');
+    // In px: with text at 200 % a × of 88 px would leave the words too little of a phone.
+    expect(row).toHaveClass('flex', '[&>button]:self-start', '[&>button]:min-w-[44px]!');
+    const rest = close.previousElementSibling!;
+    expect(rest).toHaveClass('flex', 'flex-1', 'min-w-0', 'flex-wrap');
+    expect(rest).toContainElement(screen.getByRole('button', { name: 'Unmute' }));
+    expect(rest).toContainElement(screen.getByText('Saved', onScreen));
+    expect(row.lastElementChild).toBe(close);
   });
 
   it('long words in a block of their own that scrolls, so its buttons stay in view', () => {

@@ -13,7 +13,7 @@ const TAIL = /\/?(?<![),;.])[),;.]*$/;
 const UNKNOWN_PAGE =
   /^(?!(?:(?:r|rooms)\/\[slug\]|api\/(?:rooms(?:\/\[slug\])?|turn-cred|sponsors|health)|ws\/r\/\[slug\])\/?["'(),;<>.:!]*(?:$|[\s?#"])|_next\/static\/)[^\s?#"]*\w\]?\/*/;
 // Sentry describes a clicked or shifting element by these attributes, and here they can hold a
-// guest's name ("Let Asha in") or the room's name, in breadcrumbs and web-vital spans alike.
+// guest's name ("Let in Asha") or the room's name, in breadcrumbs and web-vital spans alike.
 // `s`: a video tile's title is the name, a line break, then the name-tag title.
 const LABEL = /\[(aria-label|name|title|alt)=".*?"\]/gs;
 

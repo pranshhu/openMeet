@@ -81,6 +81,13 @@ export function CountdownLeft({ endsAt }: { endsAt: number | null }): ReactNode 
   return left > 0 ? left : null;
 }
 
+/** Runs as the count goes, while it is still in the page: the focus that it has goes to Record, or to the stage without one. */
+const focusToRecord = (count: HTMLDivElement) => () => {
+  if (!count.contains(document.activeElement)) return;
+  document.querySelector<HTMLElement>('button[aria-label="Start recording"]')?.focus();
+  if (count.contains(document.activeElement)) count.closest('main')?.focus();
+};
+
 /** The digit is aria-hidden because the status bar says the count. */
 export function CountdownOverlay({
   endsAt,
@@ -97,6 +104,8 @@ export function CountdownOverlay({
   if (left <= 0) return null;
   return (
     <div
+      ref={focusToRecord}
+      data-countdown
       role={host ? 'status' : 'alert'}
       className="absolute inset-0 z-20 flex overflow-y-auto bg-scrim p-4"
     >

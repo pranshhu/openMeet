@@ -419,7 +419,7 @@ describe('what each person is told when a take starts', () => {
     rerender(withRegions({ roomAccess: { locked: false, waitingRoom: true, passcode: false, waiting } }));
     expect(apart()).toEqual([typed]);
     expect(notice('knock')).toHaveTextContent(`${typed} wants to join`);
-    expect(screen.getByRole('button', { name: `Let ${typed} in` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Let in ${typed}` })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -1453,6 +1453,8 @@ describe('countdown before a take', () => {
     vi.useFakeTimers();
     try {
       const { unmount } = render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
+      // jsdom tells of a focus that moved in a timer of its own.
+      act(() => void vi.advanceTimersByTime(0));
       unmount();
       expect(vi.getTimerCount()).toBe(0);
     } finally {

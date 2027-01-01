@@ -352,7 +352,10 @@ describe('CallStage after a take', () => {
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    const close = screen.getByRole('button', { name: 'Close panel' });
+    // A press gives the button the focus, which fireEvent does not.
+    close.focus();
+    fireEvent.click(close);
     expect(screen.queryByTestId('summary-column')).toBeNull();
     expect(screen.getByTestId('stage-main')).toBeInTheDocument();
     await waitFor(() => expect(takeLine()).toHaveFocus());

@@ -125,7 +125,11 @@ export function WaitingRoom({
         </div>
       </header>
 
-      {notices && <div className="flex shrink-0 flex-col items-center px-4 pb-4">{notices}</div>}
+      {notices && (
+        <div role="region" aria-label="Notices" className="flex shrink-0 flex-col items-center px-4 pb-4">
+          {notices}
+        </div>
+      )}
 
       <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 pb-10 lg:flex-row lg:gap-12">
         <div className="relative w-full max-w-2xl">
@@ -136,9 +140,9 @@ export function WaitingRoom({
             // During a phone's rear camera share the front camera is stopped, whatever the button says.
             camOff={!camOn || camAfterShare != null}
             mirror={!rearCamera}
-            // Ends left of the centred toggles, so a long name truncates
-            // instead of running under them.
-            tagClassName="max-w-[calc(50%-4.5rem)]"
+            // Ends left of the centred toggles, so a long name truncates instead of running under them. At the top of a
+            // narrow picture, where there is no room beside them.
+            tagClassName="@max-[32rem]:top-2 @max-[32rem]:bottom-auto! max-w-[calc(100%-1rem)] @[32rem]:max-w-[calc(50%-4.5rem)]"
           />
           {(hasMic || hasCam) && (
             <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-4 sm:bottom-4">
@@ -177,7 +181,7 @@ export function WaitingRoom({
         </div>
 
         <div
-          className={`flex flex-col items-center gap-4 text-center lg:items-start lg:text-left ${isHost ? 'w-full max-w-100 min-w-0' : 'max-w-sm'}`}
+          className={`flex w-full min-w-0 flex-col items-center gap-4 text-center lg:items-start lg:text-left ${isHost ? 'max-w-100' : 'max-w-sm lg:w-auto'}`}
         >
           {busy && (
             <span

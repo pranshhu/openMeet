@@ -61,7 +61,7 @@ export function KnockNotice({
               </>
             }
             actions={[
-              { label: 'Let in', name: `Let ${label} in`, onClick: () => onAdmit?.(p.peerId, true) },
+              { label: 'Let in', name: `Let in ${label}`, onClick: () => onAdmit?.(p.peerId, true) },
               { label: 'Refuse', name: `Refuse ${label}`, onClick: () => onAdmit?.(p.peerId, false) },
             ]}
           />

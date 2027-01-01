@@ -40,6 +40,27 @@ describe('WaitingRoom', () => {
     expect(screen.getByText('You’ll join as soon as they arrive. Keep this tab open.')).toHaveClass('text-base/6');
   });
 
+  // jsdom lays nothing out. A field is wider by itself than a small phone, so the box takes its width from the page.
+  it.each([
+    ['guest', 'max-w-sm'],
+    ['host', 'max-w-100'],
+  ] as const)('keeps the box under the picture no wider than a phone, for a %s', (role, limit) => {
+    render(<WaitingRoom role={role} localStream={null} localName="Bo" onLeave={vi.fn()} title="Enter the room passcode" />);
+    const box = screen.getByRole('heading', { level: 1 }).closest('[role="status"]')!.parentElement!;
+    expect(box).toHaveClass('w-full', 'min-w-0', limit);
+  });
+
+  // jsdom lays nothing out. In a narrow picture the two keys leave the name no room beside them.
+  it('puts your own name at the top of a narrow picture, with the whole width, and beside the keys in a wide one', () => {
+    render(<WaitingRoom role="guest" localStream={null} localName="Sam Rivera" onLeave={vi.fn()} />);
+    expect(screen.getByTitle('Sam Rivera (You)')).toHaveClass(
+      '@max-[32rem]:top-2',
+      '@max-[32rem]:bottom-auto!',
+      'max-w-[calc(100%-1rem)]',
+      '@[32rem]:max-w-[calc(50%-4.5rem)]'
+    );
+  });
+
   describe('the recording badge in the top bar', () => {
     const badge = () => within(screen.getByRole('banner')).queryByText(/^The host (may record|records) this call$/);
 
@@ -258,6 +279,8 @@ describe('WaitingRoom', () => {
     const row = screen.getByText('Knock').parentElement!;
     expect(row.previousElementSibling).toBe(screen.getByRole('banner'));
     expect(row.nextElementSibling).toBe(screen.getByRole('main'));
+    // Outside the page's own landmarks, so it is one itself.
+    expect(screen.getByRole('region', { name: 'Notices' })).toBe(row);
     expect(row).toHaveClass('items-center');
     expect(row.className).not.toMatch(/absolute|fixed/);
   });
