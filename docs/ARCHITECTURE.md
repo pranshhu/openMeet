@@ -2820,6 +2820,10 @@ minute (`readingMinutes`).
   The part that is missing is a sentence in `shareLost` (`unrecordedShareText`), kept in the crash copy, so the take reads
   "something is missing" also when the person shares again, and also when their copy is added later.
 - **After a resume the host's timer starts again from 0:00.**
+- **Only the page whose save failed knows what its guests' files lack.** `endTake` keeps it in the entry of the take
+  (`stillMissing`: a file that ends early, a guest without a file, and what is in `shareLost`), so a save that is repeated from
+  the call reads "needs attention" for it and not "saved". The crash copy holds only `shareLost`: after a reload, **Save to
+  folder** in the lobby does not say whose file ends early or who has none.
 - **After a save or a delete from the lobby the guests are stopped only when the host joins.**
   The lobby has no connection to the room, so until then a guest still reads that the host can
   resume, and keeps recording into its own backup.

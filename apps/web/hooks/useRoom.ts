@@ -101,6 +101,7 @@ import {
   collectScreenSegments,
   collectCallCopies,
   collectFileChecks,
+  cutGuestFiles,
   collectTrackHealth,
   takeName,
   resumedName,
@@ -3227,9 +3228,11 @@ export function useRoom(slug: string) {
         takeNotice,
         // This take's sync.json is in the folder. The one in this tab is of a take before it.
         ...(s.takes.some(whole) ? { heldInTab: fileHeld || sidecarsOnlyHere(s) } : {}),
-        takes: s.takes.map((t) =>
-          whole(t) ? { ...t, files: saved, verdict: 'saved', folder: folder.name || 'your folder' } : t
-        ),
+        takes: s.takes.map((t) => {
+          if (!whole(t)) return t;
+          const { stillMissing: trouble = [], ...entry } = t;
+          return { ...entry, files: saved, verdict: trouble.length > 0 ? 'attention' : 'saved', trouble, folder: folder.name || 'your folder' };
+        }),
       }));
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
@@ -4573,6 +4576,26 @@ export function useRoom(slug: string) {
         unrecordedScreensRef.current.clear();
         // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
         if (removed) release();
+        let stillMissing: TakeEntry['trouble'] = [];
+        if (!guest) {
+          try {
+            const nameOf = (id: string) => remotePeersRef.current.find((p) => p.peerId === id)?.name ?? undefined;
+            const cut = { bytes: 1, received: { finalized: false, abandoned: false, sha256Written: '' } };
+            const { data } = buildSyncReport({
+              recordingId: h.recordingId,
+              hostStartMs: h.hostStartMs ?? stoppedAtMs,
+              checks: new Map(cutGuestFiles(h).map((file) => [file, cut])),
+              guests: await collectGuestReports(h, nameOf),
+              screenSegments: collectScreenSegments(h, nameOf),
+              missingFor: guestsMissingFiles(h, nameOf),
+              withoutFile: guestsWithoutFile(h, noticeLog?.toBeRecorded() ?? [], noticeLog?.persons()),
+              shareLost: [...(h.shareLost ?? [])],
+            });
+            stillMissing = takeCheck(data, false).trouble;
+          } catch (err) {
+            console.warn('openMeet: what the guests’ files lack is not known', err);
+          }
+        }
         const { name = 'Error', message = String(e) } = (e ?? {}) as { name?: string; message?: string };
         const diskFull = !guest && (name === 'DiskFullError' || name === 'QuotaExceededError');
         const take = h.take ?? 1;
@@ -4645,6 +4668,7 @@ export function useRoom(slug: string) {
                     files: 0,
                     verdict: 'failed',
                     trouble: [],
+                    stillMissing,
                   },
                 ],
               }

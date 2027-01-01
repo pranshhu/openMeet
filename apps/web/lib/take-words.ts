@@ -6,7 +6,15 @@ import { whoOf, type SummaryFile, type SyncReportData } from './sync-report';
 export type TakeVerdict = 'checked' | 'saved' | 'attention' | 'failed';
 /** What a take came to. `trouble`: the incomplete files, then one with `kind: null` for each thing that is missing and has no file. */
 export interface TakeCheck { files: number; verdict: TakeVerdict; trouble: { who: string | null; own: boolean; kind: SummaryFile['kind'] | null; endedEarly: boolean }[] }
-export interface TakeEntry extends TakeCheck { take: number; startedAt: number; durationMs: number; discarded: boolean; folder?: string }
+export interface TakeEntry extends TakeCheck {
+  take: number;
+  startedAt: number;
+  durationMs: number;
+  discarded: boolean;
+  folder?: string;
+  /** Of a failed save: what of the guests is missing also once the crash copy is saved. */
+  stillMissing?: TakeCheck['trouble'];
+}
 
 /** Whose file it is. A guest without a name, or with one that shows nothing, has no `who` and is not `own`. */
 export function ownerOf(data: SyncReportData, f: SummaryFile): { who: string | null; own: boolean; endedEarly: boolean } {

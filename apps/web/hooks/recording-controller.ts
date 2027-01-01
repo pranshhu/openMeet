@@ -3309,6 +3309,18 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
   return out;
 }
 
+/** The guests' files that end early whatever the folder did, so a copy of them in this browser does too. */
+export function cutGuestFiles(h: RecordingHandles): string[] {
+  // A save that failed early has not asked yet whose channel is gone.
+  releaseGoneAndListPending(h);
+  const receivers = [
+    h.receiver,
+    ...[...(h.guestReceivers?.values() ?? [])].map((e) => e.receiver),
+    ...(h.screenReceivers?.values() ?? []),
+  ];
+  return [...receivers.flatMap((r) => (r?.endedEarly ? r.fileName : [])), ...(h.screenEndedEarlyByFile ?? [])];
+}
+
 /** One recorded file's progress at one instant. The health panel reads these on a timer. */
 export interface TrackReading {
   /** Stable for the life of the file, and never built from anything a peer chose.

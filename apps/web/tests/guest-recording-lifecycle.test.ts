@@ -1511,6 +1511,8 @@ describe('host backup after a take in useRoom', () => {
         files: 0,
         verdict: 'failed',
         trouble: [],
+        // The guest of this take has no file.
+        stillMissing: [{ who: null, own: false, kind: null, endedEarly: false }],
       },
     ]);
   });
@@ -5687,7 +5689,7 @@ describe('resuming a crashed take from inside the call', () => {
     for (let time = 0; time < 2; time++) {
       await offer();
       guestChannel('recording#R1');
-      vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, take: 1, hostStartMs: 1_000_000 });
+      vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, take: 1, hostStartMs: 1_000_000, slotPeerIds: new Map([[0, 'p-guest']]) });
       await act(async () => void (await result.current.resumeRecording()));
       vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
       await act(async () => void (await result.current.endRecording()));
@@ -5714,6 +5716,50 @@ describe('resuming a crashed take from inside the call', () => {
     await offer();
     await save(whole);
     expect(verdicts()).toEqual([[1, 'saved', 2]]);
+  });
+
+  it.each<[string, Record<string, unknown>, unknown[]]>([
+    [
+      'a guest whose camera file ends early',
+      { receiver: { fileName: 'guest-vera_rec-1.mp4', digestHex: async () => '', resolveEarly: () => {}, bytesWritten: 10, endedEarly: true } },
+      [{ who: 'Bob', own: false, kind: 'video', endedEarly: true }],
+    ],
+    [
+      'a shared screen that has no file',
+      { shareLost: new Set(['Vera’s shared screen was not recorded in full.']) },
+      [{ who: null, own: false, kind: null, endedEarly: false }],
+    ],
+    ['a guest who has no file at all', { slotPeerIds: new Map() }, [{ who: null, own: false, kind: null, endedEarly: false }]],
+  ])('keeps %s in mind when a save that failed is done again', async (_what, handles, trouble) => {
+    const { result } = await hostAfterReload();
+    const offer = async () => {
+      const journal = takeJournal();
+      vi.mocked(findTakeJournals).mockResolvedValue([{ ...journal, notes: { ...journal.notes, hostStartMs: 1_000_000 } } as never]);
+      await assignHost();
+    };
+    await offer();
+    guestChannel('recording#R1');
+    vi.mocked(resumeHostRecording).mockResolvedValue({
+      recordingId: 'rec-1',
+      take: 1,
+      hostStartMs: 1_000_000,
+      guestWriter: { fileName: 'guest-vera_rec-1.mp4', close: async () => {} },
+      receiver: { fileName: 'guest-vera_rec-1.mp4', digestHex: async () => '', resolveEarly: () => {}, bytesWritten: 10 },
+      slotPeerIds: new Map([[0, 'p-guest']]),
+      slotNames: new Map([[0, 'Vera']]),
+      ...handles,
+    } as never);
+    await act(async () => void (await result.current.resumeRecording()));
+    vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
+    await act(async () => void (await result.current.endRecording()));
+    // Until it is saved nothing counts but that it is not.
+    expect(result.current.state.takes).toMatchObject([{ verdict: 'failed', trouble: [] }]);
+
+    await offer();
+    vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
+    vi.mocked(saveRecoveredTake).mockResolvedValue({ files: [saved('journal')], json: 'sync_rec-1.json', chapters: false });
+    await act(async () => void (await result.current.saveRecordingFromCall()));
+    expect(result.current.state.takes).toMatchObject([{ verdict: 'attention', files: 1, trouble }]);
   });
 
   it('names the files that were not saved', async () => {
