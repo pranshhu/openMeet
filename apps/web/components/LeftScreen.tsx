@@ -68,7 +68,12 @@ function Trouble({ t, state }: { t: TakeEntry; state: RoomState }): ReactNode {
   const all = t.trouble.filter((f) => f.kind);
   const files = all.filter((f, i) => all.findIndex((g) => g.who === f.who && g.own === f.own && g.kind === f.kind) === i);
   // The copy of the live call was made on this computer: its guest has no more of it.
-  const guests = [...new Set(files.filter((f) => !f.own && f.kind !== 'call').map((f) => f.who && firstName(f.who)))];
+  const sent = t.trouble.filter((f) => !f.own && f.kind && f.kind !== 'call');
+  // Nor is one asked whose copies have all come.
+  const owing = sent.filter(
+    (f) => copyAdded({ ...t, trouble: sent.filter((g) => g.who === f.who) }, state.backupTransfers, state.takes).length === 0
+  );
+  const guests = [...new Set(owing.map((f) => f.who && firstName(f.who)))];
   const copy = ownCopy(t, state);
   return (
     <>
