@@ -1209,8 +1209,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 - The optional sponsor wall on the home page, with `GET /api/sponsors` and the Worker's four settings
   for it (`POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `SPONSOR_CHECKOUT_URL`, `POLAR_API_BASE`). If you had
-  set it up, delete the secret with `wrangler secret delete POLAR_ACCESS_TOKEN` and switch the checkout
-  link off in Polar. Pages no longer load pictures from other sites.
+  set it up, delete the secret with `wrangler secret delete POLAR_ACCESS_TOKEN`, then revoke the token and
+  switch the checkout link off in Polar. Pages no longer load pictures from other sites.
 
 ### Security
 

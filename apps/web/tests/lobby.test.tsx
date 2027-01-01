@@ -5121,6 +5121,8 @@ describe('Guest lobby', () => {
     expect(privacyLinks).toHaveLength(1);
     expect(privacyLinks[0]).toHaveAttribute('href', DATA_MAP_URL);
     expect(container.querySelector('main')!.lastElementChild).toBe(privacyLinks[0]!.closest('p'));
+    expect(privacyLinks[0]).toHaveAttribute('target', '_blank');
+    expect(privacyLinks[0]).toHaveAttribute('rel', 'noopener noreferrer');
     await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
   });
 
