@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
-import { Icon } from '@/components/Icon';
+
 import { MIC_WARNING_TEXT } from '@/lib/mic-watch';
+import { HOST_GONE, HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 import { baseProps, remoteMsg, bobPeer, patPeer, fromPat, doneProps, guestFile, LOGO, logoImgs, pressMore } from './helpers/call-stage';
 import { laterTick, liveRegion, onScreen, spoken } from './helpers/announce';
 import { notice, notices } from './helpers/notices';
@@ -50,21 +51,32 @@ describe('CallStage layout', () => {
       backupTransfers: [{ id, kind: 'camera' as const, size: 4, status: 'failed' as const, percent: 0 }],
     };
     const lines = {
-      now: 'It exists only in this tab — download it before you close the tab.',
+      now: 'It exists only in this tab. Download it before you close the tab.',
       later: 'It exists only in this tab. Keep the tab open; you can download it after the take.',
     };
     const held = [guestFile({ kind: 'camera', transferId: id })];
+    // The file itself, with the name its link in the bar has, as long as the bar has links.
+    const copy = () => within(notice('alert')).queryByRole('link', { name: 'Download my copy' });
     const { rerender } = render(<CallStage {...props} earlierTakeBackups={held} />);
     expect(notice('alert')).toHaveTextContent(lines.now);
-    rerender(<CallStage {...props} lastTakeBackups={held} />);
+    expect(copy()).toHaveAttribute('href', 'blob:screen');
+    expect(copy()!.getAttribute('download')).toMatch(/^openmeet-abc-defg-hij-backup-alice.*\.mp4$/);
+    // The next is the link the bar has for the last take's camera.
+    rerender(<CallStage {...props} lastTakeBackups={held} backupUrl="blob:screen" />);
     expect(notice('alert')).toHaveTextContent(lines.now);
+    expect(copy()).toHaveAttribute('download', 'openmeet-abc-defg-hij-backup-alice.mp4');
     // The host's next take runs without this guest, and the bar shows no links.
-    rerender(<CallStage {...props} lastTakeBackups={held} roomRecording />);
+    rerender(<CallStage {...props} lastTakeBackups={held} backupUrl="blob:screen" roomRecording />);
     expect(notice('alert')).toHaveTextContent(lines.later);
-    rerender(<CallStage {...props} lastTakeBackups={held} phase="recording" />);
+    expect(copy()).toBeNull();
+    rerender(<CallStage {...props} lastTakeBackups={held} backupUrl="blob:screen" phase="recording" />);
     expect(notice('alert')).toHaveTextContent(lines.later);
-    rerender(<CallStage {...props} lastTakeBackups={[{ ...held[0]!, tabOnly: false }]} />);
-    expect(notice('alert')).toHaveTextContent('rejoin to send it again');
+    expect(copy()).toBeNull();
+    rerender(<CallStage {...props} lastTakeBackups={[{ ...held[0]!, tabOnly: false }]} backupUrl="blob:screen" />);
+    expect(notice('alert')).toHaveTextContent('It’s still on this device.');
+    // Another file of this tab is not the one that failed.
+    rerender(<CallStage {...props} lastTakeBackups={[guestFile({ kind: 'wav', transferId: 'other', url: 'blob:wav' })]} wavBackupUrl="blob:wav" />);
+    expect(copy()).toBeNull();
   });
 
   it('draws every notice in the tray, so none of them moves the stage', async () => {
@@ -80,14 +92,14 @@ describe('CallStage layout', () => {
         lowPower
         incomingVideoOff
         resumeOffer={{ take: 1, canResume: true }}
-        takeNotice="Saved 1 file to your folder."
+        takeNotice={{ take: 1, saved: 1, total: 1, missing: [], syncSaved: true }}
         recordingError="Disk is full"
         remotePeers={[maya, { peerId: 'p-carol', name: 'Carol', stream: null, notRecorded: true }]}
       />
     );
     const tray = screen.getByTestId('notice-tray');
     expect(notices().map((n) => n.dataset.kind).sort()).toEqual(
-      ['alert', 'alert', 'toast', 'toast', 'toast', 'toast', 'toast', 'warn', 'warn', 'warn']
+      ['alert', 'alert', 'alert', 'toast', 'toast', 'toast', 'toast', 'toast', 'toast', 'warn']
     );
     const outside = notices().filter((n) => !tray.contains(n));
     expect(outside).toEqual([expect.objectContaining({ textContent: expect.stringMatching(/^Recording started\./) })]);
@@ -128,13 +140,6 @@ describe('a browser that cannot record', () => {
     expect(await screen.findByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument();
   });
 
-  it('tells a guest why, with nothing to press', () => {
-    render(
-      <CallStage {...baseProps} {...blocked} role="guest" recordUnavailableReason="This browser can’t record MP4." />
-    );
-    expect(notice('alert').textContent).toBe('This browser can’t record MP4.');
-    expect(within(notice('alert')).queryByRole('button')).toBeNull();
-  });
 
   it('says it only outside a take, and only for a real problem', () => {
     const { rerender } = render(<CallStage {...baseProps} {...blocked} phase="done" />);
@@ -253,7 +258,7 @@ describe('CallStage recording-capability labels', () => {
 
   it('tells the viewer the host set as not recorded exactly what is left out', () => {
     const copy = 'Maya set you as not recorded. Your camera, microphone, screen and chat are left out.';
-    const { unmount } = render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} />);
+    const { unmount } = render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} hostName="Maya" />);
     // 16 px, as the line that says a recording started: it is consent text.
     expect(screen.getByText(/set you as not recorded\./)).toHaveClass('text-base');
     expect(notice('toast').textContent).toBe(copy);
@@ -315,15 +320,22 @@ describe('CallStage recording-capability labels', () => {
   });
 
   it('goes on showing, on the saved summary, whose file is missing, whatever that guest is called', () => {
-    const missing =
-      'The folder did not open every file for keep this recording in time, so a file is missing or incomplete here. They may still have it in their own backup.';
-    render(<CallStage {...baseProps} role="host" phase="done" recordingError={missing} recordingReason="guest-part" />);
-    expect(screen.getByText(missing)).toBeInTheDocument();
+    render(
+      <CallStage
+        {...baseProps}
+        role="host"
+        phase="done"
+        recordingError="A file is missing."
+        recordingReason="guest-part"
+        recordingWho="keep this recording"
+      />
+    );
+    expect(notice('alert')).toHaveTextContent('Part of keep this recording’s recording wasn’t saved');
   });
 
   it('says whose screen share is not recorded beside another problem, each in its own alert', async () => {
-    const line = 'The screen share from Sam, Ana is not being recorded until they stop sharing and share again.';
-    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'disk-full' as const };
+    const line = 'Screens not being recorded: Sam, AnaAsk them to stop sharing, then share again.';
+    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'no-wav' as const };
     const { container, rerender } = render(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
     expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full', line]);
     expect(await axe(container)).toHaveNoViolations();
@@ -335,7 +347,7 @@ describe('CallStage recording-capability labels', () => {
 });
 
 describe('what each person is told when a take starts', () => {
-  const guest = { role: 'guest' as const, roomRecording: true, remotePeers: [maya] };
+  const guest = { role: 'guest' as const, roomRecording: true, remotePeers: [maya], hostName: 'Maya' };
   const LEFT_OUT = 'Recording started. Your camera, microphone, screen and chat are left out.';
   const CANNOT =
     'Recording started. Your browser can’t record, so your camera, microphone and screen are not saved. Your chat is saved on Maya’s computer, not on a server.';
@@ -370,8 +382,8 @@ describe('what each person is told when a take starts', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it.each([null, '', ' '])('says “the host’s” for a host whose name is %j', (name) => {
-    const { container } = render(withRegions({ ...guest, remotePeers: [{ ...maya, name }] }));
+  it('says “the host’s” for a host without a name', () => {
+    const { container } = render(withRegions({ ...guest, hostName: null }));
     expect(
       screen.getByText(
         'Recording started. Your camera, microphone, screen and chat are saved on the host’s computer, not on a server.',
@@ -396,11 +408,11 @@ describe('what each person is told when a take starts', () => {
     const typed = 'M\u202Eaya';
     const host = { ...maya, name: typed };
     const apart = () => Array.from(document.querySelectorAll('bdi'), (el) => el.textContent);
-    const { container, rerender } = render(withRegions({ ...guest, remotePeers: [host] }));
+    const { container, rerender } = render(withRegions({ ...guest, hostName: typed, remotePeers: [host] }));
     expect(apart()).toEqual([typed]);
     expect(notice('toast').textContent).toBe(GUEST.replace('Maya', typed));
 
-    rerender(withRegions({ role: 'guest', notRecorded: true, remotePeers: [host] }));
+    rerender(withRegions({ role: 'guest', notRecorded: true, hostName: typed, remotePeers: [host] }));
     expect(apart()).toEqual([typed]);
 
     const waiting = [{ peerId: 'w-1', displayName: typed, role: 'guest' as const }];
@@ -628,11 +640,15 @@ describe('CallStage after a take', () => {
     render(<CallStage {...baseProps} phase="finalizing" finalizingGuests={['Bob']} onLeave={onLeave} />);
     // Said by the status bar, so the notice is only drawn.
     expect(notice('toast')).toHaveAttribute('aria-hidden', 'true');
-    expect(notice('toast')).toHaveTextContent('Saving — getting the last few seconds from Bob. Keep this tab open.');
+    expect(notice('toast')).toHaveTextContent(/^Getting the last few seconds from Bob\. Keep this tab open\.$/);
     expect(screen.getByTestId('status-bar')).toHaveTextContent(
-      /getting the last few seconds from Bob\. Keep this tab open\./
+      /Getting the last few seconds from Bob\. Keep this tab open\./
     );
-    expect(screen.getAllByText(/Keep this tab open/).filter((el) => !el.closest('[aria-hidden]'))).toHaveLength(1);
+    // One voice: the sentence is read once, and the short line beside it is in no live region.
+    const heard = (text: string | RegExp) => screen.getAllByText(text).filter((el) => !el.closest('[aria-hidden]'));
+    expect(heard(/last few seconds/)).toHaveLength(1);
+    expect(heard('Keep this tab open')).toHaveLength(1);
+    expect(heard('Keep this tab open')[0]!.closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
     const leave = screen.getByRole('button', { name: /^Leave call/ });
     expect(leave).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(leave);
@@ -640,11 +656,44 @@ describe('CallStage after a take', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
-  it('tells a saving guest to keep the tab open too', () => {
-    render(<CallStage {...baseProps} role="guest" phase="finalizing" />);
-    expect(screen.getByTestId('status-bar')).toHaveTextContent(
-      'Sending your last few seconds to the host. Keep this tab open.'
-    );
+  /** The sentence drawn over the stage; the status bar has to say the same one. */
+  const sentence = () => {
+    const said = notice('toast').textContent!;
+    expect(within(screen.getByTestId('status-bar')).getByText(said)).toHaveClass('sr-only');
+    return said;
+  };
+  const sam = { ...baseProps, role: 'guest' as const, canRecord: false, phase: 'finalizing' as const, hostName: 'Maya' };
+  const SENDING = 'Sending your last few seconds to Maya. Keep this tab open.';
+  const SAVING = 'Saving your files. Keep this tab open.';
+
+  it('names everybody the host waits for, and nobody when it waits for nobody', () => {
+    const { rerender } = render(<CallStage {...baseProps} phase="finalizing" finalizingGuests={['Sam Rivera', 'Bob']} />);
+    expect(sentence()).toBe('Getting the last few seconds from Sam Rivera, Bob. Keep this tab open.');
+    rerender(<CallStage {...baseProps} phase="finalizing" finalizingGuests={[]} />);
+    expect(sentence()).toBe(SAVING);
+  });
+
+  it('tells a saving guest to keep the tab open too, and names the host', () => {
+    const { rerender } = render(<CallStage {...sam} remotePeers={[maya]} />);
+    expect(sentence()).toBe(SENDING);
+    rerender(<CallStage {...sam} remotePeers={[maya]} hostName={null} />);
+    expect(sentence()).toBe('Sending your last few seconds to the host. Keep this tab open.');
+  });
+
+  it('never tells a guest whose host is gone that anything is being sent, from the moment the host goes', () => {
+    const { rerender } = render(<CallStage {...sam} remotePeers={[maya, bobPeer]} />);
+    expect(sentence()).toBe(SENDING);
+    rerender(<CallStage {...sam} remotePeers={[bobPeer]} />);
+    expect(sentence()).toBe(SAVING);
+    expect(screen.queryByText(/Sending/)).toBeNull();
+  });
+
+  it('says so to no guest who chose to send later, also not once the host left them out', () => {
+    const { rerender } = render(<CallStage {...sam} remotePeers={[maya]} sendLater />);
+    expect(screen.queryByText(/Sending/)).toBeNull();
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(SAVING);
+    rerender(<CallStage {...sam} remotePeers={[maya]} sendLater notRecorded />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(SAVING);
   });
 });
 
@@ -889,8 +938,8 @@ describe('CallStage keep-up notice', () => {
 describe('CallStage mic warning', () => {
   it.each(['in-call', 'recording'] as const)('shows while there is a warning, and can be dismissed (%s)', async (phase) => {
     const { container, rerender } = render(<CallStage {...baseProps} phase={phase} micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
-    expect(within(notice('warn')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(within(notice('alert')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(<CallStage {...baseProps} phase={phase} />);
@@ -899,7 +948,7 @@ describe('CallStage mic warning', () => {
 
   it('dismiss outlasts the moment', () => {
     const { rerender } = render(<CallStage {...baseProps} phase="recording" micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MIC_WARNING_TEXT.silent)).toBeNull();
 
@@ -912,13 +961,15 @@ describe('CallStage mic warning', () => {
 
   it('arms again when a new take starts, and shows beside a recording problem', () => {
     const { rerender } = render(<CallStage {...baseProps} phase="in-call" micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MIC_WARNING_TEXT.silent)).toBeNull();
 
     rerender(<CallStage {...baseProps} phase="recording" micWarning="silent" recordingError="Disk is full" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
-    expect(notice('alert')).toHaveTextContent('Disk is full');
+    expect(notices('alert').map((n) => n.querySelector('.font-semibold')!.textContent)).toEqual([
+      MIC_WARNING_TEXT.silent,
+      'Disk is full',
+    ]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MIC_WARNING_TEXT.silent)).toBeNull();
@@ -937,7 +988,7 @@ describe('CallStage mic warning', () => {
     const { unmount: unmountGuest } = render(
       <CallStage {...baseProps} role="guest" phase="in-call" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountGuest();
 
     const disabledTrack = { kind: 'audio', enabled: false } as any;
@@ -948,19 +999,19 @@ describe('CallStage mic warning', () => {
     const { unmount: unmountMuted } = render(
       <CallStage {...baseProps} localStream={stream} phase="in-call" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountMuted();
 
     const { unmount: unmountFinalizing } = render(
       <CallStage {...baseProps} phase="finalizing" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountFinalizing();
 
     const { unmount: unmountDone } = render(
       <CallStage {...baseProps} phase="done" micWarning="silent" />
     );
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     unmountDone();
   });
 
@@ -1001,7 +1052,7 @@ describe('CallStage mic warning', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(notices('warn')).toEqual([]);
+    expect(notices('alert')).toEqual([]);
 
     const micArrow = screen.getByLabelText('Mic options');
     await act(async () => {
@@ -1017,14 +1068,14 @@ describe('CallStage mic warning', () => {
     });
     expect(onSwitchMic).toHaveBeenCalledWith('mic-usb');
 
-    expect(notices('warn')).toEqual([]);
+    expect(notices('alert')).toEqual([]);
   });
 
   it('keeps dismissal per kind so dismissing silent leaves clipping visible', () => {
     const { rerender } = render(<CallStage {...baseProps} micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(notices('warn')).toEqual([]);
+    expect(notices('alert')).toEqual([]);
 
     rerender(<CallStage {...baseProps} micWarning="clipping" />);
     expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.clipping);
@@ -1036,7 +1087,7 @@ describe('CallStage mic warning', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(notices('warn')).toEqual([]);
     rerender(<CallStage {...baseProps} micWarning="silent" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.silent);
+    expect(notice('alert')).toHaveTextContent(MIC_WARNING_TEXT.silent);
   });
 });
 
@@ -1059,7 +1110,7 @@ describe('returned backups', () => {
     );
 
     const notice = screen.getByText(
-      'Asha wants to send you 1 backup file (1.5 GB) from a recording in this room.'
+      'Asha offers a safety copy (1.5 GB)'
     );
     expect(screen.getByTestId('notice-tray').contains(notice)).toBe(true);
 
@@ -1088,13 +1139,13 @@ describe('returned backups', () => {
       />
     );
     expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
-    expect(screen.queryByText(/wants to send you/)).toBeNull();
+    expect(screen.queryByText(/offers a safety copy/)).toBeNull();
   });
 
   // Saving is still this tab's take, though the room no longer records.
   it('holds an offer back while a take is being saved', () => {
     render(<CallStage {...baseProps} phase="finalizing" roomRecording={false} backupTransfers={offered} />);
-    expect(screen.queryByText(/wants to send you/)).toBeNull();
+    expect(screen.queryByText(/offers a safety copy/)).toBeNull();
   });
 
   it('shows a guest its own backup, without the host’s buttons', () => {
@@ -1129,7 +1180,7 @@ describe('interrupted take notice', () => {
     );
 
     const offer = notice('alert');
-    expect(offer).toHaveTextContent('Recording was interrupted. This browser still has the take.');
+    expect(offer).toHaveTextContent('Recording was interruptedThis browser still has Take 1. Record is off until you choose.');
     expect(within(offer).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Resume recording',
       'Save what was recorded',
@@ -1146,9 +1197,7 @@ describe('interrupted take notice', () => {
   it('offers only to save when nothing pending would continue the take', () => {
     render(<CallStage {...baseProps} resumeOffer={{ take: 1, canResume: false }} />);
 
-    expect(
-      screen.getByText('Recording was interrupted. This browser still has the take.')
-    ).toBeTruthy();
+    expect(screen.getByText('Recording was interrupted')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Resume recording' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Save what was recorded' })).toBeTruthy();
   });
@@ -1194,21 +1243,128 @@ describe('interrupted take notice', () => {
   it('shows no notice when no take was interrupted', () => {
     render(<CallStage {...baseProps} />);
 
-    expect(
-      screen.queryByText('Recording was interrupted. This browser still has the take.')
-    ).toBeNull();
+    expect(screen.queryByText('Recording was interrupted')).toBeNull();
     expect(screen.queryByText('Save what was recorded')).toBeNull();
   });
 
-  // The line also carries what was not saved, so it never looks like a plain success.
-  it('reports a take saved from inside the call as a warning, never as something that worked', () => {
-    const { container } = render(<Icon name="warning" />);
-    const warning = container.querySelector('path')!.getAttribute('d');
-    render(<CallStage {...baseProps} takeNotice="Saved 1 file to your folder." />);
+  it('reports a take saved from inside the call as something that worked only when nothing is missing', () => {
+    const facts = { take: 1, saved: 1, total: 1, missing: [], syncSaved: true };
+    const { rerender } = render(<CallStage {...baseProps} takeNotice={facts} />);
+    expect(notice('toast').textContent).toBe('Saved 1 file to your folder.');
+    expect(screen.queryByText('Recording was interrupted')).toBeNull();
 
-    expect(notice('warn').textContent).toBe('Saved 1 file to your folder.');
-    expect(notice('warn').querySelector('svg path')).toHaveAttribute('d', warning);
-    expect(screen.queryByText('Recording was interrupted. This browser still has the take.')).toBeNull();
+    for (const part of [{ total: 2, missing: ['guest_rec.mp4'] }, { syncSaved: false }]) {
+      rerender(<CallStage {...baseProps} takeNotice={{ ...facts, ...part }} />);
+      expect(notices('toast')).toEqual([]);
+      expect(notice('alert')).toHaveTextContent(/wasn’t saved\.$/);
+    }
+  });
+});
+
+describe('a take whose files are not safe', () => {
+  const FAILED = 'NotFoundError: The folder is gone';
+  const failedOffer = { take: 2, canResume: false, failed: FAILED, lengthMs: 751_000 };
+  const disk = { recordingError: 'Disk full — recording stopped. Free up space.', recordingReason: 'disk-full' as const };
+  const lost = { recordingError: 'Recording failed: gone', recordingReason: 'folder-lost' as const };
+  const unsaved = { recordingError: 'Saving didn’t finish (gone).', recordingReason: 'save-failed' as const };
+  const props = { ...baseProps, folderName: 'Podcast' };
+  const FULL_TEXT = 'Free up space, then press End & save to keep what was recorded.';
+  const file = (key: string, stopped: boolean) => ({ key, track: 'camera' as const, bytes: 1, ...(stopped ? { stopped } : {}) });
+  const said = () => Array.from(notice('alert').querySelectorAll('.font-semibold:not(button), .font-semibold:not(button) + div'), (el) => el.textContent);
+
+  it.each<[string, Partial<ComponentProps<typeof CallStage>>, string[]]>([
+    ['a full disk and every file stopped', { ...disk, readTrackHealth: () => [file('own:camera', true), file('g0:mp4', true)] }, ['Disk full — recording stopped', FULL_TEXT]],
+    ['a full disk while another file goes on', { ...disk, readTrackHealth: () => [file('own:camera', true), file('g0:mp4', false)] }, ['Disk full: some files have stopped', FULL_TEXT]],
+    ['a folder that is lost', lost, ['openMeet can’t write to Podcast any more', 'Press End & save to keep what was recorded, then choose the folder again.']],
+    ['a lost folder without a name', { ...lost, folderName: null }, ['openMeet can’t write to your recording folder any more', 'Press End & save to keep what was recorded, then choose the folder again.']],
+  ])('says what happened and what to press: %s', async (_, over, words) => {
+    const { container } = render(<CallStage {...props} phase="recording" {...over} />);
+    expect(said()).toEqual(words);
+    expect(within(notice('alert')).queryByRole('button')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // "Press End & save" is untrue once it was pressed, and before a take runs: a resume that meets a full disk fails first.
+  it.each([disk, lost])('asks for End & save only while the take runs ($recordingReason)', (over) => {
+    const { rerender } = render(<CallStage {...props} {...over} phase="finalizing" />);
+    expect(notices('alert')).toEqual([]);
+    rerender(<CallStage {...props} {...over} phase="done" />);
+    expect(notices('alert')).toEqual([]);
+    rerender(<CallStage {...props} {...over} phase="in-call" />);
+    expect(said()).toEqual([over.recordingError]);
+  });
+
+  it('offers a failed save once, in one alert, and Record says why it is off', async () => {
+    const onSaveRecording = vi.fn();
+    const onLeaveForLater = vi.fn();
+    const handlers = { onSaveRecording, onLeaveForLater };
+    const { container, rerender } = render(
+      <CallStage {...props} {...unsaved} {...handlers} phase="done" resumeOffer={failedOffer} />
+    );
+    expect(said()).toEqual([
+      'Saving stopped part-way',
+      'Your recording is still kept in this browser. Record is off until you choose.',
+    ]);
+    const buttons = within(notice('alert')).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Save what was recorded', 'Leave it for later']);
+    for (const button of buttons) fireEvent.click(button);
+    expect(onSaveRecording).toHaveBeenCalledTimes(1);
+    expect(onLeaveForLater).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(
+      'Your recording is still kept in this browser. Record is off until you choose.'
+    );
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...props} {...unsaved} {...handlers} phase="done" resumeOffer={failedOffer} recoveryBusy />);
+    for (const button of within(notice('alert')).getAllByRole('button')) expect(button).toHaveAttribute('aria-disabled', 'true');
+
+    // Left for later, or with nothing kept.
+    rerender(<CallStage {...props} {...unsaved} {...handlers} phase="done" resumeOffer={null} />);
+    expect(said()).toEqual(['Saving stopped part-way', 'Some files in Podcast may be incomplete.']);
+    expect(within(notice('alert')).queryByRole('button')).toBeNull();
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    expect(record).not.toHaveAttribute('aria-disabled');
+    expect(record).not.toHaveAttribute('aria-describedby');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('says that some of the recording is only in this tab, and to keep it open', () => {
+    render(<CallStage {...props} {...unsaved} phase="done" resumeOffer={{ ...failedOffer, tabOnly: true }} />);
+    const text = 'Some of your recording exists only in this tab. Keep this tab open. Record is off until you choose.';
+    expect(said()).toEqual(['Saving stopped part-way', text]);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(text);
+  });
+
+  it('names the folder of the take that failed, not the one that is chosen now', () => {
+    render(<CallStage {...props} {...unsaved} phase="done" folderName="Folder B" recordingFolder="Podcast" />);
+    expect(said()).toEqual(['Saving stopped part-way', 'Some files in Podcast may be incomplete.']);
+  });
+
+  it('gives the focus to Record when Leave it for later goes with its offer, and takes it from nothing else', () => {
+    const { rerender } = render(<CallStage {...props} {...unsaved} phase="done" resumeOffer={failedOffer} />);
+    screen.getByRole('button', { name: 'Leave it for later' }).focus();
+    rerender(<CallStage {...props} {...unsaved} phase="done" resumeOffer={null} />);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveFocus();
+
+    rerender(<CallStage {...props} {...unsaved} phase="done" resumeOffer={failedOffer} />);
+    const chat = screen.getByRole('button', { name: 'Chat' });
+    chat.focus();
+    rerender(<CallStage {...props} {...unsaved} phase="done" resumeOffer={null} />);
+    expect(chat).toHaveFocus();
+  });
+
+  it('goes on showing another problem beside the offer', () => {
+    render(<CallStage {...props} phase="done" resumeOffer={failedOffer} recordingError="Something else" recordingReason="failed" />);
+    expect(notices('alert')).toHaveLength(2);
+  });
+
+  it('names the interrupted take by its own number, and Record is off with the same words', async () => {
+    const { container } = render(<CallStage {...props} take={0} resumeOffer={{ take: 3, canResume: true }} />);
+    expect(said()).toEqual(['Recording was interrupted', 'This browser still has Take 3. Record is off until you choose.']);
+    expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(
+      'This browser still has Take 3. Record is off until you choose.'
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -1369,6 +1525,7 @@ describe('countdown before a take', () => {
         role="guest"
         canRecord={false}
         remotePeers={[maya]}
+        hostName="Maya"
         countdownEndsAt={Date.now() + 3000}
         onCancelCountdown={onCancelCountdown}
       />
@@ -1564,7 +1721,7 @@ describe('CallStage: what the notices are drawn over', () => {
   });
 
   it('puts a recording problem over the menus of the bar, and a warning and a toast under them', () => {
-    render(<CallStage {...baseProps} recordingError="Disk is full" micWarning="silent" lowPower />);
+    render(<CallStage {...baseProps} recordingError="Disk is full" micWarning="clipping" lowPower />);
     const bar = z(screen.getByRole('toolbar', { name: 'Call controls' }).parentElement!);
     expect(z(notice('alert'))).toBe(50);
     expect(z(notice('alert'))).toBeGreaterThan(bar);
@@ -1573,37 +1730,20 @@ describe('CallStage: what the notices are drawn over', () => {
     expect(screen.getByTestId('notice-tray').className).not.toMatch(/z-\d/);
   });
 
-  it('starts the notices lower while the summary takes most of a phone, and never beside the drawer', () => {
+  it('ends the notices above the Take sheet of a phone, as above Chat, and never beside the drawer', async () => {
+    const tray = () => screen.getByTestId('notice-tray').parentElement!;
     const { unmount } = render(<CallStage {...doneProps} />);
-    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+    expect(tray()).toHaveClass('bottom-[var(--dock,0px)]');
     unmount();
     const original = window.matchMedia;
     window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
     try {
-      render(<CallStage {...doneProps} />);
-      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-      fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }));
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-    } finally {
-      window.matchMedia = original;
-    }
-  });
-
-  it('starts the notices at the top over the chat sheet of a phone, and under the header of the summary that takes its place', async () => {
-    const original = window.matchMedia;
-    window.matchMedia = (() => Object.assign(new EventTarget(), { matches: true })) as unknown as typeof window.matchMedia;
-    try {
-      const { container, rerender } = render(<CallStage {...doneProps} phase="recording" summary={null} />);
-      fireEvent.click(screen.getByLabelText('Chat'));
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-      // The take ends with chat open: the summary waits behind its button.
-      rerender(<CallStage {...doneProps} />);
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-      fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
-      expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-      fireEvent.click(screen.getByLabelText('Chat'));
-      expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
+      const { container } = render(<CallStage {...doneProps} />);
+      expect(screen.getByRole('dialog', { name: 'Take' })).toBeInTheDocument();
+      expect(tray()).not.toHaveClass('bottom-[var(--dock,0px)]');
       expect(await axe(container)).toHaveNoViolations();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(tray()).toHaveClass('bottom-[var(--dock,0px)]');
     } finally {
       window.matchMedia = original;
     }
@@ -1646,11 +1786,299 @@ describe('CallStage: notices of something that is still true', () => {
   it('keep the line of a viewer set as not recorded', () => {
     vi.useFakeTimers();
     try {
-      render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} />);
+      render(<CallStage {...baseProps} role="guest" notRecorded remotePeers={[maya]} hostName="Maya" />);
       act(() => void vi.advanceTimersByTime(9000));
       expect(screen.getByText(/set you as not recorded\./)).toHaveClass('text-base');
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('CallStage: a connection that is lost', () => {
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+  const ana = { peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' as const };
+  const UNSTABLE = 'Connection unstable. Reconnecting…';
+  const STAYS_IN_TAB = 'Keep this tab open. This browser isn’t keeping a copy that survives a crash.';
+  const SENT_ON = 'Your recording is safe in this browser. Keep this tab open: sending goes on when you’re back.';
+  const SENT_LATER = 'Your recording is safe in this browser. Keep this tab open.';
+  const guest = { ...baseProps, role: 'guest' as const, phase: 'recording' as const, remotePeers: [maya, sam] };
+  const down = (lostAt: number | null, blocked?: 'relay' | 'no-relay' | 'negotiation') => ({ up: false, lostAt, blocked });
+  const up = { up: true, lostAt: null };
+  const words = (kind: 'alert' | 'warn') => notices(kind).map((n) => n.querySelector('.font-semibold')!.parentElement!.textContent);
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  describe('on the page of everybody but the host', () => {
+    beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
+    afterEach(() => void vi.useRealTimers());
+
+    it.each([
+      ['a guest', {}],
+      ['a producer', { role: 'producer' as const, phase: 'in-call' as const }],
+      ['a Present-only device', { companion: true }],
+    ])('is amber for %s at first, red after 60 s, and gone when it is back', (_, who) => {
+      const props = { ...guest, ...who };
+      const { rerender } = render(<CallStage {...props} links={{ 'p-maya': down(1_000_000), 'p-sam': up }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+      expect(words('alert')).toEqual([]);
+      pass(59_999);
+      // It changed on the way: the time still counts from the first loss.
+      rerender(<CallStage {...props} links={{ 'p-maya': down(1_000_000), 'p-sam': down(1_050_000) }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+      pass(1);
+      expect(words('warn')).toEqual([]);
+      expect(words('alert')[0]).toMatch(/^Connection lost/);
+      expect(within(notice('alert')).queryByRole('button')).toBeNull();
+      rerender(<CallStage {...props} links={{ 'p-maya': up }} />);
+      expect(notices()).toEqual([]);
+    });
+
+    it('goes with Dismiss until the next loss, and comes in red all the same', () => {
+      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000) }} />);
+      const dismiss = () => fireEvent.click(within(notice('warn')).getByRole('button', { name: 'Dismiss' }));
+      dismiss();
+      expect(notices()).toEqual([]);
+      pass(60_000);
+      expect(words('alert')[0]).toMatch(/^Connection lost/);
+      rerender(<CallStage {...guest} links={{ 'p-maya': up }} />);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(1_061_000) }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+    });
+
+    it('is not there for another guest’s connection, for a first connection, or while the page says the host is gone', () => {
+      const { rerender } = render(<CallStage {...guest} links={{ 'p-maya': up, 'p-sam': down(1_000_000) }} />);
+      expect(notices()).toEqual([]);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(null) }} />);
+      expect(notices()).toEqual([]);
+      rerender(<CallStage {...guest} links={{ 'p-maya': down(1) }} recordingReason="host-gone" recordingError={HOST_GONE} />);
+      pass(60_000);
+      expect(words('alert')).toEqual(['The host is no longer connected']);
+      expect(words('warn')).toEqual([]);
+    });
+
+    const RECORDED = {};
+    const screenRow = () => [{ key: 'own:screen:0', track: 'screen' as const, bytes: 5 }];
+    const gaveUp = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 5, acked: 1, stopped: true }];
+    const putOff = () => [{ ...gaveUp()[0]!, deferred: true }];
+    it.each([
+      ['recorded, with a safe copy', RECORDED, true, SENT_ON],
+      ['recorded, with a safe copy, sent later', { sendLater: true }, true, SENT_LATER],
+      ['recorded, with a safe copy, but the sending has stopped for good', { readTrackHealth: gaveUp }, true, SENT_LATER],
+      ['recorded, with a safe copy, and offered after the take', { readTrackHealth: putOff }, true, SENT_LATER],
+      ['recorded, without one', RECORDED, false, STAYS_IN_TAB],
+      ['recorded, without one, sent later', { sendLater: true }, false, STAYS_IN_TAB],
+      ['a Present-only device that shares', { companion: true, readTrackHealth: screenRow }, true, SENT_ON],
+      ['a Present-only device that shares nothing', { companion: true, readTrackHealth: () => [] }, true, ''],
+      ['no take', { phase: 'in-call' as const }, true, ''],
+      ['left out of the take', { phase: 'in-call' as const, roomRecording: true, notRecorded: true }, true, ''],
+      ['a producer', { role: 'producer' as const, phase: 'in-call' as const, roomRecording: true }, true, ''],
+    ])('says of the recording only what is true: %s', (_, props, safeCopy, text) => {
+      render(<CallStage {...guest} {...props} safeCopy={safeCopy} links={{ 'p-maya': down(1) }} />);
+      pass(60_000);
+      expect(words('alert')).toEqual([`Connection lost${text}`]);
+    });
+    it('is careful when nobody says whether the copy is safe', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1) }} />);
+      pass(60_000);
+      expect(words('alert')).toEqual([`Connection lost${STAYS_IN_TAB}`]);
+    });
+
+    it('says at once that the host cannot be reached, and nothing else about them', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000, 'relay'), 'p-sam': up }} />);
+      pass(60_000);
+      expect(words('alert')).toEqual([expect.stringMatching(/^Can’t connect to Maya Chen.*Keep this tab open\./)]);
+      expect(words('warn')).toEqual([]);
+    });
+
+    it('says both when the host is lost and somebody else cannot be reached', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000), 'p-sam': down(null, 'relay') }} />);
+      expect(words('warn')).toEqual([UNSTABLE]);
+      expect(words('alert')).toEqual([expect.stringMatching(/^Can’t connect to Sam Rivera/)]);
+    });
+
+    it('tells of the host’s lost connection in red too beside another guest’s that cannot be made', () => {
+      render(<CallStage {...guest} links={{ 'p-maya': down(1_000_000), 'p-sam': down(null, 'relay') }} />);
+      pass(60_000);
+      expect(words('warn')).toEqual([]);
+      expect(words('alert')).toEqual([expect.stringMatching(/^Can’t connect to Sam Rivera/), `Connection lost${STAYS_IN_TAB}`]);
+    });
+  });
+
+  it('says the host is gone as a title and a text, and the title alone where nothing records', async () => {
+    const gone = { ...guest, remotePeers: [], recordingReason: 'host-gone' as const };
+    const { container, rerender } = render(<CallStage {...gone} recordingError={HOST_GONE_STILL_RECORDING} />);
+    expect(within(notice('alert')).getByText('The host is no longer connected')).toBeInTheDocument();
+    expect(
+      within(notice('alert')).getByText(
+        'This browser is still recording you, and the host can get this part if they come back. To stop recording, press Leave.'
+      )
+    ).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...gone} recordingError={HOST_GONE} />);
+    expect(words('alert')).toEqual(['The host is no longer connected']);
+  });
+
+  it.each([
+    ['amber', { links: { 'p-maya': down(Date.now()) } }],
+    ['red', { links: { 'p-maya': down(null, 'relay' as const) } }],
+  ])('passes the accessibility check when it is %s', async (_, props) => {
+    const { container } = render(<CallStage {...guest} {...props} />);
+    expect(notices()).toHaveLength(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  describe('on the host’s page', () => {
+    const dropped = (name: string, over = {}) => ({ peerId: `gone-${name}`, name, recorded: true, lost: true, ...over });
+    const host = { ...baseProps, phase: 'recording' as const, remotePeers: [ana] };
+
+    it.each([
+      [['Sam Rivera'], 'Sam Rivera lost connection', 'Sam is picked up automatically if they come back.'],
+      [['Sam Rivera', 'Ana Ortiz'], 'Sam and Ana lost connection', 'They are picked up automatically if they come back.'],
+      [['Sam Rivera', 'Leo', ''], 'Sam, Leo and a guest lost connection', 'They are picked up automatically if they come back.'],
+      [[''], 'A guest lost connection', 'They are picked up automatically if they come back.'],
+    ])('names who dropped: %j', (names, title, back) => {
+      render(<CallStage {...host} leftInTake={names.map((n) => dropped(n))} />);
+      expect(words('alert')).toEqual([`${title}Your recording keeps running. ${back}`]);
+      expect(Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent)[0]).toBe(names.length > 1 ? 'Sam' : names[0] || 'A guest');
+      expect(within(notice('alert')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    });
+
+    it('passes the accessibility check', async () => {
+      const { container } = render(<CallStage {...host} leftInTake={[dropped('Sam Rivera')]} />);
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    describe('a recording that does not arrive', () => {
+      beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
+      afterEach(() => void vi.useRealTimers());
+      const row = (who: string, peerId: string, over = {}) => ({ key: `g-${peerId}`, track: 'camera' as const, who, peerId, bytes: 9, ...over });
+      const samRow = row('Sam Rivera', 'p-sam');
+      const inTake = (readTrackHealth: ComponentProps<typeof CallStage>['readTrackHealth'], props = {}) => (
+        <>
+          <Announcer />
+          <CallStage {...host} remotePeers={[ana, sam]} readTrackHealth={readTrackHealth!} {...props} />
+        </>
+      );
+
+      it('is said after 15 s with the seconds, which nobody hears, and goes when bytes come', async () => {
+        let bytes = 9;
+        const read = () => [row('Sam Rivera', 'p-sam', { bytes })];
+        render(inTake(read));
+        const said = spoken('assertive');
+        pass(14_000);
+        expect(notices('alert')).toEqual([]);
+        pass(1_000);
+        expect(words('alert')).toEqual(['Sam Rivera’s recording isn’t reaching you (15 s)']);
+        pass(1_000);
+        const seconds = screen.getByText('(16 s)');
+        expect(seconds).toHaveAttribute('aria-hidden', 'true');
+        await act(async () => void vi.advanceTimersByTime(3_000));
+        expect(said()).toEqual(['Sam Rivera’s recording isn’t reaching you']);
+        bytes = 10;
+        pass(1_000);
+        expect(notices('alert')).toEqual([]);
+      });
+
+      it('does not pull the notices back each second', () => {
+        const seen = vi.fn();
+        HTMLElement.prototype.scrollIntoView = seen;
+        const read = () => [samRow];
+        try {
+          render(inTake(read));
+          pass(15_000);
+          expect(seen).toHaveBeenCalledTimes(1);
+          for (let s = 0; s < 3; s++) pass(1_000);
+          expect(seen).toHaveBeenCalledTimes(1);
+        } finally {
+          Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
+      });
+
+      it.each([
+        ['a guest who sends later or gave up', [{ ...samRow, stopped: true }]],
+        ['a shared screen', [{ ...samRow, track: 'screen' as const }]],
+        ['the host’s own camera', [{ key: 'own:camera', track: 'camera' as const, bytes: 9 }]],
+        ['somebody who just left', [row('Leo', 'p-leo')]],
+      ])('is not said of %s', (_, rows) => {
+        const read = () => rows;
+        render(inTake(read));
+        pass(20_000);
+        expect(notices('alert')).toEqual([]);
+      });
+
+      it('names the one who is behind for the longest', () => {
+        const start = Date.now();
+        // Ana’s last bytes came 5 s in.
+        const read = () => [row('Ana', 'p-ana', { bytes: Math.min(5_000, Date.now() - start) }), samRow];
+        render(inTake(read));
+        pass(25_000);
+        expect(words('alert')[0]).toMatch(/^Sam Rivera’s/);
+      });
+
+      it('asks once, says so for 8 s, and then offers it again', async () => {
+        const onAskPeer = vi.fn(() => true);
+        const read = () => [samRow];
+        render(inTake(read, { onAskPeer }));
+        pass(15_000);
+        fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
+        expect(onAskPeer.mock.calls).toEqual([['p-sam', 'reconnect']]);
+        fireEvent.click(screen.getByRole('button', { name: 'Asked Sam' }));
+        expect(onAskPeer).toHaveBeenCalledTimes(1);
+        pass(7_999);
+        expect(screen.getByRole('button', { name: 'Asked Sam' })).toBeInTheDocument();
+        pass(1);
+        expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
+      });
+
+      it('says for 8 s that the ask did not go out', () => {
+        const read = () => [samRow];
+        render(inTake(read, { onAskPeer: () => false }));
+        pass(15_000);
+        fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
+        expect(within(notice('alert')).getByText('Could not ask Sam Rivera. Try again.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
+        pass(8_000);
+        expect(screen.queryByText('Could not ask Sam Rivera. Try again.')).toBeNull();
+      });
+
+      it('is not spoken again when those words go, and tells of the next ask that fails', async () => {
+        const read = () => [samRow];
+        render(inTake(read, { onAskPeer: () => false }));
+        const said = spoken('assertive');
+        const ask = async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
+          await act(async () => void vi.advanceTimersByTime(8_000));
+        };
+        await act(async () => void vi.advanceTimersByTime(15_000));
+        const behind = 'Sam Rivera’s recording isn’t reaching you';
+        const failed = `${behind} Could not ask Sam Rivera. Try again.`;
+        await ask();
+        expect(said()).toEqual([behind, failed]);
+        await ask();
+        expect(said().map((t) => t.trim())).toEqual([behind, failed, failed]);
+      });
+
+      it('is not said, with no ask to offer, once the room closed this tab', () => {
+        const read = () => [samRow];
+        const closed = 'The connection to the room ended. Press End & save to keep this recording.';
+        render(inTake(read, { onAskPeer: () => false, recordingReason: 'disconnected', recordingError: closed }));
+        pass(20_000);
+        expect(words('alert')).toEqual([expect.stringMatching(/^You were disconnected from the room/)]);
+        expect(screen.queryByRole('button', { name: 'Ask Sam to restart' })).toBeNull();
+      });
+    });
+
+    it('passes the accessibility check with a recording that does not arrive', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const read = () => [{ key: 'g', track: 'camera' as const, who: 'Sam Rivera', peerId: 'p-sam', bytes: 9 }];
+      const { container } = render(<CallStage {...host} remotePeers={[sam]} readTrackHealth={read} onAskPeer={() => true} />);
+      now.mockReturnValue(1_015_000);
+      pass(1_000);
+      vi.useRealTimers();
+      now.mockRestore();
+      expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
   });
 });

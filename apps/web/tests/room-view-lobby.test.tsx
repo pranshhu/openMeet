@@ -22,6 +22,7 @@ beforeEach(() => {
     localStream: null,
     localName: 'Ana',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
@@ -178,15 +179,17 @@ describe('lobby, host folder row', () => {
     });
     const chooseFolder = vi.fn(async () => {});
     hook.chooseFolder = chooseFolder;
-    Object.assign(state, { phase: 'lobby', folderName: null, recordingError: null });
+    Object.assign(state, { phase: 'lobby', folderName: null, folderRefused: false, recordingError: 'The connection to the room was lost.' });
 
     const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     const choose = await screen.findByRole('button', { name: 'Choose folder' });
+    // Another problem does not blame the folder.
+    expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(choose);
     expect(chooseFolder).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
 
-    Object.assign(state, { recordingError: 'Permission to write to that folder was denied.' });
+    Object.assign(state, { folderRefused: true });
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('alert')).toHaveTextContent(
       'openMeet can’t save into that folder. Make a new folder, for example Podcast, and choose that one.'

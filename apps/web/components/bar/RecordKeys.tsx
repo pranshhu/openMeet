@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
-import type { CallPhase, RemotePeer } from '@/hooks/useRoom';
+import type { CallPhase, RemotePeer, RoomState } from '@/hooks/useRoom';
 import type { ProblemReason } from '@/lib/problem';
 import { ControlButton } from '../ControlButton';
 import { Icon, type IconName } from '../Icon';
@@ -20,7 +20,9 @@ export interface RecordKeysProps {
   handleRecord: () => void;
   onSetPeerRecorded: ((peerId: string, recorded: boolean) => void) | undefined;
   roomRecording: boolean;
-  resumeOffer: { take: number; canResume: boolean } | null | undefined;
+  resumeOffer: RoomState['resumeOffer'] | undefined;
+  /** The id of the text that says why Record is off. */
+  blockedBy?: string | undefined;
   choosable: RemotePeer[];
   folderName?: string | null | undefined;
   onChooseFolder?: (() => Promise<void>) | undefined;
@@ -32,11 +34,13 @@ export interface RecordKeysProps {
   companion: boolean | undefined;
   onEnd: () => void;
   recordingReason: ProblemReason | null;
+  /** The bar has a guest's five keys, and Stop and save a line of its own above them. */
+  five?: boolean | undefined;
 }
 
 // Each half has a fill of its own: in the second after a save only Record is off.
 const PILL =
-  'inline-flex h-12 shrink-0 items-center justify-center bg-primary text-primary-fg transition-colors duration-150 focus-visible:z-1 hover:not-aria-disabled:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:bg-control aria-disabled:text-fg-3';
+  'inline-grid h-12 shrink-0 items-center justify-center bg-primary text-primary-fg transition-colors duration-150 focus-visible:z-1 hover:not-aria-disabled:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:bg-control aria-disabled:text-fg-3';
 
 function PillKey({
   icon,
@@ -45,6 +49,8 @@ function PillKey({
   label,
   shortcut,
   disabled = false,
+  busy = false,
+  describedBy,
   className,
   onClick,
 }: {
@@ -54,6 +60,9 @@ function PillKey({
   label: string;
   shortcut: string;
   disabled?: boolean | undefined;
+  /** What the key started is still going on: a ring for the icon, and `label` for the word, in the room the word had. */
+  busy?: boolean | undefined;
+  describedBy?: string | undefined;
   className: string;
   onClick: () => void;
 }): ReactNode {
@@ -69,14 +78,27 @@ function PillKey({
         if (e.key === 'Enter' && e.repeat) e.preventDefault();
       }}
       aria-disabled={disabled || undefined}
+      aria-describedby={describedBy}
       aria-label={label}
       aria-keyshortcuts={shortcut}
-      title={`${label} (${shortcut})`}
+      title={busy ? undefined : `${label} (${shortcut})`}
       // Compact from sm, until the keys' box has room for the drawn size on the rows it has.
       className={`${PILL} gap-1 whitespace-nowrap text-sm font-semibold sm:text-xs @[53rem]:gap-2 @[53rem]:text-base ${className}`}
     >
-      <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
-      <span>{text}</span>
+      {busy ? (
+        <span
+          aria-hidden="true"
+          className="size-3.5 animate-spin rounded-full border-2 border-hairline border-t-fg motion-reduce:animate-none @[53rem]:size-5"
+        />
+      ) : (
+        <Icon name={icon} size={20} className={`size-3.5 @[53rem]:size-5 ${iconClass}`} />
+      )}
+      {busy && (
+        <span aria-hidden="true" className="invisible col-start-2 row-start-1">
+          {text}
+        </span>
+      )}
+      <span className="col-start-2 row-start-1 text-left">{busy ? label : text}</span>
     </button>
   );
 }
@@ -92,6 +114,7 @@ export function RecordKeys({
   onSetPeerRecorded,
   roomRecording,
   resumeOffer,
+  blockedBy,
   choosable,
   folderName,
   onChooseFolder,
@@ -103,6 +126,7 @@ export function RecordKeys({
   companion,
   onEnd,
   recordingReason,
+  five,
 }: RecordKeysProps) {
   const folderId = useId();
   const [lastPhase, setLastPhase] = useState(phase);
@@ -119,10 +143,11 @@ export function RecordKeys({
     return () => clearTimeout(timer);
   }, [justSaved]);
 
+  const saving = isHost && phase === 'finalizing';
   const offersRecord = (phase === 'in-call' && canRecord) || (phase === 'done' && canRecordNext);
   // Not while an interrupted take can be resumed or saved: guests still capture it, and must not change under it.
   const offersChoice = offersRecord && onSetPeerRecorded && !roomRecording && !resumeOffer && choosable.length > 0;
-  const locked = recoveryBusy || countdownEndsAt !== null;
+  const locked = recoveryBusy || countdownEndsAt !== null || blockedBy !== undefined;
   // The caller keeps the open state: left open, the menu would come back by itself with the next chevron.
   useEffect(() => {
     if (!offersChoice) menu.close();
@@ -140,6 +165,7 @@ export function RecordKeys({
             label="Start recording"
             shortcut="Alt+R"
             disabled={locked || justSaved}
+            describedBy={blockedBy}
             // After a take, a 390 px phone has room for 2 px more here; 2.5 px push Leave to a third row.
             className={offersChoice ? 'rounded-l-full pl-2 pr-1 sm:pr-1.5 @[53rem]:px-4' : 'rounded-full px-3 sm:px-1.5 @[53rem]:px-4'}
             onClick={phase === 'done' ? recordNextTake : handleRecord}
@@ -213,7 +239,7 @@ export function RecordKeys({
           )}
         </div>
       )}
-      {phase === 'recording' && (
+      {(phase === 'recording' || saving) && (
         <>
           {/* Every other guest marks from the More menu, which a Present-only device does not have. */}
           {(isHost || companion) && (
@@ -221,6 +247,7 @@ export function RecordKeys({
               icon="bookmark"
               text="Marker"
               label={`Marker, mark this moment${singleKeys ? ' (M)' : ''}${markerCount ? ` — ${markerCount} so far` : ''}`}
+              disabled={saving}
               onClick={() => onMark('')}
             />
           )}
@@ -228,21 +255,25 @@ export function RecordKeys({
             <PillKey
               icon="stop"
               text="End & save"
-              label="End & save recording"
+              label={saving ? 'Saving…' : 'End & save recording'}
               shortcut="Alt+S"
+              disabled={saving}
+              busy={saving}
               className="rounded-full px-3 @[53rem]:pl-4 @[53rem]:pr-6"
               onClick={onEnd}
             />
           ) : (
             // A guest whose host is gone is told to press Leave instead: the host can still come back.
             (recordingReason === 'disconnected' || recordingReason === 'removed') && (
-              <ControlButton
-                icon="stop"
-                text="Stop and save"
-                label="Stop and save my recording"
-                variant="active"
-                onClick={onEnd}
-              />
+              <span className={five ? 'order-first flex basis-full' : 'contents'}>
+                <ControlButton
+                  icon="stop"
+                  text="Stop and save"
+                  label="Stop and save my recording"
+                  variant="active"
+                  onClick={onEnd}
+                />
+              </span>
             )
           )}
         </>

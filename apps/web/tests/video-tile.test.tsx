@@ -241,6 +241,14 @@ describe('VideoTile: who it is, at a glance', () => {
     expect(img('Not recorded')).toBeInTheDocument();
   });
 
+  it('starts below the logo or the line over the tile, as the marks at the left do', () => {
+    render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);
+    expect(img('Not recorded')!.parentElement).toHaveClass(
+      'top-[min(var(--om-marks-top,0.25rem),100%-1.75rem)]',
+      '@[320px]:top-[var(--om-marks-top,0.75rem)]'
+    );
+  });
+
   // A narrow tile hides the words, so the name must not come from them.
   it('names Not recorded without its words', () => {
     render(<VideoTile stream={null} muted={false} label="Bob" notRecorded />);
@@ -281,5 +289,40 @@ describe('initial', () => {
   it('is what a tile with the camera off shows', () => {
     render(<VideoTile stream={null} muted={false} label="Sam Rivera" camOff />);
     expect(screen.getByText('SR')).toBeInTheDocument();
+  });
+});
+
+describe('VideoTile: while the connection is lost', () => {
+  it('lies over the same <video>, which plays on, and goes again', () => {
+    const stream = newStream();
+    const { container, rerender } = render(<VideoTile stream={stream} muted={false} label="Sam" />);
+    const video = container.querySelector('video')!;
+    rerender(<VideoTile stream={stream} muted={false} label="Sam" reconnecting />);
+    expect(screen.getByText('Reconnecting…')).toBeInTheDocument();
+    expect(container.querySelector('video')).toBe(video);
+    expect(video).toHaveClass('opacity-100');
+    expect(video.srcObject).toBe(stream);
+    rerender(<VideoTile stream={stream} muted={false} label="Sam" />);
+    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    expect(container.querySelector('video')).toBe(video);
+  });
+
+  it('takes the place of the initials, under the name, the chip and the raised hand', async () => {
+    const { container } = render(
+      <VideoTile stream={null} muted={false} label="Sam Rivera" reconnecting laneChip={<b>Stopped</b>} presence={<i>hand</i>} />
+    );
+    expect(screen.queryByText('SR')).toBeNull();
+    const cover = screen.getByText('Reconnecting…').parentElement!;
+    for (const mark of ['Sam Rivera', 'Stopped', 'hand']) {
+      expect(cover.compareDocumentPosition(screen.getByText(mark)) & Node.DOCUMENT_POSITION_FOLLOWING, mark).toBeTruthy();
+    }
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has a spinner that says nothing and stands still with reduced motion', () => {
+    const { container } = render(<VideoTile stream={null} muted={false} label="Sam" reconnecting />);
+    const spinner = container.querySelector('.animate-spin')!;
+    expect(spinner).toHaveAttribute('aria-hidden', 'true');
+    expect(spinner).toHaveClass('motion-reduce:animate-none');
   });
 });

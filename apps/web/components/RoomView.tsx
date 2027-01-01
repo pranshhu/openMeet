@@ -15,6 +15,7 @@ import { parseViewLink, viewName } from '@/lib/view-link';
 import { hostMessage, type HostMessageKind } from '@/lib/host-message';
 import { useCopy } from '@/hooks/use-copy';
 import type { MediaBoard } from '@/lib/media-board';
+import { firstName, problemWords } from '@/lib/problem';
 import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
@@ -22,7 +23,6 @@ import type { IconName } from './Icon';
 import { WaitingRoom } from './WaitingRoom';
 import { guestBackupLinks } from './guest-backup-links';
 import { KnockNotice, knockLabel } from './KnockNotice';
-import { RoomAccess } from './RoomAccess';
 import { PasscodeForm } from './PasscodeForm';
 import { StatusScreen } from './StatusScreen';
 import { Button } from './ui/Button';
@@ -48,13 +48,8 @@ export function recordCapability(
   producer = false,
   notRecorded = false
 ): { canRecord: boolean; reason: string | null; blocked: boolean } {
-  if (role === 'producer' || producer) {
-    return {
-      canRecord: false,
-      blocked: false,
-      reason: 'You’re a producer — you are watching and are not recorded.',
-    };
-  }
+  // The badge in the status bar says that a producer is watching and not recorded.
+  if (role === 'producer' || producer) return { canRecord: false, blocked: false, reason: null };
   // A notice over the stage says it; "you’ll be captured automatically" would be false.
   if (notRecorded && role !== 'host') return { canRecord: false, blocked: false, reason: null };
   if (!isRecordingSupported()) {
@@ -274,7 +269,7 @@ export function RoomView({ slug }: { slug: string }) {
     sendScript, dismissIncomingScript,
     readTrackHealth, readOwnShare, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
-    resumeRecording, saveRecordingFromCall, setIncomingVideoOff, setHandRaised, sendReaction,
+    resumeRecording, saveRecordingFromCall, leaveRecordingForLater, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
     setSendLater,
   } = useRoom(slug);
@@ -303,6 +298,11 @@ export function RoomView({ slug }: { slug: string }) {
   // Whether this page ever got past the door: who leaves before that reads other words.
   const [wasInCall, setWasInCall] = useState(false);
   if (!wasInCall && ['in-call', 'recording', 'finalizing', 'done'].includes(state.phase)) setWasInCall(true);
+  // The first word of the name of the last host seen: the words after a take still say it once the host is gone.
+  const [hostName, setHostName] = useState<string | null>(null);
+  const host = state.remotePeers?.find((p) => p.role === 'host');
+  const nameNow = host ? firstName(host.name ?? '') || null : hostName;
+  if (nameNow !== hostName) setHostName(nameNow);
   // The media board this page made, held here for the same reason: a board
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
@@ -483,7 +483,23 @@ export function RoomView({ slug }: { slug: string }) {
                 ? 'If your screen was recorded, its backup may be in this browser. The normal room link’s lobby lists it.'
                 : 'If you were being recorded, your safety copy stays in this browser. The lobby lists it.'}
           </p>
-          {state.recordingError && <p className="text-fg">{state.recordingError}</p>}
+          {/* The title alone: the lines above say where the copy is. */}
+          {state.recordingError && state.recordingReason && (
+            <p className="text-fg">
+              {`${
+                problemWords({
+                  reason: state.recordingReason,
+                  raw: state.recordingError,
+                  role: state.role,
+                  recording: false,
+                  who: null,
+                  hostName: null,
+                  folderName: null,
+                  safeCopy: state.safeCopy,
+                }).title
+              }.`}
+            </p>
+          )}
         </div>
       </StatusScreen>
     );
@@ -530,6 +546,7 @@ export function RoomView({ slug }: { slug: string }) {
       </StatusScreen>
     );
   }
+  const folder = { name: state.folderName ?? null, refused: state.folderRefused, choose: chooseFolder };
   if (state.phase === 'lobby') {
     return (
       <Lobby
@@ -539,7 +556,7 @@ export function RoomView({ slug }: { slug: string }) {
         checkOnly={check || solo}
         solo={solo}
         audio={audio}
-        folder={{ name: state.folderName ?? null, refused: Boolean(state.recordingError), choose: chooseFolder }}
+        folder={folder}
         onSendBackups={sendBackups}
         onJoin={(stream, name, asCompanion, screenStream, stereo) =>
           void join(stream, name, producer, asCompanion, screenStream, stereo)
@@ -561,21 +578,22 @@ export function RoomView({ slug }: { slug: string }) {
       : undefined;
   // A host in a browser that can record, and not on a present-only device, may
   // go on to the call screen without waiting for anyone: Record is there.
-  const goAlone =
-    record.canRecord && !state.companion ? { onContinueAlone: () => setAlone(true) } : {};
-  // A host who is alone still answers the people at the door and sets the room
-  // controls: they are drawn under the waiting screen's buttons.
-  const hostAccess =
-    state.role === 'host' && state.access
+  const savesHere = record.canRecord && !state.companion;
+  const goAlone = savesHere ? { onContinueAlone: () => setAlone(true) } : {};
+  // A host who is alone still answers the people at the door, says who can join
+  // and picks the folder.
+  const hostAccess = {
+    ...(savesHere ? { folder } : {}),
+    ...(state.role === 'host' && state.access
       ? {
-          extra: (
-            <>
-              <KnockNotice role={state.role} waiting={state.access.waiting} onAdmit={admitPeer} heard={heardKnocks} />
-              <RoomAccess access={state.access} onChange={setRoomAccess} />
-            </>
+          access: state.access,
+          onAccess: setRoomAccess,
+          notices: state.access.waiting.length > 0 && (
+            <KnockNotice role={state.role} waiting={state.access.waiting} onAdmit={admitPeer} heard={heardKnocks} />
           ),
         }
-      : {};
+      : {}),
+  };
   // The room asks for a passcode before it seats anyone: one field, and no
   // spinner, as nothing is connecting yet.
   if (
@@ -636,7 +654,6 @@ export function RoomView({ slug }: { slug: string }) {
         {...(note ? { note } : {})}
         {...goAlone}
         {...hostAccess}
-        waitingRoom={state.access?.waitingRoom}
         waitingFor={waitingRole === 'host' ? undefined : 'host'}
       />
     );
@@ -756,6 +773,7 @@ export function RoomView({ slug }: { slug: string }) {
       localScreenStream={state.localScreenStream}
       localName={state.localName}
       peerName={state.remotePeers.find(isStagePeer)?.name ?? null}
+      hostName={hostName}
       screenSharing={state.screenSharing}
       canRecord={record.canRecord}
       roomRecording={state.peerRecording}
@@ -777,21 +795,23 @@ export function RoomView({ slug }: { slug: string }) {
       screenShareSupported={isScreenShareSupported()}
       backupUrl={state.backupBlobUrl}
       wavBackupUrl={state.wavBackupBlobUrl}
-      recordingError={state.recordingError ?? state.connectionWarning}
-      recordingReason={state.recordingError ? state.recordingReason : null}
-      recordingWho={state.recordingError ? state.recordingWho : null}
+      links={state.links}
+      recordingError={state.recordingError}
+      recordingReason={state.recordingReason}
+      recordingWho={state.recordingWho}
+      recordingFolder={state.recordingFolder}
       unrecordedScreens={state.unrecordedScreens}
       micWarning={state.micWarning}
       resumeOffer={state.resumeOffer}
       takeNotice={state.takeNotice}
       onResumeRecording={() => void resumeRecording()}
       onSaveRecording={() => void saveRecordingFromCall()}
+      onLeaveForLater={leaveRecordingForLater}
+      safeCopy={state.safeCopy}
       recoveryBusy={state.recoveryBusy}
       countdownEndsAt={state.countdownEndsAt}
       syncReportUrl={state.syncReportUrl}
-      sidecarsSaved={state.sidecarsSaved}
-      drained={state.drained}
-      backupQueued={state.backupQueued}
+      sidecarFiles={state.sidecarFiles}
       lastTakeBackups={state.lastTakeBackups}
       earlierTakeBackups={state.earlierTakeBackups}
       onBackupDownloaded={markBackupDownloaded}

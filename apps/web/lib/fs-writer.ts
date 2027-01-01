@@ -47,6 +47,17 @@ export class DiskFullError extends Error {
   }
 }
 
+/** The errors that say a folder cannot be written to or is gone; a full disk or a codec is no reason to choose another. */
+export const LOST_FOLDER = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'InvalidStateError', 'TypeMismatchError'];
+
+/** A write that the folder refused for good, with the words of the browser's own error. */
+export class FolderLostError extends Error {
+  constructor(message = 'The recording folder cannot be written to') {
+    super(message);
+    this.name = 'FolderLostError';
+  }
+}
+
 /**
  * Whether the host can write recordings to disk. Checks showDirectoryPicker
  * specifically — that is the entry point the host path uses (one prompt, two
@@ -68,6 +79,7 @@ export class FileWriter {
   // run strictly in call order.
   private writeTail: Promise<void> = Promise.resolve();
   private closing: Promise<void> | null = null;
+  private _failed = false;
 
   constructor(opts?: { picker?: SaveFilePicker }) {
     this.picker =
@@ -82,6 +94,11 @@ export class FileWriter {
   /** True once close() has been called: the file is committed and takes no more. */
   get isClosed(): boolean {
     return this.closing !== null;
+  }
+
+  /** A write was refused: the browser's stream takes nothing more after that, so this file has stopped. */
+  get failed(): boolean {
+    return this._failed;
   }
 
   /** The file's length: the furthest byte any completed write has reached. */
@@ -121,7 +138,10 @@ export class FileWriter {
           this._size = Math.max(this._size, end);
         },
         (e: unknown) => {
-          if ((e as { name?: string }).name === 'QuotaExceededError') throw new DiskFullError();
+          this._failed = true;
+          const { name = '', message } = (e ?? {}) as { name?: string; message?: string };
+          if (name === 'QuotaExceededError') throw new DiskFullError();
+          if (LOST_FOLDER.includes(name)) throw new FolderLostError(message);
           throw e;
         }
       )

@@ -61,6 +61,7 @@ beforeEach(() => {
     localStream: null,
     localName: 'Ana',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
@@ -109,7 +110,7 @@ describe('left', () => {
   });
 
   it('does not ask when nothing is held, the sidecars having been saved on disk', () => {
-    Object.assign(state, { syncReportUrl: 'blob:sync', sidecarsSaved: true, heldInTab: false });
+    Object.assign(state, { syncReportUrl: 'blob:sync', sidecarFiles: { sync: 'sync.json', chapters: null }, heldInTab: false });
     render(<RoomView slug="abc-defg-hij" />);
     expect(unloadAsks()).toBe(false);
   });
@@ -226,17 +227,19 @@ describe('removed', () => {
     expect(await axe(document.body)).toHaveNoViolations();
   });
 
-  it('shows why sending failed when set, along with the download links', async () => {
+  it('says that sending failed, without what the browser said of it, along with the download links', async () => {
     Object.assign(state, {
       phase: 'removed',
       role: 'guest',
       localName: 'Sam Lee',
       backupBlobUrl: 'blob:backup',
       recordingError: 'Sending your recording didn’t finish (disk full).',
+      recordingReason: 'send-failed',
     });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByRole('heading', { name: 'The host removed you from this call' })).toBeInTheDocument();
-    expect(screen.getByText('Sending your recording didn’t finish (disk full).')).toBeInTheDocument();
+    expect(screen.getByText('Part of your recording may not have reached the host.')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('disk full');
     expect(screen.getByRole('link', { name: 'Download my copy' })).toHaveAttribute('href', 'blob:backup');
     expect(await axe(document.body)).toHaveNoViolations();
   });
@@ -615,9 +618,14 @@ describe('a call that somebody else ended', () => {
   });
 
   it('removed: keeps the line about a recording that did not finish', async () => {
-    Object.assign(state, { phase: 'removed', role: 'guest', recordingError: 'Sending your recording didn’t finish (disk full).' });
+    Object.assign(state, {
+      phase: 'removed',
+      role: 'guest',
+      recordingError: 'Sending your recording didn’t finish (disk full).',
+      recordingReason: 'send-failed',
+    });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(said()).toContain('Sending your recording didn’t finish (disk full).');
+    expect(said()).toContain('Part of your recording may not have reached the host.');
     expect(await axe(document.body)).toHaveNoViolations();
   });
 });
@@ -719,7 +727,7 @@ describe('guest waiting with an offered backup', () => {
     Object.assign(state, { phase: 'waiting', role: 'host', localStream: empty, backupTransfers: offered });
     render(<RoomView slug="abc-defg-hij" />);
     expect(screen.queryByText(/Your backup is offered/)).toBeNull();
-    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
+    expect(screen.getByText('They appear here as soon as they join.')).toBeInTheDocument();
   });
 
   it('keeps the note off the connecting screen', () => {
@@ -763,7 +771,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     let lost = 0;
     hook.readLoad = vi.fn(async () => ({ audioDroppedMs: (lost += 150), cpuLimited: false }));
@@ -814,7 +822,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
     vi.stubGlobal('showDirectoryPicker', () => {});
@@ -955,16 +963,18 @@ describe('recording', () => {
     const recordingError = 'The connection to the room ended. Press Stop and save my recording to keep this recording.';
     expect(recordedGuest({ recordingError, recordingReason: 'disconnected', unrecordedScreens: ['Sam'] })).not.toBeNull();
     expect(notices('alert').map((n) => n.textContent)).toEqual([
-      recordingError,
-      'The screen share from Sam is not being recorded until they stop sharing and share again.',
+      expect.stringMatching(/^You were disconnected from the room/),
+      'Sam’s screen isn’t being recordedAsk Sam to stop sharing, then share again.',
     ]);
   });
 
-  // The page shows that warning in the place of a problem, but it is none.
-  it('hands the call no reason with a warning about the connection', () => {
-    const connectionWarning = 'Connection lost — retrying…';
-    expect(recordedGuest({ connectionWarning, recordingReason: 'disconnected' })).toBeNull();
-    expect(notices('alert').map((n) => n.textContent)).toEqual([connectionWarning]);
+  // It counts as trouble and is said while connecting. The call goes by the link of each person.
+  it('hands the call the links, and no warning about the connection', () => {
+    const remotePeers = [{ peerId: 'p-maya', name: 'Maya', stream: null, role: 'host' }];
+    const links = { 'p-maya': { up: false, lostAt: Date.now() } };
+    expect(recordedGuest({ connectionWarning: 'Connection lost — retrying…', remotePeers, links })).toBeNull();
+    expect(notices('alert')).toEqual([]);
+    expect(notices('warn').map((n) => n.querySelector('.font-semibold')!.textContent)).toEqual(['Connection unstable. Reconnecting…']);
   });
 
   it('passes low-power mode and its switch to the call', () => {
@@ -986,7 +996,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     hook.setLowPower = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
@@ -1013,7 +1023,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     let lost = 0;
     hook.readLoad = vi.fn(async () => ({ audioDroppedMs: (lost += 150), cpuLimited: false }));
@@ -1050,7 +1060,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     });
     hook.setIncomingVideoOff = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
@@ -1081,7 +1091,7 @@ describe('recording', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
     };
     (globalThis as { MediaRecorder?: unknown }).MediaRecorder = { isTypeSupported: () => true };
     try {
@@ -1124,8 +1134,7 @@ const inCall = {
   summary: null,
   recordingError: null,
 };
-const copy =
-  'No sound from your microphone for 10 seconds. Check it’s plugged in and not muted, or select another microphone.';
+const copy = 'Your microphone has been silent for 10 seconds';
 
 describe('closing the tab in a call', () => {
   it.each(['host', 'guest'])('asks while a %s records', (role) => {
@@ -1236,17 +1245,20 @@ describe('a guest’s call screen after a take', () => {
       backupTransfers: [{ id, kind: 'camera', size: 1, status: 'failed', percent: 0 }],
     });
     render(<RoomView slug="abc-defg-hij" />);
-    const links = bar().getAllByRole('link');
+    fireEvent.click(bar().getByRole('button', { name: /^Your recording may not have reached/ }));
+    const links = within(screen.getByRole('dialog', { name: 'Your safety copy' })).getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Download your screen backup', 'blob:s1'],
       ['Download your backup of the earlier take', 'blob:ec'],
     ]);
+    links.push(within(notice('alert')).getByRole('link', { name: 'Download my copy' }));
+    expect(links[2]).toHaveAttribute('href', 'blob:ec');
     for (const link of links) {
       link.addEventListener('click', (e) => e.preventDefault());
       fireEvent.click(link);
     }
-    expect(vi.mocked(hook.markBackupDownloaded as () => void).mock.calls).toEqual([['blob:s1'], ['blob:ec']]);
-    expect(notice('alert')).toHaveTextContent('It exists only in this tab — download it before you close the tab.');
+    expect(vi.mocked(hook.markBackupDownloaded as () => void).mock.calls).toEqual([['blob:s1'], ['blob:ec'], ['blob:ec']]);
+    expect(notice('alert')).toHaveTextContent('It exists only in this tab. Download it before you close the tab.');
   });
 
   it.each([
@@ -1255,7 +1267,22 @@ describe('a guest’s call screen after a take', () => {
   ])('says that the take was sent only when this device recorded in it (%s)', (lastTakeRecorded, times) => {
     Object.assign(state, inCall, { phase: 'done', drained: true, lastTakeRecorded, backupTransfers: [] });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(bar().queryAllByText('Sent to the host.')).toHaveLength(times);
+    expect(bar().queryAllByText(/^Your recording reached/)).toHaveLength(times);
+  });
+
+  it('goes on naming the host once the host is gone, and names a new one', () => {
+    Object.assign(state, inCall, { phase: 'done', lastTakeRecorded: true, backupTransfers: [], remotePeers: [{ peerId: 'h', name: '  Maya Chen ', role: 'host' }] });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    const line = () => bar().getByText(/^Your recording reached/).textContent;
+    expect(line()).toBe('Your recording reached Maya');
+    state = { ...state, remotePeers: [] };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(line()).toBe('Your recording reached Maya');
+    for (const [name, said] of [['Priya', 'Priya'], ['', 'the host'], [null, 'the host']]) {
+      state = { ...state, remotePeers: [{ peerId: 'h2', name, role: 'host' }] };
+      rerender(<RoomView slug="abc-defg-hij" />);
+      expect(line()).toBe(`Your recording reached ${said}`);
+    }
   });
 });
 
@@ -1279,7 +1306,7 @@ describe('the recording badge across screens', () => {
     summary: null,
     recordingError: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
   const bar = () => within(screen.getByTestId('status-bar'));
 
@@ -1368,13 +1395,13 @@ describe('the recording badge across screens', () => {
       window.history.replaceState({}, '', '/');
     });
 
-    it('draws the host’s own connecting screen, with the invite link and no guest badge', async () => {
+    it('draws the host’s own connecting screen, with the invite card and no guest badge', async () => {
       Object.assign(state, connecting);
       const { container } = render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByRole('heading', { name: 'Connecting to abc-defg-hij…' })).toBeInTheDocument();
       expect(await axe(container)).toHaveNoViolations();
       expect(screen.queryByText('The host may record this call')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy invite message' })).toBeInTheDocument();
     });
 
     it.each([
@@ -1385,7 +1412,7 @@ describe('the recording badge across screens', () => {
       Object.assign(state, connecting, over);
       render(<RoomView slug="abc-defg-hij" />);
       expect(screen.getByText('The host may record this call')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy invite message' })).toBeNull();
     });
 
     it('keeps a producer link a producer', () => {
@@ -1393,7 +1420,7 @@ describe('the recording badge across screens', () => {
       Object.assign(state, connecting);
       render(<RoomView slug="abc-defg-hij" />);
       expect(screen.queryByText('The host may record this call')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy invite message' })).toBeNull();
     });
 
     it('keeps the badge on a page with no key of its own', () => {
@@ -1425,7 +1452,7 @@ describe('the recording badge across screens', () => {
   it('draws no badge on a host’s own waiting screen, nor after everyone left', () => {
     Object.assign(state, { phase: 'waiting', role: 'host', localStream: empty });
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Invite your guests' })).toBeInTheDocument();
     expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     Object.assign(state, { phase: 'peer-left' });
     rerender(<RoomView slug="abc-defg-hij" />);
@@ -1487,8 +1514,8 @@ describe('mic warning', () => {
     Object.assign(state, inCall, { micWarning: 'silent' });
     const { container, unmount } = render(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText(copy)).toBeInTheDocument();
-    expect(notice('warn')).toHaveTextContent(copy);
-    expect(within(notice('warn')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    const silent = screen.getByText(copy).closest<HTMLElement>('[data-kind="alert"]')!;
+    expect(within(silent).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
     unmount();
 
@@ -1500,7 +1527,7 @@ describe('mic warning', () => {
   it('shows no mic warning when state.micWarning is null', () => {
     Object.assign(state, inCall, { micWarning: null });
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText(/No sound from your microphone for 10 seconds/)).toBeNull();
+    expect(screen.queryByText(/Your microphone has been silent/)).toBeNull();
   });
 
   it('does not show the mic warning on other screens', () => {
@@ -1512,7 +1539,7 @@ describe('mic warning', () => {
       });
       const { unmount } = render(<RoomView slug="abc-defg-hij" />);
       expect(
-        screen.queryByText(/No sound from your microphone for 10 seconds/)
+        screen.queryByText(/Your microphone has been silent/)
       ).toBeNull();
       unmount();
     }
@@ -1599,6 +1626,25 @@ describe('interrupted take', () => {
     expect(saveRecordingFromCall).toHaveBeenCalledTimes(1);
   });
 
+  it('hands a save that failed to the call screen, with the folder it was for and the way to leave it', () => {
+    const leaveRecordingForLater = vi.fn();
+    Object.assign(hook, { leaveRecordingForLater });
+    Object.assign(state, inCall, {
+      role: 'host',
+      phase: 'done',
+      folderName: 'Podcast',
+      recordingError: 'Saving didn’t finish (gone).',
+      recordingReason: 'save-failed',
+      resumeOffer: { take: 1, canResume: false, failed: 'Error: gone', lengthMs: 5000 },
+    });
+    const { rerender } = render(<RoomView slug="abc-defg-hij" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave it for later' }));
+    expect(leaveRecordingForLater).toHaveBeenCalledTimes(1);
+    state = { ...state, resumeOffer: null };
+    rerender(<RoomView slug="abc-defg-hij" />);
+    expect(screen.getByText('Some files in Podcast may be incomplete.')).toBeInTheDocument();
+  });
+
   it('tells the call screen while a resume or a save runs', () => {
     Object.assign(state, inCall, {
       role: 'host',
@@ -1616,7 +1662,7 @@ describe('interrupted take', () => {
     Object.assign(state, inCall, {
       role: 'host',
       resumeOffer: null,
-      takeNotice: 'Saved 1 file to your folder.',
+      takeNotice: { take: 1, saved: 1, total: 1, missing: [], syncSaved: true },
     });
     render(<RoomView slug="abc-defg-hij" />);
 
@@ -1840,7 +1886,7 @@ describe('chat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-dan' } });
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'psst' } });
+    fireEvent.change(screen.getByLabelText('Message Dan privately'), { target: { value: 'psst' } });
     fireEvent.submit(screen.getByTestId('chat-form'));
 
     expect(hook.sendChat).toHaveBeenCalledTimes(1);
@@ -1925,24 +1971,24 @@ describe('chat', () => {
     const { container, rerender } = render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'p-ana' } });
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hello' } });
+    fireEvent.change(screen.getByLabelText('Message Ana privately'), { target: { value: 'hello' } });
 
     Object.assign(state, { phase: 'peer-left', remotePeers: [] });
     rerender(<RoomView slug="abc-defg-hij" />);
     expect(screen.getByText('Everyone else left')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Message')).toBeNull();
+    expect(screen.queryByLabelText(/^Message/)).toBeNull();
 
     Object.assign(state, { phase: 'in-call', remotePeers: [ana, bob] });
     rerender(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
-    expect(screen.getByLabelText('Message')).toHaveValue('hello');
+    expect(screen.getByLabelText('Message Ana privately')).toHaveValue('hello');
     expect(screen.getByLabelText('To')).toHaveValue('p-ana');
     expect(hook.sendChat).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
 
     fireEvent.submit(screen.getByTestId('chat-form'));
     expect(vi.mocked(hook.sendChat as () => void).mock.calls).toEqual([['hello', 'p-ana']]);
-    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(screen.getByLabelText('Message Ana privately')).toHaveValue('');
   });
 
   it('holds a half-typed message when the only other person leaves before someone else joins', () => {
@@ -2053,10 +2099,10 @@ describe('chat', () => {
 
     Object.assign(state, { phase: 'recording' });
     rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText(/Load intros, stingers or ad reads/)).toBeNull();
+    expect(screen.queryByText(/^Sounds mix into your video’s audio/)).toBeNull();
     pressMore('Sounds');
 
-    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(screen.getByText(/^Sounds mix into your video’s audio/)).toBeInTheDocument();
     expect(hook.openMediaBoard).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });

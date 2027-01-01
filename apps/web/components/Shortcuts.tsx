@@ -134,8 +134,8 @@ export function Shortcuts({
       const button = document.querySelector<HTMLElement>(
         `button[aria-keyshortcuts="${e.altKey ? 'Alt+' : ''}${letter}"]`
       );
-      // A narrow window hides the control bar while chat or the summary is
-      // open; a button nobody can see is not pressed.
+      // A narrow window hides the control bar while a panel is open; a button
+      // nobody can see is not pressed.
       const shown = (el: Element | null) => el?.checkVisibility?.() !== false;
       const press =
         button && shown(button)

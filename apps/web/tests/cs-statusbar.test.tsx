@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within, cleanup } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import type { BackupTransfer } from '@/hooks/backup-return';
-import { baseProps, takeSummary, doneProps, bobPeer, patPeer, guestFile, AT_1405, AT_1420 } from './helpers/call-stage';
+import { baseProps, takeSummary, doneProps, bobPeer, patPeer, guestFile, AT_1405, AT_1420, takeEntry } from './helpers/call-stage';
 import { axe } from './helpers/axe';
 import { notice } from './helpers/notices';
 
@@ -86,46 +86,9 @@ describe('CallStage recording-capability labels', () => {
     expect(markers.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows host the real count of saved files in the status line', () => {
-    const summary4 = {
-      files: { host: 'host_1.mp4', guest: 'guest_1.mp4' },
-      fileList: [
-        { name: 'host_1.mp4', kind: 'video' as const },
-        { name: 'guest_1.mp4', kind: 'video' as const },
-        { name: 'host_1.wav', kind: 'audio' as const },
-        { name: 'guest_1.wav', kind: 'audio' as const },
-      ],
-      audioMasters: { host: 'host_1.wav', guest: 'guest_1.wav' },
-      screenFiles: [],
-      alignment: '',
-      backupNote: '',
-      integrity: { ok: true, text: 'Integrity verified' },
-      warnings: [],
-      markers: [],
-      commands: [],
-    };
-
-    const { rerender } = render(
-      <CallStage {...baseProps} role="host" phase="done" summary={summary4} />
-    );
-    expect(screen.getByText(/Saved — 4 files in your recording folder\./)).toBeInTheDocument();
-
-    const summary6 = {
-      ...summary4,
-      fileList: [
-        ...summary4.fileList,
-        { name: 'guest2_1.mp4', kind: 'video' as const },
-        { name: 'guest2_1.wav', kind: 'audio' as const },
-      ],
-    };
-
-    rerender(<CallStage {...baseProps} role="host" phase="done" summary={summary6} />);
-    expect(screen.getByText(/Saved — 6 files in your recording folder\./)).toBeInTheDocument();
-  });
-
   it('shows guest role-appropriate copy without host-only file count', () => {
     render(<CallStage {...baseProps} role="guest" phase="done" />);
-    expect(screen.getByText(/Sent to the host\./)).toBeInTheDocument();
+    expect(screen.getByText('Your recording reached the host')).toBeInTheDocument();
     expect(screen.queryByText(/Saved — \d+ files/)).toBeNull();
     expect(screen.queryByText(/Saved — two files/)).toBeNull();
   });
@@ -134,33 +97,24 @@ describe('CallStage recording-capability labels', () => {
   // "Saved" there was a promise the app couldn't keep, and gave no reason to
   // send the backup that holds the rest.
   it('tells a guest whose last seconds may not have arrived to download their backup', () => {
-    render(<CallStage {...baseProps} role="guest" phase="done" drained={false} backupUrl="blob:backup" />);
-    expect(
-      screen.getByText('Some of your recording may not have reached the host — download your backup.')
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Sent to the host/)).toBeNull();
+    render(<CallStage {...baseProps} role="guest" phase="done" backupUnsent backupUrl="blob:backup" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Your recording may not have reached the host' }));
+    expect(screen.queryByText(/recording reached the host/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
   });
 
   it('hides the Saved status line on a guest while roomRecording is still true', () => {
     render(<CallStage {...baseProps} role="guest" phase="done" roomRecording={true} />);
     expect(screen.getByText('Recording')).toBeInTheDocument();
-    expect(screen.queryByText(/Sent to the host/)).toBeNull();
+    expect(screen.queryByText(/reached the host/)).toBeNull();
     expect(screen.queryByText(/Saved —/)).toBeNull();
   });
 });
 
 describe('CallStage initial device state from stream', () => {
   it('producer in-call copy says watching and not recorded, with no "you will be captured" claim', () => {
-    render(
-      <CallStage
-        {...baseProps}
-        role="producer"
-        canRecord={false}
-        recordUnavailableReason="You’re a producer — you are watching and are not recorded."
-      />
-    );
-    expect(screen.getByText(/you are watching and are not recorded/i)).toBeInTheDocument();
+    render(<CallStage {...baseProps} role="producer" canRecord={false} />);
+    expect(within(screen.getByTestId('status-bar')).getByText('You’re watching · camera and voice not recorded')).toBeInTheDocument();
     expect(screen.queryByText(/you.ll be captured automatically/i)).toBeNull();
   });
 
@@ -184,7 +138,7 @@ describe('CallStage initial device state from stream', () => {
         wavBackupUrl="blob:wav-backup"
       />
     );
-    const wavLink = screen.getByText('Download your WAV backup');
+    const wavLink = screen.getByText('Download your WAV backup').closest('a')!;
     expect(wavLink).toBeInTheDocument();
     expect(wavLink.getAttribute('href')).toBe('blob:wav-backup');
     // Named for the room and whose copy it is, so backups sent to the host
@@ -196,7 +150,7 @@ describe('CallStage initial device state from stream', () => {
     render(
       <CallStage {...baseProps} phase="done" localName="प्रांशु" backupUrl="blob:backup" wavBackupUrl="blob:wav-backup" />
     );
-    expect(screen.getByText('Download your WAV backup').getAttribute('download')).toBe(
+    expect(screen.getByRole('link', { name: 'Download your WAV backup' }).getAttribute('download')).toBe(
       'openmeet-abc-defg-hij-backup-प्रांशु.wav'
     );
   });
@@ -205,7 +159,8 @@ describe('CallStage initial device state from stream', () => {
     render(
       <CallStage {...baseProps} phase="done" role="guest" localName="😀" backupUrl="blob:backup" wavBackupUrl="blob:wav-backup" />
     );
-    expect(screen.getByText('Download your WAV backup').getAttribute('download')).toBe(
+    fireEvent.click(screen.getByRole('button', { name: /^Your recording/ }));
+    expect(screen.getByRole('link', { name: 'Download your WAV backup' }).getAttribute('download')).toBe(
       'openmeet-abc-defg-hij-backup-guest.wav'
     );
   });
@@ -213,34 +168,70 @@ describe('CallStage initial device state from stream', () => {
 
 describe('CallStage after a take', () => {
   // A finalize that threw used to hold 'finalizing' for good, with Leave off.
-  // Without a summary the host's line said "Saved — 0 files".
-  it('says saving did not finish, keeps the backup to hand, and lets the host leave', () => {
+  it('says saving did not finish, keeps the backup to hand, and lets the host leave', async () => {
     const onLeave = vi.fn();
-    render(
-      <CallStage
-        {...baseProps}
-        phase="done"
-        recordingError="Saving didn’t finish (disk full). Some files in your recording folder may be incomplete."
-        backupUrl="blob:backup"
-        onLeave={onLeave}
-      />
-    );
+    const props = {
+      ...baseProps,
+      phase: 'done' as const,
+      recordingError: 'Saving didn’t finish (disk full). Some files in your recording folder may be incomplete.',
+      recordingReason: 'save-failed' as const,
+      backupUrl: 'blob:backup',
+      onLeave,
+    };
+    const offer = { take: 2, canResume: false, failed: 'NotFoundError: The folder is gone', lengthMs: 751_000 };
+    const { container, rerender } = render(<CallStage {...props} resumeOffer={offer} />);
     const bar = screen.getByTestId('status-bar');
-    expect(bar).toHaveTextContent('Saving didn’t finish.');
+    const line = () => within(bar).getByText('Not fully saved', { selector: 'summary *' });
+    const details = () => line().closest('details')!;
+    expect(bar).toHaveTextContent('Stopped00:12:31·Take 2');
     expect(bar).not.toHaveTextContent(/Saved/);
+    expect(screen.queryByTestId('track-health')).toBeNull();
+    fireEvent.click(line());
+    expect(details().open).toBe(true);
+    const reason = within(details()).getByText('NotFoundError: The folder is gone');
+    expect(reason).toHaveClass('font-mono');
+    expect(reason.parentElement).toHaveTextContent('Details');
+    expect(reason.closest('[aria-live="off"]')).toHaveClass('absolute', 'z-60');
+    expect(within(details()).getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    // Left for later, or with nothing kept: nothing says how long the take was.
+    rerender(<CallStage {...props} />);
+    expect(details()).toHaveTextContent('disk full');
+    expect(bar).not.toHaveTextContent('Stopped');
+
+    // Saved from its crash copy.
+    const whole = [{ take: 1, startedAt: 0, durationMs: 751_000, discarded: false, files: 2, verdict: 'saved' as const, trouble: [] }];
+    rerender(<CallStage {...props} takes={whole} recordingError={null} recordingReason={null} takeNotice={{ take: 1, saved: 2, total: 2, missing: [], syncSaved: true }} />);
+    expect(within(bar).queryByText('Not fully saved')).toBeNull();
+    expect(within(bar).getByText('Take 1 saved', { selector: 'summary *' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
-    expect(notice('alert')).toHaveTextContent(/disk full/);
     const leave = screen.getByRole('button', { name: 'Leave call' });
     expect(leave).not.toHaveAttribute('aria-disabled');
     fireEvent.click(leave);
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
-  // The summary holds the host's downloads; the bar only gives the verdict.
-  it("keeps the host's status line to the verdict, with downloads named for the room and take", () => {
-    render(<CallStage {...doneProps} />);
+  it('says after a reload that an interrupted take is not saved yet, with its number and no length', async () => {
+    const { container, rerender } = render(<CallStage {...baseProps} resumeOffer={{ take: 3, canResume: false }} />);
     const bar = screen.getByTestId('status-bar');
-    expect(bar).toHaveTextContent('Saved — 2 files in your recording folder.');
+    expect(bar).toHaveTextContent('Stopped·Take 3');
+    expect(bar).not.toHaveTextContent('Ready to record');
+    const line = within(bar).getByText('Not saved yet', { selector: 'summary *' });
+    fireEvent.click(line);
+    expect(within(line.closest('details')!).getByText('Take 3 is kept in this browser.')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...baseProps} resumeOffer={null} />);
+    expect(bar).toHaveTextContent('Ready to record');
+    expect(within(bar).queryByText('Not saved yet')).toBeNull();
+  });
+
+  // The panel holds the host's downloads; the bar only gives the verdict.
+  it("keeps the host's status line to the verdict, with downloads named for the room and take", () => {
+    render(<CallStage {...doneProps} sidecarFiles={null} />);
+    const bar = screen.getByTestId('status-bar');
+    expect(bar).toHaveTextContent('Take 2 needs attention');
     expect(bar.querySelector('a')).toBeNull();
     expect(screen.getByRole('link', { name: 'Download sync.json' }).getAttribute('download')).toBe(
       'openmeet-abc-defg-hij-take2-sync.json'
@@ -248,26 +239,6 @@ describe('CallStage after a take', () => {
     expect(screen.getByRole('link', { name: 'Download your backup' }).getAttribute('download')).toBe(
       'openmeet-abc-defg-hij-take2-backup-alice.mp4'
     );
-  });
-
-  it('says saved with warnings when the take has any', () => {
-    render(<CallStage {...doneProps} summary={{ ...takeSummary, warnings: ['Bob: no WAV master'] }} />);
-    expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved with warnings — 2 files in your recording folder.');
-  });
-
-  it('names the last take’s folder in the Saved and Saved with warnings verdicts', () => {
-    const takes = [{ take: 2, durationMs: 60_000, discarded: false, folder: 'Recordings' }];
-    const { rerender } = render(<CallStage {...doneProps} takes={takes} />);
-    expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved — 2 files in Recordings.');
-
-    rerender(
-      <CallStage
-        {...doneProps}
-        takes={takes}
-        summary={{ ...takeSummary, warnings: ['Bob: no WAV master'] }}
-      />
-    );
-    expect(screen.getByTestId('status-bar')).toHaveTextContent('Saved with warnings — 2 files in Recordings.');
   });
 
   it.each(['host', 'guest'] as const)('shows the %s how long the take has been running', async (role) => {
@@ -348,6 +319,34 @@ describe('CallStage track panel', () => {
     }
   });
 
+  it('says in red who dropped, unless a file of the host’s own is bad', () => {
+    vi.useFakeTimers();
+    try {
+      let bytes = 1;
+      const own = () => [
+        { key: 'own:camera', track: 'camera' as const, bytes: bytes++ },
+        { key: 'own:wav', track: 'wav' as const, bytes: 0 },
+        { key: 'g:camera', track: 'camera' as const, who: 'Ana', peerId: 'p-ana', bytes: 0 },
+      ];
+      render(
+        <CallStage
+          {...baseProps}
+          phase="recording"
+          remotePeers={[{ peerId: 'p-ana', name: 'Ana', stream: null, role: 'guest' }]}
+          leftInTake={['Sam Rivera', 'Leo Park'].map((name) => ({ peerId: name, name, recorded: true, lost: true }))}
+          readTrackHealth={own}
+        />
+      );
+      const line = screen.getByTestId('track-health');
+      expect(line).toHaveTextContent('Sam and Leo disconnected');
+      expect(line.querySelector('.bg-rec')).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(16_000));
+      expect(line).toHaveTextContent('Check your track');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Against the call screen the panel would be positioned against the whole
   // viewport and land off the bottom of it; the status bar is its anchor.
   it('mounts the track panel inside a status bar it is positioned against', () => {
@@ -387,7 +386,7 @@ describe('CallStage track panel', () => {
     'leaves the track panel unmounted outside a take (%s)',
     (phase) => {
       render(<CallStage {...baseProps} phase={phase} readTrackHealth={read} />);
-      expect(screen.queryByTestId('track-health')).toBeNull();
+      expect(screen.queryByTestId('track-health-panel')).toBeNull();
     }
   );
 
@@ -480,16 +479,16 @@ describe('CallStage status bar: the recording badge', () => {
     expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3·Take 2/);
   });
 
-  it('hides Copy invite link while counting down and brings it back when the count ends', async () => {
+  it('hides Invite while counting down and brings it back when the count ends', async () => {
     const { container, rerender } = render(<CallStage {...baseProps} />);
-    expect(bar().getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(bar().getByRole('button', { name: 'Invite' })).toBeInTheDocument();
 
     rerender(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
-    expect(bar().queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    expect(bar().queryByRole('button', { name: 'Invite' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(<CallStage {...baseProps} countdownEndsAt={null} />);
-    expect(bar().getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(bar().getByRole('button', { name: 'Invite' })).toBeInTheDocument();
   });
 
   it('counts down with no Take number for a guest, and keeps REC once a take runs', async () => {
@@ -504,6 +503,31 @@ describe('CallStage status bar: the recording badge', () => {
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Recording starts in/);
   });
 
+  it('tells a producer that they are watching whenever no take runs, and shows them the take and the countdown', async () => {
+    const WATCHING = 'You’re watching · camera and voice not recorded';
+    const producer = { ...baseProps, role: 'producer' as const, canRecord: false, afterTake: true };
+    const { container, rerender } = render(<CallStage {...producer} />);
+    for (const phase of ['in-call', 'finalizing', 'done'] as const) {
+      rerender(<CallStage {...producer} phase={phase} />);
+      expect(bar().getByText(WATCHING)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/record this call|records this call|Saving/);
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...producer} countdownEndsAt={Date.now() + 3000} />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(/Recording starts in 3/);
+    expect(bar().queryByText(WATCHING)).toBeNull();
+    rerender(<CallStage {...producer} roomRecording />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().queryByText(WATCHING)).toBeNull();
+  });
+
+  it('tells a Present-only device nothing of being captured', () => {
+    const { rerender } = render(<CallStage {...guest} companion />);
+    expect(screen.queryByText(/captured automatically/)).toBeNull();
+    rerender(<CallStage {...guest} />);
+    expect(screen.getByText(/captured automatically/)).toBeInTheDocument();
+  });
+
   it('gives a Present-only device the guest’s words, a host’s second device too', async () => {
     const { container } = render(<CallStage {...baseProps} companion />);
     expect(bar().getByText('The host may record this call')).toBeInTheDocument();
@@ -512,15 +536,37 @@ describe('CallStage status bar: the recording badge', () => {
   });
 
   it.each([
-    ['a producer', { role: 'producer' as const, canRecord: false, recordUnavailableReason: 'You’re a producer — you are watching and are not recorded.' }],
     ['a host who cannot record', { canRecord: false, recordBlocked: true, recordUnavailableReason: 'This browser can’t record MP4.' }],
-    ['a host while the take saves', { phase: 'finalizing' as const }],
-    ['a host after the take', { phase: 'done' as const, summary: takeSummary }],
-    ['a guest while the take saves', { ...guest, phase: 'finalizing' as const }],
   ])('draws no badge for %s', async (_who, props) => {
     const { container } = render(<CallStage {...baseProps} {...props} />);
     expect(screen.getByTestId('status-bar')).not.toHaveTextContent(anyBadge);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ['the host which take', { take: 2 }, 'Saving Take 2…'],
+    ['a guest', { ...guest, take: 0 }, 'Saving…'],
+  ])('tells %s is being saved, and to keep the tab open', async (_who, props, words) => {
+    const { container, rerender } = render(<CallStage {...baseProps} {...props} phase="finalizing" />);
+    expect(bar().getByText(words)).toBeInTheDocument();
+    expect(bar().getByText('Keep this tab open')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    // Still saving while the room records the next take.
+    rerender(<CallStage {...baseProps} {...props} phase="finalizing" roomRecording />);
+    expect(bar().getByText('REC')).toBeInTheDocument();
+    expect(bar().queryByText(words)).toBeNull();
+
+    rerender(<CallStage {...baseProps} {...props} phase="done" />);
+    expect(bar().queryByText('Keep this tab open')).toBeNull();
+  });
+
+  it('says Ready to record to a host after a take too, but not where the browser cannot record', async () => {
+    const { container, rerender } = render(<CallStage {...doneProps} />);
+    expect(bar().getByText('Ready to record')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(<CallStage {...doneProps} canRecord={false} />);
+    expect(bar().queryByText('Ready to record')).toBeNull();
   });
 
   it('counts you and everyone else, but not a Present-only device', async () => {
@@ -538,7 +584,7 @@ describe('CallStage status bar: the recording badge', () => {
       <CallStage {...guest} phase="finalizing" incomingScript="Hello" remotePeers={[raised]} />
     );
     for (const said of [
-      'Sending your last few seconds to the host. Keep this tab open.',
+      'Saving your files. Keep this tab open.',
       'The host sent a script. Use it or ignore it in the teleprompter.',
       'Hand raised: Bob',
     ]) {
@@ -551,10 +597,16 @@ describe('CallStage status bar: the recording badge', () => {
 
 describe('CallStage: the backups a guest is offered after a take', () => {
   const guestDone = { ...baseProps, role: 'guest' as const, phase: 'done' as const };
-  const links = () =>
-    within(screen.getByTestId('status-bar'))
+  /** The links that a guest's line opens in a dialog, and a host's in the bar. */
+  const links = () => {
+    const bar = screen.getByTestId('status-bar');
+    const line = within(bar).queryByRole('button', { name: /^Your recording/ });
+    if (line) fireEvent.click(line);
+    const dialog = screen.queryByRole('dialog', { name: 'Your safety copy' });
+    return within(dialog ?? bar)
       .queryAllByRole('link')
       .map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('download')]);
+  };
 
   it('offers each shared screen of the last take, numbered from the second on', async () => {
     const { container } = render(
@@ -660,19 +712,20 @@ describe('CallStage: the backups a guest is offered after a take', () => {
         onBackupDownloaded={onBackupDownloaded}
       />
     );
-    for (const link of within(screen.getByTestId('status-bar')).getAllByRole('link')) {
+    fireEvent.click(screen.getByRole('button', { name: /^Your recording/ }));
+    for (const link of within(screen.getByRole('dialog')).getAllByRole('link')) {
       link.addEventListener('click', (e) => e.preventDefault());
       fireEvent.click(link);
     }
     expect(onBackupDownloaded.mock.calls).toEqual([['blob:camera'], ['blob:wav'], ['blob:s1'], ['blob:earlier']]);
   });
 
-  it('offers a host its shared screens in the summary, and here when the save failed and left no summary', () => {
+  it('offers a host its shared screens in the panel, and here when the save failed and left no summary', () => {
     const shared = ['Download your screen backup', 'blob:s1', 'openmeet-abc-defg-hij-take2-backup-screen-alice.mp4'];
     const host = {
       ...guestDone,
       role: 'host' as const,
-      takes: [{ take: 2, durationMs: 1000, discarded: false }],
+      takes: [takeEntry()],
       lastTakeBackups: [guestFile({ url: 'blob:s1' })],
     };
     const { rerender } = render(<CallStage {...host} />);
@@ -685,11 +738,10 @@ describe('CallStage: the backups a guest is offered after a take', () => {
 });
 
 describe('CallStage: what a guest whose take was sent is told', () => {
-  const SENT = 'Sent to the host.';
-  const UNCONFIRMED =
-    'The host has not confirmed everything recorded on this device during this visit. Backups kept in this browser are listed in the lobby of the normal room link.';
+  const SENT = 'Your recording reached the host';
+  const UNCONFIRMED = 'Your recording may not have reached the host';
   const said = (props: Partial<ComponentProps<typeof CallStage>>) => {
-    render(<CallStage {...baseProps} role="guest" phase="done" drained {...props} />);
+    render(<CallStage {...baseProps} role="guest" phase="done" {...props} />);
     const bar = screen.getByTestId('status-bar').textContent!;
     return [SENT, UNCONFIRMED].filter((line) => bar.includes(line));
   };
@@ -725,17 +777,15 @@ describe('CallStage: what a guest whose take was sent is told', () => {
     expect(said({ lastTakeRecorded: false })).toEqual([]);
   });
 
-  it('reads no verdict on a take it was left out of when the one before did not all arrive, and keeps its download', () => {
-    const leftOut = { drained: false, lastTakeRecorded: false, backupUrl: 'blob:b' };
+  it('reads no verdict on a take it was left out of, but still what the one before owes, with its download', () => {
+    const leftOut = { lastTakeRecorded: false, backupUrl: 'blob:b' };
     expect(said(leftOut)).toEqual([]);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/may not have reached the host|Your backup of this take/);
-    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:b');
     cleanup();
     expect(said({ ...leftOut, backupUnsent: true })).toEqual([UNCONFIRMED]);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/may not have reached the host/);
+    fireEvent.click(screen.getByRole('button', { name: UNCONFIRMED }));
+    expect(screen.getByRole('link', { name: 'Download your backup' })).toHaveAttribute('href', 'blob:b');
     cleanup();
-    expect(said({ ...leftOut, backupQueued: true, backupTransfers: [send('offered')] })).toEqual([UNCONFIRMED]);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent(/Your backup of this take/);
+    expect(said({ ...leftOut, backupTransfers: [send('offered')] })).toEqual([UNCONFIRMED]);
   });
 
   it('reads what is unconfirmed also when this device recorded nothing in the last take', () => {

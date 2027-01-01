@@ -28,6 +28,7 @@ beforeEach(() => {
     localStream: null,
     localName: 'Gita',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
@@ -47,7 +48,7 @@ beforeEach(() => {
     recordingError: null,
     incomingScript: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
 });
 

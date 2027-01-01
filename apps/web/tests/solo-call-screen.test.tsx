@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { RoomView } from '@/components/RoomView';
+import { takeEntry } from './helpers/call-stage';
 import { WaitingRoom } from '@/components/WaitingRoom';
 import { axe } from './helpers/axe';
 
@@ -44,6 +45,7 @@ beforeEach(() => {
     summary: null,
     recordingError: null,
     connectionWarning: null,
+    links: {},
     countdownEndsAt: null,
     syncReportUrl: null,
     chaptersUrl: null,
@@ -57,13 +59,13 @@ afterEach(() => {
 });
 
 describe('WaitingRoom: continue alone', () => {
-  it('is a 44 px button that asks to go on', () => {
+  it('is a quiet button, 48 px high, that asks to go on', () => {
     const onContinueAlone = vi.fn();
     render(
       <WaitingRoom role="host" localStream={null} localName="Ana" onLeave={vi.fn()} onContinueAlone={onContinueAlone} />
     );
     const button = screen.getByRole('button', { name: 'Continue alone' });
-    expect(button.className).toMatch(/\bmin-h-11\b/);
+    expect(button).toHaveClass('min-h-12', 'bg-transparent');
     fireEvent.click(button);
     expect(onContinueAlone).toHaveBeenCalledTimes(1);
   });
@@ -75,17 +77,17 @@ describe('WaitingRoom: continue alone', () => {
 });
 
 describe('a host who can record, with nobody else in the room', () => {
-  it('goes on from the waiting room to the call screen, where Record and the invite link are', () => {
+  it('goes on from the waiting room to the call screen, where Record and Invite are', () => {
     canRecord();
     hook.recordWithCountdown = vi.fn();
     render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Invite your guests' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start recording' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue alone' }));
 
-    expect(screen.queryByRole('heading', { name: 'Waiting for others to join' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Invite your guests' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
     expect(hook.recordWithCountdown).toHaveBeenCalledTimes(1);
   });
@@ -101,7 +103,7 @@ describe('a host who can record, with nobody else in the room', () => {
       expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
       expect(screen.queryByText('Connecting to abc-defg-hij…')).toBeNull();
       expect(screen.queryByText('Everyone else left')).toBeNull();
-      expect(screen.queryByText('Waiting for others to join')).toBeNull();
+      expect(screen.queryByText('Invite your guests')).toBeNull();
       expect(await axe(container)).toHaveNoViolations();
     }
   });
@@ -127,7 +129,7 @@ describe('a host who can record, with nobody else in the room', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue alone' }));
     expect(
-      screen.getByText('Recording was interrupted. This browser still has the take.')
+      screen.getByText('This browser still has Take 1. Record is off until you choose.')
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Resume recording' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save what was recorded' }));
@@ -158,16 +160,17 @@ describe('another take with nobody else in the room', () => {
     backupNote: '',
     integrity: { ok: true, text: 'Every file is complete.' },
     warnings: [],
+    lost: [],
     markers: [],
     commands: [],
   };
   const done = {
     phase: 'done',
     summary,
-    takes: [{ take: 1, startedAt: 0, durationMs: 60_000, discarded: false }],
+    takes: [takeEntry({ take: 1 })],
   };
 
-  it('starts it from the summary and keeps the call screen up while it counts', () => {
+  it('starts it from the panel and keeps the call screen up while it counts', () => {
     canRecord();
     hook.newTake = vi.fn();
     hook.recordWithCountdown = vi.fn();
@@ -181,7 +184,7 @@ describe('another take with nobody else in the room', () => {
     // What newTake does to the phase when nobody else is in the room.
     state = { ...state, phase: 'waiting', summary: null };
     rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByText('Waiting for others to join')).toBeNull();
+    expect(screen.queryByText('Invite your guests')).toBeNull();
     expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
   });
 

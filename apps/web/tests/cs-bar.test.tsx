@@ -385,13 +385,12 @@ describe('CallStage control bar from the keyboard', () => {
     const unnamed = () => words().filter(([word, name]) => !word || !name!.startsWith(word));
     const props = { ...doneProps, onMutePeer: vi.fn(), onSetHandRaised: vi.fn() };
     const { container, rerender } = render(<CallStage {...props} />);
-    expect(words().map(([word]) => word)).toEqual(['Mic', 'Camera', 'Share', 'Chat', 'People', 'Summary', 'Record', 'More', 'Leave']);
+    expect(words().map(([word]) => word)).toEqual(['Mic', 'Camera', 'Share', 'Chat', 'People', 'Record', 'More', 'Leave']);
     expect(unnamed()).toEqual([['Record', 'Start recording']]);
-    expect(button('Summary, hide session summary')).toBeInTheDocument();
 
     fireEvent.click(button('Mic, turn off microphone'));
     fireEvent.click(button('Camera, turn off camera'));
-    // One panel at a time: People takes the place of the summary.
+    // One panel at a time: People takes the place of the take's.
     fireEvent.click(button('People'));
     expect(button('People')).toHaveAttribute('aria-expanded', 'true');
     rerender(<CallStage {...props} screenSharing messages={[{ from: 'guest', text: 'hi', ts: 1 }]} />);
@@ -401,7 +400,6 @@ describe('CallStage control bar from the keyboard', () => {
       ['Stop', 'Stop, stop sharing'],
       ['Chat', 'Chat, 1 unread'],
       ['People', 'People'],
-      ['Summary', 'Summary, show session summary'],
       ['Record', 'Start recording'],
       ['More', 'More'],
       ['Leave', 'Leave call'],
@@ -419,7 +417,7 @@ describe('CallStage control bar from the keyboard', () => {
   it('keeps Leave last and off while the take is saved, still in reach of the keyboard', () => {
     const onLeave = vi.fn();
     render(<CallStage {...baseProps} phase="finalizing" onLeave={onLeave} />);
-    const leave = button('Leave call (available when saving finishes)');
+    const leave = button('Leave call');
     expect(within(bar()).getAllByRole('button').at(-1)).toBe(leave);
     button('Mic, turn off microphone').focus();
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
@@ -427,6 +425,24 @@ describe('CallStage control bar from the keyboard', () => {
     fireEvent.click(leave);
     leave.click();
     expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['host', baseProps],
+    ['guest', { ...baseProps, role: 'guest' as const, canRecord: false }],
+  ])('says beside Leave why it is off while the take is saved, on the %s’s page, and only then', async (_, props) => {
+    const { container, rerender } = render(<CallStage {...props} phase="recording" />);
+    const leave = button('Leave call');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(leave).not.toHaveAccessibleDescription(/saving/);
+
+    rerender(<CallStage {...props} phase="finalizing" />);
+    expect(button('Leave call')).toBe(leave);
+    expect(leave).toHaveAccessibleDescription('Leave is available once saving finishes.');
+    leave.focus();
+    expect(leave).toHaveFocus();
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/^Leave is available once saving finishes\.$/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('shows an open panel by the hover fill, never by the white of Stop', () => {
@@ -542,6 +558,32 @@ describe('CallStage initial device state from stream', () => {
     expect(screen.queryByRole('menuitemcheckbox', { name: 'Sounds' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Chat' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave call' })).toBeInTheDocument();
+  });
+
+  it('gives a producer the ways to share under More, and no Share key', () => {
+    const onToggleScreen = vi.fn();
+    const producer = { ...baseProps, role: 'producer' as const, canRecord: false, onToggleScreen };
+    const { rerender } = render(<CallStage {...producer} />);
+    expect(screen.queryByRole('button', { name: /^Share/ })).toBeNull();
+    fireEvent.click(moreKey());
+    fireEvent.click(within(screen.getByRole('group', { name: 'Share' })).getByRole('menuitem', { name: 'Share your screen' }));
+    // In the press itself: a browser opens its picker only then.
+    expect(onToggleScreen).toHaveBeenCalledTimes(1);
+    expect(moreKey()).toHaveFocus();
+
+    fireEvent.click(moreKey());
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]:not([multiple])')!;
+    fireEvent.click(screen.getByRole('menuitem', { name: 'A photo or video' }));
+    // The browser's own file window is over the page now: the field has to be there when it closes.
+    expect(input).toBeInTheDocument();
+    const photo = new File(['x'], 'photo.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [photo] } });
+    expect(onToggleScreen).toHaveBeenLastCalledWith(photo);
+
+    rerender(<CallStage {...producer} screenSharing />);
+    fireEvent.click(moreKey());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }));
+    expect(onToggleScreen).toHaveBeenLastCalledWith();
   });
 
   it('companion client has no mic or camera buttons but keeps present, chat, leave', () => {
@@ -665,6 +707,90 @@ describe('CallStage after a take', () => {
     });
   });
 
+  describe('while the take is saved', () => {
+    const host = { ...doneProps, summary: null, markerCount: 2 };
+    const end = () => screen.getByRole('button', { name: 'End & save recording' });
+    const saving = () => screen.getByRole('button', { name: 'Saving…' });
+
+    it('keeps Marker and End & save in their places, off, and the focus on the pill', async () => {
+      const onEnd = vi.fn();
+      const onMark = vi.fn();
+      const props = { ...host, onEnd, onMark };
+      const { container, rerender } = render(<CallStage {...props} phase="recording" />);
+      const pill = end();
+      const marker = screen.getByRole('button', { name: 'Marker, mark this moment (M) — 2 so far' });
+      pill.focus();
+      rerender(<CallStage {...props} phase="finalizing" />);
+
+      expect(saving()).toBe(pill);
+      expect(pill).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Marker, mark this moment (M) — 2 so far' })).toBe(marker);
+      for (const key of [pill, marker]) {
+        expect(key).toHaveAttribute('aria-disabled', 'true');
+        expect(key).toBeEnabled();
+        fireEvent.click(key);
+        key.click();
+      }
+      fireEvent.keyDown(document.body, { key: 's', keyCode: 83, altKey: true });
+      fireEvent.keyDown(document.body, { key: 'm' });
+      expect(onEnd).not.toHaveBeenCalled();
+      expect(onMark).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('turns a ring in place of the stop icon, and keeps the room of the old words', () => {
+      const { rerender } = render(<CallStage {...host} phase="recording" />);
+      rerender(<CallStage {...host} phase="finalizing" />);
+      const old = within(saving()).getByText('End & save');
+      expect(old).toHaveAttribute('aria-hidden', 'true');
+      expect(old).toHaveClass('invisible', 'col-start-2', 'row-start-1');
+      expect(within(saving()).getByText('Saving…')).toHaveClass('col-start-2', 'row-start-1');
+      expect(saving().querySelector('svg')).toBeNull();
+      const ring = saving().querySelector('.animate-spin')!;
+      expect(ring).toHaveClass('motion-reduce:animate-none');
+      expect(ring).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('gives a guest neither key', () => {
+      render(<CallStage {...host} role="guest" canRecord={false} companion phase="finalizing" />);
+      expect(screen.queryByRole('button', { name: /^Marker|Saving|End & save/ })).toBeNull();
+    });
+
+    it.each([
+      ['the pill', () => end()],
+      ['Marker', () => screen.getByRole('button', { name: /^Marker/ })],
+    ])('hands the focus from %s to Record, which is off for that second', (_what, key) => {
+      const { rerender } = render(<CallStage {...host} phase="recording" />);
+      key().focus();
+      rerender(<CallStage {...host} phase="finalizing" />);
+      rerender(<CallStage {...host} phase="done" />);
+      const record = screen.getByRole('button', { name: 'Start recording' });
+      expect(record).toHaveFocus();
+      expect(record).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('hands it to Chat where there is no Record', () => {
+      const { rerender } = render(<CallStage {...host} canRecord={false} phase="finalizing" />);
+      saving().focus();
+      rerender(<CallStage {...host} canRecord={false} phase="done" />);
+      expect(screen.getByRole('button', { name: 'Chat' })).toHaveFocus();
+    });
+
+    it('moves nothing when the focus was somewhere else', () => {
+      const { rerender } = render(<CallStage {...host} phase="recording" />);
+      moreKey().focus();
+      rerender(<CallStage {...host} phase="finalizing" />);
+      expect(moreKey()).toHaveFocus();
+      rerender(<CallStage {...host} phase="done" />);
+      expect(moreKey()).toHaveFocus();
+      act(() => moreKey().blur());
+      rerender(<CallStage {...host} phase="recording" />);
+      rerender(<CallStage {...host} phase="finalizing" />);
+      rerender(<CallStage {...host} phase="done" />);
+      expect(document.body).toHaveFocus();
+    });
+  });
+
   // A take needs no guest, so nobody left to record is no reason to stop.
   it('records another take when everyone else has left', () => {
     const onNewTake = vi.fn();
@@ -672,7 +798,7 @@ describe('CallStage after a take', () => {
     render(
       <CallStage {...doneProps} remoteStream={null} remotePeers={[]} onNewTake={onNewTake} onRecord={onRecord} />
     );
-    expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Record another take' }));
@@ -896,6 +1022,31 @@ describe('CallStage: who is recorded', () => {
     expect(screen.getByRole('button', { name: 'Choose who is recorded' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['an interrupted take', { phase: 'in-call' as const, resumeOffer: { take: 1, canResume: true } }],
+    ['a save that failed', { phase: 'done' as const, resumeOffer: { take: 1, canResume: false, failed: 'Error: gone', lengthMs: 1 } }],
+    ['an interrupted take beside a summary', { ...doneProps, resumeOffer: { take: 1, canResume: false } }],
+  ])('starts nothing while %s waits for the host’s choice', (_, during) => {
+    const onRecord = vi.fn();
+    const onNewTake = vi.fn();
+    render(<CallStage {...withGuests} {...during} onSetPeerRecorded={vi.fn()} onRecord={onRecord} onNewTake={onNewTake} />);
+    const record = screen.getByRole('button', { name: 'Start recording' });
+    // Off, and still a place for the focus.
+    expect(record).toHaveAttribute('aria-disabled', 'true');
+    expect(record).toBeEnabled();
+    fireEvent.click(record);
+    record.focus();
+    fireEvent.keyDown(record, { key: 'Enter' });
+    record.click();
+    fireEvent.keyDown(document.body, { key: 'r', code: 'KeyR', altKey: true });
+    const another = screen.queryByRole('button', { name: 'Record another take' });
+    if (another) fireEvent.click(another);
+    expect(onRecord).not.toHaveBeenCalled();
+    expect(onNewTake).not.toHaveBeenCalled();
+    expect(record).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save what was recorded' })).toBeInTheDocument();
+  });
+
   it('closes on Escape back to the arrow, on Record, and when another menu opens', () => {
     const onRecord = vi.fn();
     render(<CallStage {...withGuests} onSetPeerRecorded={vi.fn()} onRecord={onRecord} onSwitchMic={vi.fn()} />);
@@ -985,7 +1136,7 @@ describe('CallStage: the More menu', () => {
     onSetSendLater: vi.fn(),
   };
   const host = { ...wired, remotePeers: [sam] };
-  const guest = { ...wired, role: 'guest' as const, canRecord: false, remotePeers: [maya] };
+  const guest = { ...wired, role: 'guest' as const, canRecord: false, remotePeers: [maya], hostName: 'Maya' };
   const menu = () => screen.queryByRole('menu', { name: 'More' });
   /** The parts of the open menu: a heading or null, then each row as [name] or [name, the line under it]. */
   const parts = () =>
@@ -1051,10 +1202,13 @@ describe('CallStage: the More menu', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('holds Teleprompter, Volume and Keyboard shortcuts for a producer, with no heading', async () => {
+  it('holds the ways to share, Teleprompter, Volume and Keyboard shortcuts for a producer', async () => {
     const { container } = render(<CallStage {...guest} role="producer" />);
     fireEvent.click(moreKey());
-    expect(parts()).toEqual([[null, ['Teleprompter'], ['Volume'], ['Keyboard shortcuts']]]);
+    expect(parts()).toEqual([
+      ['Share', ['Share your screen'], ['Present slides (PDF or pictures)'], ['A photo or video']],
+      [null, ['Teleprompter'], ['Volume'], ['Keyboard shortcuts']],
+    ]);
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -1089,7 +1243,7 @@ describe('CallStage: the More menu', () => {
   });
 
   it('says the host where the host has no name', () => {
-    render(<CallStage {...guest} remotePeers={[{ ...maya, name: null }]} incomingScript="Welcome" />);
+    render(<CallStage {...guest} hostName={null} remotePeers={[{ ...maya, name: null }]} incomingScript="Welcome" />);
     expect(moreRow('Teleprompter')).toHaveAccessibleDescription('The host sent a script');
     expect(moreRow('Send my recording later')).toHaveAccessibleDescription(
       'Goes to the host after the take. Keep this tab open.'

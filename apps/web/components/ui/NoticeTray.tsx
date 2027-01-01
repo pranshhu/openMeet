@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
+import { heard } from './Notice';
+
+/** The top edge of Sheet, for what ends above it: its max-height plus the keyboard, `--kb`. */
+export const ABOVE_SHEET = 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]';
 
 /** No `z-index`: it would hold every Notice on one layer, and an open bar menu goes over some and under others. */
 export function NoticeTray({
@@ -10,9 +14,9 @@ export function NoticeTray({
   last,
   children,
 }: {
-  /** On a phone an open panel hides the bar. The summary is no sheet and has its close button at the top, so the notices start lower. */
+  /** On a phone an open panel hides the bar, all but the Show tab. */
   covered: boolean;
-  /** The panel is a sheet, chat or People: the top is free, so the notices start there. */
+  /** On a phone the open panel is a sheet: the notices end above it, and start at the top. */
   chatSheet?: boolean | undefined;
   last?: ReactNode;
   children: ReactNode;
@@ -29,11 +33,13 @@ export function NoticeTray({
       const lowest = alerts.at(-1);
       // The difference is a sideways scrollbar, which a wide toast brings.
       const room = lowest ? lowest.offsetTop + lowest.offsetHeight + el.offsetHeight - el.clientHeight : 0;
-      el.style.setProperty('--alerts', `${room}px`);
+      // On the element the tray sits in, where what lies on the stage starts under the alerts too.
+      ref.current!.parentElement!.style.setProperty('--alerts', `${room}px`);
     };
     measure();
-    const came = alerts.find((a) => shown.current.get(a) !== a.textContent);
-    for (const a of alerts) shown.current.set(a, a.textContent);
+    // As it is heard: seconds that count on do not make another alert.
+    const came = alerts.find((a) => shown.current.get(a) !== heard(a).textContent);
+    for (const a of alerts) shown.current.set(a, heard(a).textContent);
     came?.scrollIntoView?.({ block: 'nearest' });
     if (typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(measure);
@@ -43,8 +49,9 @@ export function NoticeTray({
   return (
     <div
       ref={ref}
-      // The top edge of Sheet: its max-height plus the keyboard. The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free.
-      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-16'} sm:peer-data-note:bottom-18 ${chatSheet ? 'bottom-[min((100dvh+var(--kb,0px))/2,100%)] [@media(max-height:20rem)]:bottom-[100dvh]' : 'bottom-0'}`}
+      // The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free,
+      // unless something on the stage is above it there: `--note-room`. `--dock` is the height of the teleprompter's text at the bottom.
+      className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-[var(--note-room,4rem)]'} sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)] ${chatSheet ? ABOVE_SHEET : 'bottom-[var(--dock,0px)]'}`}
     >
       <div
         ref={box}

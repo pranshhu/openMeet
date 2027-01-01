@@ -18,6 +18,21 @@ const notice = (props: Partial<ComponentProps<typeof Notice>> = {}) => page(<Not
 const action = (label: string, over: Partial<NoticeAction> = {}): NoticeAction => ({ label, onClick: vi.fn(), ...over });
 const boxOf = (text: string) => screen.getByText(text, onScreen).closest('[data-kind]')!;
 
+describe('an action with an address', () => {
+  it('is a link to the file, as large on a phone as a button, and still runs its press', async () => {
+    const onClick = vi.fn();
+    const { container } = render(
+      notice({ kind: 'alert', actions: [action('Download', { href: 'blob:x', download: 'copy.mp4', onClick }), action('Dismiss')] })
+    );
+    const link = screen.getByRole('link', { name: 'Download' });
+    expect([link.getAttribute('href'), link.getAttribute('download')]).toEqual(['blob:x', 'copy.mp4']);
+    expect(boxOf('Saved')).toHaveClass('max-sm:[&_a]:min-h-11');
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(link);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Notice speaks', () => {
   it('its title and text once when it appears, not on a re-render, and again when the words change', async () => {
     const { rerender } = render(page(null));
@@ -31,6 +46,23 @@ describe('Notice speaks', () => {
     expect(said()).toEqual(['Saved One file.', 'Saved Two files.']);
     expect(boxOf('Saved')).not.toHaveAttribute('role');
     expect(boxOf('Saved')).not.toHaveAttribute('aria-live');
+  });
+
+  it('nothing when only the beginning of its last words is left, and all of them when they are back', async () => {
+    const { rerender } = render(notice({ title: 'Sam is behind', text: 'Try again.' }));
+    const said = spoken();
+    await laterTick();
+    rerender(notice({ title: 'Sam is behind' }));
+    expect(said()).toEqual([]);
+    rerender(notice({ title: 'Sam is behind', text: 'Try again.' }));
+    expect(said()).toEqual(['Sam is behind Try again.\u00a0']);
+    await laterTick();
+    // Another word, not the beginning of the same ones.
+    rerender(notice({ title: 'Sam is' }));
+    rerender(notice({ title: 'Samantha' }));
+    await laterTick();
+    rerender(notice({ title: 'Sam' }));
+    expect(said().slice(1)).toEqual(['Samantha', 'Sam']);
   });
 
   it('nothing on a percentage tick', () => {
@@ -147,6 +179,11 @@ describe('Notice draws', () => {
     render(notice({ kind: 'knock', actions: [action('Let in'), action('Refuse')] }));
     expect(screen.getByRole('button', { name: 'Let in' })).toHaveClass('bg-primary');
     expect(screen.getByRole('button', { name: 'Refuse' })).toHaveClass('bg-transparent');
+  });
+
+  it('never wider than its place, whatever the text size', () => {
+    render(notice());
+    expect(boxOf('Saved')).toHaveClass('min-w-[min(100%,17.5rem)]');
   });
 
   it('a check for something that worked, and no icon on another toast', () => {
@@ -315,7 +352,8 @@ describe('NoticeTray', () => {
     );
     const { rerender } = render(tray(false));
     const box = screen.getByTestId('notice-tray');
-    const room = () => box.style.getPropertyValue('--alerts');
+    // On what the tray sits in: what lies on the stage starts under the alerts too.
+    const room = () => box.parentElement!.parentElement!.style.getPropertyValue('--alerts');
     expect(room()).toBe('0px');
     expect(box).toHaveClass('min-h-[min(var(--alerts),15rem)]');
     rerender(tray(true));
@@ -367,10 +405,10 @@ describe('NoticeTray', () => {
     }
   });
 
-  it('ends at the top edge of the chat sheet, which stands on the keyboard', () => {
+  it('ends at the top edge of a phone’s sheet, which stands on the keyboard', () => {
     vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: window.innerHeight - 300, scale: 1 }));
-    const tray = (chatSheet: boolean) => (
-      <NoticeTray covered chatSheet={chatSheet}>
+    const tray = (sheet: boolean) => (
+      <NoticeTray covered={sheet} chatSheet={sheet}>
         <Notice kind="toast" title="Saved" />
       </NoticeTray>
     );
@@ -379,9 +417,10 @@ describe('NoticeTray', () => {
     expect(outer().style.getPropertyValue('--kb')).toBe('300px');
     expect(outer()).toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
     expect(outer()).toHaveClass('[@media(max-height:20rem)]:bottom-[100dvh]');
-    expect(outer()).not.toHaveClass('bottom-0');
+    expect(outer()).not.toHaveClass('bottom-[var(--dock,0px)]');
     rerender(tray(false));
-    expect(outer()).toHaveClass('bottom-0');
+    // Above the teleprompter's text, when that is at the bottom.
+    expect(outer()).toHaveClass('bottom-[var(--dock,0px)]');
     expect(outer()).not.toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
   });
 
@@ -400,19 +439,5 @@ describe('NoticeTray', () => {
       </NoticeTray>
     );
     expect(room()).toHaveClass('hidden', 'sm:block');
-  });
-
-  it('leaves the top free for the close button of what covers a phone, but not for the chat sheet', async () => {
-    const tray = (chatSheet?: boolean) => (
-      <NoticeTray covered chatSheet={chatSheet}>
-        <Notice kind="toast" title="Saved" />
-      </NoticeTray>
-    );
-    const { container, rerender } = render(tray());
-    expect(screen.getByTestId('notice-tray')).toHaveClass('max-sm:pt-18');
-    rerender(tray(true));
-    expect(screen.getByTestId('notice-tray')).not.toHaveClass('max-sm:pt-18');
-    expect(screen.getByTestId('notice-tray').querySelector(':scope > :not([data-kind])')).toHaveClass('hidden');
-    expect(await axe(container)).toHaveNoViolations();
   });
 });

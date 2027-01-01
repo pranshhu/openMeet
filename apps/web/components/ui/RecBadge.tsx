@@ -8,7 +8,7 @@ const LOOK: Record<RecBadgeState, string> = {
   'guest-idle': 'border-hairline bg-control text-fg',
   watching: 'border-hairline bg-control text-fg',
   countdown: 'border-rec-line bg-rec-tint text-fg',
-  recording: 'border-transparent bg-rec-fill text-on-fill',
+  recording: 'flex-wrap border-transparent bg-rec-fill text-on-fill',
   saving: 'border-hairline bg-control text-fg',
   stopped: 'border-rec-line bg-rec-tint text-fg',
 };
@@ -41,8 +41,9 @@ export function RecBadge({
     </>
   ) : null;
   return (
+    // The radius is half of one row: a capsule, and a box with round corners where large text needs more rows.
     <span
-      className={`inline-flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-full border pr-4 pl-3 text-sm/5 font-semibold ${LOOK[state]}`}
+      className={`inline-flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-2xl border pr-4 pl-3 text-sm/5 font-semibold ${LOOK[state]}`}
     >
       {state === 'idle' && (
         <>

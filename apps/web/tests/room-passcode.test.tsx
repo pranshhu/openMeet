@@ -307,6 +307,7 @@ describe('the screens of a person asked for a passcode', () => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     connectionWarning: null,
+    links: {},
     takes: [],
   };
 
@@ -412,7 +413,7 @@ describe('the screens of a person asked for a passcode', () => {
           syncReportUrl: null,
           chaptersUrl: null,
           drained: true,
-          sidecarsSaved: false,
+          sidecarFiles: null,
           access: null,
         },
         hook: {},

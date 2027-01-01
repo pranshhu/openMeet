@@ -18,16 +18,17 @@ export function Callout({
   actions,
 }: {
   kind: CalloutKind;
-  title: string;
+  title: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
 }): ReactNode {
   const look = LOOK[kind];
   return (
-    <div className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left ${look.box}`}>
+    // Below 20rem, a phone with large text, the icon goes above: beside it the words have no space.
+    <div className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left max-[20rem]:flex-col max-[20rem]:p-2 ${look.box}`}>
       <Icon name={look.icon} size={24} className={`shrink-0 ${look.tint}`} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-base/6 font-semibold text-fg">{title}</p>
+        <p className="text-base/6 font-semibold wrap-anywhere text-fg">{title}</p>
         {children && <div className="text-base/6 text-fg-2">{children}</div>}
         {actions && <div className="mt-3 flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

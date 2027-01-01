@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { buildSyncReport, type FileCheck } from '@/lib/sync-report';
-import { SessionSummary } from '@/components/SessionSummary';
+import { TakePanel } from '@/components/TakePanel';
 import {
   startHostRecording,
   endHostRecording,
@@ -122,28 +122,29 @@ describe('buildSyncReport: a file recorded with no camera', () => {
   });
 });
 
-describe('SessionSummary: a file recorded with no camera', () => {
+describe('TakePanel: a file recorded with no camera', () => {
   it('calls it audio only, with its size', () => {
     render(
-      <SessionSummary
-        files={[{ name: 'guest_r.mp4', kind: 'audio-only', bytes: 1_200_000 }]}
-        markers={[]}
-        warnings={[]}
-        integrity={null}
-        alignment={null}
-        commands={[]}
-        syncReportUrl={null}
-        chaptersUrl={null}
-        backupUrl={null}
-        wavBackupUrl={null}
-        downloadNames={{ sync: 's.json', chapters: 'c.txt', backup: 'b.mp4', wav: 'b.wav' }}
+      <TakePanel
+        summary={buildSyncReport({
+          recordingId: 'r',
+          hostStartMs: 0,
+          guests: [{ slot: 0, name: 'Bo', file: 'guest_r.mp4', startHostMs: 0, rttMs: 1 }],
+          checks: new Map([['guest_r.mp4', { bytes: 1_200_000, audioOnly: true }]]),
+        }).data}
         takes={[]}
+        localName="Maya"
+        roomLink="https://openmeet.example/r/my-show/"
+        transfers={[]}
+        sidecarFiles={null}
+        downloads={{ sync: null, chapters: null, copies: [] }}
         onNewTake={vi.fn()}
         onDiscardTake={vi.fn()}
+        onDone={vi.fn()}
       />
     );
-    expect(screen.getByText('Audio only, no camera · 1 MB')).toBeInTheDocument();
-    expect(screen.queryByText(/Camera ·/)).toBeNull();
+    expect(screen.getByText('guest_r.mp4').closest('li')).toHaveTextContent('Bo · Audio only, no camera1 MB');
+    expect(screen.queryByText(/· Video/)).toBeNull();
   });
 });
 

@@ -14,6 +14,7 @@ import {
 } from '@/hooks/recording-controller';
 
 const ROOM = 'abc-defg-hij';
+const LATER = JSON.stringify({ type: 'backup-declined' });
 const NO_COPY = JSON.stringify({
   type: 'recording-finalized',
   recordingId: '',
@@ -700,9 +701,9 @@ describe('BackupIntake', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
 
     expect(state.items).toHaveLength(0);
-    expect(ch1.sent).toEqual([NO_COPY]);
+    expect(ch1.sent).toEqual([LATER, NO_COPY]);
     expect(ch1.readyState).toBe('closed');
-    expect(ch2.sent).toEqual([NO_COPY]);
+    expect(ch2.sent).toEqual([LATER, NO_COPY]);
     expect(ch2.readyState).toBe('closed');
   });
 
@@ -892,7 +893,7 @@ describe('BackupIntake', () => {
     expect(state.items).toHaveLength(1);
     expect(state.items[0]!.from).toBe('Alice');
     expect(state.items[0]!.status).toBe('active');
-    expect(ch2.sent).toEqual([NO_COPY]);
+    expect(ch2.sent).toEqual([LATER, NO_COPY]);
     expect(ch2.readyState).toBe('closed');
   });
 

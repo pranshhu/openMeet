@@ -380,6 +380,29 @@ describe('Stage: tiles of one size', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  // jsdom lays nothing out: only two people have sizes of their own on a phone, and only while nothing else is on the stage.
+  it('gives two people the whole of a narrow stage, and leaves every other stage as it was', () => {
+    const tilesOf = (container: HTMLElement) => Array.from(container.querySelectorAll('video')).map((v) => v.parentElement!);
+    const own = (container: HTMLElement) => tilesOf(container).filter((t) => t.className.includes('max-[640px]:'));
+    const { container, rerender } = render(stage([bob!]));
+    const [first, second] = tilesOf(container);
+    expect(own(container)).toEqual([first, second]);
+    expect(first!.className).toMatch(/0\.62/);
+    expect(second!.className).toMatch(/0\.38/);
+
+    const props = { local: me, remote: bob!, remoteScreen: null, localPresenting: false };
+    for (const other of [
+      stage([]),
+      stage([bob!, cara!]),
+      <Stage {...props} remoteScreen={streamOf('scr')} />,
+      <Stage {...props} localPresenting />,
+      <Stage {...props} card={<p>Everyone else left</p>} />,
+    ]) {
+      rerender(other);
+      expect(own(container)).toEqual([]);
+    }
+  });
+
   it('a Present-only device sees its own tile only while nobody else has one', () => {
     const { container, rerender } = render(stage([], true));
     expect(names(container)).toEqual(['Alice (you)']);
@@ -470,6 +493,21 @@ describe('Stage: a person keeps their own picture', () => {
     const left = pictures(container).filter(([name]) => name === 'Sam');
     expect(left).toHaveLength(1);
     expect(left[0]![1]).toBe(secondSam);
+  });
+
+  it.each([
+    ['in the grid', false],
+    ['beside a presentation', true],
+  ])('%s, while their connection is lost', (_, presenting) => {
+    const { container, rerender } = render(stage([bob, cara], presenting));
+    const before = pictures(container);
+    rerender(stage([bob, { ...cara, reconnecting: true }], presenting));
+    const cover = screen.getByText('Reconnecting…');
+    expect(cover.closest('.aspect-video')).toContainElement(screen.getByText('Cara'));
+    expect(pictures(container)).toEqual(before);
+    rerender(stage([bob, cara], presenting));
+    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    expect(pictures(container)).toEqual(before);
   });
 
   it('draws the lane chip of a feed on its tile', () => {
@@ -622,7 +660,13 @@ describe('Stage: sharing joins the one tree', () => {
   it('leaves the whole place to the screen on a Present-only device that is alone', () => {
     const { container } = render(<Stage {...base} companion remote={null} others={[]} localPresenting />);
     expect(container.querySelector('video')).toBeNull();
-    expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
+    expect(screen.getByText('You’re sharing your screen from this device')).toBeInTheDocument();
+  });
+
+  // At 320 px and 200 % text the button is wider than the card without its padding, and the card would scroll sideways.
+  it('lets "Stop sharing" use the padding of its card', () => {
+    render(<Stage {...base} localPresenting onStopPresenting={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Stop sharing' }).parentElement).toHaveClass('-mx-4');
   });
 
   it('says on the first person’s screen that they share it, under the cover too, and on no other', async () => {

@@ -2,9 +2,13 @@ import { StrictMode } from 'react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
+import { fakeBoard } from './board-fakes';
 import { axe } from './helpers/axe';
-import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore } from './helpers/call-stage';
+import { baseProps, doneProps, bobPeer, patPeer, fromPat, pressMore, takeLine } from './helpers/call-stage';
 import { notice, notices } from './helpers/notices';
+
+/** The Sounds tool, with a board or without one. */
+const sounds = () => screen.queryByText(/^Sounds (mix into your video|aren’t available)/);
 
 describe('CallStage layout', () => {
   it('returns focus to the Chat button when chat is closed with Escape', async () => {
@@ -73,7 +77,10 @@ describe('CallStage: chat on a phone', () => {
         query.dispatchEvent(new Event('change'));
       });
   }
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
   const sheet = () => screen.getByRole('dialog', { name: 'Chat' });
 
   it('is one sheet beside the status bar, and closing it returns focus to the Chat button', async () => {
@@ -163,18 +170,18 @@ describe('CallStage: chat on a phone', () => {
     const turn = windowThatIs(narrow, pointer);
     const onSendChat = vi.fn();
     render(<CallStage {...baseProps} onSendChat={onSendChat} />, { wrapper: StrictMode });
-    pressMore('Teleprompter');
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'not sent yet' } });
-    const script = screen.getByLabelText<HTMLTextAreaElement>('Teleprompter script');
-    act(() => script.focus());
+    fireEvent.keyDown(document.body, { key: 't' });
+    const script = () => screen.getByLabelText<HTMLTextAreaElement>('Script');
+    act(() => script().focus());
 
     turn(!narrow);
     // What Enter does in a field: it submits the form the field is in.
     const { form } = document.activeElement as HTMLInputElement;
     if (form) fireEvent.submit(form);
     expect(onSendChat).not.toHaveBeenCalled();
-    expect(script).toHaveFocus();
+    expect(script()).toHaveFocus();
   });
 
   it.each([
@@ -223,17 +230,17 @@ describe('CallStage: chat on a phone', () => {
     expect(screen.getByLabelText('Message')).toHaveFocus();
   });
 
-  it('closes the media board when a wide window with chat open turns narrow, keeps the teleprompter, and gives the sheet the focus', () => {
+  it('keeps the text on the stage when a wide window with chat open turns narrow, and gives the sheet the focus', () => {
     const turn = windowThatIs(false);
+    localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
     render(<CallStage {...baseProps} />, { wrapper: StrictMode });
     pressMore('Teleprompter');
-    pressMore('Sounds');
+    fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-    act(() => screen.getByLabelText('Close media board').focus());
+    act(() => screen.getByRole('button', { name: 'Close panel' }).focus());
 
     turn(true);
-    expect(screen.queryByLabelText('Close media board')).toBeNull();
-    expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
     expect(sheet()).toHaveFocus();
   });
 
@@ -247,31 +254,32 @@ describe('CallStage: chat on a phone', () => {
     expect(sheet()).toHaveFocus();
   });
 
-  it('closes the media board when chat opens over it, keeps the teleprompter, and closes neither in a wide window', () => {
-    const close = 'Close media board';
+  it('takes the place of the sounds when chat opens, and keeps the text on the stage, on a phone and in a wide window', () => {
     for (const narrow of [true, false]) {
       windowThatIs(narrow);
+      localStorage.setItem('om_prompter_abc-defg-hij', 'Hello');
       const { unmount } = render(<CallStage {...baseProps} />);
       pressMore('Teleprompter');
+      fireEvent.click(screen.getByRole('button', { name: 'Read on stage' }));
       pressMore('Sounds');
-      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      expect(sounds()).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
-      expect(screen.getByLabelText('Close teleprompter')).toBeInTheDocument();
+      expect(sounds()).toBeNull();
+      expect(screen.getByRole('region', { name: 'Teleprompter' })).toBeInTheDocument();
       unmount();
     }
   });
 
-  it('closes the media board when the summary takes most of the stage, and not in a wide window', () => {
-    const close = 'Close media board';
+  it('gives the place of the sounds to the summary when a take ends', () => {
     for (const narrow of [true, false]) {
       windowThatIs(narrow);
       const { rerender, unmount } = render(<CallStage {...doneProps} phase="recording" />);
       pressMore('Sounds');
-      expect(screen.getByLabelText(close)).toBeInTheDocument();
+      expect(sounds()).toBeInTheDocument();
+      act(() => (document.activeElement as HTMLElement).blur());
       rerender(<CallStage {...doneProps} />);
       expect(screen.getByTestId('summary-column')).toBeInTheDocument();
-      expect(screen.queryAllByLabelText(close)).toHaveLength(narrow ? 0 : 1);
+      expect(sounds()).toBeNull();
       unmount();
     }
   });
@@ -347,9 +355,9 @@ describe('CallStage after a take', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
     expect(screen.queryByTestId('summary-column')).toBeNull();
     expect(screen.getByTestId('stage-main')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Summary, show session summary' })).toHaveFocus());
+    await waitFor(() => expect(takeLine()).toHaveFocus());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+    fireEvent.click(takeLine());
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
   });
 
@@ -381,7 +389,7 @@ describe('CallStage after a take', () => {
     expect(screen.getByTestId('chat-column')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-column')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+    fireEvent.click(takeLine());
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
@@ -394,7 +402,7 @@ describe('CallStage after a take', () => {
     rerender(<CallStage {...doneProps} />);
     expect(screen.getByLabelText('Message')).toHaveValue('one more thing');
     expect(screen.queryByTestId('summary-column')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Summary, show session summary' }));
+    fireEvent.click(takeLine());
     expect(screen.getByTestId('summary-column')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-column')).toBeNull();
   });
@@ -407,20 +415,24 @@ describe('CallStage after a take', () => {
 });
 
 describe('CallStage media board', () => {
-  // Only the take running when the board is first opened misses the pads.
-  it('says the pads miss this take only when the board is first opened mid-take', () => {
-    const { rerender } = render(<CallStage {...baseProps} phase="recording" />);
+  // Only the take running when the board is made misses its sounds.
+  it('says the sounds miss this take only when the board is made mid-take', () => {
+    const board = fakeBoard();
+    const { rerender } = render(<CallStage {...baseProps} onOpenMediaBoard={() => board} phase="recording" />);
     pressMore('Sounds');
     expect(screen.getByText(/This take keeps your mic only/)).toBeInTheDocument();
 
     rerender(<CallStage {...baseProps} phase="finalizing" />);
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
+    rerender(<CallStage {...baseProps} phase="recording" />);
+    expect(sounds()).toBeInTheDocument();
+    expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });
 
-  it('says nothing about it when opened between takes', () => {
-    render(<CallStage {...baseProps} phase="in-call" />);
+  it('says nothing about it when made between takes', () => {
+    render(<CallStage {...baseProps} onOpenMediaBoard={() => fakeBoard()} phase="in-call" />);
     pressMore('Sounds');
-    expect(screen.getByText(/Load intros, stingers or ad reads/)).toBeInTheDocument();
+    expect(sounds()).toBeInTheDocument();
     expect(screen.queryByText(/This take keeps your mic only/)).toBeNull();
   });
 });
@@ -441,7 +453,7 @@ describe('CallStage: a chat message for one person', () => {
   const toAll = { from: 'guest' as const, text: 'hello all', ts: 2, fromName: 'Bob', fromPeerId: 'p-bob' };
   const to = () => screen.getByLabelText('To') as HTMLSelectElement;
   const say = (text: string) => {
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.change(document.getElementById('chat-message')!, { target: { value: text } });
     fireEvent.submit(screen.getByTestId('chat-form'));
   };
 
@@ -489,7 +501,7 @@ describe('CallStage: a chat message for one person', () => {
     fireEvent.click(screen.getByRole('button', { name: /Private · from Producer 2\s*Pat/ }));
     expect(to().value).toBe('p-pat');
     expect(document.getElementById('chat-to-note')?.textContent).toBe(
-      'Only Producer 2 (Pat) gets it. It is left out of the recorded chat.'
+      'Only Producer 2 (Pat) can read this. It isn’t saved with the recording.'
     );
   });
 
@@ -531,7 +543,7 @@ describe('CallStage: a chat message for one person', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     expect(to().value).toBe('p-pat');
 
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByLabelText('Message Pat privately'), { key: 'Escape' });
     expect(screen.queryByTestId('chat-column')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     expect(to().value).toBe('p-pat');
@@ -565,7 +577,7 @@ describe('CallStage: a chat message for one person', () => {
     const { container, rerender } = render(<CallStage {...props} remotePeers={[bob, pat, nameless]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     fireEvent.change(to(), { target: { value: 'p-pat' } });
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'for Pat only' } });
+    fireEvent.change(screen.getByLabelText('Message Pat privately'), { target: { value: 'for Pat only' } });
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     rerender(<CallStage {...props} remotePeers={[bob, nameless]} />);
 
@@ -596,7 +608,7 @@ describe('CallStage: a private mark no name can draw, and a recipient that stays
   const secondScreen = { peerId: 'p-screen', name: 'Bob', stream: null, role: 'guest' as const, companion: true };
   const to = () => screen.getByLabelText('To') as HTMLSelectElement;
   const say = (text: string) => {
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+    fireEvent.change(document.getElementById('chat-message')!, { target: { value: text } });
     fireEvent.submit(screen.getByTestId('chat-form'));
   };
 

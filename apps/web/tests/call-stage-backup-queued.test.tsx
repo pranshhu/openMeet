@@ -1,7 +1,13 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
-import { guestFile } from './helpers/call-stage';
+import type { BackupTransfer } from '@/hooks/backup-return';
+import { Announcer } from '@/components/Announcer';
+import { liveRegion } from './helpers/announce';
+import { axe } from './helpers/axe';
+import { guestFile, takeEntry, takeSummary } from './helpers/call-stage';
+import { notice, notices } from './helpers/notices';
 
 const baseProps = {
   role: 'guest' as const,
@@ -13,6 +19,7 @@ const baseProps = {
   localScreenStream: null,
   localName: 'Gita',
   peerName: 'Hana',
+  hostName: 'Hana',
   screenSharing: false,
   canRecord: false,
   roomRecording: false,
@@ -46,39 +53,248 @@ const baseProps = {
   capabilities: {},
 };
 
-const QUEUED = 'Your backup of this take holds all of it and was offered to the host.';
+type Props = Partial<ComponentProps<typeof CallStage>>;
+const GOOD = 'Your recording reached Hana';
+const MAYBE = 'Your recording may not have reached Hana';
+const PART = 'Part of your recording may not have reached Hana';
+const TOAST = 'The take ended. Your recording reached Hana.';
+const id = 'openmeet-backup-1700000000000-abc-defg-hij.mp4';
+const sending = (status: BackupTransfer['status'], over: Partial<BackupTransfer> = {}): BackupTransfer[] => [
+  { id, kind: 'camera', size: 4_000_000, status, percent: 0, ...over },
+];
+const bar = () => within(screen.getByTestId('status-bar'));
+const line = () => bar().queryByText(/^Your recording/)?.textContent ?? null;
+const dialog = () => screen.queryByRole('dialog', { name: 'Your safety copy' });
+const told = () => notices().map((n) => n.textContent);
 
-describe('CallStage: a take whose backup was offered to the host', () => {
-  it('tells the guest the backup holds all of it, and keeps the download', () => {
-    render(<CallStage {...baseProps} drained={false} backupQueued />);
-    expect(screen.getByText(QUEUED)).toBeInTheDocument();
-    expect(screen.queryByText(/may not have reached the host/)).toBeNull();
-    expect(screen.queryByText(/Sent to the host\./)).toBeNull();
-    expect(screen.getByRole('link', { name: 'Download your backup' })).toBeInTheDocument();
+describe('CallStage: a guest’s line after a take', () => {
+  it.each<[string, Props, string | null]>([
+    ['all of it was confirmed', {}, GOOD],
+    ['something of this visit is unsent', { backupUnsent: true }, MAYBE],
+    ['its backup was offered, and the host has not answered', { backupTransfers: sending('offered') }, MAYBE],
+    ['the host saved the backup it was offered', { backupTransfers: sending('saved') }, GOOD],
+    ['the host is gone while an offer waits', { backupTransfers: sending('stalled'), remotePeers: [] }, MAYBE],
+    ['the host put the backup off', { backupTransfers: sending('failed', { declined: true }) }, MAYBE],
+    ['this device recorded nothing in it, and nothing is owed', { lastTakeRecorded: false }, null],
+    ['this device recorded nothing in it, and an earlier one is owed', { lastTakeRecorded: false, backupUnsent: true }, MAYBE],
+    ['the next one runs without this guest', { roomRecording: true }, null],
+  ])('when %s', (_when, props, words) => {
+    render(<CallStage {...baseProps} {...props} />);
+    expect(line()).toBe(words);
   });
 
-  // A rejoin reloads the page, which loses a backup that is only in the tab.
-  it.each([
-    ['its camera backup', { backupUrl: 'blob:backup' }],
-    ['its WAV backup alone', { backupUrl: null, wavBackupUrl: 'blob:wav' }],
-    ['a shared screen alone', { backupUrl: null, lastTakeBackups: [guestFile()] }],
-  ])('sends the guest to the download when nothing was offered and this tab has %s', (_what, props) => {
-    render(<CallStage {...baseProps} drained={false} {...props} />);
-    expect(screen.queryByText(QUEUED)).toBeNull();
-    expect(
-      screen.getByText('Some of your recording may not have reached the host — download your backup.')
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/rejoin/)).toBeNull();
+  it('says the host where nobody knows the name', () => {
+    render(<CallStage {...baseProps} hostName={null} />);
+    expect(line()).toBe('Your recording reached the host');
+    expect(notice('toast')).toHaveTextContent('Your recording reached the host.A safety copy stays in this browser. You need it only if the host asks.');
   });
 
-  it('names no download when this tab has none of the last take', () => {
-    render(<CallStage {...baseProps} drained={false} backupUrl={null} earlierTakeBackups={[guestFile()]} />);
-    expect(screen.getByText('Some of your recording may not have reached the host.')).toBeInTheDocument();
+  // The notice speaks, so the bar, a live region, does not.
+  it('is not read out by the bar, and opens the downloads', async () => {
+    const onBackupDownloaded = vi.fn();
+    const { container } = render(<CallStage {...baseProps} wavBackupUrl="blob:wav" onBackupDownloaded={onBackupDownloaded} />);
+    const key = bar().getByRole('button', { name: GOOD });
+    expect(key.closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
+    expect(key).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByRole('link')).toEqual([]);
+    key.focus();
+    fireEvent.click(key);
+    expect(key).toHaveAttribute('aria-expanded', 'true');
+    const links = within(dialog()!).getAllByRole('link');
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Download your backup', 'blob:backup'],
+      ['Download your WAV backup', 'blob:wav'],
+    ]);
+    links[0]!.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(links[0]!);
+    expect(onBackupDownloaded.mock.calls).toEqual([['blob:backup']]);
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Close' }));
+    expect(dialog()).toBeNull();
+    expect(key).toHaveFocus();
   });
 
-  it('says a take that all arrived was sent, whatever the flag', () => {
-    render(<CallStage {...baseProps} drained backupQueued />);
-    expect(screen.getByText(/Sent to the host\./)).toBeInTheDocument();
-    expect(screen.queryByText(QUEUED)).toBeNull();
+  it('is plain text without a download', () => {
+    render(<CallStage {...baseProps} backupUrl={null} />);
+    expect(line()).toBe(GOOD);
+    expect(bar().queryByRole('button', { name: GOOD })).toBeNull();
+  });
+
+  it('opens them on a device that only presents too', () => {
+    render(<CallStage {...baseProps} companion backupUrl={null} lastTakeBackups={[guestFile()]} />);
+    fireEvent.click(bar().getByRole('button', { name: GOOD }));
+    expect(within(dialog()!).getByRole('link', { name: 'Download your screen backup' })).toBeInTheDocument();
+  });
+
+  it.each<[string, Props]>([
+    ['a countdown', { countdownEndsAt: Date.now() + 3000 }],
+    ['a take', { phase: 'recording', roomRecording: true }],
+    ['a take without this guest', { roomRecording: true, lastTakeRecorded: false }],
+  ])('closes the downloads when %s starts, and does not leave the focus on the page', (_what, next) => {
+    const { rerender } = render(<CallStage {...baseProps} />);
+    const key = bar().getByRole('button', { name: GOOD });
+    key.focus();
+    fireEvent.click(key);
+    rerender(<CallStage {...baseProps} {...next} />);
+    expect(dialog()).toBeNull();
+    expect(document.body).not.toHaveFocus();
+    // During the count the key is there and opens nothing.
+    const still = bar().queryByRole('button', { name: GOOD });
+    if (still) fireEvent.click(still);
+    expect(dialog()).toBeNull();
+  });
+});
+
+describe('CallStage: the notices after a guest’s take', () => {
+  const guest = { ...baseProps, roomRecording: false };
+  const recording = { ...guest, phase: 'recording' as const, roomRecording: true };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('says that the recording reached the host, on the screen and out loud', async () => {
+    const page = (props: ComponentProps<typeof CallStage>) => (
+      <>
+        <Announcer />
+        <CallStage {...props} />
+      </>
+    );
+    const { container, rerender } = render(page(recording));
+    expect(screen.queryByText(TOAST)).toBeNull();
+    rerender(page(guest));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(told()).toEqual([`${TOAST}A safety copy stays in this browser. You need it only if Hana asks.`]);
+    expect(notice('toast')).toHaveTextContent(TOAST);
+    vi.useRealTimers();
+    expect(liveRegion().textContent).toContain(TOAST);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('takes it away by itself, and does not say it again until the next take ended', () => {
+    const { rerender } = render(<CallStage {...recording} />);
+    rerender(<CallStage {...guest} />);
+    act(() => void vi.advanceTimersByTime(8000));
+    expect(told()).toEqual([]);
+    expect(line()).toBe(GOOD);
+    rerender(<CallStage {...guest} remotePeers={[]} />);
+    expect(told()).toEqual([]);
+
+    rerender(<CallStage {...recording} />);
+    rerender(<CallStage {...guest} />);
+    expect(screen.getByText(TOAST)).toBeInTheDocument();
+    rerender(<CallStage {...recording} />);
+    expect(screen.queryByText(TOAST)).toBeNull();
+  });
+
+  it('waits for the host’s word, warns until then, and says it once when it comes', async () => {
+    const { container, rerender } = render(<CallStage {...recording} />);
+    rerender(<CallStage {...guest} backupUnsent />);
+    expect(told()).toEqual([`${PART}Your safety copy is in this browser.Download my copyDismiss`]);
+    expect(line()).toBe(MAYBE);
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
+    vi.useFakeTimers();
+    rerender(<CallStage {...guest} />);
+    expect(notice('toast')).toHaveTextContent(TOAST);
+    expect(notices('warn')).toEqual([]);
+    expect(line()).toBe(GOOD);
+  });
+
+  it('opens the downloads from the warning, which can be sent away while the line stays', () => {
+    const { rerender } = render(<CallStage {...guest} backupUnsent />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download my copy' }));
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(notice('warn')).getByRole('button', { name: 'Dismiss' }));
+    expect(told()).toEqual([]);
+    expect(line()).toBe(MAYBE);
+    rerender(<CallStage {...recording} backupUnsent />);
+    rerender(<CallStage {...guest} backupUnsent />);
+    expect(notice('warn')).toHaveTextContent(PART);
+  });
+
+  const elsewhere = guestFile({ url: 'blob:backup', kind: 'camera' });
+  it.each<[string, Props, string, string]>([
+    [
+      'is only in this tab',
+      { lastTakeBackups: [elsewhere] },
+      'A safety copy is in this tab until you close it. You need it only if Hana asks.',
+      'Your safety copy is only in this tab. Download it before you close it.Download my copyDismiss',
+    ],
+    ['does not exist', { backupUrl: null }, '', 'Dismiss'],
+  ])('claims no copy in this browser when it %s', (_how, props, afterGood, afterBad) => {
+    const { rerender } = render(<CallStage {...guest} {...props} />);
+    expect(told()).toEqual([`${TOAST}${afterGood}`]);
+    rerender(<CallStage {...guest} {...props} backupUnsent />);
+    expect(told()).toEqual([`${PART}${afterBad}`]);
+  });
+
+  it('leaves the word to the lines about the copy while there are any', () => {
+    const { rerender } = render(<CallStage {...recording} />);
+    rerender(<CallStage {...guest} backupTransfers={sending('offered')} />);
+    expect(told()).toEqual([expect.stringMatching(/^Waiting for the host to accept your backup/)]);
+    // The host saved it: its own line says so, and the toast does not say it again.
+    const saved = sending('saved');
+    rerender(<CallStage {...guest} backupTransfers={saved} />);
+    expect(told()).toEqual([expect.stringMatching(/^The host saved your backup and verified it\./)]);
+    expect(line()).toBe(GOOD);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(told()).toEqual([]);
+    // The next take has a toast of its own.
+    rerender(<CallStage {...recording} backupTransfers={saved} />);
+    rerender(<CallStage {...guest} backupTransfers={saved} />);
+    expect(told()).toEqual([expect.stringContaining(TOAST)]);
+  });
+
+  it('warns once the line about a copy that was put off is sent away', () => {
+    render(<CallStage {...guest} backupTransfers={sending('failed', { declined: true })} />);
+    expect(told()).toEqual([expect.stringMatching(/^Hana will take it later/)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(told()).toEqual([expect.stringContaining(PART)]);
+  });
+
+  it('says nothing about a take this guest was left out of', () => {
+    render(<CallStage {...guest} lastTakeRecorded={false} />);
+    expect(told()).toEqual([]);
+  });
+
+  it('says nothing to the host', () => {
+    render(<CallStage {...guest} role="host" canRecord summary={takeSummary} takes={[takeEntry()]} />);
+    expect(told()).toEqual([]);
+  });
+});
+
+describe('CallStage: a take whose cut file a guest sent again', () => {
+  const START = 1_700_000_000_000;
+  const cut = takeEntry({
+    take: 4,
+    startedAt: START - 100,
+    verdict: 'attention',
+    trouble: [{ who: 'Sam Rivera', own: false, kind: 'video', endedEarly: true }],
+  });
+  const host = {
+    ...baseProps,
+    role: 'host' as const,
+    canRecord: true,
+    hostName: null,
+    summary: takeSummary,
+    takes: [cut],
+    sidecarFiles: { sync: 'sync.json', chapters: null },
+  };
+  const copy = (status: BackupTransfer['status']) => sending(status, { from: 'Sam Rivera', folderName: 'Podcast' });
+
+  it('reads as saved with that copy, while the panel goes on saying what was wrong', () => {
+    const { rerender } = render(<CallStage {...host} backupTransfers={copy('active')} />);
+    expect(bar().getByRole('button', { name: 'Take 4 needs attention' })).toBeInTheDocument();
+    rerender(<CallStage {...host} backupTransfers={copy('saved')} />);
+    expect(bar().getByRole('button', { name: 'Take 4 saved · Sam’s copy added' })).toBeInTheDocument();
+    const panel = within(screen.getByTestId('summary-column'));
+    expect(panel.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Take 4 saved · Sam Rivera’s recording stopped early · Sam’s copy added'
+    );
+    expect(panel.getByText('Take 4').closest('li')).toHaveTextContent('Take 4 1:00 Sam’s video cut short · Sam’s copy added');
+  });
+
+  it('needs attention all the same while the sync file is only in this tab', () => {
+    render(<CallStage {...host} sidecarFiles={null} syncReportUrl="blob:sync" backupTransfers={copy('saved')} />);
+    expect(bar().getByRole('button', { name: 'Take 4 needs attention' })).toBeInTheDocument();
   });
 });

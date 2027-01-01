@@ -262,6 +262,7 @@ beforeEach(() => {
     localStream: null,
     localName: '',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
@@ -735,7 +736,7 @@ describe('recording alone', () => {
     await until(() => expect(screen.getByText('Take 1')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Download audio (MP4)' })).toHaveAttribute(
       'download',
-      expect.stringMatching(new RegExp(`^openmeet-solo-${SLUG}-take1_\\d{8}T\\d{9}Z\\.mp4$`))
+      expect.stringMatching(/^openmeet-solo-xyz-abcd-pqr-take1_\d{8}T\d{9}Z\.mp4$/)
     );
     expect(screen.queryByRole('link', { name: 'Download video' })).toBeNull();
   });
@@ -762,7 +763,7 @@ describe('recording alone', () => {
     expect(screen.getAllByRole('link', { name: 'Download video' })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: 'Download video' })[1]).toHaveAttribute(
       'download',
-      expect.stringMatching(new RegExp(`^openmeet-solo-${SLUG}-take2_\\d{8}T\\d{9}Z\\.mp4$`))
+      expect.stringMatching(/^openmeet-solo-xyz-abcd-pqr-take2_\d{8}T\d{9}Z\.mp4$/)
     );
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });

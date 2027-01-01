@@ -267,6 +267,7 @@ describe('the screens of a person at the door', () => {
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     connectionWarning: null,
+    links: {},
     takes: [],
   };
 
@@ -469,6 +470,21 @@ describe('KnockNotice', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('draws nothing while the people are listed elsewhere, the count included, and still says them', () => {
+    const five = Array.from({ length: 5 }, (_, i) => person({ peerId: `w-${i}`, displayName: `W${i}` }));
+    const page = (listed: boolean) => (
+      <>
+        <KnockNotice role="host" waiting={five} onAdmit={vi.fn()} listed={listed} />
+        <Announcer />
+      </>
+    );
+    const { rerender } = render(page(true));
+    expect(document.querySelector('[data-kind]')).toBeNull();
+    expect(liveRegion().textContent).toBe('W0, W1, W2, W3, W4 want to join');
+    rerender(page(false));
+    expect(screen.getByText('and 2 more waiting')).toBeInTheDocument();
+  });
+
   it('draws nothing for a guest', () => {
     const { container } = render(<KnockNotice role="guest" waiting={[person()]} onAdmit={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
@@ -582,6 +598,7 @@ describe('CallStage and the notice', () => {
     localScreenStream: null,
     localName: 'Ana',
     peerName: 'Bo',
+    hostName: null,
     screenSharing: false,
     canRecord: false,
     roomRecording: false,
@@ -692,12 +709,13 @@ describe('CallStage and the notice', () => {
     summary: null,
     recordingError: null,
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
   };
   const hostWaiting = {
     phase: 'waiting',
@@ -707,6 +725,7 @@ describe('CallStage and the notice', () => {
     localStream: null,
     localName: 'Ana',
     connectionWarning: null,
+    links: {},
     takes: [],
     remotePeers: [],
     remoteStream: null,
@@ -729,7 +748,7 @@ describe('CallStage and the notice', () => {
     const said = spoken();
     fake = { state: { ...hostWaiting, access: at(wanda) }, hook: {} };
     const room = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByRole('heading', { name: 'Waiting for others to join' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Invite your guests' })).toBeInTheDocument();
     expect(screen.queryByText(/The host (may record|records) this call/)).toBeNull();
     expect(said()).toEqual(['Wanda wants to join']);
     await laterTick();
@@ -741,7 +760,7 @@ describe('CallStage and the notice', () => {
 
     fake.state = { ...hostInCall, access: at(bo) };
     room.rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.queryByRole('heading', { name: 'Waiting for others to join' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Invite your guests' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refuse Bo' })).toBeInTheDocument();
     expect(said()).toEqual(['Wanda wants to join', 'Bo wants to join']);
 
@@ -830,6 +849,13 @@ describe('CallStage and the notice', () => {
       expect(document.title).toBe('In a call · openMeet');
     });
 
+    it('chimes also while the list in People draws them', async () => {
+      hidden = true;
+      render(<KnockNotice role="host" waiting={[wanda]} onAdmit={vi.fn()} listed />);
+      await act(async () => {});
+      expect(tones).toEqual([660]);
+    });
+
     it('never chimes in a visible tab, nor when that tab is hidden later', async () => {
       await knocks(hostWaiting, wanda);
       await knocks(hostWaiting, wanda, bo);
@@ -852,10 +878,10 @@ describe('CallStage and the notice', () => {
   it('tells the host on the waiting screen whether guests wait at the door', () => {
     fake = { state: { ...hostWaiting, access: { ...access, waiting: [] } }, hook: {} };
     const { rerender } = render(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText('Share the invite link. Guests wait here until you let them in.')).toBeInTheDocument();
+    expect(screen.getByText('They appear here as soon as they join. Guests wait until you let them in.')).toBeInTheDocument();
 
     fake.state = { ...hostWaiting, access: { ...access, waitingRoom: false, waiting: [] } };
     rerender(<RoomView slug="abc-defg-hij" />);
-    expect(screen.getByText('Share the invite link. You’ll connect automatically as people arrive.')).toBeInTheDocument();
+    expect(screen.getByText('They appear here as soon as they join.')).toBeInTheDocument();
   });
 });

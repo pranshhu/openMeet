@@ -20,6 +20,8 @@ export interface StageFeed {
   notRecorded?: boolean | undefined;
   /** Takes the place of "Not recorded" on the tile. */
   laneChip?: ReactNode;
+  /** The connection to this person is lost: an overlay, the <video> stays. */
+  reconnecting?: boolean | undefined;
   presence?: ReactNode;
   /** Flip the picture, for your own camera. Display only. */
   mirror?: boolean;
@@ -38,6 +40,7 @@ function feedProps(f: StageFeed) {
     ...(f.micOff ? { micOff: true } : {}),
     ...(f.notRecorded ? { notRecorded: true } : {}),
     ...(f.laneChip !== undefined ? { laneChip: f.laneChip } : {}),
+    ...(f.reconnecting ? { reconnecting: true } : {}),
     // Avoid passing an explicit `presence: undefined` (exactOptionalPropertyTypes).
     ...(f.presence !== undefined ? { presence: f.presence } : {}),
     ...(f.mirror ? { mirror: true } : {}),
@@ -51,8 +54,10 @@ interface StageProps {
   /** Additional remotes beyond the first. Non-empty means a mesh call. */
   others?: StageFeed[];
   remoteScreen: MediaStream | null; // peer's shared screen (viewer side)
-  /** Screens beyond the first one, drawn beside it. `own`: it is what this viewer shares. */
-  otherScreens?: { stream: MediaStream; label: string; muted?: boolean; own?: boolean }[];
+  /** Drawn at the top right of `remoteScreen`. */
+  screenChip?: ReactNode;
+  /** Screens beyond the first one, drawn beside it. `own`: it is what this viewer shares. `chip` as `screenChip`. */
+  otherScreens?: { stream: MediaStream; label: string; muted?: boolean; own?: boolean; chip?: ReactNode }[];
   localScreen?: MediaStream | null; // our own shared screen (self-preview)
   localPresenting: boolean;
   /** A producer, a Present-only device and somebody whose video has not arrived have no tile here, and all can see the screen. */
@@ -86,15 +91,26 @@ export function tileWidth(count: number): string {
   return `calc(max(${widths.join(', ')}) - 1px)`;
 }
 
+// Two people on a phone: over each other in a tall stage, as wide as it, and side by side in a low one, as above a sheet.
+// 13 px, not 12: a rounding error never wraps the row.
+const PAIR =
+  'max-[640px]:aspect-[2/3] max-[640px]:w-[min((100cqw-13px)/2,100cqh*2/3)] max-[640px]:[@container(orientation:portrait)]:aspect-auto max-[640px]:[@container(orientation:portrait)]:w-full';
+const PAIR_HEIGHT = [
+  'max-[640px]:[@container(orientation:portrait)]:h-[calc((100cqh-12px)*0.62)]',
+  'max-[640px]:[@container(orientation:portrait)]:h-[calc((100cqh-12px)*0.38)]',
+];
+
 /** A sentence at the top left of a shared picture. It wraps: it may be a promise about privacy, which is never cut off. */
-const PILL = 'mr-1 rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-anywhere @[320px]:mr-3 @[320px]:px-3 @[320px]:text-sm/5';
+const PILL = 'rounded-lg bg-scrim px-2 py-1 text-xs/4 font-semibold wrap-anywhere @[320px]:px-3 @[320px]:text-sm/5';
+/** What stays free at its right; beside a chip that is the chip's icon, and from 24rem on its words. */
+const BESIDE = { nothing: 'mr-1 @[320px]:mr-3', chip: 'mr-9 @[320px]:mr-16 @[24rem]:mr-48' };
 
 /**
  * One tree for every layout: the shared screens, if there are any, and then one
  * container with everybody's tiles, other people first and yourself last. A
  * layout only changes classes: another tree or a wrapper here would mount every
  * <video> again.
- *  - nobody shares: tiles of one size fill the stage, however many people there are.
+ *  - nobody shares: tiles of one size fill the stage, however many people there are; two on a phone have sizes of their own.
  *  - somebody shares: from md up, and from sm up in landscape, the people are a
  *    column beside the screens, below that one low row under them. Somebody who shares their computer's
  *    screen sees a card with a Stop button instead of a picture of itself;
@@ -106,6 +122,7 @@ export function Stage({
   remote,
   others = [],
   remoteScreen,
+  screenChip,
   otherScreens = [],
   localScreen,
   localPresenting,
@@ -137,11 +154,13 @@ export function Stage({
       label: screenLabel,
       muted: companion ? true : !remoteScreen,
       own: !remoteScreen,
+      chip: remoteScreen && screenChip,
     },
     ...otherScreens,
   ];
   // A Present-only device has no camera, so it sees its own tile only while there is nothing else to see.
   const tiles = companion && (presenting || everyoneElse.length > 0) ? everyoneElse : [...everyoneElse, local];
+  const pair = tiles.length === 2 && !presenting && !card;
   const note = ownNote && (
     <>
       {ownNoteLive && <span aria-hidden="true" className="mr-2 inline-block size-2 rounded-full bg-rec align-middle" />}
@@ -154,7 +173,7 @@ export function Stage({
     <div className={`absolute inset-0 flex gap-[12px] p-4 ${presenting ? 'flex-col md:flex-row sm:landscape:flex-row' : ''} ${card ? 'overflow-y-auto' : ''}`}>
       {presenting && (
         <div key="screens" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] md:flex-row sm:landscape:flex-row">
-          {screens.map(({ stream, label, muted, own }, i) => {
+          {screens.map(({ stream, label, muted, own, chip }, i) => {
             const says = own ? note : i === 0 && sharingNote;
             return (
               // Keyed by its stream, so a screen plays on when another share starts or stops.
@@ -169,16 +188,21 @@ export function Stage({
                     label={label}
                     fit="contain"
                     className={`min-h-0 w-full flex-1 ${own && slideStrip ? 'rounded-b-none' : ''}`}
-                    presence={says && <span className={PILL}>{says}</span>}
+                    presence={says && <span className={`${PILL} ${chip ? BESIDE.chip : BESIDE.nothing}`}>{says}</span>}
+                    laneChip={chip}
                   />
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-2 overflow-y-auto p-4 text-center">
                     <Icon name="present" size={64} className="mb-2 shrink-0 text-fg-2" />
-                    <span className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-fg">You’re sharing your screen</span>
-                    {viewers && <span className="text-base/6 text-fg-2">Everyone in the call can see your screen.</span>}
+                    <span className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-fg">You’re sharing your screen{companion && ' from this device'}</span>
+                    {companion ? (
+                      <span className="text-base/6 text-fg-2">{viewers && 'Everyone in the call can see it. '}This device has no camera or microphone.</span>
+                    ) : (
+                      viewers && <span className="text-base/6 text-fg-2">Everyone in the call can see your screen.</span>
+                    )}
                     {note && <span className="text-base/6 text-fg">{note}</span>}
                     {onStopPresenting && (
-                      <div className="mt-4 shrink-0">
+                      <div className="-mx-4 mt-4 shrink-0">
                         <Button kind="secondary" size="lg" icon="stop_screen_share" onClick={onStopPresenting}>
                           Stop sharing
                         </Button>
@@ -218,8 +242,12 @@ export function Stage({
               {card}
             </div>
           )}
-          {tiles.map((f) => (
-            <VideoTile key={f.id} {...feedProps(f)} className="aspect-video w-(--tile) shrink-0" />
+          {tiles.map((f, i) => (
+            <VideoTile
+              key={f.id}
+              {...feedProps(f)}
+              className={`aspect-video w-(--tile) shrink-0 ${pair ? `${PAIR} ${PAIR_HEIGHT[i]}` : ''}`}
+            />
           ))}
         </div>
       )}

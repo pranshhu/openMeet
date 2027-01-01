@@ -484,6 +484,22 @@ describe('a host taking returned backups', () => {
       }
     );
 
+    it('ends the refusal of a folder picked before', async () => {
+      const { result, opts } = await joined('host', [LONG_NAME]);
+      (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker = vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('refused'), { name: 'NotAllowedError' }));
+      await act(async () => void (await result.current.chooseFolder()));
+      expect(result.current.state.folderRefused).toBe(true);
+      usePicker(shortNamesOnly('InvalidStateError'));
+      await offerBackup(opts);
+      await act(async () => {
+        await result.current.acceptBackups();
+      });
+      expect(result.current.state.folderName).toBe('your folder');
+      expect(result.current.state.folderRefused).toBe(false);
+    });
+
     it('keeps an empty folder that is there when the only name is too long for the disk', async () => {
       const picker = usePicker(shortNamesOnly('InvalidStateError'));
       const { result, opts } = await joined('host', [LONG_NAME]);
@@ -520,12 +536,10 @@ describe('a host taking returned backups', () => {
       result.current.declineBackups();
     });
     expect(result.current.state.backupTransfers).toEqual([]);
-    expect(JSON.parse(channel.sent[0] as string)).toEqual({
-      type: 'recording-finalized',
-      recordingId: '',
-      totalBytes: 0,
-      sha256: '',
-    });
+    expect(channel.sent.map((m) => JSON.parse(m as string))).toEqual([
+      { type: 'backup-declined' },
+      { type: 'recording-finalized', recordingId: '', totalBytes: 0, sha256: '' },
+    ]);
     expect(channel.readyState).toBe('closed');
   });
 

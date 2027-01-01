@@ -47,36 +47,56 @@ describe('ChatPanel', () => {
   it('keeps the words only a screen reader reads inside the list that scrolls', () => {
     render(<ChatPanel messages={[]} onSend={vi.fn()} />);
     expect(screen.getByTestId('chat-list')).toHaveClass('relative');
-    expect(screen.getByTestId('chat-list')).not.toHaveClass('min-h-12');
   });
 
-  it('labels a message from peer with their name and own message as You', () => {
+  it('keeps room for a few lines in a low drawer, which scrolls instead', () => {
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
+    expect(screen.getByTestId('chat-list')).toHaveClass('min-h-24');
+  });
+
+  it('says who wrote each line and when: the page’s words for the person, their name, the time, then the text', () => {
+    const at = (h: number, min: number) => new Date(2026, 11, 7, h, min).getTime();
+    const numbers = new Map([['p-bob', 1]]);
     render(
       <ChatPanel
         messages={[
-          { from: 'guest', text: 'hello from B', ts: 1, fromName: 'Bob' },
-          { from: 'host', text: 'hi Bob', ts: 2, self: true },
-          { from: 'guest', text: 'message without name', ts: 3 },
+          { from: 'guest', text: 'hello from B', ts: at(9, 5), fromName: 'Bob', fromPeerId: 'p-bob' },
+          { from: 'host', text: 'hi Bob', ts: at(9, 6), self: true, fromName: 'Maya' },
+          { from: 'producer', text: 'without a name', ts: at(21, 7), fromPeerId: 'p-pat' },
+          { from: 'host', text: 'without an id', ts: at(21, 8), fromName: 'Ana' },
         ]}
+        numbers={numbers}
         onSend={vi.fn()}
       />
     );
-    expect(screen.getByText('Bob')).toBeInTheDocument();
-    expect(screen.getByText('You')).toBeInTheDocument();
-    expect(screen.getByText('Guest')).toBeInTheDocument();
-  });
-
-  it('shows a focus ring around the message box, since the input drops its own outline', () => {
-    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
-    expect(screen.getByLabelText('Message').parentElement?.className).toMatch(/focus-within:ring/);
-  });
-
-  it('wraps long unbroken text inside the bubble and fills its column instead of fixing its own width', () => {
-    const long = 'x'.repeat(240);
-    const { container } = render(
-      <ChatPanel messages={[{ from: 'guest', text: long, ts: 1 }]} onSend={vi.fn()} />
+    // The parts, each an element of its own. The hour and minutes are as this machine writes them.
+    const clock = (h: number, min: number) => new Date(at(h, min)).toLocaleTimeString(undefined, { timeStyle: 'short' });
+    const [bob, own, nameless, noId] = Array.from(screen.getByRole('log').children, (line) =>
+      Array.from(line.querySelectorAll('*'))
+        .filter((part) => !part.childElementCount)
+        .map((part) => part.textContent)
     );
-    expect(screen.getByText(long).className).toMatch(/\bwrap-anywhere\b/);
+    expect(bob).toEqual(['To everyone: ', 'Guest 1', 'Bob', clock(9, 5), 'hello from B']);
+    expect(own).toEqual(['To everyone: ', 'You', clock(9, 6), 'hi Bob']);
+    expect(nameless).toEqual(['To everyone: ', 'Producer 2', clock(21, 7), 'without a name']);
+    expect(noId).toEqual(['To everyone: ', 'Host', 'Ana', clock(21, 8), 'without an id']);
+    expect(document.querySelector('time')?.dateTime).toBe(new Date(at(9, 5)).toISOString());
+    expect(screen.getByText('Bob').tagName).toBe('BDI');
+  });
+
+  it('leaves the message box the page’s own focus ring', () => {
+    render(<ChatPanel messages={[]} onSend={vi.fn()} />);
+    expect(screen.getByLabelText('Message').className).not.toMatch(/outline-none/);
+  });
+
+  it('wraps a long unbroken text and a long unbroken name, and fills its column instead of fixing its own width', () => {
+    const long = 'x'.repeat(240);
+    const name = 'n'.repeat(64);
+    const { container } = render(
+      <ChatPanel messages={[{ from: 'guest', text: long, ts: 1, fromName: name }]} onSend={vi.fn()} />
+    );
+    expect(screen.getByText(long)).toHaveClass('wrap-anywhere');
+    expect(screen.getByText(name)).toHaveClass('min-w-0', 'wrap-anywhere');
     // The drawer already sizes the panel; a second fixed width overflowed it by its border.
     expect(container.firstElementChild!.className).not.toMatch(/\bw-/);
   });
@@ -205,7 +225,7 @@ describe('ChatPanel: a line that was not handed to someone', () => {
     });
     const note = screen.getByRole('status');
     expect(note).toHaveTextContent(/^Not delivered to Guest 1, Host\.$/);
-    expect(note.className).toBe('mt-0.5 text-xs text-[#fdd663]');
+    expect(note.className).toBe('mt-0.5 text-xs text-warn');
     expect(screen.getByText('hello').nextElementSibling).toBe(note);
   });
 
@@ -253,12 +273,16 @@ describe('ChatPanel: in the sheet of a phone', () => {
   ];
   const props = { messages: [], recipients: people, onTo: vi.fn(), onSend: vi.fn() };
 
-  it('names the list, and sends what is typed to everyone or to the person chosen', () => {
+  it.each(['panel', 'sheet'] as const)('names the list of messages (%s)', (variant) => {
+    render(<ChatPanel {...props} variant={variant} />);
+    expect(screen.getByRole('log', { name: 'Chat messages' })).toBeInTheDocument();
+  });
+
+  it('sends what is typed to everyone or to the person chosen', () => {
     const onSend = vi.fn();
     const { rerender } = render(<ChatPanel {...props} onSend={onSend} variant="sheet" />);
-    expect(screen.getByRole('log', { name: 'Chat messages' })).toBeInTheDocument();
     const say = (text: string) => {
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+      fireEvent.change(document.getElementById('chat-message')!, { target: { value: text } });
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     };
     say('hello');
@@ -269,46 +293,50 @@ describe('ChatPanel: in the sheet of a phone', () => {
     expect(onSend.mock.calls).toEqual([['hello'], ['psst', 'p-host']]);
   });
 
-  it('says that chat is saved only to a recorded person who writes to everyone', async () => {
-    const { container, rerender } = render(<ChatPanel {...props} variant="sheet" />);
-    expect(screen.getByText(HINT)).toBeInTheDocument();
+  it.each([
+    ['sheet', HINT],
+    ['panel', `${HINT} Private messages aren’t saved.`],
+  ] as const)('says that chat is saved only to a recorded person who writes to everyone (%s)', async (variant, says) => {
+    const { container, rerender } = render(<ChatPanel {...props} variant={variant} />);
+    expect(screen.getByText(/Chat is saved/).textContent).toBe(says);
     expect(await axe(container)).toHaveNoViolations();
 
-    rerender(<ChatPanel {...props} to="p-host" variant="sheet" />);
-    expect(screen.queryByText(HINT)).toBeNull();
+    rerender(<ChatPanel {...props} to="p-host" variant={variant} />);
+    expect(screen.queryByText(/Chat is saved/)).toBeNull();
     // Chosen and gone: nothing is sent, so nothing is saved.
-    rerender(<ChatPanel {...props} to="p-left" variant="sheet" />);
-    expect(screen.queryByText(HINT)).toBeNull();
-    rerender(<ChatPanel {...props} notRecorded variant="sheet" />);
-    expect(screen.queryByText(HINT)).toBeNull();
-    rerender(<ChatPanel {...props} />);
-    expect(screen.queryByText(HINT)).toBeNull();
+    rerender(<ChatPanel {...props} to="p-left" variant={variant} />);
+    expect(screen.queryByText(/Chat is saved/)).toBeNull();
+    rerender(<ChatPanel {...props} notRecorded variant={variant} />);
+    expect(screen.queryByText(/Chat is saved/)).toBeNull();
   });
 
-  it('asks for a message to everyone only while it goes to everyone', () => {
-    const { rerender } = render(<ChatPanel {...props} variant="sheet" />);
+  it.each(['panel', 'sheet'] as const)('asks for a message to everyone only while it goes to everyone (%s)', (variant) => {
+    const { rerender } = render(<ChatPanel {...props} variant={variant} />);
     const field = screen.getByLabelText('Message');
     expect(field).toHaveAttribute('placeholder', 'Message everyone');
-    rerender(<ChatPanel {...props} to="p-host" variant="sheet" />);
+    rerender(<ChatPanel {...props} to="p-host" variant={variant} />);
+    expect(field).toHaveAttribute('placeholder', 'Message Maya privately');
+    rerender(<ChatPanel {...props} to="p-left" variant={variant} />);
     expect(field).toHaveAttribute('placeholder', 'Send a message');
-    rerender(<ChatPanel {...props} />);
-    expect(screen.getByLabelText('Message')).toHaveAttribute('placeholder', 'Send a message');
   });
 
   it.each([
-    ['who gets a private line', 'p-bob', /^Only Guest 1 \(Bob\) gets it\. It is left out of the recorded chat\.$/],
-    ['why nothing can be sent', 'p-left', /^That person left the call or reconnected\. Choose who to send to\.$/],
-  ])('keeps To, the line that says %s and the message box together at the end of the sheet', async (_what, to, says) => {
+    ['who can read a private line', 'p-bob', ['chat-to', 'chat-to-note', 'chat-to-everyone', 'chat-message'], /^Only Guest 1 \(Bob\) can read this\. It isn’t saved with the recording\.$/],
+    ['why nothing can be sent', 'p-left', ['chat-to', 'chat-to-note', 'chat-message'], /^That person left the call or reconnected\. Choose who to send to\.$/],
+  ])('keeps To, the line that says %s and the message box together at the end of the sheet', async (_what, to, holds, says) => {
     const { container } = render(<ChatPanel {...props} to={to} variant="sheet" />);
     expect(document.getElementById('chat-to-note')).toHaveTextContent(says);
     const block = screen.getByTestId('chat-form');
     expect(block).toHaveClass('sticky', 'bottom-0');
-    const parts = block.querySelectorAll('#chat-to, #chat-to-note, [aria-label="Message"]');
-    expect(Array.from(parts, (el) => el.id || el.getAttribute('aria-label'))).toEqual(['chat-to', 'chat-to-note', 'chat-message']);
+    const parts = block.querySelectorAll('[id]');
+    expect(Array.from(parts, (el) => el.id)).toEqual(holds);
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('keeps the newest message in view when the keyboard makes the list shorter, unless the reader went back', () => {
+  it.each([
+    ['sheet', 'the keyboard'],
+    ['panel', 'the chip of a person chosen'],
+  ] as const)('keeps the newest message in view when the list gets shorter, unless the reader went back (%s, by %s)', (variant, _by) => {
     let resized = () => {};
     vi.stubGlobal(
       'ResizeObserver',
@@ -321,7 +349,7 @@ describe('ChatPanel: in the sheet of a phone', () => {
       }
     );
     try {
-      render(<ChatPanel {...props} messages={[{ from: 'guest', text: 'one', ts: 1 }]} variant="sheet" />);
+      render(<ChatPanel {...props} messages={[{ from: 'guest', text: 'one', ts: 1 }]} variant={variant} />);
       const list = screen.getByTestId('chat-list');
       Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
       Object.defineProperty(list, 'clientHeight', { configurable: true, value: 50 });

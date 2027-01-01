@@ -2,10 +2,11 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { tileWidth } from '@/components/Stage';
-import { SCREEN_NOT_SAVED } from '@/hooks/useRoom';
+import { SCREEN_NOT_SAVED } from '@/lib/problem';
 import { chooseTitle } from '@/lib/name-tag';
 import { baseProps, LOGO, logoImgs } from './helpers/call-stage';
 import { axe } from './helpers/axe';
+import { notice, notices } from './helpers/notices';
 import { laterTick, spoken } from './helpers/announce';
 import { Announcer } from '@/components/Announcer';
 
@@ -839,7 +840,7 @@ describe('CallStage: whether what you share is recorded', () => {
   const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
   const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
   const deck = { count: 3, index: 0, show: vi.fn().mockResolvedValue(undefined), stop: vi.fn(), stream: stream('deck') };
-  const guest = { ...baseProps, role: 'guest' as const, canRecord: false, screenSharing: true, remotePeers: [maya, sam] };
+  const guest = { ...baseProps, role: 'guest' as const, canRecord: false, screenSharing: true, remotePeers: [maya, sam], hostName: 'Maya' };
   const host = { ...baseProps, screenSharing: true, remotePeers: [sam] };
   const recording = { phase: 'recording' as const, roomRecording: true };
   const IDLE = 'If Maya is recording, your screen is saved on Maya’s computer too.';
@@ -859,12 +860,47 @@ describe('CallStage: whether what you share is recorded', () => {
     // The take is lost for this share, or the host is gone: "is saved" would be false.
     ['a guest whose share is not saved', { ...guest, ...recording, recordingError: SCREEN_NOT_SAVED }, IDLE, false],
     ['a guest with another problem', { ...guest, ...recording, recordingError: 'Something else.' }, 'Maya is recording. Your screen is saved on Maya’s computer.', true],
-    ['a guest whose host is gone', { ...guest, ...recording, remotePeers: [sam] }, 'If the host is recording, your screen is saved on the host’s computer too.', false],
-    ['a guest whose host has no name', { ...guest, ...recording, remotePeers: [{ ...maya, name: null }] }, 'The host is recording. Your screen is saved on the host’s computer.', true],
+    ['a guest whose host is gone', { ...guest, ...recording, remotePeers: [sam] }, IDLE, false],
+    ['a guest whose host has no name', { ...guest, ...recording, hostName: null, remotePeers: [{ ...maya, name: null }] }, 'The host is recording. Your screen is saved on the host’s computer.', true],
   ])('%s', (_, props, note, live) => {
     render(<CallStage {...props} />);
     expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
     expect(dotOf(note) !== null).toBe(live);
+  });
+
+  const SAVED = 'Your screen is recorded and saved on the host’s computer, not on a server.';
+  const device = { ...guest, companion: true };
+  it.each([
+    ['before a take', { ...device }, IDLE, false],
+    ['in a take that has it', { ...device, ...recording, readOwnShare: () => 'saved' as const }, SAVED, true],
+    ['in a take that does not have it', { ...device, ...recording, readOwnShare: () => null }, null, false],
+    ['left out by the host', { ...device, notRecorded: true, roomRecording: true }, 'Your screen isn’t recorded.', false],
+    ['the host’s own, before a take', { ...host, companion: true }, 'If you’re recording, your screen is saved on this computer too.', false],
+  ])('a Present-only device, %s', async (_, props, note, live) => {
+    const { container } = render(<CallStage {...props} />);
+    const card = screen.getByText('You’re sharing your screen from this device').parentElement!;
+    expect(within(card).getByText('Everyone in the call can see it. This device has no camera or microphone.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Stop sharing' })).toBeInTheDocument();
+    if (note) expect(dotOf(note) !== null).toBe(live);
+    else expect(card).not.toHaveTextContent(/saved|recorded/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('tells a Present-only device with nobody else in the call only what it has not', () => {
+    render(<CallStage {...device} remotePeers={[]} />);
+    expect(screen.getByText('This device has no camera or microphone.')).toBeInTheDocument();
+    expect(screen.queryByText(/can see/)).toBeNull();
+  });
+
+  it('mounts no picture again when a take puts another sentence and a line on a Present-only device', () => {
+    const { rerender } = render(<CallStage {...device} />);
+    const videos = [...document.querySelectorAll('video')];
+    expect(videos.length).toBeGreaterThan(0);
+    rerender(<CallStage {...device} {...recording} readOwnShare={() => 'saved'} />);
+    expect(screen.getByText(SAVED)).toBeInTheDocument();
+    rerender(<CallStage {...device} screenSharing={false} />);
+    rerender(<CallStage {...device} links={{ 'p-maya': { up: false, lostAt: null } }} />);
+    expect([...document.querySelectorAll('video')].every((v, i) => v === videos[i])).toBe(true);
   });
 
   const LIVE = 'Maya is recording. Your screen is saved on Maya’s computer.';
@@ -1067,6 +1103,16 @@ describe('CallStage: everyone else left during a take', () => {
     expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
+  it('hands the focus from its key to the one in the bar as the save starts, also when the bar’s key was pressed', () => {
+    const { rerender } = render(<CallStage {...alone} />);
+    const bar = screen.getByRole('button', { name: 'End & save recording' });
+    screen.getByRole('button', { name: 'End & save' }).focus();
+    rerender(<CallStage {...alone} phase="finalizing" leftInTake={[]} />);
+    expect(title()).toBeNull();
+    expect(bar).toHaveFocus();
+    expect(bar).toHaveAccessibleName('Saving…');
+  });
+
   it('goes on Keep recording alone, with the focus on the stage, and comes back when somebody came and left again', () => {
     const onEnd = vi.fn();
     const { container, rerender } = render(<CallStage {...alone} onEnd={onEnd} />);
@@ -1124,5 +1170,117 @@ describe('CallStage: everyone else left during a take', () => {
     rerender(<CallStage {...alone} leftInTake={[]} remotePeers={[sam]} />);
     expect(title()).toBeNull();
     expect(bar).toHaveFocus();
+  });
+});
+
+describe('CallStage: a tile whose connection is lost', () => {
+  const stream = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const camera = stream('sam');
+  const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: camera, role: 'guest' as const };
+  const ana = { peerId: 'p-ana', name: 'Ana', stream: stream('ana'), role: 'guest' as const };
+  const up = { up: true, lostAt: null };
+  const lost = { up: false, lostAt: 5 };
+  const props = { ...baseProps, phase: 'recording' as const, remotePeers: [sam, ana], remoteStream: camera };
+  const covers = () => screen.queryAllByText('Reconnecting…');
+  // The notice says the name too.
+  const tileOf = (name: string) =>
+    screen.getAllByText(name).map((el) => el.closest<HTMLElement>('.aspect-video')).find(Boolean)!;
+  const videos = (c: HTMLElement) => Array.from(c.querySelectorAll('video'));
+
+  it.each(['host', 'guest', 'producer'] as const)('says so over the same <video> on the page of a %s', (role) => {
+    const { container, rerender } = render(<CallStage {...props} role={role} links={{ 'p-sam': up, 'p-ana': up }} />);
+    const before = videos(container);
+    expect(covers()).toEqual([]);
+    // Sam's drops while Ana's connects.
+    rerender(<CallStage {...props} role={role} links={{ 'p-sam': lost, 'p-ana': up }} />);
+    expect(covers()).toHaveLength(1);
+    expect(tileOf('Sam Rivera')).toContainElement(covers()[0]!);
+    expect(videos(container)).toEqual(before);
+    rerender(<CallStage {...props} role={role} links={{ 'p-sam': up, 'p-ana': up }} />);
+    expect(covers()).toEqual([]);
+    expect(videos(container)).toEqual(before);
+  });
+
+  it('says nothing of a first connection', () => {
+    render(<CallStage {...props} links={{ 'p-sam': { up: false, lostAt: null }, 'p-ana': up }} />);
+    expect(covers()).toEqual([]);
+  });
+
+  it('keeps the only other tile, and its <video>, while this page rebuilds the connection', () => {
+    const one = { ...props, role: 'guest' as const, remotePeers: [{ ...sam, role: 'host' as const }] };
+    const { container, rerender } = render(<CallStage {...one} links={{ 'p-sam': up }} />);
+    const before = videos(container);
+    expect(before).toHaveLength(2);
+    rerender(
+      <CallStage {...one} remoteStream={null} remotePeers={[{ ...one.remotePeers[0]!, stream: null }]} links={{ 'p-sam': lost }} />
+    );
+    expect(covers()).toHaveLength(1);
+    expect(videos(container)).toEqual(before);
+    rerender(<CallStage {...one} links={{ 'p-sam': up }} />);
+    expect(videos(container)).toEqual(before);
+  });
+
+  describe('of somebody who dropped out of the take', () => {
+    const gone = { peerId: 'p-sam', name: 'Sam Rivera', recorded: true, lost: true };
+    const read = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 9 }];
+    const without = { ...props, remotePeers: [ana], remoteStream: ana.stream, readTrackHealth: read };
+    const traces = () => [covers().length, notices('alert').length, screen.queryAllByText('Sam disconnected').length];
+
+    it('stands beside the others with its chip, and counts as a tile', async () => {
+      const { container } = render(<CallStage {...without} leftInTake={[gone]} />);
+      expect(traces()).toEqual([1, 1, 1]);
+      const tile = tileOf('Sam Rivera');
+      expect(tile).toContainElement(covers()[0]!);
+      expect(within(tile).getByText('Stopped')).toBeInTheDocument();
+      expect(tile.parentElement!.style.getPropertyValue('--tile')).toBe(tileWidth(3));
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps everybody’s <video>, Sam’s too', () => {
+      const { container, rerender } = render(<CallStage {...props} readTrackHealth={read} />);
+      const [, anas, mine] = videos(container);
+      const sams = tileOf('Sam Rivera').querySelector('video');
+      rerender(<CallStage {...without} leftInTake={[gone]} />);
+      expect(tileOf('Sam Rivera').querySelector('video')).toBe(sams);
+      expect(videos(container)).toEqual(expect.arrayContaining([sams, anas, mine]));
+    });
+
+    it('goes with its notice and its line when Sam is back, who has one tile', () => {
+      const { rerender } = render(<CallStage {...without} leftInTake={[gone]} />);
+      rerender(<CallStage {...without} remotePeers={[ana, { ...sam, peerId: 'p-sam-2' }]} leftInTake={[]} />);
+      expect(traces()).toEqual([0, 0, 0]);
+      expect(screen.getAllByText('Sam Rivera')).toHaveLength(1);
+    });
+
+    it('goes with its notice and its line on Dismiss, and all three come back when Sam drops again', () => {
+      const leo = { ...gone, peerId: 'p-leo', name: 'Leo' };
+      const { rerender } = render(<CallStage {...without} leftInTake={[gone]} />);
+      fireEvent.click(within(notice('alert')).getByRole('button', { name: 'Dismiss' }));
+      expect(traces()).toEqual([0, 0, 0]);
+      expect(screen.queryByText('Sam Rivera')).toBeNull();
+      // Somebody else who drops is named alone.
+      rerender(<CallStage {...without} leftInTake={[gone, leo]} />);
+      expect(notice('alert')).toHaveTextContent('Leo lost connection');
+      expect(screen.getByText('Leo disconnected')).toBeInTheDocument();
+      rerender(<CallStage {...without} leftInTake={[{ ...gone, peerId: 'p-sam-2' }]} />);
+      expect(traces()).toEqual([1, 1, 1]);
+    });
+
+    it.each([
+      ['pressed Leave or was removed', { lost: false }],
+      ['was not recorded', { recorded: false }],
+    ])('is not there for somebody who %s', (_, over) => {
+      render(<CallStage {...without} leftInTake={[{ ...gone, ...over }]} />);
+      expect(traces()).toEqual([0, 0, 0]);
+    });
+
+    it('leaves the last one to the card', () => {
+      render(<CallStage {...without} remotePeers={[]} remoteStream={null} leftInTake={[gone]} />);
+      expect(screen.getByRole('heading', { name: 'Everyone else left' })).toBeInTheDocument();
+      expect(traces()).toEqual([0, 0, 0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep recording alone' }));
+      expect(traces()).toEqual([0, 0, 0]);
+      expect(screen.getByText('Recording alone')).toBeInTheDocument();
+    });
   });
 });

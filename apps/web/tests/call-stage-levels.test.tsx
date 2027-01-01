@@ -26,6 +26,7 @@ const props = {
   remoteScreenStream: null,
   localScreenStream: null,
   localName: 'Alice',
+  hostName: null,
   screenSharing: false,
   canRecord: false,
   roomRecording: false,
@@ -70,7 +71,7 @@ describe('CallStage: levels', () => {
     for (const v of container.querySelectorAll('video')) expect(v.volume).toBe(1);
 
     pressMore('Volume');
-    const panel = screen.getByRole('region', { name: 'Levels' });
+    const panel = screen.getByRole('tabpanel', { name: 'Show' });
     expect(within(panel).getAllByRole('slider').map((s) => s.getAttribute('aria-label'))).toEqual([
       'Volume for Bob',
       'Volume for Carol',
@@ -101,7 +102,7 @@ describe('CallStage: levels', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Volume for Bob' }), { target: { value: '30' } });
 
     pressMore('Volume');
-    expect(screen.queryByRole('region', { name: 'Levels' })).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
     expect(volumesOf(container, bob)).toEqual([0.3]);
 
     const marked = screen.getByRole('button', { name: 'More, someone is turned down' });
@@ -121,17 +122,30 @@ describe('CallStage: levels', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  // The strip sits in the flow between the stage and the control bar, so it
-  // covers no face and no other panel.
-  it('opens a strip in the flow between the stage and the control bar', () => {
+  it('is a tool of the Show tab, and closing the tab hides it as its row does', () => {
     render(<CallStage {...props} />);
     pressMore('Volume');
-    const panel = screen.getByRole('region', { name: 'Levels' });
-    const main = screen.getByTestId('stage-main');
-    expect(main.contains(panel)).toBe(false);
-    expect(main.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel.compareDocumentPosition(screen.getByLabelText('Leave call')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel.className).not.toMatch(/\b(absolute|fixed)\b/);
+    expect(screen.getByRole('radio', { name: 'Volume' })).toBeChecked();
+    expect(screen.getByRole('tabpanel', { name: 'Show' })).toContainElement(screen.getByRole('slider', { name: 'Volume for Bob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(moreRow('Volume')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('listens in one audio context each time it is on screen, and closes it when it goes', () => {
+    FakeAudioContext.made = [];
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    try {
+      render(<CallStage {...props} />);
+      for (const times of [1, 2]) {
+        pressMore('Volume');
+        expect(FakeAudioContext.made).toHaveLength(times);
+        fireEvent.click(screen.getByRole('radio', { name: 'Prompter' }));
+        expect(FakeAudioContext.made.at(-1)!.close).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('is offered to a producer, and not to a present-only device, which plays nobody', () => {
@@ -150,7 +164,7 @@ describe('CallStage: levels', () => {
       render(<CallStage {...props} />);
       pressMore('Volume');
       expect(FakeAudioContext.made[0]!.sources.map((s) => s.stream)).toEqual([bob, carol]);
-      expect(screen.getByRole('meter', { name: 'Level for Bob' })).toBeInTheDocument();
+      expect(screen.getByRole('meter', { name: 'What Bob sends' })).toBeInTheDocument();
     } finally {
       cleanup();
       vi.unstubAllGlobals();

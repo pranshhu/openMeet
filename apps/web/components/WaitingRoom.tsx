@@ -5,13 +5,18 @@ import type { Role } from '@openmeet/protocol';
 import { VideoTile } from './VideoTile';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
-import { RoleLinks } from './RoleLinks';
+import { roomLink } from './CopyButton';
+import { InviteOptions } from './Invite';
+import { FolderRow } from './lobby/FolderRow';
+import type { LobbyFolder } from './lobby/types';
+import type { AccessChange } from './RoomAccess';
 import { Button } from './ui/Button';
 import { Callout } from './ui/Callout';
 import { RecBadge } from './ui/RecBadge';
 import { useCopy, type CopyState } from '@/hooks/use-copy';
 import { announce } from '@/lib/announce';
 import { hostMessage } from '@/lib/host-message';
+import type { RoomAccess } from '@/lib/room-access';
 
 const STILL_WAITING_MS = 45_000;
 
@@ -30,7 +35,10 @@ export function WaitingRoom({
   busy = false,
   onContinueAlone,
   extra,
-  waitingRoom,
+  access,
+  onAccess,
+  folder,
+  notices,
   waitingFor,
   afterTake,
   recording = false,
@@ -51,8 +59,13 @@ export function WaitingRoom({
   onContinueAlone?: () => void;
   /** Drawn under the buttons, in the same column. */
   extra?: ReactNode;
-  /** Host: the room's waiting room is on, so guests wait at the door. */
-  waitingRoom?: boolean | undefined;
+  /** Host: who can join, as the Room last said it; absent before. */
+  access?: RoomAccess | null | undefined;
+  onAccess?: ((change: AccessChange) => void) | undefined;
+  /** Host: where recordings go, in a browser that can save them. */
+  folder?: LobbyFolder | undefined;
+  /** Drawn at the top, above the page. */
+  notices?: ReactNode;
   /** A guest waits for the host to let them in (after 45 s, a message for the host), or for the host to arrive. */
   waitingFor?: 'let-in' | 'host' | undefined;
   /** A take has run in this room: the guest's badge says the host records this call. */
@@ -62,7 +75,6 @@ export function WaitingRoom({
   /** What Camera returns to when a phone's rear camera share ends; null or absent when there is none. */
   camAfterShare?: boolean | null | undefined;
 }) {
-  const inviteCopy = useCopy();
   const hostCopy = useCopy();
   const [stillWaiting, setStillWaiting] = useState(false);
   // Seeded from the tracks, so what is set in the lobby or here carries on. During a phone's
@@ -88,13 +100,6 @@ export function WaitingRoom({
       setStillWaiting(false);
     };
   }, [letIn]);
-
-  // The room's link: no query, so a producer link is never handed on.
-  const roomLink = () => `${location.origin}${location.pathname}`;
-
-  function copyLink() {
-    void inviteCopy.copy(roomLink());
-  }
 
   const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]';
   // The lobby's toggles: dark glass with a light rim reads over a bright room too.
@@ -122,6 +127,8 @@ export function WaitingRoom({
           {role === 'guest' && <RecBadge state={recording ? 'recording' : 'guest-idle'} afterTake={afterTake} />}
         </div>
       </header>
+
+      {notices && <div className="flex shrink-0 flex-col items-center px-4 pb-4">{notices}</div>}
 
       <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 pb-10 lg:flex-row lg:gap-12">
         <div className="relative w-full max-w-2xl">
@@ -172,7 +179,9 @@ export function WaitingRoom({
           )}
         </div>
 
-        <div className="flex max-w-sm flex-col items-center gap-4 text-center lg:items-start lg:text-left">
+        <div
+          className={`flex flex-col items-center gap-4 text-center lg:items-start lg:text-left ${isHost ? 'w-full max-w-100 min-w-0' : 'max-w-sm'}`}
+        >
           {busy && (
             <span
               role="img"
@@ -184,7 +193,7 @@ export function WaitingRoom({
             <h1 className="text-[length:var(--fs-28)] leading-[var(--lh-28)] font-semibold tracking-[-0.012em] text-balance wrap-anywhere">
               {title ??
                 (isHost ? (
-                  'Waiting for others to join'
+                  'Invite your guests'
                 ) : letIn ? (
                   // A phone breaks the lines where the design does; the space keeps the heading's name whole.
                   <>
@@ -195,23 +204,20 @@ export function WaitingRoom({
                   'The host hasn’t started the call yet'
                 ))}
             </h1>
-            <p className="text-base/6 text-balance text-fg-2">
-              {note ??
-                (isHost ? (
-                  waitingRoom ? (
-                    'Share the invite link. Guests wait here until you let them in.'
+            {/* The host's card says the rest. */}
+            {(note || !isHost) && (
+              <p className="text-base/6 text-balance text-fg-2">
+                {note ??
+                  (letIn ? (
+                    <>
+                      The host has been told you’re here. <br className="sm:hidden" />
+                      Keep this tab open.
+                    </>
                   ) : (
-                    'Share the invite link. You’ll connect automatically as people arrive.'
-                  )
-                ) : letIn ? (
-                  <>
-                    The host has been told you’re here. <br className="sm:hidden" />
-                    Keep this tab open.
-                  </>
-                ) : (
-                  'You’ll join as soon as they arrive. Keep this tab open.'
-                ))}
-            </p>
+                    'You’ll join as soon as they arrive. Keep this tab open.'
+                  ))}
+              </p>
+            )}
           </div>
 
           {letIn && stillWaiting && (
@@ -233,31 +239,18 @@ export function WaitingRoom({
             </p>
           )}
 
+          {isHost && (
+            <div className="w-full rounded-2xl border border-hairline bg-surface p-4 sm:p-6">
+              <InviteOptions access={access ?? null} onAccess={onAccess} />
+            </div>
+          )}
+          {folder && <FolderRow folder={folder} />}
           {(isHost || onContinueAlone) && (
-            <div className="relative mt-2 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
-              {isHost && (
-                <button
-                  type="button"
-                  onClick={copyLink}
-                  className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0b57d0] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0842a0] ${focus}`}
-                >
-                  <Icon name={inviteCopy.state === 'copied' ? 'check' : 'copy'} size={18} />
-                  {inviteCopy.state === 'copied'
-                    ? 'Link copied'
-                    : inviteCopy.state === 'failed'
-                      ? 'Couldn’t copy — use the address bar'
-                      : 'Copy invite link'}
-                </button>
-              )}
-              {isHost && <RoleLinks className="-ml-2" menuClassName="bottom-full left-1/2 mb-2 -translate-x-1/2" opensUp />}
+            <div className="flex w-full flex-wrap items-center justify-center gap-3">
               {onContinueAlone && (
-                <button
-                  type="button"
-                  onClick={onContinueAlone}
-                  className={`inline-flex min-h-11 items-center rounded-full px-5 py-2.5 text-sm font-medium text-white/80 ring-1 ring-inset ring-white/20 transition-colors hover:bg-white/10 hover:text-white ${focus}`}
-                >
+                <Button kind="ghost" size="lg" onClick={onContinueAlone}>
                   Continue alone
-                </button>
+                </Button>
               )}
               {isHost && leave}
             </div>

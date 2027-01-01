@@ -5,6 +5,7 @@ import {
   BackupIntake,
   BackupSend,
   attachBackupSends,
+  refuseBackup,
   type BackupTransfer,
 } from '@/hooks/backup-return';
 import * as backupRecorder from '@/lib/backup-recorder';
@@ -26,6 +27,8 @@ if (typeof Blob !== 'undefined' && typeof Blob.prototype.arrayBuffer !== 'functi
 const ROOM = 'abc-defg-hij';
 const NAME = `openmeet-backup-1700000000000-${ROOM}.mp4`;
 const LABEL = `backup#${NAME}`;
+const LATER = JSON.stringify({ type: 'backup-declined' });
+const NO_COPY = JSON.stringify({ type: 'recording-finalized', recordingId: '', totalBytes: 0, sha256: '' });
 const HOST_FILE = 'backup_alice_camera_20231114T221320000Z.mp4';
 const HOST_NOTE = HOST_FILE.replace(/\.[^.]+$/, '.json');
 // A little over three whole slices, so the last read ends short of one.
@@ -377,8 +380,8 @@ describe('BackupSend', () => {
     expect(sameBytes(folder.files.get(HOST_FILE)!.bytes, bytes), 'host file differs').toBe(true);
   });
 
-  it('fails when the host declines the offer', async () => {
-    const { intake, send } = await offered();
+  it('fails as declined when the host puts the offer off', async () => {
+    const { intake, send, shown } = await offered();
     intake.decline();
     await tick(1000);
 
@@ -391,7 +394,58 @@ describe('BackupSend', () => {
       size: FILE_BYTES,
       status: 'failed',
       percent: 0,
+      declined: true,
     });
+    expect(shown.at(-1)).toBe(send.item);
+  });
+
+  it('is not declined when the host stops it, refuses it, or runs an older page', async () => {
+    const running = await offered();
+    running.guest.bufferedAmount = DC_BUFFERED_HIGH_WATERMARK + 1;
+    await running.intake.accept(fakeFolder(), running.state.items);
+    await tick();
+    running.intake.stop(NAME);
+    await tick();
+
+    const refused = fakePair(LABEL);
+    refuseBackup(refused.host);
+    const turnedAway = new BackupSend({ file: new File([bytesOf(8)], NAME) });
+    turnedAway.attach(refused.guest);
+    await tick();
+
+    const old = fakeChannel(LABEL);
+    const alone = new BackupSend({ file: new File([bytesOf(8)], NAME) });
+    alone.attach(old);
+    old.deliver(NO_COPY);
+    await tick();
+
+    for (const send of [running.send, turnedAway, alone]) {
+      expect(send.item.status).toBe('failed');
+      expect(send.item).not.toHaveProperty('declined');
+    }
+  });
+
+  it('hears "not now" only on the channel in use, and not after the file was saved', async () => {
+    const bytes = bytesOf(100 * 1024);
+    const old = fakeChannel(LABEL);
+    const guest = fakeChannel(LABEL);
+    const send = new BackupSend({ file: new File([bytes], NAME) });
+    send.attach(old);
+    const hears = old.onmessage!;
+    send.attach(guest);
+    hears({ data: LATER });
+    expect(send.item).not.toHaveProperty('declined');
+
+    guest.deliver(resumeOffset());
+    await tick();
+    const sha256 = await sentEverything(guest, bytes);
+    guest.deliver(
+      JSON.stringify({ type: 'recording-finalized', recordingId: NAME, totalBytes: bytes.byteLength, sha256 })
+    );
+    await tick();
+    guest.onmessage?.({ data: LATER } as never);
+    expect(send.item.status).toBe('saved');
+    expect(send.item).not.toHaveProperty('declined');
   });
 
   it('fails a verdict whose byte count is not the file size', async () => {

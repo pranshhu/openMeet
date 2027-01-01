@@ -32,6 +32,7 @@ const props = {
   remoteScreenStream: null,
   localScreenStream: null,
   localName: 'Alice',
+  hostName: null,
   screenSharing: false,
   canRecord: false,
   roomRecording: false,
@@ -227,6 +228,7 @@ describe('RoomView: raise hand', () => {
       localStream: null,
       localName: 'Ana',
       connectionWarning: null,
+      links: {},
       syncReportUrl: null,
       chaptersUrl: null,
       backupBlobUrl: null,
@@ -245,7 +247,7 @@ describe('RoomView: raise hand', () => {
       summary: null,
       recordingError: null,
       drained: true,
-      sidecarsSaved: false,
+      sidecarFiles: null,
       handRaised: true,
     };
   });

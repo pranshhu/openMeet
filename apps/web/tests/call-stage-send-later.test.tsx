@@ -14,6 +14,7 @@ const baseProps = {
   remoteScreenStream: null,
   localScreenStream: null,
   localName: 'Gita',
+  hostName: null,
   peerName: 'Hana',
   screenSharing: false,
   canRecord: false,

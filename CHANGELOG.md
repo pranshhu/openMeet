@@ -12,6 +12,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Added
 
+- When saving stops part-way at **End & save**, the host is told whether the recording is still kept
+  in the browser or only in this tab, and saves it from there with **Save what was recorded**, or with **Leave it for
+  later** from the lobby another time. Before, the call said only that saving did not finish.
+- While a take runs, the host reads what a full disk or a lost folder means for it: some files have
+  stopped, or the recording has. When every file has stopped, the status bar says "Stopped" with the
+  time it stopped at, instead of "Recording" with a clock that went on.
 - The host can now choose the recordings folder in the lobby before joining, so pressing
   **Record** in the call starts the countdown with no dialog. While a refusal is shown,
   **Ready to record** is off; the message goes away when another folder is picked or when the
@@ -364,6 +370,78 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- A red notice in the call says what happened to a recording, whose it is, and gives the one thing to do as a button:
+  **Save my recording** or **End & save** after being disconnected or removed, **Download my copy** when a part may not
+  have reached the host, **Choose microphone** for a microphone that has been silent, **Try again** for each person who
+  cannot be reached. A guest no longer reads what the browser said about an error: **Copy a message for** the host copies
+  it, and the host opens it with **Show details**. A save of an interrupted take is green when every file is in the folder,
+  and one red notice that names the missing files, and keeps **Save what was recorded**, when not.
+- A guest on a phone has one row of five large keys, each with its word: **Mic**, **Camera**,
+  **Chat**, **More** and **Leave**. Sharing and **Stop sharing** are in **More**, and so is
+  **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
+  top bar is one row: the openMeet mark, the recording badge and the number of people. Two people
+  on a phone fill the screen, one over the other, and stay in view side by side above an open chat.
+- The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
+  beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
+  over the pictures and a strip above the bar. A sound that plays says "Playing", also after another
+  tool was chosen or the panel closed. Opening the tab changes nothing about a recording: the sound
+  board is made only when **Sounds** is chosen.
+- A producer reads at the top of the call, whenever no recording runs, "You’re watching · camera and
+  voice not recorded", and has **People** to see who is in the call. A device that joined with **Present
+  only** says on its screen whether what it shares is recorded and saved on the host’s computer, and at
+  the top whether it reaches the host. It no longer says that it will be captured. On the host’s page
+  somebody else’s shared screen carries **Screen recorded** while its file is being written.
+- The host finds everything about inviting in one place. While alone in the room the page is headed
+  "Invite your guests", and in the call the key **Invite** at the top opens the same card, also during
+  a take and after it: the link, **Copy invite message**, **Copy link only**, **Who can join** and
+  **More ways to join** with the links to watch, to present, for OBS and to record alone. It replaces
+  **Copy invite link**, the arrow beside it and, on the waiting page, the row **Room access**. A host
+  who is alone also picks the recordings folder there, and reads who asks to join at the top of the
+  page.
+- In **People**, the second press of a double-click on **Let in** or **Refuse** no longer answers the
+  next person, everyone reads "Not recorded" when the host's browser can't record, and the question
+  about muting somebody goes when they turn their own microphone off.
+- After a take a guest reads in one line whether the recording reached the host, by name: "Your
+  recording reached Maya", or "Your recording may not have reached Maya". The line opens **Your safety
+  copy** with every download. A notice says the same once, and says where the safety copy is.
+- A host who presses **Not now** on a safety copy no longer gives the guest a red error: the guest
+  reads "Maya will take it later" and how to offer it again.
+- The offer of a guest's safety copy names the take it is of and the folder it goes to. When the copies
+  that were saved stand in for everything that was cut in a take, the host's line reads
+  "Take 4 saved · Sam’s copy added". The **Take** tab goes on saying what was cut.
+- While a take is being saved, the call says so to everyone: "Saving Take 2…" for the host and
+  "Saving…" for a guest at the top, with "Keep this tab open" beside it. **End & save** stays in its
+  place, reads "Saving…" and keeps the keyboard focus, which then goes to **Record**. **Leave** says
+  why it is off: "Leave is available once saving finishes." A guest reads the host's name in
+  "Sending your last few seconds to Maya", and no longer reads it when the host has left, after
+  being removed, or with **Send my recording later** on.
+- **People** shows the host at one glance who waits at the door, who is in the call, whether their
+  microphone and camera are on and whether they are recorded. Everything the host does about a person
+  is in one menu on their row: message them privately, mute them, ask them to switch a device or
+  restart their connection, copy their view link, remove them. During a recording **Mute** asks
+  first, because it silences that person's recording. While **People** is open, somebody who asks
+  to join is listed there and no longer covers the pictures.
+- Each chat message says who wrote it and when: a chip with the person's number, their name and
+  the time. A private message is in a box with a lock. While a message is for one person, a chip
+  over the field names them, the field reads "Message Sam privately", and **Back to everyone** goes
+  back without touching what is typed. In the panel at the right, chat now says too that it is saved
+  with the recording while a take runs, and that private messages are not.
+- After a take the host reads one line in the status bar: "Take 2 saved", or "Take 2 needs attention"
+  when a file is not whole, something is missing or the sync file is only in this tab. A press opens
+  the **Take** tab of the panel at the right, in place of **Summary**. It names each file that was cut
+  short and whose it is, and **Copy a message for Sam** copies what to ask that person: their browser
+  may still have the rest. **Files** and **For your editor** are folded away below, and **Takes this
+  session** says how each take went. On a phone the panel is a sheet. After a save that failed, the
+  line holds the downloads, and that take is in the list too.
+- **Record** is off while a take that was not saved waits for the host's choice, and says why. Before,
+  a press started the next take and the offer to save the last one was gone from the call.
+- When a connection drops, each person reads whose it is and what it means for the recording. A guest
+  first reads "Connection unstable. Reconnecting…" in amber, which can be dismissed, and after a
+  minute "Connection lost" in red. The tile of the person who cannot be reached is dimmed with
+  "Reconnecting…". The host reads "Sam Rivera lost connection" when a guest drops out of a
+  recording, also with others still in the call, and "Sam Rivera’s recording isn’t reaching you",
+  with **Ask Sam to restart**, when nothing has arrived for 15 seconds. Until now one red message
+  for everybody told nobody whose connection it was.
 - When everyone else leaves during a recording, the host sees a card in their place that says who
   left and that the recording is still running, with **End & save** and **Keep recording alone**.
   The status bar reads "Recording alone", and the card comes back when somebody returns and leaves
@@ -380,12 +458,25 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   note** to type a note on that marker, and "Marker added" for a guest. The pencil button is gone,
   and the note's button reads **Save**. A guest who is being recorded finds **Mark this moment** and
   **Mark with a note** in **More**. From 640 px up the note field is at the bottom of the stage.
-- Chat, People and the summary share one panel at the right of the call, with a tab for each. It
+- Chat, People and the last take share one panel at the right of the call, with a tab for each. It
   is always 360 px wide, so the pictures keep their height, and the control bar goes on under
   it. Left, Right, Home and End move between the tabs and Escape closes the panel. Opening People
   no longer covers a picture, and the teleprompter and the sounds stay open beside it. On a
-  phone People opens as a sheet, as chat does. A summary that opens at the end of a take no longer
+  phone People opens as a sheet, as chat does. A take's panel that opens at its end no longer
   replaces the People panel while you are using it.
+- The teleprompter and the rundown are in the panel at the right, on a new tab **Show**, and only what you read during
+  the call lies on the stage. **Read on stage** puts the script over the pictures, scrolling, and **Move to bottom** and
+  **Move to top** take the place of dragging it. The host's **Send to guests** says by name who gets a copy. The
+  rundown lists every segment with its length during a take, **Start segment** starts the next one, and the host
+  sees the running one with its time at the top of the stage, amber when it is over. On a phone they are a
+  sheet with the control bar still under it. A place the teleprompter was dragged to is no longer kept.
+- While a take runs the host presses the line in the top bar for **Tracks**, a tab of the panel at
+  the right (on a phone, a sheet): the take and its time, a row for each person's camera, studio
+  audio and screen with its size and "Receiving", "Saving", "Behind 15 s", "Not arriving", "No data
+  15 s" or "Stopped", and the folder the files go to. A row says what the person's tile says. Of a
+  guest's file that stopped it now says "Their browser may have the rest." A guest's list stays
+  behind their own line and names the host: "Reaching Maya". "WAV master" reads "Studio audio" in
+  both, and sizes are written as on the tiles.
 - Pages load less: the browser no longer downloads the old font, which nothing used any more.
 - The producer page and the Present-only page are dark like the other lobbies and say what will
   happen before anything starts. A producer reads that their camera and microphone stay off and
@@ -565,6 +656,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A take that did not all reach the host and left no safety copy counts as missing for the rest of the
+  guest's visit. Before, a good take after it made the guest's page say that everything was sent.
 - After **Resume recording** the clock of the take counts from the take's start again. Before, it
   began at zero.
 - A guest whose marker cannot reach the host reads "Marker not added: the host can’t be reached."

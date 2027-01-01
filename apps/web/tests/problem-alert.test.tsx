@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
-import { useProblemAlert, requestProblemNotifications, useChime } from '@/hooks/use-problem-alert';
+import { useProblemAlert, requestProblemNotifications, useChime, useLongerThan } from '@/hooks/use-problem-alert';
 import { CallStage } from '@/components/CallStage';
+import { HOST_GONE_STILL_RECORDING } from '@/lib/problem';
 
 class FakeGainNode {
   gain = {
@@ -397,6 +398,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       localScreenStream: null,
       localName: 'Alice',
       peerName: 'Bob',
+    hostName: null,
       screenSharing: false,
       canRecord: true,
       roomRecording: false,
@@ -486,7 +488,7 @@ describe('useProblemAlert and requestProblemNotifications', () => {
 
     it('sounds once for a problem and the screen shares that are not recorded, and says both', () => {
       FakeNotification.permission = 'granted';
-      const line = 'The screen share from Sam is not being recorded until they stop sharing and share again.';
+      const line = 'Sam’s screen isn’t being recorded Ask Sam to stop sharing, then share again.';
       const props = { ...baseCallStageProps, phase: 'recording' as const, unrecordedScreens: ['Sam'] };
       const { rerender } = render(<CallStage {...props} recordingError="Disk is full" />);
       expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([`Disk is full ${line}`]);
@@ -495,6 +497,107 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       rerender(<CallStage {...props} />);
       // The line that stays is not told a second time.
       expect(FakeNotification.instances).toHaveLength(1);
+    });
+
+    it('says a failed save with the words on the screen, once, and asks for no End & save after it was pressed', () => {
+      FakeNotification.permission = 'granted';
+      const props = { ...baseCallStageProps, folderName: 'Podcast' };
+      const disk = { recordingError: 'Disk full — recording stopped. Free up space.', recordingReason: 'disk-full' as const };
+      const { rerender } = render(<CallStage {...props} {...disk} phase="recording" />);
+      rerender(<CallStage {...props} {...disk} phase="finalizing" />);
+      const failed = { recordingError: 'Saving didn’t finish (gone).', recordingReason: 'save-failed' as const, phase: 'done' as const };
+      const offer = { take: 1, canResume: false, failed: 'Error: gone', lengthMs: 1 };
+      rerender(<CallStage {...props} {...failed} resumeOffer={offer} />);
+      rerender(<CallStage {...props} {...failed} resumeOffer={offer} recoveryBusy />);
+      rerender(<CallStage {...props} {...failed} resumeOffer={null} />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
+        'Disk full: some files have stopped Free up space, then press End & save to keep what was recorded.',
+        'Saving stopped part-way Your recording is still kept in this browser. Record is off until you choose.',
+      ]);
+    });
+
+    it('does not sound again when the host opens the details of an error', () => {
+      FakeNotification.permission = 'granted';
+      const failed = { recordingError: 'Recording failed: gone', recordingReason: 'failed' as const };
+      render(<CallStage {...baseCallStageProps} {...failed} phase="recording" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual([
+        'Something went wrong with your recording Press End & save to keep what was recorded.',
+      ]);
+    });
+
+    it('sounds once for a guest, also when the copy on disk falls behind and catches up', () => {
+      FakeNotification.permission = 'granted';
+      const removed = { recordingError: 'x', recordingReason: 'removed' as const, role: 'guest' as const, phase: 'recording' as const };
+      const { rerender } = render(<CallStage {...baseCallStageProps} {...removed} safeCopy />);
+      rerender(<CallStage {...baseCallStageProps} {...removed} safeCopy={false} />);
+      rerender(<CallStage {...baseCallStageProps} {...removed} safeCopy />);
+      expect(FakeNotification.instances.map((n) => n.options?.body)).toEqual(['The host removed you from this call']);
+    });
+
+    describe('a connection that is lost', () => {
+      const maya = { peerId: 'p-maya', name: 'Maya Chen', stream: null, role: 'host' as const };
+      const sam = { peerId: 'p-sam', name: 'Sam Rivera', stream: null, role: 'guest' as const };
+      const bodies = () => FakeNotification.instances.map((n) => n.options?.body);
+      beforeEach(() => {
+        vi.useFakeTimers({ now: 1_000_000 });
+        FakeNotification.permission = 'granted';
+      });
+      afterEach(() => void vi.useRealTimers());
+
+      it('is silent on a guest’s page while it is probably coming back, and sounds once when it is lost', () => {
+        const props = { ...baseCallStageProps, role: 'guest' as const, phase: 'recording' as const, remotePeers: [maya] };
+        const { rerender } = render(<CallStage {...props} links={{ 'p-maya': { up: false, lostAt: 1_000_000 } }} />);
+        act(() => void vi.advanceTimersByTime(59_000));
+        expect(bodies()).toEqual([]);
+        act(() => void vi.advanceTimersByTime(1_000));
+        expect(bodies()).toEqual(['Connection lost']);
+        rerender(<CallStage {...props} links={{ 'p-maya': { up: false, lostAt: 1_000_000 } }} />);
+        act(() => void vi.advanceTimersByTime(60_000));
+        expect(bodies()).toEqual(['Connection lost']);
+      });
+
+      it('sounds for the host’s connection too when another guest’s cannot be made', () => {
+        const props = { ...baseCallStageProps, role: 'guest' as const, phase: 'recording' as const, remotePeers: [maya, sam] };
+        const links = { 'p-maya': { up: false, lostAt: 1_000_000 }, 'p-sam': { up: false, lostAt: null, blocked: 'relay' as const } };
+        render(<CallStage {...props} links={links} />);
+        act(() => void vi.advanceTimersByTime(59_000));
+        expect(bodies()).toEqual(['Can’t connect to Sam Rivera']);
+        act(() => void vi.advanceTimersByTime(1_000));
+        expect(bodies()).toEqual(['Can’t connect to Sam Rivera', 'Can’t connect to Sam Rivera Connection lost']);
+      });
+
+      it('sounds once for a person who cannot be reached, by name', () => {
+        const blocked = { up: false, lostAt: null, blocked: 'relay' as const };
+        const props = { ...baseCallStageProps, phase: 'recording' as const, remotePeers: [sam] };
+        const { rerender } = render(<CallStage {...props} links={{ 'p-sam': blocked }} />);
+        rerender(<CallStage {...props} links={{ 'p-sam': { ...blocked } }} />);
+        expect(bodies()).toEqual(['Can’t connect to Sam Rivera']);
+      });
+
+      it('sounds once with the title alone for a guest whose host left', () => {
+        const props = { ...baseCallStageProps, role: 'guest' as const, phase: 'recording' as const };
+        render(<CallStage {...props} recordingReason="host-gone" recordingError={HOST_GONE_STILL_RECORDING} />);
+        expect(bodies()).toEqual(['The host is no longer connected']);
+      });
+
+      it('sounds once on the host’s page for a recording that does not arrive, not again as the seconds count', () => {
+        const read = () => [{ key: 'g', track: 'camera' as const, who: 'Sam Rivera', peerId: 'p-sam', bytes: 9 }];
+        render(<CallStage {...baseCallStageProps} phase="recording" remotePeers={[sam]} readTrackHealth={read} />);
+        act(() => void vi.advanceTimersByTime(14_000));
+        expect(bodies()).toEqual([]);
+        for (let s = 0; s < 6; s++) act(() => void vi.advanceTimersByTime(1_000));
+        expect(screen.getByText('(20 s)')).toBeInTheDocument();
+        expect(bodies()).toEqual(['Sam Rivera’s recording isn’t reaching you']);
+      });
+
+      it('sounds on the host’s page for a guest who dropped, beside an older problem too', () => {
+        const props = { ...baseCallStageProps, phase: 'recording' as const, remotePeers: [sam], recordingError: 'Disk is full' };
+        const { rerender } = render(<CallStage {...props} />);
+        rerender(<CallStage {...props} leftInTake={[{ peerId: 'p-ana', name: 'Ana Ortiz', recorded: true, lost: true }]} />);
+        expect(bodies()).toEqual(['Disk is full', 'Disk is full Ana Ortiz lost connection']);
+      });
     });
 
     it('does not sound or raise system notification for silent mic', () => {
@@ -523,5 +626,44 @@ describe('useProblemAlert and requestProblemNotifications', () => {
       expect(() => fireEvent.click(recordBtn)).not.toThrow();
       expect(onRecord).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('useLongerThan', () => {
+  beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
+  afterEach(() => void vi.useRealTimers());
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('is true once `since` is that long ago, on one timer', () => {
+    const { result, rerender } = renderHook(({ since }) => useLongerThan(since, 60_000), {
+      initialProps: { since: 990_000 as number | null },
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    rerender({ since: 990_000 });
+    expect(vi.getTimerCount()).toBe(1);
+    pass(49_999);
+    expect(result.current).toBe(false);
+    pass(1);
+    expect(result.current).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts again with null and with another time', () => {
+    const { result, rerender, unmount } = renderHook(({ since }) => useLongerThan(since, 60_000), {
+      initialProps: { since: null as number | null },
+    });
+    pass(70_000);
+    expect(result.current).toBe(false);
+    rerender({ since: Date.now() });
+    pass(60_000);
+    expect(result.current).toBe(true);
+    rerender({ since: null });
+    expect(result.current).toBe(false);
+    rerender({ since: Date.now() });
+    expect(result.current).toBe(false);
+    pass(59_999);
+    expect(result.current).toBe(false);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

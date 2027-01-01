@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 const ITEM = '[role^="menuitem"]';
 
@@ -12,7 +12,7 @@ const reachable = (item: HTMLElement) =>
 const enabled = (item: HTMLElement) =>
   reachable(item) && item.getAttribute('aria-disabled') !== 'true';
 
-function focusFirst(panel: Element | null) {
+export function focusFirst(panel: Element | null) {
   const items = Array.from(panel?.querySelectorAll<HTMLElement>(ITEM) ?? []);
   (items.find(enabled) ?? items.find(reachable))?.focus();
 }
@@ -43,6 +43,15 @@ export function Menu({
 }): ReactNode {
   const panel = useRef<HTMLDivElement>(null);
   const chosen = useRef(false);
+  // Runs as the panel goes, while it is still in the page: a shortcut that presses a button outside moves no focus.
+  const panelRef = useCallback((el: HTMLDivElement) => {
+    panel.current = el;
+    const container = el.closest('[data-picker-container]');
+    return () => {
+      panel.current = null;
+      if (el.contains(document.activeElement)) triggerOf(container)?.focus();
+    };
+  }, []);
 
   // A keyboard open enters the menu: a clicked trigger has focus too, but not :focus-visible, and
   // a pointer open keeps focus on it. Opened with nothing in its container focused (HelpAsk's
@@ -67,7 +76,8 @@ export function Menu({
     if (!open) return;
     const onClick = (e: MouseEvent) => {
       // The press that opens a menu (HelpAsk's too) is inside a picker container.
-      if ((e.target as Element | null)?.closest?.('[data-picker-container]')) return;
+      // The whole way of the click, not its target: a row that closed its own menu has left the page by now.
+      if (e.composedPath().some((el) => el instanceof Element && el.matches('[data-picker-container]'))) return;
       chosen.current = false;
       onClose();
     };
@@ -98,7 +108,7 @@ export function Menu({
   if (!open) return null;
   return (
     <div
-      ref={panel}
+      ref={panelRef}
       role="menu"
       aria-label={label}
       className={className}

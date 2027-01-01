@@ -10,6 +10,9 @@ export type NoticeKind = 'alert' | 'warn' | 'toast' | 'knock' | 'offer';
 export type NoticeAction = {
   label: string;
   onClick: () => void;
+  /** Makes it a link, to a file with `download`. The press still runs `onClick`. */
+  href?: string | undefined;
+  download?: string | undefined;
   /** For a screen reader, which can meet a button without the title beside it. */
   name?: string | undefined;
   disabled?: boolean | undefined;
@@ -20,7 +23,7 @@ const BOXES: Record<NoticeKind, string> = {
   // The house ring is blue, too close to the red fill to be seen on it.
   alert: 'w-full max-w-160 border-transparent bg-rec-fill text-on-fill [--ring:var(--on-fill)]',
   warn: 'w-full border-warn bg-float text-fg',
-  toast: 'min-w-70 max-w-140 border-hairline bg-float text-fg',
+  toast: 'min-w-[min(100%,17.5rem)] max-w-140 border-hairline bg-float text-fg',
   knock: 'w-full max-w-130 border-hairline bg-float text-fg',
   offer: 'w-full max-w-140 border-hairline bg-float text-fg',
 };
@@ -32,11 +35,19 @@ const FIRST_ACTION: Record<NoticeKind, ButtonKind> = {
   toast: 'link',
 };
 
+/** What a screen reader gets of it: a copy without the hidden parts. */
+export function heard(el: Element): Element {
+  const copy = el.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy;
+}
+
 /** No live role: one that is inserted with its text is not reliably spoken, so an effect calls `announce()`. */
 export function Notice({
   kind,
   title,
   text,
+  textId,
   tone,
   avatar,
   actions,
@@ -50,6 +61,8 @@ export function Notice({
   kind: NoticeKind;
   title: ReactNode;
   text?: ReactNode;
+  /** For what the text explains: a button that is off while the notice stands. */
+  textId?: string | undefined;
   tone?: 'ok' | undefined;
   avatar?: string | undefined;
   actions?: NoticeActions | undefined;
@@ -67,12 +80,11 @@ export function Notice({
   // No dependency list: the words are nodes, so only the page can tell whether they changed.
   useEffect(() => {
     if (speak === false || hidden || !words.current) return;
-    const spoken = words.current.cloneNode(true) as HTMLElement;
-    for (const el of spoken.querySelectorAll('[aria-hidden="true"]')) el.remove();
-    const now = Array.from(spoken.children, (el) => el.textContent).join(' ').replace(/\s+/g, ' ').trim();
-    if (now === said.current) return;
+    const now = Array.from(heard(words.current).children, (el) => el.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    // Words that only went from the end leave nothing new to hear.
+    const heardAlready = `${said.current} `.startsWith(`${now} `);
     said.current = now;
-    announce(now, speak);
+    if (!heardAlready) announce(now, speak);
   });
 
   const [hovered, setHovered] = useState(false);
@@ -98,7 +110,7 @@ export function Notice({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
-      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
+      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
       {avatar !== undefined ? (
         <Avatar name={avatar} />
@@ -114,23 +126,31 @@ export function Notice({
       {/* The basis is what sends the actions to a line of their own where they do not fit beside the words. */}
       <div ref={words} className="max-h-48 min-w-0 flex-[1_1_12rem] overflow-y-auto wrap-anywhere">
         <div className="font-semibold">{title}</div>
-        {text && <div className={kind === 'alert' ? '' : 'text-fg-2'}>{text}</div>}
+        {text && (
+          <div id={textId} className={kind === 'alert' ? '' : 'text-fg-2'}>
+            {text}
+          </div>
+        )}
       </div>
       {actions && (
         <div className="ml-auto flex flex-wrap gap-2">
           {/* Counted from the end: the focus stays on an action whose label changes, and on the last when one comes before it. */}
-          {actions.map((action, i) => (
-            <Button
-              key={actions.length - i}
-              kind={i === 0 ? FIRST_ACTION[kind] : 'ghost'}
-              size="sm"
-              aria-label={action.name}
-              disabled={action.disabled}
-              onClick={action.onClick}
-            >
-              {action.label}
-            </Button>
-          ))}
+          {actions.map((action, i) => {
+            const button = {
+              kind: i === 0 ? FIRST_ACTION[kind] : ('ghost' as const),
+              size: 'sm' as const,
+              'aria-label': action.name,
+              disabled: action.disabled,
+              onClick: action.onClick,
+              children: action.label,
+            };
+            const key = actions.length - i;
+            return action.href === undefined ? (
+              <Button key={key} {...button} />
+            ) : (
+              <Button key={key} {...button} href={action.href} download={action.download} />
+            );
+          })}
         </div>
       )}
       {onDismiss && kind !== 'alert' && actions?.length !== 2 && !fadeMs && (

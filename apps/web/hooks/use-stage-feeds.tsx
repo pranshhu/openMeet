@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { BrowserNote, Listening, Role } from '@openmeet/protocol';
 import type { StageFeed } from '@/components/Stage';
 import { PresenceBadge } from '@/components/PresenceBadge';
 import { ReactionBadge } from '@/components/ReactionBadge';
-import { LaneChip } from '@/components/RecordingHealth';
-import type { RemotePeer } from '@/hooks/useRoom';
+import { LaneChip, StoppedChip } from '@/components/RecordingHealth';
+import type { RemotePeer, RoomState } from '@/hooks/useRoom';
 import type { TrackHealth } from '@/hooks/use-track-health';
 import { BROWSER_NOTE_TEXT } from '@/lib/browser-guidance';
 import { LISTENING_TAG } from '@/lib/listening';
@@ -58,6 +58,9 @@ export interface StageFeedsInput {
   reactions: ShownReactions | undefined;
   remoteStream: MediaStream | null;
   remotePeers: RemotePeer[];
+  links: RoomState['links'];
+  /** Who dropped out of the running take: a tile each, with no stream. */
+  dropped: readonly { peerId: string; name: string }[];
   peerName: string | null | undefined;
   peerPresence: { micOn: boolean; camOn: boolean; screenSharing: boolean } | null | undefined;
   capabilities: Capabilities;
@@ -74,7 +77,9 @@ export interface StageFeeds {
   local: StageFeed;
   remote: StageFeed | null;
   others: StageFeed[];
-  otherScreens: { stream: MediaStream; label: string; muted: boolean; own: boolean }[];
+  /** On the first shared screen of somebody else: that it is recorded. */
+  screenChip: ReactNode;
+  otherScreens: { stream: MediaStream; label: string; muted: boolean; own: boolean; chip?: ReactNode }[];
   screenLabel: string;
   /** Whose the first shared screen is, as a sentence; undefined while nobody else shares. */
   sharingNote: string | undefined;
@@ -100,6 +105,8 @@ export function useStageFeeds({
   reactions,
   remoteStream,
   remotePeers,
+  links,
+  dropped,
   peerName,
   peerPresence,
   capabilities,
@@ -125,7 +132,12 @@ export function useStageFeeds({
   };
 
   // Who is not recorded has no chip: that place on their tile says so.
+  const reconnecting = (p: RemotePeer) => (links[p.peerId]?.lostAt ?? null) !== null;
   const chip = (p: RemotePeer) => health && !p.notRecorded && <LaneChip health={health} peerId={p.peerId} />;
+  // Only for who is known to share it: a guess at the name is no ground to say that it is recorded.
+  // A file's row stays `ok` when its bytes stop, so the connection is asked too.
+  const screenChipOf = (shared: RemoteScreen | undefined) =>
+    health && shared && links[shared.peerId]?.up && <LaneChip screen health={health} peerId={shared.peerId} />;
 
   const local: StageFeed = {
     id: 'local',
@@ -158,8 +170,8 @@ export function useStageFeeds({
   const firstRemotePresence = firstRemote?.presence ?? peerPresence ?? null;
   // With one other person the stage stays on this camera until theirs arrives.
   // With more, everyone listed has a tile, the first one too: their initial
-  // until their own camera arrives.
-  const remote: StageFeed | null = firstRemote && (remoteStream || stagePeers.length > 1)
+  // until their own camera arrives. A tile that was there stays while the connection is rebuilt.
+  const remote: StageFeed | null = firstRemote && (remoteStream || stagePeers.length > 1 || reconnecting(firstRemote))
     ? {
         id: firstRemote.peerId,
         stream: remoteStream,
@@ -172,11 +184,12 @@ export function useStageFeeds({
         micOff: firstRemotePresence?.micOn === false,
         notRecorded: firstRemote.notRecorded,
         laneChip: chip(firstRemote),
+        reconnecting: reconnecting(firstRemote),
         presence: marks(firstRemotePresence, firstRemote.peerId),
       }
     : null;
 
-  const others = stagePeers.slice(1).map((r) => {
+  const others = stagePeers.slice(1).map((r): StageFeed => {
     const presence = r.presence;
     return {
       id: r.peerId,
@@ -190,13 +203,25 @@ export function useStageFeeds({
       micOff: presence?.micOn === false,
       notRecorded: r.notRecorded,
       laneChip: chip(r),
+      reconnecting: reconnecting(r),
       presence: marks(presence, r.peerId),
     };
   });
+  for (const { peerId, name } of dropped) {
+    others.push({
+      id: peerId,
+      stream: null,
+      name: name || 'Guest',
+      muted: true,
+      camOff: true,
+      reconnecting: true,
+      laneChip: <StoppedChip />,
+    });
+  }
   const otherScreens = [
     ...(remoteScreens ?? []).slice(1).map((r) => {
       const peer = remotePeers.find((p) => p.peerId === r.peerId);
-      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion, own: false };
+      return { stream: r.stream, label: peer ? screenLabelOf(peer) : 'Shared screen', muted: !!companion, own: false, chip: screenChipOf(r) };
     }),
     ...(remoteScreenStream && localScreenStream
       ? [
@@ -234,6 +259,7 @@ export function useStageFeeds({
     local,
     remote,
     others,
+    screenChip: screenChipOf(remoteScreens?.[0]),
     otherScreens,
     screenLabel,
     sharingNote,

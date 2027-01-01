@@ -883,23 +883,26 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   solo page lists the takes already kept in the browser under **Backups on this device**, read once when the
   page opens, with **Download** and **Delete** and no **Send to host**; a take recorded during the
   visit is listed under the record button until the page is opened again. The page has the
-  teleprompter, the same script per room as the call's: **Teleprompter** opens it in a `fixed
-  inset-0` wrapper so its saved position means the same as in the call, and opening it asks
-  nothing of the capture.
+  teleprompter, the same script per room as the call's: **Teleprompter** opens one panel in a `fixed
+  inset-0` wrapper over the page, with the editor or, while it is read, the text in its place
+  (`Teleprompter`), and opening it asks nothing of the capture.
   `WaitingRoom` (post-join, alone, connecting, or after the peer left): self-cam (initial avatar when
-  the camera is off) with mic/cam toggles + role-aware copy + host Copy invite link + Leave; a
-  host the Room has sent `room-access` also sees, under those buttons, a `KnockNotice` for
-  each person at the door and the closed row **Room access** (`RoomView` passes them as
-  the optional `extra`, in `waiting`, `connecting` and `peer-left`; a guest gets none);
-  CallStage's status bar keeps the host's Copy invite link during `in-call`, except while a count runs.
-  Beside both an arrow (`components/RoleLinks.tsx`) opens a panel that copies the producer link,
-  the Present-only link, the microphone-only link, the host view link, the stage view link and
+  the camera is off) with mic/cam toggles + role-aware copy + Leave. A host sees `InviteOptions`
+  (`components/Invite.tsx`) in a card there: the plain link, **Copy invite message**, **Copy link
+  only**, **Who can join** (`RoomAccess`, once the Room has sent `room-access`) and **More ways to
+  join**; under it `FolderRow` where this browser can save. A `KnockNotice` for each person at the
+  door is drawn in a row between the header and the page (`notices`). `RoomView` passes all of it
+  in `waiting`, `connecting` and `peer-left`; a guest gets none.
+  In the call `InvitePopover` is the key **Invite** in CallStage's status bar, for a host in every phase,
+  except while a count runs. It opens the same `InviteOptions` in a dialog that is not modal and
+  hangs from the bar's bottom edge. The dialog is never higher than what the window has under the bar,
+  which it measures while it is open, and scrolls inside itself, but it keeps at least 160 px.
+  A press outside is told by `composedPath()`, because some buttons in it are gone by the
+  time the press reaches the window. `MoreWaysToJoin` with `links` copies the producer link, the
+  Present-only link, the microphone-only link, the host view link, the stage view link and
   the record-alone link (the plain link plus `?producer=1`, `?present=1`, `?audio=1`,
   `?view=host`, `?view=stage` or `?solo=1`, the flags `RoomView` reads) and says what each is.
-  The panel is placed from the row it sits in (the
-  caller's `menuClassName`), not from the arrow, so it stays on a phone's screen. In a window
-  too short for it on that side (`fitPanel`, `opensUp`) it opens on the roomier side and
-  scrolls inside what room it has, so no entry is left above the top of the window. The lobby preview and the
+  The lobby preview and the
   local camera tile (WaitingRoom and call) are mirrored via `VideoTile` `mirror` — display only, the
   recordings are not; a rear camera, a screen or a remote tile never is. **Mirror my picture** in
   the call's camera menu turns it off for the own tile in the call, not for the lobby:
@@ -907,15 +910,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   off and anything else, or a storage that refuses, is on. Only `useStageFeeds` reads it, so no
   recorder, capture or message ever does. Producers get no mic/cam
   controls and no media board in the call.
-  `components/PeoplePanel.tsx` is the host's list of everyone else in the call, opened by
+  `components/PeoplePanel.tsx` is the list of the people in the call, for the host and, to read, for a producer, opened by
   **People** in the control bar as a tab of the `Drawer` (on a phone, in a `Sheet`; below), either
-  of which gives it its title and its close button: a row per person with **Mute**, which a producer
-  and a present-only device do not get. A person the host muted sees their own mic button off
+  of which gives it its title and its close button. From the top: "Waiting · n" while somebody
+  waits at the door, each with **Let in** and **Refuse**; "In the call · n", the number in the
+  status bar, which lists a present-only device and does not count it; and **Room access**. A row
+  is a group whose name says all that the row draws: the name, **Host**, **Guest n**,
+  **Producer n** or **Present only** (the number is `personTag`'s, the one in chat), microphone,
+  camera, and whether a take records them. The host's own row (`self`) is first and has no menu.
+  Without `actions` the list has no menus at all and never says that somebody is recorded, only who is not (a producer, and who the
+  host set so): that page cannot know. A producer gets it so, with no row of their own, no one waiting and no **Room access**,
+  while somebody else is in the call. A person the host muted sees their own mic button off
   and a notice that says so, and during their own capture that their recording
   has no sound until they turn it back on. The button is there while someone else is in the
-  call and also, with nobody else, once the Room has sent the host `room-access`; then the
-  panel holds **Room access** alone. While someone waits at the door the
-  key carries the number and is named "People, N waiting to join".
+  call and also, with nobody else, once the Room has sent the host `room-access`. While someone waits at
+  the door the key carries the number and is named "People, N waiting to join".
   **Room access** (`components/RoomAccess.tsx`) is one closed row that names the current choice. Its list,
   "Who can join", sends one `room-access` per choice: **Anyone with the link** (no lock, no waiting room),
   **Ask me first** (no lock, waiting room) or **Nobody new** (lock). The Room lets in everyone who waits when
@@ -924,26 +933,27 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   itself: until the Room says that a passcode is set, the line under it says that guests are not asked yet.
   What is typed stays in that component. A control that goes away with the focus in it gives the focus to the
   marked choice or to the switch, never to the page, where one letter switches the microphone.
-  Each person’s row also has **Remove**, which asks in the row itself before it calls
-  `useRoom().removePeer` (a blocking dialog would stall the tab that writes the take), with
-  **Cancel** focused and last, at the row's right end where Remove was; during a take, and
-  while an interrupted take can still be resumed, the question says that a recorded
-  person's recording here ends.
-  Between them each row has **Help** (given `onAsk`, which `CallStage` fills with `askPeer`),
-  for a producer's and a present-only device's row too: it swaps the row, as Remove does, for
-  "Ask <name> to:" with **Switch microphone**, **Switch camera** and **Restart connection**
-  (a producer's and a present-only device's row has **Restart connection** alone: they have
-  no devices to switch) and, last and focused, **Cancel**, and only one row is swapped at a
-  time. A line below the list then says "Asked <name>.
-  They answer on their own screen." or, when the send failed, "Could not ask <name>. Try again."
-  The line has no live role: an effect on it speaks it once through `announce()`, politely, or
-  assertively when it is a failure (a flag kept beside its text, never read from the words).
-  This line, like the one about a copied view link, goes after eight seconds (`ASKED_LINE_MS`): it
-  says what happened, not what is true from now on.
-  A guest who has a camera tile and a name also has **View link**, before **Remove**: it copies
-  the plain link plus `?view=guest&name=` and the name through `encodeURIComponent`, and the
-  same line says "View link for <name> copied." or "Couldn’t copy the view link for
-  <name>." A producer's, a present-only device's and a nameless guest's row has none.
+  Each other person's row has one button, **•••** ("More for <name>"), and one menu (`ui/Menu`, under the
+  row, scrolled into view), and one menu or question is open at a time. **Message privately** puts the
+  person in chat's To field and shows Chat, not through `openPanel`, which would put the newest private
+  sender there. **Mute** and **Remove from call** can cost a recording, so they ask in a `Callout` under
+  the row (a blocking dialog would stall the tab that writes the take) with **Cancel** focused and
+  last. **Remove** always asks; **Mute** asks only while that person's recording runs: during a take, or
+  while an interrupted one can still be resumed, for somebody who is recorded. The same test
+  decides whether the question about removing says that their recording here ends. The Mute question goes
+  when the take ends, and the question's action ignores the second press of a double-click, which would
+  land on it from the menu. **Ask to switch microphone**, **Ask to switch camera** and **Ask to restart
+  connection** go out through `askPeer`; a producer's and a present-only device's menu has the last one
+  alone, and neither has **Mute**. A present-only device gets no private message. **Copy view link** is
+  there for a guest who has a camera tile and a name: it copies the plain link plus `?view=guest&name=`
+  and the name through `encodeURIComponent`.
+  A line below the list then says "Asked <name>. They answer on their own screen.", "Could not ask <name>.
+  Try again.", "View link for <name> copied." or "Couldn’t copy the view link for <name>." It has no live
+  role: an effect on it speaks it once through `announce()`, politely, or assertively when it is a
+  failure, and it goes after eight seconds (`ASKED_LINE_MS`): it says what happened, not what is
+  true from now on.
+  The focus goes from a question back to **•••**, and from a row that goes away to the selected tab, or to
+  the sheet: on the page itself one letter switches the microphone.
   `components/HelpAsk.tsx` is the question on the asked person's own screen, a `Notice` (below) in
   `CallStage`'s tray unless the take is being finished, with **Restart** and
   **Not now**, and "Your recording goes on." during their own capture. It takes no focus, and is
@@ -951,7 +961,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `microphone` and `camera` its text is "The host asks you to switch microphone." or "…camera."
   and the first button is **Choose microphone** or **Choose camera**: it clears the ask, closes
   the open panel, which hides the control bar on a phone, opens the asked person's own menu for that device (the
-  other menus closed), and moves focus to its arrow button. The box is a `data-picker-container`,
+  other menus closed), and moves focus to its arrow button, or to the first row of the microphone's menu in a five-key bar (below), which has no arrow for it. The box is a `data-picker-container`,
   so the press that opens the menu is not read as a click outside it. Nothing is switched by the
   ask or by **Choose…**: a device changes only when the person presses an item of their own menu,
   through the existing `handleSwitchMic` / `handleSwitchCamera`, and no device list leaves their
@@ -960,7 +970,9 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   you last. One container (key `tiles`) holds them however many there are, so somebody who joins or
   leaves never remounts a `<video>`. `tileWidth(count)` gives the widest 16:9 tile of which that many fit the
   container, 12 px apart, as one CSS value in container units (`cqw`, `cqh`): the browser works out
-  the rows, with no breakpoint and no measuring in script. `card` is drawn in the same container before the tiles (key `card`) and
+  the rows, with no breakpoint and no measuring in script. Below 640 px two people alone, with no share and no card, have sizes of their own (`PAIR`):
+  over each other at the full width, 62 % and 38 % of the height, while the container is taller than wide, else two
+  upright tiles side by side. They are classes on the same elements, so no picture is mounted again. `card` is drawn in the same container before the tiles (key `card`) and
   counts as one of them: at least a tile's size and never under 20rem wide, so large text makes it taller, and then the stage's outer
   box scrolls. `CallStage` passes one, "Everyone else left", while a host's take runs, nobody is in `remotePeers` and
   `state.leftInTake` is not empty: **End & save** is `onEnd`, and **Keep recording alone** hides it until somebody has joined and
@@ -972,15 +984,21 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   mounts no camera `<video>` again and each person has one. From 768 px, and from 640 px in landscape (a phone held sideways), the container is a column beside the screens, 40 %
   of the width and at most 345 px; elsewhere it is one row 96 px high under them. Every shared screen is drawn, the first in `remoteScreen` and the rest in
   `otherScreens`, each keyed by its stream, side by side where the people are a column and stacked elsewhere. Over the
-  first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text). Somebody who shares
+  first one, in the `presence` slot of its tile, `sharingNote` says whose it is ("Sam is sharing their screen"; `useStageFeeds` makes the text).
+  On the host's page, while a take runs, `screenChip` and `otherScreens[].chip` go in the `laneChip` slot of those tiles: `LaneChip` with
+  `screen`, "Screen recorded", for the `peerId` of that entry in `remoteScreens` and never by a role or a guessed name. It shows only while
+  that person has a screen file and every one of them is `ok`, and only while `links` says that the connection to them is up. The sentence leaves it room; under 24rem of width the chip is its icon.
+  Somebody who shares
   their computer's screen sees a card, "You’re sharing your screen", with **Stop sharing** and no
   picture of it ("Everyone in the call can see your screen." shows
-  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); while somebody else shares too there is no card.
+  only when `hasViewers` is true, which `CallStage` passes as `remotePeers.length > 0`); while somebody else shares too there is no card. With
+  `companion` the card says "from this device" and that the device has no camera or microphone.
   Whoever presents slides, a rear camera or a photo/video gets that
   feed back as a viewfinder via `localScreenStream`, alone or, as the `own` entry of `otherScreens`, beside other people's
   screens, with `SlideControls` in a strip under slides. Both the card and that picture carry `ownNote`, the sentence
   that says whether what you share is saved. `shareNote` (`lib/share-note.ts`) is the only place that writes it, from the role, the
-  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. In a take the last two come from
+  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. With `presentOnly` (a guest's Present-only device)
+  it says in a take that the share "is recorded and saved on the host’s computer, not on a server". In a take the last two come from
   the recorder: `CallStage` asks `readOwnShare` of `useRoom` at once and then every second. It answers `saved`, `later` or null: null when no screen
   recorder runs, when the host's file falls more than 16 MiB behind the recorder, and on a guest's page when the host left the take, the share's channel
   is not open or its sender gave up. The red dot beside the sentence (`ownNoteLive`)
@@ -992,33 +1010,41 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   At the top right a guest the host set as not recorded has **Not recorded**, unless the feed brings a
   `laneChip`, which takes that place: on the host's page, while a take runs, the size of a recorded person's camera file, or what is wrong with their files. In a tile under 320 px wide (one of many on a phone, the
   column beside a presentation) a container query leaves out the words of the marks; their accessible
-  names stay. The `laneChip` keeps its words down to 9rem. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. While one other person is on the stage, their tile is drawn once their own camera
+  names stay. The `laneChip` keeps its words down to 9rem. A tile is keyed by `StageFeed.id` (`local`, or the peer id), so a `<video>` stays its person's own and goes on playing when somebody else leaves. `reconnecting` lays "Reconnecting…" over that `<video>` while the link of that person is lost; somebody who dropped out of the host's take has such a tile too, with no stream and the chip "Stopped". While one other person is on the stage, their tile is drawn once their own camera
   stream has arrived (only yours until then); with two or more, every person listed has a tile, an
   initial until their stream arrives. Responsive: `h-[100dvh]`, which scrolls up and down
   only when the bars do not fit, as with the browser's text at 200 %, where the stage keeps a height that grows with
   the text, while somebody shares, when it is never under 14rem, or 18rem when you share, so that the shared picture is never squeezed
   away, while the drawer is open, when it is never under 15rem, so that the message field is in view, or in a very low window (400 % zoom): there the stage keeps room for its notices, 24rem while somebody shares,
-  and the chat sheet may use all the height above the keyboard. The control bar is `flex-wrap` + safe-area,
-  a full-width row under the stage and the panel beside it. That panel is one: `panel` in `CallStage` is `chat`, `people`,
-  `take` (the summary) or null, and `shown` is null too while the tab of `panel` is not offered, so the start of a take
-  closes the summary. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
+  and the chat sheet may use all the height above the keyboard. `CallStage` draws `<Stage>` in one box at every width. It fills `stage-main`, and
+  over a sheet it ends at the sheet's top edge (`ABOVE_SHEET`, from `NoticeTray`, which ends there too), so both people stay in view beside the chat.
+  The control bar is `flex-wrap` + safe-area,
+  a full-width row under the stage and the panel beside it. A guest who is not a present-only device has five keys in a narrow window (`five`): **Mic**, **Camera** with its
+  arrow, **Chat**, **More** and **Leave**, each with its word, in one row that wraps only with large text. The toolbar then has `data-five`, and the keys
+  follow it through `group-data-five/bar:` classes. Sharing and the microphone's menu are rows of **More** there, and **Stop and save my recording** has a
+  line of its own above the keys. `five` waits while **More** or the Share menu is open, so turning the phone never takes away the
+  field that a chosen file comes to. When it changes and the key with the focus goes, the focus goes to **More**. That panel is one: `panel` in `CallStage` is `chat`, `people`,
+  `take` or null, and `shown` is null too while the tab of `panel` is not offered. `take` is **Tracks** on the host's page while a take runs,
+  and **Take** after it; the start and the end of a take close it, so neither opens in the place of the other by itself.
+  The key of both is the host's line in the status bar. `components/Drawer.tsx` draws it as a 360 px column with a tab for each: Left, Right, Home and End
   change the tab, Escape closes it and the focus goes to the key of that tab. A key of the bar moves the focus into the
   panel, to the message field where there is a mouse and to its tab otherwise; a drawer that opens by itself, as at the end of a take, takes none,
-  and a take that ends while the host is in chat or has the focus in a panel leaves that panel open. On a phone
-  there is no drawer: chat and People are a sheet each, the summary stands under the stage, and the control bar is hidden while
+  and a take that ends while the host is in chat or has put the focus in a panel leaves that panel open. On a phone
+  there is no drawer: chat, People, Show, Tracks and Take are a sheet each, and the control bar is hidden while
   one is open. `CallStage` mounts one
   `ChatPanel`, never two: `useNarrow()` (`(max-width: 639px)`, false where the browser has no
   `matchMedia` change events) puts it in the drawer or, as `variant="sheet"`, in
   `components/ui/Sheet.tsx`. The sheet is a `dialog` that is not modal, takes the focus itself so
   that the keyboard stays down, and is at most half of the height the keyboard leaves, and never
   over the status bar. `useKeyboardInset` writes the keyboard's height as `--kb` on the sheet, from
-  `visualViewport`; the sheet sits that far above the bottom, so the message box is above the
-  keyboard. **To**, the line under it and the message box are one block that stays at the sheet's
+  `visualViewport`, less what lies under the sheet's box, as the bar does under the **Show** tab; the sheet sits that far above the bottom, so the message box is above the
+  keyboard. **To**, the line under it, the chip that names the person chosen and the message box are one block that stays at the sheet's
   end while the rest scrolls; where even the block has no room, **To** scrolls away inside it. A
   field that has the focus, in chat or outside it, keeps it when the window's width puts chat in the
-  other place, as long as it is still shown: the marker's note hides while a panel covers the bar. On a phone the media board is closed while a panel is open, also when a
-  wide window with one open turns narrow; the teleprompter stays. The chat sheet says "Chat is saved
-  with the recording while a take runs." only while **To** is on Everyone, and not to a person the
+  other place, as long as it is still shown: the marker's note hides while a panel covers the bar. The
+  teleprompter's text on the stage stays while a panel is open, and so does the bar under a phone's sheet of the
+  **Show** tab, because somebody who reads a script needs the Mic key. Chat says "Chat is saved
+  with the recording while a take runs.", in the drawer also "Private messages aren’t saved.", only while **To** is on Everyone, and not to a person the
   host set as not recorded: `chat_<id>.txt` leaves out private lines and that person's lines. The bar's wrapper (`relative z-35`) is a
   stacking context, and a menu's own level counts only inside it: the wrapper's level is what draws
   an open menu over the tiles and over a waiting notice (`z-30`), and under an alert or the
@@ -1067,9 +1093,16 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   scrolls, so it is never clipped. An alert is seen whole the moment it comes: the tray measures its
   alerts and that box stays as high as they need, up to a limit, so on a stage lower than that they lie
   over the control bar (never over a sheet), and an alert that is new or has new words is scrolled
-  into view, the page too where it scrolls. Focus stays where it is, and nothing else moves the box.
-  Over the sheet of chat or People (`chatSheet`) they start at the very top and end at its top edge, also while the
-  keyboard is up. In a narrow window the summary stands under the stage, so no notice lies over its buttons. The tray has
+  into view, the page too where it scrolls; words that are `aria-hidden` do not count. Focus stays where it is, and nothing else moves the box.
+  A lost connection is drawn from `state.links` and `state.leftInTake`, by `CallStage`. Everybody but the host reads of the link to the host
+  only: a warning at once, an alert after 60 s (`useLongerThan`), and nothing while the page says that the host or the room is gone. What the alert
+  says of the recording depends on whether this browser records now, on `safeCopy` and on whether anything is still being sent (not with "send later", nor once a file's sending has stopped). A `blocked` link is an
+  alert on every page, and one to somebody who is not the host stands in a notice of its own beside the host's.
+  The host reads who dropped out of the take (`lost` and `recorded`), and one list feeds that alert, the line "Sam disconnected" and one tile
+  each, so **Dismiss** takes all three away. A guest's camera or WAV that is `quiet` in `useTrackHealth` gives the host an alert with
+  **Ask Sam to restart** (`askPeer`). The alarm gets the titles of the alerts, never a warning and never the seconds.
+  Over a sheet (`covered`) they start at the very top and end at its top edge (`ABOVE_SHEET`), as the pictures do,
+  also while the keyboard is up. The tray has
   no `z-index`: a `Notice` is `z-30`, over the sheets (`z-20`) and under the open menus of the control
   bar (`z-35`), or `z-50`, over those menus, when it is spoken assertively (an alert, the line that a
   take started).
@@ -1087,15 +1120,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   an offer arrives after it, so its count is never read as part of the next offer; an offer
   that was already there when it was saved leaves it on screen. A guest reads that the backup may be
   deleted only when the latest send of every backup is saved, dismissed rows included, and
-  `state.backupUnsent` is false. A guest whose send failed or was turned down is told to rejoin and
-  send it again only while every such file is whole in browser storage; one that is only in this tab
+  `state.backupUnsent` is false. The failed row names whose safety copy it is and whom to ask (`sendersOf`), and has
+  **Dismiss** on both sides; the host's press tells the engine (`onDismiss`), which frees the file's name. A guest reads
+  that the copy is still on this device while every failed file is whole in browser storage; one that is only in this tab
   (`tabOnlyIds`) is to be downloaded, or, while the bar shows no links (`downloadsHidden`: a take runs
-  or is being saved), after the take.
+  or is being saved), after the take. **Download my copy** there is the failed file itself, which `CallStage`'s `copyOf`
+  finds by its transfer id among the files of this tab: a copy sent from the lobby has no link, and no other file stands in.
   `components/KnockNotice.tsx` is the host's knock for each person at the door of a room with a
   waiting room: their initials (`components/ui/Avatar.tsx`), "<name> wants to join" ("Guest" when
-  the name is empty, with " (Producer)" or " · Present only" as the People panel writes them), **Let
+  the name is empty, with " (Producer)" or " · Present only"), **Let
   in** and **Refuse**, at most three and then a toast "and N more waiting". It is drawn in a take
-  too, and for no one but a host. The two buttons answer with `admitPeer`. Its notices are silent
+  too, and for no one but a host. While the People panel is shown it lists the same people, so then the
+  notice draws nothing (`listed`, from `CallNotices`' `knocksListed`) and still speaks and chimes. The two buttons answer with `admitPeer`. Its notices are silent
   (`speak={false}`): an effect on `waiting` makes one `announce()` of the people whose peer id is
   not yet in the set of ids it has spoken ("Ana, Bo want to join"), then adds them, for a host only.
   While the tab is hidden the same effect plays one chime for such a run of new knocks, never
@@ -1111,7 +1147,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`kind: 'file'`), in words of its own: the host's question names the senders, each file as
   it will be called in the folder and the total size, and its Save to folder and Not now
   answer only the files that notice shows; the sender's notices say waiting, sending, paused while
-  its own take records, saved or not saved. `BackupNotice` skips those items.
+  its own take records, saved or not saved. For a file that was not saved the host reads whose it is, that nothing of it was
+  kept or that the disk is full, and whom to ask again. `BackupNotice` skips those items.
   `components/SendFile.tsx` is **Send a file to the host**, above the message box in
   `ChatPanel` on every page but the host's: it picks one file and refuses, with the reason
   under the button, a type that is not on the list, an empty file and one over 100 MB
@@ -1142,24 +1179,25 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   then **Use in OBS** and **Keyboard shortcuts**. A guest has **In the call** (Raise hand, the
   reactions, Teleprompter, Volume, Sounds), **Connection and view** (Send my recording later, Stop
   incoming video, Pop out) and Keyboard shortcuts, and while their own recording runs **Mark this moment**
-  and **Mark with a note** come first; a producer has Teleprompter, Volume and Keyboard
-  shortcuts. A present-only device has no More key. A row whose prop is `null` is not drawn, so
+  and **Mark with a note** come first; a producer has **Share** (the rows of the
+  Share menu, `PresentRows`, or **Stop sharing** alone while something is shared), Teleprompter, Volume and Keyboard
+  shortcuts, and no Share key in the bar. With a guest's five-key bar the menu also has **Share** and **Microphone options**, which closes the menu and opens the microphone's own. **Teleprompter**, **Rundown**, **Sounds** and **Volume** open the **Show** tab on that tool and close the panel when
+  the tool is on screen (`toggleShow`). A present-only device has no More key. A row whose prop is `null` is not drawn, so
   `CallStage` decides what there is. A row keeps one name and carries its state in
   `aria-checked`; the line under it is its description. Every row closes the menu, which hands focus
   back to the key, except **Use in OBS**, which copies the room's address with
   `?view=stage` alone, never `location.href` (a host's own address can hold the host token), and
   says in its own line whether it worked. The key's name says what waits: "More, 1 script waiting"
   with a **1**, else "More, someone is turned down" with a dot.
-- **`components/LevelsPanel.tsx`** — **Volume** in the More menu (not on a present-only device,
-  which plays nobody) opens a strip between the stage and the bar with a fader for each person
-  who has a tile. `useStageFeeds` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
+- **`components/LevelsPanel.tsx`** — the **Volume** tool of the **Show** tab (not on a present-only device,
+  which plays nobody): a slider for each person who has a tile. `useStageFeeds` keeps the values (`volumes`, 0 to 1 by `peerId`) and gives each to
   that person's `StageFeed.volume`; `VideoTile` sets it as the `volume` of its `<video>`. It is
   this tab's playback only: nothing is sent, and no recorder, backup or call-audio copy reads a
   tile's element. While someone is below full volume the More key carries a dot and its row says so.
-  Each row also has a meter of what arrives from that person, read before the fader: while the
-  panel is on screen one `AudioContext` of its own holds a `MediaStreamAudioSourceNode` and an
+  Each row also has a meter of what arrives from that person, read before the slider: while the
+  tool is on screen one `AudioContext` of its own holds a `MediaStreamAudioSourceNode` and an
   `AnalyserNode` per stream, connected to nothing else, and a 100 ms timer writes each bar
-  straight to the DOM. Hiding the panel closes the context.
+  straight to the DOM. Another tool or a closed panel closes the context.
 - **Raise hand** — a row of the More menu at every width, ticked while the hand is up (not for a
   producer or a present-only device, which have no tile). `useRoom().setHandRaised` keeps the choice
   in a ref and in `state.handRaised` and sends it with `presence` as `handRaised: true`; the field
@@ -1210,7 +1248,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   so the notices (`z-30`) are drawn over it. It is only ever an image source, never CSS or
   markup. It can lie over the top left corner of the first tile, where a raised hand and a reaction
   are drawn, so while there is a logo `CallStage` also sets `--om-marks-top` on its root element and the
-  marks of every tile, and the sentence over a shared screen, start below the logo. Without a logo they take `VideoTile`'s own distance.
+  marks and the status of every tile, and the sentence over a shared screen, start below the logo. It does the same while the rundown's line is on the stage. Without either they take `VideoTile`'s own distance.
 - **Send my recording later** — a ticked item in a guest's More menu, first under
   **Connection and view** (not for the host, whose files are written directly, and
   not for a guest the host set as not recorded or whose browser cannot record, who have
@@ -1235,8 +1273,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   shows what is left of a reaction or nothing. The pictures are elements of the page: no
   recorder, file or crash copy holds one.
 - **The control bar's keyboard** (`components/ui/Menu.tsx`) — the row of keys is a
-  `role="toolbar"` named "Call controls" (not the wrapper above it, so the levels, camera
-  settings and rundown strips stay outside). Every bar button stays a Tab stop, with no
+  `role="toolbar"` named "Call controls" (not the wrapper above it, so the camera
+  settings strip stays outside). Every bar button stays a Tab stop, with no
   roving tabindex; `toolbarKeyDown` adds Left, Right, Home and End over the row's enabled, visible
   buttons in DOM order, wrapping, and lets every other key pass, so **A**, **V**, **C**, **T**,
   **M** and **N** still work on a focused button. It is off while a deck is shown, because
@@ -1251,7 +1289,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   Opened from the keyboard (Enter or Space on its focused trigger, which leaves the trigger
   `:focus-visible`) it focuses its first enabled item (or first reachable item when none is enabled); a click or tap keeps focus on the trigger,
   so no ring shows and the single keys still work. Opened with nothing in its container focused,
-  as **Choose microphone** does, it leaves focus to `CallStage`, which puts it on the arrow.
+  as **Choose microphone** does, it leaves focus to `CallStage`, which puts it on the arrow, or on the first row of the
+  microphone's menu where the bar has no arrow for it. That menu gives the focus to **More** when it closes there, and so does the microphone test.
   `menuKeyDown` moves among the
   reachable `menuitem*` entries with Up and Down (wrapping), Home and End, and typeahead (letters
   typed without Ctrl, Cmd or Alt and less than 500 ms apart make one prefix, and focus goes to the
@@ -1277,9 +1316,10 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   can share a second) and changes its label in the take's list and in the crash copy's notes, so the
   chapters file has one line for it. **Save** without one calls `mark` with the moment the field
   opened, and until then there is no marker. The toast and the field go when the take ends.
-  `MarkerNote` is the field: it sits at the bottom of the stage from 640 px up, where the notices end above
-  it (`peer-data-note` in `ui/NoticeTray.tsx`), and at the top on a phone, where the keyboard covers
-  the bottom and where it hides with the control bar while chat is open; opening the field there closes chat. A note is the marker's label in `chapters_<id>.txt`,
+  `MarkerNote` is the field: it sits at the bottom of the stage from 640 px up, above the teleprompter's text when that is there
+  (`--dock`), where the notices end above it (`peer-data-note` in `ui/NoticeTray.tsx`), and at the top on a phone, under a text or
+  the rundown's line at the top (`--over`), where the keyboard covers
+  the bottom and where it hides with the control bar while chat is open; opening the field there closes the open panel. A note is the marker's label in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy's `take.json`. The field takes at most
   `MAX_MARKER_LABEL_LENGTH` characters (`packages/protocol/src/constants.ts`): the length the Room and
   the host accept from another participant, and the length the crash copy reads back.
@@ -1293,7 +1333,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   microphone, **V** camera, **C** chat), so a button that is disabled or not on
   screen has no key; one that is in the document but not displayed is skipped (`checkVisibility`). A
   letter that no visible button carries runs its entry in `actions`, while the toolbar is on
-  screen: that is **T**, because the teleprompter is a row of a closed menu; a present-only device
+  screen: that is **T**, which opens and closes the teleprompter's editor, because it is a row of a closed menu; a present-only device
   is given no `actions`. A held key, and a letter pressed with Shift, Ctrl or Cmd, is left alone.
   **Keyboard shortcuts** in the More menu and the **?** key open the list: `CallStage` holds `open`,
   and no button is drawn. A present-only device has no More key, so its `Shortcuts` is mounted
@@ -1331,24 +1371,34 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   **Page Up**) are `SlideControls`' own listener and are only listed, as one row whose key caps
   (`ui/Kbd.tsx`) read "Left arrow" and "Right arrow"; they are not single letters, so they stay on
   while the single keys are off.
-- **`components/Rundown.tsx`** — the host's running order for a show. **Rundown** in the
-  More menu (`hasRundown`: only for a host who can record) shows a strip between the stage and the
-  bar, where the Volume strip goes. A present-only device has no More key, so `ControlBar` draws
-  **Show rundown** in the bar for a present-only host. Outside a take
-  it is an editor: one segment per line (`parseRundown`, `lib/rundown.ts`), saved on every
-  change to `localStorage` under `om_rundown_<slug>` and never sent. During a take it shows
-  the running segment and one button, **Start** for the first segment and **Next** for each
-  following one. Starting a segment calls `onMark` with its name, the entry the marker button
+- **The Show tab** (`components/ShowTab.tsx`) — the tools a show is run with, one at a time, in the panel beside the
+  stage: `CallStage` holds which (`showTool`) and gives the list, Prompter and Volume for everyone but a present-only device, Rundown for a
+  host who can record and Sounds for a host or a guest. With one tool there is no choice to draw; without any there is no tab. `openShow` and `toggleShow` are the one
+  way in, from the More menu, **T** and a present-only host's **Show rundown** key, and closing the panel gives the focus back to that
+  key. `chooseTool` is the one place where a tool is chosen, by those and by **Show tools**, and the only one that calls
+  `onOpenMediaBoard`: for Sounds, while there is no board. Making the board puts another audio track on every connection and
+  gives the next take two channels, so the tab as it opens, the other tools and an effect never do it. On a phone the tab is a `Sheet` named after its tool. What lies on the stage for these tools is one column in `stage-main`,
+  beside `Stage` and never around it, so no `<video>` moves: the teleprompter's text and the rundown's line. The column lets presses
+  through and starts under the red alerts, whose height `ui/NoticeTray.tsx` writes as `--alerts` on `stage-main`. `CallStage` measures the
+  column and writes `--least`, what every key of the text and two of its lines need, on the box around the stage and the panel, so that a
+  window too low for them scrolls; `--dock`, the height of a text at the bottom, above which the notices, the note field and the chat pop-up stay, and
+  `--over`, where the last thing at the top ends.
+- **`components/Rundown.tsx`** — the host's running order for a show. `useRundown` is called by `CallStage`
+  (`hasRundown`: only for a host who can record), so the place in the show outlives the panel, which is mounted only
+  while it is on screen; the place is dropped when the take ends. `RundownPanel` is an editor outside a take: one segment per line
+  (`parseRundown`, `lib/rundown.ts`), saved on every
+  change to `localStorage` under `om_rundown_<slug>` and never sent. During a take it lists the segments with the
+  running one marked, says which is next (a `status`, so that a press is heard) and has one button, **Start segment**.
+  Starting a segment calls `onMark` with its name, the entry the marker button
   uses, so a segment has no path of its own: it is a chapter marker in `chapters_<id>.txt`,
   `sync_<id>.json`, the summary and the crash copy. Nothing starts by itself when a take
-  does. `ControlBar` keeps the component mounted while the strip is hidden, so the place in
-  the show survives hiding it; the place is dropped when the take ends.
+  does. `RundownChip` is the running segment in one line on the stage: a long name is cut short there, the time never.
   A line may end in a planned length in minutes and seconds (`Interview 20:00`), which
   `parseRundown` takes off the name, so the marker carries the name alone and the length is
-  in no file. The running segment has a clock (`SegmentClock`: one render a second, and only
-  while the strip is shown) that counts from the segment's start, kept in `Rundown`, against
-  that length and says by how much the segment is over.
-  The list beside the button chooses another segment to start next (`picked`). Choosing
+  in no file. The running segment has a clock in the list and one on the stage, each a component of its own that draws once a second
+  on the segment's whole seconds, counted from its start (`since`), against
+  that length, and says by how much the segment is over.
+  The list above the button chooses another segment to start next (`picked`). Choosing
   starts nothing, because a keyboard moves through a list one row at a time and a row passed
   on the way must not become a marker; the choice is dropped when a segment starts and when
   the take ends.
@@ -1430,14 +1480,18 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
 - **The recording keys** (`components/bar/RecordKeys.tsx`) — between takes the host has the **Record**
   pill, and its arrow while there is a guest to choose. The arrow's menu, "Who is recorded", ticks the
   guests, names the folder with **Change** or **Choose folder** (`chooseFolder`), and says that the
-  countdown comes first. The host can also pick the folder in the lobby before joining (`HostLobby`'s
-  `FolderRow`, passed as `LobbyFolder` from `RoomView`); `RecordKeys` keeps the in-call **Change** /
+  countdown comes first. The host can also pick the folder in the lobby before joining, and alone on the
+  waiting screen (`lobby/FolderRow.tsx`, given a `LobbyFolder` by `RoomView`); `RecordKeys` keeps the in-call **Change** /
   **Choose folder** control. The arrow and the folder action are off during a count and a recovery, so the
   folder never moves under a take. In a take the host has **Marker** and the **End & save**
   pill. A Present-only device has **Marker** too; every other recorded guest marks from **More**. **Leave** asks first
   while this tab's own recording runs (`handleLeave` in `CallStage`; on a guest's Present-only device only while its
   screen is shared). The question closes when the take ends behind it, and the phase is read again after the
-  answer, because leaving during the save would start a second one. Record stays off for one second after a save (`justSaved`),
+  answer, because leaving during the save would start a second one. While the take is saved (`finalizing`)
+  both host keys stay mounted and off, the pill reading "Saving…" at the same width, so the focus stays on it;
+  **Leave** is off with its reason in a tooltip (`LeaveKey`). The badge reads "Saving Take 2…", for a guest
+  "Saving…", the status bar's line "Keep this tab open", and `finalizingCopy` in `CallStage` says who sends
+  what to whom. A layout effect there hands the focus from the pill or **Marker** to Record, or to Chat, as the save ends. Record stays off for one second after a save (`justSaved`),
   because it takes the place of End & save and a double press would start the next take. A break is
   End & save, then **Record another take**: a new take with a new id, whose files end in `_take<n>`.
 
@@ -1461,15 +1515,20 @@ starts), `capabilities` (per-peer MP4/WAV from `recording-capability`), `backupT
 backups, shown as offers on the host), `remoteScreens` (one screen per presenter, oldest
 first), `remoteScreenStream` (the first one's stream, or null), `screenSharing`,
 `micWarning` (this participant's own mic, from `SwitchableMedia`'s `onMicWarning`: `'silent'`, `'clipping'` or
-null; `CallStage` shows it as a note that can be dismissed until the next take starts),
+null; `CallNotices` shows `'silent'` in red with **Choose microphone**, `'clipping'` in amber, and each can be dismissed until the next take starts),
 `countdownEndsAt` (when the countdown before a take ends, on this tab's clock, else null),
 `leftInTake` (host only: who left while this take ran and is not back, in order, without Present-only devices; an entry goes when
 somebody of that name joins or is listed by `role-assigned`, because a new connection has a new id, and all go as the take ends or the Room closes this tab for good; `lost` is the Room's
-reason `disconnect`, and nothing draws it yet),
+reason `disconnect`),
+`links` (one `PeerLink` for each person in `remotePeers`, by peer id, and none once the Room closes this tab for good: whether the live connection is `up`, when it was first
+lost (`lostAt`, kept over `disconnected`, `failed`, a restart and a rebuild, and null until it has been up once), and why it
+cannot be made (`blocked`, after a second `failed` in a row or a negotiation that failed: the call screen draws one red notice for each such
+person, with **Try again**, which is `restartConnection` and runs only on that press). `connectionWarning` stays beside it: one sentence for the whole page (`CANNOT_CONNECT` in `lib/problem.ts` has the ones by cause), which any connection that connects
+clears. The connecting screen and the trouble of a take read that one, the call screen draws `links`),
 `heldInTab` (a file lives only in this tab: in memory only, never sent, false at join).
 The writers are `beginGuestRecording`, the three `endRecording` setStates, `newTake`, and for a guest also
 `sendBackups` (a send changed), `markBackupDownloaded` (a download was pressed) and `onScreenArrived`. A host's take that ended well
-sets it when `sync.json` or the chapters did not reach the folder (`!sidecarsSaved`), or when trouble in the take
+sets it when `sync.json` or the chapters did not reach the folder (`!sidecarFiles`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
 last take's sidecars are unsaved. A host's shared screens count as Backups here; their links are the host's
@@ -1492,7 +1551,7 @@ whose Backup sits safely in OPFS, or whose save threw, is asked once more than n
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
 mid-take and had not connected yet. It stays true through the take, and End & save sets it again by the
 rule above. With no sender, `endGuestRecording` reports a guest that recorded a Backup as not drained (the
-same for the WAV with `wavBackup`), so "Sent to the host." does not show and its Backup is offered to the
+same for the WAV with `wavBackup`), so "Your recording reached …" does not show and its Backup is offered to the
 host. With no OPFS (Safari 15.2 to 25, a private window) the Backup has no name to be offered under, so it
 stays in the tab as a download and `heldInTab` stays true. A guest whose camera arrived in full but whose
 WAV channel never opened offers both files again; the host's intake writes under a free name, so nothing
@@ -1580,11 +1639,9 @@ A guest's `endRecording` calls it too, with the backups of the take that just en
 stretch's, only those whose directory opened in browser storage, eight at most), when the host's
 `recording-stop` ended a take whose streams did not all drain and the host has not set this
 guest as not recorded. `state.backupQueued` says so,
-and the guest's done line reads "Your backup of this take holds all of it and was offered to
-the host." in place of "Some of your recording may not have reached the host", which points to the
-download links below it and never to a rejoin. `state.backupUnsent` turns true when a take
-that did not all arrive has a backup that was not offered: one kept in memory only, a ninth one,
-or all of them when the take ended another way. A shared screen counts by itself,
+and the guest reads that the offer waits for the host. `state.backupUnsent` turns true when a take
+that did not all arrive has a file that was not offered: one with no backup, one kept in memory only, a
+ninth one, or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
 it stops until the host has confirmed its last piece, and a stretch left there
 that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
@@ -1594,12 +1651,13 @@ host has not confirmed its last piece (`unconfirmed` from `endGuestRecording`). 
 come, or nothing new was confirmed for 30 s, or two minutes have passed, that file's Backup is offered,
 unless the guest has left, was removed or is set as not recorded by then, or the take ended another way than
 by the host's stop. `drained` speaks of the camera and
-the WAV master only, and of what left this device, so a guest's status bar reads "Sent to the host." only when `backupUnsent` is false
-and the latest send of every backup is saved (`latestBackupStatuses`); otherwise it says that the host
-has not confirmed everything recorded on this device during this visit. With nothing unconfirmed, a
+the WAV master only, and of what left this device, so `reachedHost` decides for the guest's line, the toast and the notice after a take: `backupUnsent` is false
+and the latest send of every backup is saved (`latestBackupStatuses`). Then a guest reads "Your recording reached
+<host>", else "Your recording may not have reached <host>"; the line opens a dialog with the downloads. The name is the last
+host's that `RoomView` saw, so it stays when the host leaves. With nothing unconfirmed, a
 Present-only device that recorded no screen in the take (`lastTakeRecorded`) reads neither line, and no more does a
 guest after a take it was left out of, also once it is ticked again: `lastTakeRecorded` turns false as such a
-take starts, and the lines about "this take" are then never shown. The downloads stay.
+take starts. `recordedHere` says that some take of this visit recorded on this device, and never turns back.
 `sendFile` queues one for a file picked in chat (`shared`), on the same list and held by the
 same `hold`, but with no `after`: a picked file does not wait behind a backup the host has not
 answered. It does nothing on the host's own page.
@@ -1616,7 +1674,8 @@ looks for a folder. While `state.folderName` is null, `CallStage`'s `handleRecor
 `pickRecordingDirectory`, and Cancel or Escape starts nothing and sends nothing. `chooseFolder` never throws and opens no picker while another picker (`choosingRef`, cleared in `finally`), a count, a start, a take, a resume or a
 recovery save runs. `join()` clears `recordingError` and keeps the folder, so a lobby refusal never carries
 into the call. The host lobby draws `FolderRow` where the browser can save, and hides "Ready to record"
-while `folder.refused` is true, also when an earlier folder is kept.
+while `folder.refused` is true, also when an earlier folder is kept. That is `state.folderRefused`: true once a pick
+fails, except when the prompt is only closed; false after a good pick, also one for returned backups, and at a join.
 A pick that resolves after a take has started (or while `startHostRecording`
 holds the folder it captured as `dir`) leaves the take's folder untouched and tells the host via
 `sayFolder` (`takeHadStarted`); a pick that resolves during the countdown becomes the folder the
@@ -1669,6 +1728,11 @@ other failure reads `recordingErrorMessage`.
 Beside its sentence every problem carries a reason (`recordingReason`, a `ProblemReason` of `lib/problem.ts`) and, when it is
 about one person, their name (`recordingWho`): code asks the reason and never reads the sentence, `problem()` and `NO_PROBLEM`
 are the only writers of the three fields, and `problemOf` reads the reason from an error's own `reason`, then from its name.
+What people read is chosen by that reason in `problemWords` (`lib/problem.ts`), for a guest and for the host, and says that a
+safety copy stays in the browser only with `safeCopy`. Where one reason has several causes the sentence is compared with a whole
+constant of the same file (`EARLIER_SCREEN_NOT_SAVED`, `NO_NAME_FOR_SCREEN`), never with a part of one. The raw sentence of a guest's
+`failed` or `send-failed` is on no screen: **Copy a message for Maya** puts it on the clipboard (`hostMessage('went-wrong')`, with
+the address of the room without its query and its `#` part). The host opens it with **Show details**.
 `recordWithCountdown` is the Record click once a folder is chosen (with none it returns at once):
 `CallStage`'s `askingRef` refuses a second press while a folder is being chosen, and
 `recordWithCountdown` refuses one during the count, while a take runs, or while a resume or a save
@@ -1700,11 +1764,15 @@ out. Every other tab keeps the newest one the Room passes on in `incomingScript`
 non-blank string of at most `MAX_SCRIPT_LENGTH` units, until `dismissIncomingScript` (the
 person took it or turned it down); nothing else in the state changes.
 
-`CallStage` hands the three to `components/Teleprompter.tsx`, each person's own script overlay
-(not on a present-only device; its text is kept in `localStorage` per room and is in no file).
-A host's editor has **Send to everyone**, with a line saying whether it went out. Everyone
+`CallStage` hands the three to `components/Teleprompter.tsx` (not on a present-only device): `usePrompter` holds each person's own
+script, kept in `localStorage` per room and in no file, read once and written only by an edit, so a second tab never puts an old script
+over a newer one; `PrompterEditor` is the Prompter tool of the **Show** tab; `PrompterStage` is the text on the stage, which scrolls from
+its first line when **Read on stage** is pressed, by a timer that writes `scrollTop` and draws nothing, and moves between the top and the bottom
+by its classes alone, so it keeps its line. With three or more people's tiles it starts at the bottom. The record-alone page's
+`Teleprompter` is made of the same three.
+A host's editor has **Send to guests**, with a line saying who gets a copy and whether it went out. Everyone
 else is offered what arrives: a **1** on the More key and a line under its Teleprompter row while
-the panel is closed, and **Use it** / **Ignore** inside it; their own text changes only on **Use
+the editor is not on screen, and **Use it** / **Ignore** first in it; their own text changes only on **Use
 it**, and either answer clears the offer. The editor shows a script's reading time at 150 words a
 minute (`readingMinutes`).
 
@@ -1764,10 +1832,13 @@ minute (`readingMinutes`).
   to, by id and by the Room's role). `PrivateMark` draws the mark in the chat list and in the
   pop-up from that flag, never from the name: "Private · from Host", "from a producer" or "from a
   guest" by the Room's role when the sender's id is not known, "from Guest 1" or "from Producer 2"
-  by the number this page gave that id, or "to Guest 1" on the sender's own line. A line for
+  by the number this page gave that id, or "to Guest 1" on the sender's own line. The mark has a
+  lock; in the list the whole line is in a box that starts with it. A line for
   everyone starts with `PublicMark`, the words "To everyone:" read out and not drawn, in the list
-  and in the pop-up: the mark is told from a name by its box, which a screen reader does not read,
-  so the first words of every line are the page's. The pop-up is not a live region: the effect that
+  and in the pop-up: the mark is told from a name by its lock and its box, which a screen reader does not read,
+  so the first words of every line are the page's. In the list the sender's number (or their role, when
+  their id is not known) follows in a chip, then the name they chose and the time, each an element of its own;
+  your own line reads "You" and the time. The pop-up is not a live region: the effect that
   shows it also calls `announce()` with its words in that order, "To everyone: " or "Private ·
   from Guest 1: ", then the sender, ": " and the text, so a name cannot start what is said.
   `chatSenderLabel` is the name alone. `buildChatLog` leaves the line out of
@@ -1790,9 +1861,13 @@ minute (`readingMinutes`).
   call. A person already chosen is never replaced, and a message for everyone that arrived after it
   changes nothing. When the chosen id is gone from the list (they left, or reconnected under a new
   id) the panel sends nothing until the sender chooses again; it never falls back to everyone.
+  While the person chosen is there, a chip over the message box says "Private to Guest 1 · Sam Rivera" and
+  the box is named "Message Sam privately". The chip's **Back to everyone** and **To** are the only ways
+  from private to everyone, and neither touches the text typed. The box ignores a held Enter: the
+  press that reached **Back to everyone** would go on and send the private text to everyone.
   Text typed while only one other person was there is held the same way once that person is gone,
-  until the sender chooses. When **To** goes away while it has the focus, the message box takes it,
-  or the sheet on a phone.
+  until the sender chooses. When **To** or the chip goes away while it has the focus, the message box takes it,
+  or the sheet on a phone; after a press on **Back to everyone** the box takes it there too.
 
 ### Recording engine (`lib/*`, `hooks/recording-controller.ts`)
 - `recorder.ts` `ChunkRecorder`: `MediaRecorder` @ 2s timeslice; assigns `idx`/`offset`
@@ -1856,7 +1931,10 @@ minute (`readingMinutes`).
   `pickRecordingDirectory` (`showDirectoryPicker` with `mode: 'readwrite'`: write access is
   granted when the folder is chosen, so creating a file later needs no click) → all writes
   **chained through `writeTail`** (host own-track writes are fire-and-forget; serialization
-  prevents interleaved corruption). `QuotaExceededError`→`DiskFullError`.
+  prevents interleaved corruption). `QuotaExceededError`→`DiskFullError`; the names in `LOST_FOLDER`→
+  `FolderLostError`, which keeps the browser's own words. `failed` turns true at the first refused write and stays
+  so, because the browser's stream takes nothing more; `ChunkReceiver.writeFailed` says the same of a guest's
+  file, and `collectTrackHealth` gives both as `stopped`.
 - `retransmit-buffer.ts`: FIFO keeping every chunk that was not acked; it stores a `cap` and never
   reads it, so no byte cap applies; always keeps ≥1 item; `truncate(idx)`, `since(idx)`.
 - `sha256.ts` `StreamingSha256`: **true incremental FIPS 180-4 SHA-256** (O(1) memory — keeps only
@@ -1901,9 +1979,13 @@ minute (`readingMinutes`).
   camera or WAV in `useTrackHealth` (`hooks/use-track-health.ts`). The own screen does not count, because the recorder that writes its file feeds
   its backup too. No other notice counts.
   That hook, called once in `CallStage`, reads the take's files once a second and holds what it read outside React's state:
-  only the status bar's line with the list behind it (`RecordingHealth`) and the size on each recorded person's tile (`LaneChip`, on the
-  host's page) are drawn again for a sample. On a Present-only device `CallStage` itself draws the line while `readOwnShare` answers null,
-  because a screen is judged on what this browser recorded. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
+  only the status bar's line (`RecordingHealth`), the files behind it (the host's in `TracksTab`, a guest's own in a `<details>` under the
+  line) and the size on each recorded person's tile (`LaneChip`, on the host's page) are drawn again for a sample. A row and a tile take
+  their words from one function, `word`. When every file is a screen of this browser the good line reads "Your screen is reaching Maya".
+  A guest's Present-only device has a line whenever it shares and the host is there, outside a take too; `CallStage` draws it: a warning in a take while
+  `readOwnShare` answers null and there is a file, because a screen is judged on what this browser recorded; "Connecting to Maya…" while `links`
+  says that the connection to the host is not up, and nothing once the Room has closed this tab; else "Your screen is reaching Maya", which speaks of the live picture and not of a file. After a take
+  it shows only when the page has no word and no download left from that take. The hook is emptied when a take ends, so the next one is not judged by it. The backup of the part before a resume is
   never marked, and neither is a guest's (a guest can't know the host's file was saved). The browser
   itself can delete any of them.
   A guest's backup gets another marker, `delivered` (`markDelivered`, read by `isDelivered`): an empty file in
@@ -2031,11 +2113,15 @@ minute (`readingMinutes`).
   past `peer-left` (`echoPeersRef` in `useRoom`, at most 64 ids). When a recorded person gave a
   title, the report has a `nameTags` section: each recorded person's name, title and files, for an
   editor's lower thirds. The host's title is the one it joined with; a guest's is kept by peer id
-  past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host's summary is the **Summary** tab of the drawer
-  (under the stage on phones, where opening it closes the media board); "Record another take" runs `newTake` then
+  past `peer-left` (`titlesRef` in `useRoom`, at most 64 ids). After a take the host reads what it came to in
+  one line of the status bar and in the **Take** tab of the drawer (`components/TakePanel.tsx`). `takeCheck` (`lib/take-words.ts`)
+  judges the report once, in `endTake`, and the verdict stays in the take's entry in `takes`: `attention` when a file is
+  incomplete or `lost` names something that has no file, `checked` when every file is complete, else `saved`. A save that
+  threw leaves an entry `failed`, no summary and so no tab: the line itself holds the downloads. The line is also red while
+  `sidecarFiles` is null. "Record another take" runs `newTake` then
   `recordWithCountdown` in one click (same folder, no second prompt). It is offered with nobody else
   in the room too: the take that follows is the host's alone, and `RoomView` keeps the call screen up
-  through the count. The summary's file list leaves out a
+  through the count. The report's file list leaves out a
   guest WAV that was never opened, host files a host companion never opened, empty guest screen
   segments (deleted) and the first guest's camera file when no guest sent into it (deleted); every
   file it lists shows its verdict and, when it was checked, its size (a file that was never created
@@ -2074,7 +2160,7 @@ minute (`readingMinutes`).
   is not open. A take that is ended because the host started another one takes none:
   `handleGuestRecordingStarted` (`useRoom`) stops its clock sync first, so the new capture
   does not wait for an answer that cannot come.
-  The report's `flac` section and the summary's Editor commands give two `ffmpeg` commands
+  The report's `flac` section and **Commands for ffmpeg** in the Take panel give two `ffmpeg` commands
   for each WAV master the report lists (the `fileList` rows of kind `audio`: the host's, each
   guest's, and the host's file from before a reload): `encode` writes a FLAC beside the WAV
   (`flacCmd`) and `check` decodes both and prints one MD5 line for each, hashed as PCM at
@@ -2139,6 +2225,17 @@ minute (`readingMinutes`).
   and marks the guests it bound as told so their call-audio copy starts. A save that removes the
   crash copy sends `recording-stop`, and a host that joins with no crash copy to continue stops
   guests still recording the old take, once per connection.
+  A save that throws in `endTake` makes the same offer on the page (`resumeOffer` with `failed`, the raw reason, and
+  `lengthMs`), unless the crash copy is dead, was never there, or `finish()` was already called on it: then nothing is
+  promised. `failedSaveRef` holds that journal, so a reconnect and a guest's channel leave its offer alone, and
+  `leaveRecordingForLater` puts its name in `leftForLaterRef`, which `offerResume` passes over until the page is reloaded.
+  Save waits for the files of the failed save to close first: one that closed later would land on top of the
+  rebuilt one. While any offer stands Record is off (`blockedBy` in `bar/RecordKeys`, described by the notice's
+  text), and `handleRecord` and `recordNextTake` start nothing, since a new take lets go of the offer.
+  The status bar says "Stopped" with the offer's take number, and "Not fully saved" or "Not saved yet" with
+  the rest behind it. It says "Stopped" in a take too, on the host's page, once every row of `useTrackHealth` is `stopped`;
+  that change is the one thing for which a sample draws `CallStage` again.
+  `safeCopy` is true while every Backup of the take is `wholeOnDisk`, read once a second.
   While a take runs the host also keeps a **call-audio copy** of every guest who is being recorded
   (`syncCallCopies`, driven by one effect in `useRoom`): an audio-only `MediaRecorder` on the guest's
   incoming live track (`pickCallAudioMime`: AAC or Opus in MP4, else WebM/Opus), written to
@@ -2166,12 +2263,15 @@ minute (`readingMinutes`).
   would carry every pad twice. While the microphone is off the stable track is off with it, so
   what a pad plays then is not in that take; where there is no stable stream (`isFallback`) no
   pad is (`MediaBoard.recordsInRunningTake` is false). The pads play live and drop chapter markers
-  either way, and the board panel says which case applies while it does: its "This take keeps
-  your mic only" line where no pad is in that take, and a `role="status"` line while the
+  either way, and the **Sounds** tool says which case applies while it does: its "This take keeps
+  your mic only. Sounds are recorded from the next take." line where no pad is in that take, and a `role="status"` line while the
   microphone is off (`CallStage` passes `midTake` and `micOffInTake`). `RoomView` holds the board
   this page made (`board`, handed to `CallStage` with `onBoard`), as it holds `chatTo`, so a call
   screen built again after "Everyone else left" shows the same board and a click that shows it
   is not the board being made during a take; only the click that makes it sets those lines.
+  `MediaBoardPanel` is that tool: it keeps no copy of the pads or of what plays, because it is mounted only while it is on
+  screen and a pad plays on without it. Its line about markers is left out for a guest set as not recorded (`marks`), whose
+  markers the host drops, and without a board it says only that sounds aren’t available.
   A pad set to loop
   (`setLoop`) repeats until it is stopped, and
   the switch reaches a pad that is already playing. Each pad plays through a gain node of its
@@ -2183,16 +2283,14 @@ minute (`readingMinutes`).
   `recordedChannels` either way. The person who fires a pad hears it from a second
   destination node that only the pads feed, played by an element (`playLocally`) on the
   chosen speaker.
-- `board-sounds.ts` `BOARD_SOUNDS`: the ready sounds the media board panel offers under "Ready
+- `board-sounds.ts` `BOARD_SOUNDS`: the ready sounds the **Sounds** tool offers under "Ready
   sounds" (Chime, Rimshot, Soft bed). One is computed in the page when its button is clicked
   (`render`: sine tones and noise at `WAV_SAMPLE_RATE`), wrapped as a 24-bit mono WAV
   (`soundFile`, with `wavHeader` and `f32ToS24LE`) and handed to `MediaBoard.load` like a file
   the person picked, so it is a pad like any other. No audio ships for them and nothing is made
   before the click. Every partial of the bed is a whole number of cycles long, so it loops
   without a click, and its pad starts set to loop and fade. A sound already on the board is not
-  offered again. The panel draws the row above an empty board's text and, once the board holds
-  a pad, as the first item of the scrolling list, where it scrolls with the pads. On an empty
-  board a row of many shipped recordings makes the panel taller (see Known gaps).
+  offered again. The row stands under the pads and **Add a sound**, and scrolls with them.
 - `sound-files.ts` `SOUND_FILES`: recordings a deploy ships as further ready sounds, offered
   after the computed ones. An entry names a file in `apps/web/public/sounds/` (served at
   `/sounds/<file>`), the license it is handed out under and its source. `fetchSoundFile`
@@ -2219,8 +2317,8 @@ minute (`readingMinutes`).
   records `folderName` (`record.dir?.name || 'your folder'`). A verified backup
   gets a `<name>.json` note beside it; a take a guest recorded alone (`solo: true` from
   `parseBackupName`) is written as `solo_<who>_<kind>_<UTC start>.<ext>`, its note carries
-  `recordedAlone: true` and says it belongs to no take, and the host's offer reads "recorded on
-  their own" when every file offered is one; a failed or cut-off transfer keeps the bytes that arrived with
+  `recordedAlone: true` and says it belongs to no take, and the host's offer reads "a recording
+  made alone" when every file offered is one; a failed or cut-off transfer keeps the bytes that arrived with
   no note (an empty file is removed), and a dropped connection shows `stalled` until the sender asks
   where to resume on a new channel. `BackupSend` is the same backup from the guest's side: it offers
   its name, size and one key per item, reads nothing until the host's `resume_offset`, then streams
@@ -2241,7 +2339,9 @@ minute (`readingMinutes`).
   opened as `shared_<sender>_<name>.<ext>`, both parts cut down by `safeNamePart` and to 96 bytes, and the host is
   shown that name, never the one the sender gave. It gets no note, and one that is stopped, cut
   off or fails its check is removed from the folder whole. `decline` takes the offers to turn
-  down, so backups and picked files can be answered apart.
+  down, so backups and picked files can be answered apart. It says `backup-declined` before the empty
+  finalize that ends the send, so the guest reads that the host takes the copy later (`declined`). A page that
+  does not know the message reads a send that failed, and so does the guest of a host that does not say it.
   The note beside a returned WAV backup also holds a `flac` entry: the `encode` and `check`
   commands of `lib/sync-report.ts` (`flacCmd`, `flacCheckCmd`) for the file's name in the
   host's folder. A camera or a screen backup's note has none.
@@ -2342,7 +2442,7 @@ minute (`readingMinutes`).
    (`ChunkReceiver.confirm`).
    `endGuestRecording` hands back a promise for each file whose last piece is not confirmed yet (`unconfirmed`)
    and waits for none of them. The page does, screen stretches included, for one second at most
-   (`HOST_WORD_WAIT_MS`), so that a take the host confirms goes straight from `finalizing` to "Sent to the host.". A
+   (`HOST_WORD_WAIT_MS`), so that a take the host confirms goes straight from `finalizing` to "Your recording reached …". A
    next take or a Leave ends that wait (`hurryRef`), and so does a removal. A sender that still keeps pieces back when the take ends, as after a reconnect until the
    host answers, does not hold the end up: it counts as not drained, so the Backup is offered, and it sends the
    finish message itself behind its last piece (`finishDue`), so the host's file comes whole all the same.
@@ -2497,7 +2597,8 @@ minute (`readingMinutes`).
   Every candidate stays in the **MP4 container** on purpose — the host names the guest's `.mp4`
   before it has seen a byte of it, so a WebM fallback would put WebM bytes behind an `.mp4` name.
   Firefox can't record; Safari can't host, and a Safari guest is recorded as video only (no WAV);
-  `recordCapability` and the lobby's browser notes say so before anyone records.
+  `recordCapability` and the lobby's browser notes say so before anyone records. It gives a producer no reason: the badge in the status
+  bar (`RecBadge` `watching`) tells them in every phase without a take that they are watching and not recorded.
   WebM fallback was deliberately *not* added — WebM is a dead-end for video editors (no Final Cut
   import, flaky Premiere), and WebM→MP4 needs a lossy transcode.
 - **Guest recording RAM is one timeslice, plus everything the host has not acked** — `sha256.ts`
@@ -2512,7 +2613,11 @@ minute (`readingMinutes`).
   switching phase unmounts `CallStage`, which takes "End & save" with it, and that button is the
   only thing that closes the file handle. CallStage plays two short beeps and, if the tab is
   hidden and notifications are permitted, shows a system notification so the problem is noticed
-  right away.
+  right away. The sentence of `useRoom` is the raw detail. The notice and the alarm both show the words of `drawnProblem`
+  (`CallNotices`, from `problemWords` in `lib/problem.ts`), and the alarm the title alone where the text follows the copy on
+  disk or who is in the call, because it sounds again at each new sentence. A full disk and a folder that is lost in a take ask for End & save, so they show only while `phase` is `recording`; a resume that
+  fails before that shows the raw sentence. `diskFullTakes` keeps the number of every take that met a full disk, for the
+  rest of the visit.
 - Worker tests run on `@cloudflare/vitest-plugin`, which gives each test file its own storage
   but shares it between the tests in a file; reset DB state manually in tests.
 - `@openmeet/protocol` resolves via tsconfig `paths` + vitest `alias` — breaking either breaks all
@@ -2566,7 +2671,8 @@ minute (`readingMinutes`).
     sample above -80 dBFS for 10 s while the mic is on in the app (the raw track's `enabled`), reports
     `'clipping'` once three polls have seen a sample above 0.98 on any channel with no clean 10 s between
     them (0.98 is the level the lobby's preview uses for its microphone line, `MIC_CLIP_PEAK`), and `null` again when sound returns,
-    the clipping clears or the mic is turned off; and the tap reads the microphone as it arrives, before the
+    the clipping clears or the mic is turned off (a silent microphone is a red notice that sounds no alarm: `MIC_WARNING_TEXT.silent` is
+    its title); and the tap reads the microphone as it arrives, before the
     destination mixes channels.
   - A camera or microphone that arrives after `stop()` is stopped and not used.
   - Camera changes run one at a time and so do microphone changes; the two do not wait for each
@@ -2603,8 +2709,8 @@ minute (`readingMinutes`).
   what came before the connection was lost: it is in the folder, marked as ended early, if the first file
   opened before the save closed the files. The guest's page keeps the share as unsent, and the sharer's
   screen backup holds all of it. The host is told nothing when the newer channel came but brought
-  nothing, because End & save came first or the connection dropped again. The sharer reads only that the
-  host has not confirmed everything recorded on this device, not which part is missing.
+  nothing, because End & save came first or the connection dropped again. The sharer reads only that part
+  of the recording may not have reached the host, not which part.
 - **A screen file whose sharer dropped and never came back stays open until the take ends.** The
   host keeps it for a return, and closes it with the other files at End & save.
 - **A room of five to eight people is for the microphone only, and its pieces are still sized for
@@ -2726,14 +2832,11 @@ minute (`readingMinutes`).
   voice. Like every pad, a ready sound is gone from the board after a reload and is added
   again with one click.
 - **Nothing bounds the number of ready sounds a site lists.** Each shipped recording is one
-  more button in `SOUND_FILES`. Once the board holds a pad the row scrolls with the pads. On
-  an empty board on a phone about three buttons fit on a line and every further line makes
-  the open board about 52 px taller; from the fourth line on it is taller than a full board
-  of pads and can reach the top status bar.
+  more button in `SOUND_FILES`, and the notes under them move down by a line for every few.
 - **A ready sound added twice.** A shipped recording is downloaded when its button is
-  clicked. If the media board is closed and opened again before the download ends, the
-  board offers that button again and does not show the new pad until it is opened once
-  more or something else is added; a click in between adds the sound a second time.
+  clicked. If another tool or tab is chosen and **Sounds** again before the download ends, the
+  button is offered again and the new pad is not shown until something is pressed there or **Sounds** is
+  chosen once more; a click on the button in between adds the sound a second time.
 - **A guest's offset is null when none of its clock-sync pings was answered before its
   recording ended:** the host never recorded while that guest did, or no answer came back
   within 1.5 s (`perPingTimeoutMs`) on a slow link. `sync.json` then says to align by
@@ -2796,9 +2899,11 @@ minute (`readingMinutes`).
   leaves. The call screen does not offer the control while that take can still be resumed or saved
   (`resumeOffer`), so the host's page never sends it then. If the setting does arrive while a
   guest's browser is capturing, that capture ends there, as on the host's stop.
-- **A guest can read "Sent to the host." for a file that the host's folder did not keep.** The host
+- **A guest can read "Your recording reached <host>" for a file that the host's folder did not keep.** The host
   confirms a piece once it is written, and a file reaches the folder only when it is closed. When that
-  close fails, the host reads "Saving didn’t finish" and the guest is not told.
+  close fails, the host reads "Saving stopped part-way" and the guest is not told.
+- **After a save that failed, Save what was recorded brings back no screen the host shared.** The crash copy holds the
+  guests' files and the host's camera and audio. The host's own screen is only in its Backup, offered as a download.
 - **A guest who presses Leave within about half a second after a take has ended can cut off the message
   that a file is complete.** The host then waits 45 s and calls that camera file incomplete, although it
   holds every byte. The backup stays with the guest.
@@ -2815,8 +2920,8 @@ minute (`readingMinutes`).
 - **A sender does not spend more on the people who still watch.** `sendEncoding` divides the
   live budget by everyone in the room, including a person who has stopped incoming video.
 - **The producer, Present-only, microphone-only, view and record-alone links are offered only to
-  the host, in the waiting room and in the call's top bar before a take.** The lobby and the take
-  summary offer the plain invite link alone, and during a take and after one the top bar has none
+  the host, on the waiting screen and under Invite in the call's top bar.** The lobby
+  offers the plain invite link alone, and during a count the top bar has none
   of them. Each is still the invite link plus `?producer=1`, `?present=1`, `?audio=1`, `?view=host`,
   `?view=stage` or `?solo=1`. A guest's view link is also in People, during a take as well. The
   stage view link is also in the host's **More** menu as **Use in OBS**, during a take as well.
@@ -2917,9 +3022,6 @@ minute (`readingMinutes`).
   not heard of that take.
 - **Continue alone is not remembered.** After a reload the host is in the waiting room
   again, and the call screen is one press away.
-- **The done screen has no Copy invite link.** The summary's main button records the next
-  take whether or not anyone else is in the room; the address in the address bar is the
-  invite link.
 - **A guest who joined a running take learns its id from `role-assigned.take.id`.** It falls back
   to the host's first acknowledgement only when `take` is absent or empty; before that fallback
   arrives, a re-announcement still looks new to it.
@@ -2950,9 +3052,7 @@ minute (`readingMinutes`).
   cannot be remembered, and a browser that blocks session storage sends a new id on every load,
   so that tab gets back in by reloading. The list is the session's: when the last person leaves,
   or a host who is alone in the room reloads, it is emptied and the removed tab can join again.
-- **A waiting room is by tab too, and the host sees it only on the call screen.** A host alone in
-  the waiting screen ("Waiting for others to join") sees no row: the row is on the call screen,
-  which **Continue alone** opens. A host in a browser without the room's host token is a guest and
+- **A waiting room is by tab too.** A host in a browser without the room's host token is a guest and
   waits like one; nobody can let it in from there. Anyone with the link can fill the eight
   waiting places with names of their choosing, and others then read "Too many people are waiting";
   the host refuses them or locks the room. A refused person can knock again, and their second
@@ -2990,9 +3090,9 @@ minute (`readingMinutes`).
   this call".
 - **A backup a removed participant was sending back stays stalled on the host.** That person
   still finds it in the lobby of any ordinary room link, unless the browser clears it.
-- **While a removed participant's save runs, the notice reads "Sending your last few
-  seconds to the host."** Nothing is sent or waited for: the recorders and the backup
-  stop, which takes a moment, and the removed screen follows.
+- **A guest whose connection to the host is broken while the host is still in the room reads
+  "Sending your last few seconds to <host>." while the take is saved.** Nothing gets through: the page goes
+  by who is in the room. A guest whose host has left, who was removed or who sends later reads "Saving your files."; one removed while the take still starts can read "Sending …" for a moment.
 - **A present-only device removed during a take gets a download link only for a screen that is not
   whole in its browser's storage.** It has no camera backup. A screen that is whole there is listed
   in the lobby of an ordinary room link until it is deleted or the browser clears it.
@@ -3003,24 +3103,24 @@ minute (`readingMinutes`).
   page still reads "Connecting to <room>…" cannot mute or remove the person it is connecting to, and a
   removal cannot be undone from the panel: the removed person opens the link in a new tab.
 - **After a host reload the rundown has lost its place.** **Resume recording** brings back the
-  take's markers, not the segment that was running: the strip is hidden and, shown, reads
-  "Rundown not started" until the host chooses the segment the show had reached in the list
-  beside the button and starts it. That start is one more marker with the segment's name,
+  take's markers, not the segment that was running: the panel has no current row and reads
+  "Next:" with the first segment until the host chooses the segment the show had reached in the list
+  above the button and starts it. That start is one more marker with the segment's name,
   and the segment's clock counts from it.
 - **A rundown is started by hand.** A take does not start its first segment, so that
-  segment's marker is where the host pressed **Start**, and the chapter list opens with
+  segment's marker is where the host pressed **Start segment**, and the chapter list opens with
   `0:00 Start` before it when the press came a second or more into the take.
 - **A rundown cannot be changed during a take.** The editor is there between takes only, and
   only in the call: the lobby and the waiting room have none, so a host alone in the room
   cannot write one until someone else has joined. When everyone else leaves between takes
-  and someone joins again, the strip is hidden; the text is kept.
+  and someone joins again, the panel is closed; the text is kept.
 - **The rundown is the host's alone, in one browser.** Guests and producers have none and
   never see the host's, and a host whose browser cannot record has none. It is in no file
   except as chapter markers. Another browser starts empty, a second tab of the same room
   reads it once, when its call screen opens, and a room's rundown stays in the browser
   after the room has expired, until the site's data is cleared or the browser deletes it.
-- **The rundown times one segment at a time.** Nothing adds the segments up against the take's
-  own clock, and a segment that runs over is said only in the strip, while it is shown: there
+- **The rundown times one segment at a time.** The planned total is not held against the take's
+  own clock, and a segment that runs over is said only in the panel and in the line on the host's stage: there
   is no sound and no notice. A length is written as minutes and seconds (`2:00`); written
   another way (`2 min`) it stays part of the segment's name, and one of an hour or more is
   shown with hours (`90:00` reads `1:30:00`). After a host reload the clock of the segment
@@ -3195,7 +3295,7 @@ minute (`readingMinutes`).
   backup is offered to the host. If everybody had left the room by then, that guest goes on
   recording into their own backup until the host is back or the next take starts.
 - **The rundown starts over with every take:** the host chooses the
-  segment the show had reached in the list beside the button and starts it, which marks
+  segment the show had reached in the list above the button and starts it, which marks
   it in the new take.
 - **A guest whose first clock estimate arrives after a resume loses it if the host's
   browser closes again.** The receivers a resume builds do not write to the crash copy's
@@ -3299,17 +3399,17 @@ minute (`readingMinutes`).
   already holds.** Up to 16 MiB a channel was handed to the browser before the switch and
   still goes out, and the host writes it.
 - **Send my recording later is the guest's alone and is not remembered.** The host is not
-  asked, and is told only by its track panel ("Stopped. Their backup has the rest."). A
+  asked, and is told only by the **Tracks** tab ("Stopped", "Their browser may have the rest."). A
   reload or a rejoin starts with it off, and a guest who reloads during a take is streamed
   again from there. A present-only device has no such switch, and neither
   has the waiting room: the choice is kept while a guest waits alone and its line is back
   with the call.
 - **A take sent later is still encoded twice.** The recorder that feeds the stream keeps
   running with its output dropped, so the switch spares the connection, not the processor.
-- **The host's track panel can misread a screen share of a take sent later.** The share's
+- **The host's Tracks tab can misread a screen share of a take sent later.** The share's
   stop is said once, as soon as its backup's storage has answered, which can be before
   the host is reading its channel, and is not said again: the row then reads "Not
-  receiving for …" instead of "Stopped. Their backup has the rest." No file is affected.
+  arriving", or "Behind …", instead of "Stopped". No file is affected.
 - **The summary does not say that a guest chose to send later.** That guest's rows read
   "Incomplete. The upload from <name> stopped before the end, so this file ends early. Their
   backup has the rest.", which is true of a stream that fell behind as well as of one kept
@@ -3317,10 +3417,8 @@ minute (`readingMinutes`).
 - **A screen stretch that already reached the host whole is offered again.** After a take
   whose backups are offered, every screen stretch's backup is offered, also one whose stream
   was finished, and it travels a second time if the host saves it.
-- **While a take sent later ends, the guest's notice reads "Sending your last few seconds
-  to the host."** Nothing is sent then: the recorders and the backups stop, and the line
-  about the backup follows. For as long as such a take records, the status bar's
-  line on the host's page reads "Check <guest>’s track"; the guest's own reads "Your recording is offered to <host> after the take".
+- **For as long as a take sent later records, the status bar's line on the host's page reads
+  "Check <guest>’s track".** The guest's own reads "Your recording is offered to <host> after the take".
 - **A deck is pictures or one PDF.** The Share menu's **Present slides (PDF or pictures)** picker
   offers images and PDFs. A PDF picked with anything else, or several PDFs, presents
   nothing and the menu closes; a slides file such as a .pptx picked anyway is left out of a

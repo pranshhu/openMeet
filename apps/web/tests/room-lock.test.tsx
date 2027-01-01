@@ -280,6 +280,7 @@ describe('the refused screen', () => {
 
 describe('Nobody new in the People panel', () => {
   const bo: RemotePeer = { peerId: 'p-bo', name: 'Bo', stream: null, role: 'guest' };
+  const list = { self: null, people: [bo], numbers: new Map<string, number>(), recording: false };
 
   const hostCall = (access: { locked: boolean; waitingRoom: boolean; passcode: boolean; waiting: never[] } | null) => ({
     phase: 'in-call',
@@ -301,19 +302,20 @@ describe('Nobody new in the People panel', () => {
     summary: null,
     recordingError: null,
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: null,
     wavBackupBlobUrl: null,
     drained: true,
-    sidecarsSaved: false,
+    sidecarFiles: null,
     access,
   });
 
   it('is marked from what the Room said, and a click only asks for another choice', () => {
     const onChange = vi.fn();
     render(
-      <PeoplePanel people={[bo]} onMute={vi.fn()}>
+      <PeoplePanel {...list}>
         <RoomAccess access={{ locked: true, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />
       </PeoplePanel>
     );
@@ -330,7 +332,7 @@ describe('Nobody new in the People panel', () => {
   it('is not marked while the room is open, and asks to lock it', () => {
     const onChange = vi.fn();
     render(
-      <PeoplePanel people={[bo]} onMute={vi.fn()}>
+      <PeoplePanel {...list}>
         <RoomAccess access={{ locked: false, waitingRoom: false, passcode: false, waiting: [] }} onChange={onChange} />
       </PeoplePanel>
     );
@@ -341,8 +343,8 @@ describe('Nobody new in the People panel', () => {
     expect(nobody).not.toBeChecked();
   });
 
-  it('is not there when the panel is given nothing to draw above its list', () => {
-    render(<PeoplePanel people={[bo]} onMute={vi.fn()} />);
+  it('is not there when the panel is given nothing to draw under its list', () => {
+    render(<PeoplePanel {...list} />);
     expect(screen.queryByText('Room access')).toBeNull();
   });
 

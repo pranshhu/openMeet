@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 're
 import { isComposing } from '@/lib/ime';
 import { Button } from './ui/Button';
 
-export type PanelId = 'chat' | 'people' | 'take';
+export type PanelId = 'chat' | 'people' | 'show' | 'take';
 
 /**
  * The column at the right of the stage: tabs, a close button and the selected panel. Its width is in px, as
@@ -82,7 +82,7 @@ export function Drawer({
             </button>
           ))}
         </div>
-        <Button kind="ghost" icon="close" onClick={onClose}>
+        <Button kind="ghost" size="lg" icon="close" onClick={onClose}>
           <span className="sr-only">Close panel</span>
         </Button>
       </div>

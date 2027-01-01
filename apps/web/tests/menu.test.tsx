@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { Menu, menuKeyDown, toolbarKeyDown } from '@/components/ui/Menu';
 import { ReactionMenu } from '@/components/ReactionMenu';
 import { MenuRow, MenuSection } from '@/components/bar/MenuRow';
@@ -135,6 +135,22 @@ describe('Menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  // A row that closes its own menu is gone before its click reaches the window: the menu that it opens must not take that for a click outside.
+  it('stays open on a click whose target left the page on the way, when that was in a picker container', () => {
+    const onClose = vi.fn();
+    render(<Picker initialOpen onClose={onClose} />);
+    const pressed = screen.getByRole('button', { name: 'Choose microphone' });
+    pressed.parentElement!.addEventListener('click', () => pressed.remove(), { once: true });
+    fireEvent.click(pressed);
+    expect(pressed.isConnected).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    outside.addEventListener('click', () => outside.remove(), { once: true });
+    fireEvent.click(outside);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('on Escape puts focus on the trigger before it closes', async () => {
     let focusedAtClose: Element | null = null;
     const { container } = render(<Picker initialOpen onClose={() => (focusedAtClose = document.activeElement)} />);
@@ -252,6 +268,14 @@ describe('Menu', () => {
     fireEvent.click(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('gives the focus of its row back to the trigger when a shortcut presses a button outside', () => {
+    render(<Picker initialOpen />);
+    item('USB Podcast Mic').focus();
+    act(() => screen.getByRole('button', { name: 'Outside' }).click());
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
   });
 
   it('is entered with ArrowDown from the trigger that a pointer opened it with', () => {
@@ -678,6 +702,27 @@ describe('MenuRow', () => {
     expect(row().querySelectorAll('svg')).toHaveLength(1);
     rerender(draw(true));
     expect(row().querySelectorAll('svg')).toHaveLength(2);
+  });
+
+  it('is red, with its icon, only where it does harm', () => {
+    render(
+      menu(
+        <>
+          <MenuRow icon="person_remove" danger onClick={vi.fn()}>
+            Remove from call
+          </MenuRow>
+          <MenuRow icon="link" onClick={vi.fn()}>
+            Copy view link
+          </MenuRow>
+        </>
+      )
+    );
+    const [danger, plain] = screen.getAllByRole('menuitem');
+    expect(danger).toHaveClass('text-rec');
+    expect(danger).not.toHaveClass('text-fg');
+    expect(danger!.querySelector('svg')).toHaveClass('text-rec');
+    expect(plain).toHaveClass('text-fg');
+    expect(plain!.querySelector('svg')).toHaveClass('text-fg-2');
   });
 
   it('draws no heading over a section that has no rows', () => {

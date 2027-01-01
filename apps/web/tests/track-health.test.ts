@@ -120,6 +120,48 @@ function ack(sender: ChunkSender, uptoIdx: number): void {
 }
 
 describe('collectTrackHealth', () => {
+  it('marks only the files whose write failed as stopped, the host’s own included', async () => {
+    const own = (failed: boolean) => ({ size: 10, failed }) as unknown as FileWriter;
+    const h: RecordingHandles = {
+      ...(await hostHandles()),
+      hostRecorder: { totalBytes: 90 } as unknown as ChunkRecorder,
+      hostWriter: own(true),
+      hostPcm: { totalBytes: 90 } as unknown as PcmRecorder,
+      hostWavWriter: own(false),
+      screenRecorder: { totalBytes: 90 } as unknown as ChunkRecorder,
+      screenWriter: own(true),
+    };
+    // Sam's camera file refuses its first piece; Ana's takes hers.
+    const refusing = fakeDir();
+    const open = refusing.getFileHandle.bind(refusing);
+    refusing.getFileHandle = async (name, opts) => {
+      const file = await open(name, opts);
+      if (!/^guest-sam/i.test(name)) return file;
+      return { ...file, createWritable: async () => ({ write: () => Promise.reject(new Error('no')), close: async () => {} }) };
+    };
+    h.dir = refusing;
+    delete h.receiver;
+    delete h.channelRef;
+    const [sam, ana] = [fakeChannel(), fakeChannel()];
+
+    await bindHostGuestChannel(sam, h, 'p-sam', undefined, 'Sam');
+    await bindHostGuestChannel(ana, h, 'p-ana', undefined, 'Ana');
+    for (const ch of [sam, ana]) {
+      await sendChunk(ch, 0, 0, 4);
+      await sendChunk(ch, 1, 4, 4);
+    }
+    await new Promise((r) => setTimeout(r));
+
+    const rows = collectTrackHealth(h, [peer('p-sam', 'Sam'), peer('p-ana', 'Ana')]);
+    expect(rows.map((r) => [r.key, r.stopped, r.bytes])).toEqual([
+      ['own:camera', true, 10],
+      ['own:wav', undefined, 10],
+      ['own:screen:0', true, 10],
+      ['g0:mp4', true, 0],
+      ['g1:mp4', undefined, 8],
+    ]);
+  });
+
   it('lists own tracks with the recorder byte counts', () => {
     const hostH: RecordingHandles = {
       recordingId: 'rec',
@@ -178,9 +220,9 @@ describe('collectTrackHealth', () => {
       screenWriter,
     };
     expect(collectTrackHealth(h, [])).toEqual([
-      { key: 'own:camera', track: 'camera', bytes: 0 },
-      { key: 'own:wav', track: 'wav', bytes: 0 },
-      { key: 'own:screen:0', track: 'screen', bytes: 0 },
+      { key: 'own:camera', track: 'camera', bytes: 0, stopped: true },
+      { key: 'own:wav', track: 'wav', bytes: 0, stopped: true },
+      { key: 'own:screen:0', track: 'screen', bytes: 0, stopped: true },
     ]);
   });
 

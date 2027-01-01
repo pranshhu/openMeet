@@ -5,10 +5,9 @@ import { ControlButton } from '../ControlButton';
 export interface PanelKeysProps {
   chat: { open: boolean; unread: number; onToggle(): void };
   people: { open: boolean; waiting: number; onToggle(): void } | null;
-  summary: { open: boolean; onToggle(): void } | null;
 }
 
-export function PanelKeys({ chat, people, summary }: PanelKeysProps) {
+export function PanelKeys({ chat, people }: PanelKeysProps) {
   return (
     <>
       <ControlButton
@@ -30,15 +29,6 @@ export function PanelKeys({ chat, people, summary }: PanelKeysProps) {
           variant={people.open ? 'open' : 'default'}
           expanded={people.open}
           onClick={people.onToggle}
-        />
-      )}
-      {summary && (
-        <ControlButton
-          icon="folder"
-          text="Summary"
-          label={summary.open ? 'Summary, hide session summary' : 'Summary, show session summary'}
-          variant={summary.open ? 'open' : 'default'}
-          onClick={summary.onToggle}
         />
       )}
     </>

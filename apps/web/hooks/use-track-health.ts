@@ -24,6 +24,9 @@ export type TrackMemory = Map<string, { bytes: number; at: number; grew: boolean
 export const byAcks = (r: TrackReading): r is TrackReading & { acked: number } =>
   r.acked !== undefined && r.track !== 'screen';
 
+/** Every file of the take has stopped, so nothing of it is being saved any more. */
+export const allStopped = (rows: readonly TrackRow[]) => rows.length > 0 && rows.every((r) => r.state === 'stopped');
+
 export function classifyTracks(
   readings: TrackReading[],
   prev: TrackMemory,

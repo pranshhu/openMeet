@@ -1,40 +1,36 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { MAX_RUNDOWN_LENGTH, loadRundown, parseRundown, saveRundown } from '@/lib/rundown';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { MAX_RUNDOWN_LENGTH, loadRundown, parseRundown, saveRundown, type Segment } from '@/lib/rundown';
 import { formatTimecode } from '@/lib/sync-report';
+import { Icon } from './Icon';
+import { Button } from './ui/Button';
+
+export interface RundownState {
+  text: string;
+  setText(text: string): void;
+  segments: readonly Segment[];
+  /** The segment that is running; null until one is started in this take. */
+  index: number | null;
+  /** The segment chosen to start next, when it is not the one that follows. */
+  picked: number | null;
+  /** When the running segment started, on this page's clock. */
+  since: number;
+  pick(i: number): void;
+  /** Runs segment `i` and adds a chapter marker with its name. */
+  start(i: number): void;
+}
 
 /**
- * The host's running order for a show: written between takes, stepped through
- * during one. Starting a segment adds a chapter marker with the segment's
- * name, through the entry the marker button uses, so a take's chapters file
- * is its rundown with the real times.
- *
- * Host-only and never transmitted: the text lives in localStorage keyed by
- * room. It stays mounted while the strip is hidden, so the place in the show
- * survives hiding it.
+ * The host's running order for a show: written between takes, stepped through during one, so that a take's chapters
+ * file is its rundown with the real times. Host-only and never sent: the text lives in localStorage keyed by room.
+ * The place in the show is kept here, by whoever outlives the panel, which is gone while its tab is closed.
  */
-export function Rundown({
-  slug,
-  open,
-  recording,
-  onMark,
-}: {
-  slug: string;
-  /** The strip is on screen. */
-  open: boolean;
-  /** This tab's take is running. */
-  recording: boolean;
-  onMark: (label: string) => void;
-}) {
-  const [text, setText] = useState(() => loadRundown(slug));
+export function useRundown(slug: string, recording: boolean, onMark: (label: string) => void): RundownState {
+  const [text, write] = useState(() => loadRundown(slug));
   const segments = useMemo(() => parseRundown(text), [text]);
-  // The segment that is running; null until one is started in this take.
   const [index, setIndex] = useState<number | null>(null);
-  // The segment chosen to start next, when it is not the one that follows.
   const [picked, setPicked] = useState<number | null>(null);
-  // When the running segment started, on this page's clock. Kept here and not
-  // in the clock, which is unmounted while the strip is hidden.
   const [since, setSince] = useState(0);
   // Every take starts its rundown over.
   useEffect(() => {
@@ -43,139 +39,218 @@ export function Rundown({
       setPicked(null);
     }
   }, [recording]);
-
-  function go(i: number) {
-    const segment = segments[i];
-    if (!segment) return;
-    setIndex(i);
-    setPicked(null);
-    setSince(Date.now());
-    onMark(segment.name);
-  }
-
-  if (!open) return null;
-  const current = index === null ? undefined : segments[index];
-  const target = picked ?? (index === null ? 0 : index + 1);
-  const next = segments[target];
-  const planned = segments.reduce((sum, s) => sum + (s.plannedMs ?? 0), 0);
-  return (
-    <section
-      aria-label="Rundown"
-      className="mb-2 w-full max-w-md rounded-2xl bg-[#2a2b2e] px-4 py-3 text-white ring-1 ring-white/5"
-    >
-      {!recording ? (
-        <>
-          <h2 className="text-sm font-medium">Rundown</h2>
-          <p id="rundown-hint" className="text-xs text-white/70">
-            One segment per line; end a line with its planned length, like 2:00. During a take, each segment you start adds a chapter marker.
-          </p>
-          <textarea
-            aria-label="Rundown segments"
-            aria-describedby="rundown-hint"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              saveRundown(slug, e.target.value);
-            }}
-            maxLength={MAX_RUNDOWN_LENGTH}
-            rows={4}
-            placeholder={'Intro 2:00\nInterview 20:00\nQuestions'}
-            className="mt-2 block w-full resize-none rounded-lg bg-black/30 p-2 text-base text-white ring-1 ring-white/10 placeholder:text-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:text-sm"
-          />
-          {/* What was understood: a length typed another way is part of the name. */}
-          {segments.length > 0 && (
-            <p className="mt-1 text-xs text-white/70">
-              {`${segments.length} segment${segments.length === 1 ? '' : 's'}${
-                planned ? `, ${formatTimecode(planned)} planned` : ''
-              }`}
-            </p>
-          )}
-        </>
-      ) : segments.length === 0 ? (
-        <p className="text-xs text-white/70">No rundown for this room. Write one before the next take.</p>
-      ) : (
-        <>
-          <div className="flex items-baseline gap-3">
-            <p role="status" title={current?.name} className="min-w-0 flex-1 truncate text-sm font-medium">
-              {current ? (
-                <>
-                  <span className="text-white/70">{`${(index ?? 0) + 1} of ${segments.length}`}</span>{' '}
-                  {current.name}
-                </>
-              ) : (
-                'Rundown not started'
-              )}
-            </p>
-            {current && <SegmentClock since={since} plannedMs={current.plannedMs} />}
-          </div>
-          <div className="mt-2 flex items-center justify-end gap-2">
-            {/* Choosing here starts nothing: a keyboard moves through a list one row
-                at a time, and a row passed on the way must not become a marker. */}
-            <select
-              aria-label="Segment to start next"
-              title="Segment to start next"
-              value={next ? target : ''}
-              onChange={(e) => setPicked(Number(e.target.value))}
-              className="h-11 min-w-0 flex-1 rounded-full bg-[#3c4043] px-3 text-sm text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] sm:h-9"
-            >
-              {!next && (
-                <option value="" disabled>
-                  End of the rundown
-                </option>
-              )}
-              {segments.map((s, i) => (
-                <option key={i} value={i}>
-                  {`${i + 1}. ${optionName(s.name)}`}
-                </option>
-              ))}
-            </select>
-            {/* Always here, so pressing it again and again never loses the
-                keyboard's place; after the last segment it is switched off. */}
-            <button
-              type="button"
-              disabled={!next}
-              onClick={() => go(target)}
-              className="inline-flex h-11 min-w-0 max-w-[60%] items-center rounded-full bg-white px-4 text-sm font-medium text-[#202124] enabled:hover:bg-white/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/60 sm:h-9"
-            >
-              <span className="truncate">
-                {next ? `${index === null ? 'Start' : 'Next'}: ${next.name}` : 'Last segment'}
-              </span>
-            </button>
-          </div>
-        </>
-      )}
-    </section>
-  );
+  return {
+    text,
+    setText(next) {
+      write(next);
+      saveRundown(slug, next);
+    },
+    segments,
+    index,
+    picked,
+    since,
+    pick: setPicked,
+    start(i) {
+      const segment = segments[i];
+      if (!segment) return;
+      setIndex(i);
+      setPicked(null);
+      setSince(Date.now());
+      onMark(segment.name);
+    },
+  };
 }
 
-/**
- * How long the running segment has run, against its planned length when it has
- * one. On screen only while the strip is shown, so nothing ticks for a hidden
- * rundown; `since` comes from the strip's owner, which outlives it.
- */
-function SegmentClock({ since, plannedMs }: { since: number; plannedMs: number | null }) {
-  const [now, setNow] = useState(() => Date.now());
+/** The place in `segments` of the one that Start segment starts. */
+const nextOf = ({ index, picked }: RundownState) => picked ?? (index === null ? 0 : index + 1);
+
+/** How long the running segment has run. It draws the component that asks once a second, and nothing above it. */
+function useElapsed(since: number): number {
+  const [elapsed, setElapsed] = useState(() => Date.now() - since);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const elapsed = now - since;
-  // Whole seconds: a segment a few milliseconds past its length is not over yet.
-  const over = plannedMs !== null ? Math.floor((elapsed - plannedMs) / 1000) : 0;
+    let id: ReturnType<typeof setTimeout>;
+    // On the segment's own whole seconds, so that the panel and the stage always show the same time.
+    const tick = () => {
+      const ran = Date.now() - since;
+      setElapsed(ran);
+      id = setTimeout(tick, 1000 - (ran % 1000));
+    };
+    tick();
+    return () => clearTimeout(id);
+  }, [since]);
+  return elapsed;
+}
+
+/** Whole seconds: a segment a few milliseconds past its length is not over yet. */
+const secondsOver = (elapsed: number, plannedMs: number | null) =>
+  plannedMs === null ? 0 : Math.floor((elapsed - plannedMs) / 1000);
+
+const against = (elapsed: number, plannedMs: number | null) =>
+  `${formatTimecode(elapsed)}${plannedMs === null ? '' : ` / ${formatTimecode(plannedMs)}`}`;
+
+function SegmentClock({ since, plannedMs }: { since: number; plannedMs: number | null }) {
+  const elapsed = useElapsed(since);
+  const over = secondsOver(elapsed, plannedMs);
   // aria-live off, like the take's own clock: read out every second it would
   // drown out the announcements that matter.
   return (
-    <span role="timer" aria-live="off" className="shrink-0 text-sm tabular-nums text-white/80">
-      {formatTimecode(elapsed)}
-      {plannedMs !== null && ` / ${formatTimecode(plannedMs)}`}
+    <span role="timer" aria-live="off" className="shrink-0 font-mono font-medium text-fg-2">
+      {against(elapsed, plannedMs)}
       {/* In words as well as in colour. */}
-      {over > 0 && <span className="text-[#fdd663]">{` ${formatTimecode(over * 1000)} over`}</span>}
+      {over > 0 && <span className="text-warn">{` ${formatTimecode(over * 1000)} over`}</span>}
     </span>
   );
 }
 
+export function RundownPanel({
+  rundown,
+  recording,
+  take,
+}: {
+  rundown: RundownState;
+  recording: boolean;
+  take: number | undefined;
+}): ReactNode {
+  const { text, setText, segments, index, since, pick, start } = rundown;
+  const planned = segments.reduce((sum, s) => sum + (s.plannedMs ?? 0), 0);
+  if (!recording) {
+    return (
+      <div className="flex flex-col gap-2 p-4 text-sm/5 text-fg-2">
+        <label htmlFor="rundown-segments" className="font-semibold text-fg">
+          Rundown segments
+        </label>
+        <p id="rundown-hint">
+          One segment per line; end a line with its planned length, like 2:00. During a take, each segment you start adds a chapter marker.
+        </p>
+        <textarea
+          id="rundown-segments"
+          aria-describedby="rundown-hint"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={MAX_RUNDOWN_LENGTH}
+          placeholder={'Intro 2:00\nInterview 20:00\nQuestions'}
+          className="block h-54 w-full resize-none rounded-lg border border-edge bg-control px-4 py-3 text-base/6 text-fg placeholder:text-fg-2 max-sm:h-36"
+        />
+        {/* What was understood: a length typed another way is part of the name. */}
+        {segments.length > 0 && (
+          <p>
+            {`${segments.length} segment${segments.length === 1 ? '' : 's'}${
+              planned ? `, ${formatTimecode(planned)} planned` : ''
+            }`}
+          </p>
+        )}
+      </div>
+    );
+  }
+  if (segments.length === 0) {
+    return <p className="p-4 text-sm/5 text-fg-2">No rundown for this room. Write one before the next take.</p>;
+  }
+  const target = nextOf(rundown);
+  const next = segments[target];
+  return (
+    <>
+      <div className="flex flex-col gap-2 p-4 text-sm/5">
+        {/* The role: Safari takes it from a list drawn without bullets. */}
+        <ul role="list" aria-label="Rundown segments" className="flex flex-col gap-2">
+          {segments.map((s, i) => {
+            const current = i === index;
+            return (
+              <li
+                key={i}
+                aria-current={current || undefined}
+                className={`flex min-h-12 items-center gap-3 rounded-lg border bg-control px-3 py-2 ${current ? 'border-fg' : 'border-hairline'}`}
+              >
+                <Icon name={current ? 'play_arrow' : 'schedule'} size={20} className="shrink-0 text-fg-2" />
+                {/* A name that leaves no room for its time has the time under it. */}
+                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                  <span className="min-w-0 font-semibold text-fg wrap-anywhere">{s.name}</span>
+                  {current ? (
+                    <SegmentClock since={since} plannedMs={s.plannedMs} />
+                  ) : (
+                    s.plannedMs !== null && (
+                      <span className="shrink-0 font-mono font-medium text-fg-2">{formatTimecode(s.plannedMs)}</span>
+                    )
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        {planned > 0 && (
+          <p className="flex items-center justify-between gap-2 px-3 font-semibold text-fg-2">
+            Planned total <span className="font-mono font-medium text-fg">{formatTimecode(planned)}</span>
+          </p>
+        )}
+      </div>
+      <div className="mt-auto flex flex-col gap-2 border-t border-hairline px-4 pt-3 pb-4 text-sm/5 text-fg-2 max-sm:[&_button]:min-h-[44px]">
+        {/* A status, so that a press of Start segment is heard. */}
+        <p role="status" className="wrap-anywhere">
+          {next ? `Next: ${next.name}` : 'Last segment'}
+        </p>
+        {/* Choosing here starts nothing: a keyboard moves through a list one row
+            at a time, and a row passed on the way must not become a marker. */}
+        <select
+          aria-label="Segment to start next"
+          title="Segment to start next"
+          value={next ? target : ''}
+          onChange={(e) => pick(Number(e.target.value))}
+          className="ds-select w-full min-w-0 max-sm:min-h-11"
+        >
+          {!next && (
+            <option value="" disabled>
+              End of the rundown
+            </option>
+          )}
+          {segments.map((s, i) => (
+            <option key={i} value={i}>
+              {`${i + 1}. ${optionName(s.name)}`}
+            </option>
+          ))}
+        </select>
+        {/* Always here, so pressing it again and again never loses the
+            keyboard's place; after the last segment it is switched off. */}
+        <Button block disabled={!next} onClick={() => start(target)}>
+          Start segment
+        </Button>
+        <p>{`Each segment you start adds a marker to ${take === undefined ? 'the take' : `Take ${take}`}.`}</p>
+      </div>
+    </>
+  );
+}
+
+/** The running segment on the stage, in one line: a long name is cut short there, its time never. */
+export function RundownChip({ rundown }: { rundown: RundownState }): ReactNode {
+  const current = rundown.index === null ? undefined : rundown.segments[rundown.index];
+  return current && <Chip segment={current} next={rundown.segments[nextOf(rundown)]} since={rundown.since} />;
+}
+
+function Chip({ segment, next, since }: { segment: Segment; next: Segment | undefined; since: number }) {
+  const elapsed = useElapsed(since);
+  const over = secondsOver(elapsed, segment.plannedMs);
+  return (
+    <div
+      data-testid="rundown-chip"
+      className={`inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border bg-scrim-strong px-3 text-sm/5 font-semibold text-fg sm:px-4 ${over > 0 ? 'border-warn' : 'border-hairline'}`}
+    >
+      <Icon name={over > 0 ? 'warning' : 'schedule'} size={16} className={`shrink-0 ${over > 0 ? 'text-warn' : 'text-fg-2'}`} />
+      <span className="flex min-w-0 whitespace-pre">
+        <span className="truncate">{over > 0 ? segment.name : `Now: ${segment.name}`}</span>
+        {' · '}
+        <span role="timer" aria-live="off" className="shrink-0">
+          <span className="font-mono font-medium">
+            {over > 0 ? formatTimecode(over * 1000) : against(elapsed, segment.plannedMs)}
+          </span>
+          {over > 0 && ' over'}
+        </span>
+      </span>
+      {/* It gives up its room first. */}
+      {next && over <= 0 && <span className="min-w-0 shrink-999 truncate font-normal text-fg-2">{`Next: ${next.name}`}</span>}
+    </div>
+  );
+}
+
 // A native list is as wide as its longest row, so a long name is cut there.
-// The marker and the line above the list carry it whole.
+// The marker and the row above the list carry it whole.
 function optionName(name: string): string {
   return name.length > 30 ? `${name.slice(0, 29)}…` : name;
 }

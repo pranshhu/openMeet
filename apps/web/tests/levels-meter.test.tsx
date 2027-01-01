@@ -34,10 +34,10 @@ describe('LevelsPanel meters', () => {
     ctx.analysers[0]!.level = 1;
     ctx.analysers[1]!.level = 0.1;
     tick();
-    const bobMeter = screen.getByRole('meter', { name: 'Level for Bob' });
+    const bobMeter = screen.getByRole('meter', { name: 'What Bob sends' });
     expect(bobMeter).toHaveAttribute('aria-valuenow', '100');
     expect((bobMeter.firstElementChild as HTMLElement).style.width).toBe('100%');
-    expect(screen.getByRole('meter', { name: 'Level for Carol' })).toHaveAttribute('aria-valuenow', '67');
+    expect(screen.getByRole('meter', { name: 'What Carol sends' })).toHaveAttribute('aria-valuenow', '67');
 
     ctx.analysers[0]!.level = 0;
     tick();
@@ -48,7 +48,7 @@ describe('LevelsPanel meters', () => {
     render(<LevelsPanel peers={peers} volumes={new Map([['p-bob', 0]])} onVolume={vi.fn()} />);
     FakeAudioContext.made[0]!.analysers[0]!.level = 1;
     tick();
-    expect(screen.getByRole('meter', { name: 'Level for Bob' })).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.getByRole('meter', { name: 'What Bob sends' })).toHaveAttribute('aria-valuenow', '100');
   });
 
   // The whole point of the design: nothing the meter hears can be played or recorded.
@@ -90,7 +90,7 @@ describe('LevelsPanel meters', () => {
     const ctx = FakeAudioContext.made[0]!;
     ctx.analysers[0]!.level = 1;
     tick();
-    const meter = screen.getByRole('meter', { name: 'Level for Bob' });
+    const meter = screen.getByRole('meter', { name: 'What Bob sends' });
     expect(meter).toHaveAttribute('aria-valuenow', '100');
 
     rerender(<LevelsPanel peers={[{ ...peers[0]!, stream: null }, peers[1]!]} volumes={new Map()} onVolume={vi.fn()} />);
@@ -109,7 +109,7 @@ describe('LevelsPanel meters', () => {
     vi.unstubAllGlobals(); // as in a browser without Web Audio
     render(<LevelsPanel peers={peers} volumes={new Map()} onVolume={vi.fn()} />);
     expect(screen.getByRole('slider', { name: 'Volume for Bob' })).toBeInTheDocument();
-    expect(screen.getByRole('meter', { name: 'Level for Bob' })).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByRole('meter', { name: 'What Bob sends' })).toHaveAttribute('aria-valuenow', '0');
     cleanup();
 
     vi.stubGlobal('AudioContext', FakeAudioContext);
@@ -139,6 +139,6 @@ describe('LevelsPanel meters', () => {
     render(<LevelsPanel peers={peers} volumes={new Map()} onVolume={vi.fn()} />);
     FakeAudioContext.made[0]!.analysers[0]!.level = -1;
     tick();
-    expect(screen.getByRole('meter', { name: 'Level for Bob' })).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.getByRole('meter', { name: 'What Bob sends' })).toHaveAttribute('aria-valuenow', '100');
   });
 });

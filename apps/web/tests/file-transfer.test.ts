@@ -281,7 +281,7 @@ describe('BackupIntake taking a picked file', () => {
     intake.decline(state.items.filter((t) => t.kind === 'file'));
 
     expect(state.items.map((t) => t.kind)).toEqual(['camera']);
-    expect(file.sent).toEqual([NO_COPY]);
+    expect(file.sent).toEqual([JSON.stringify({ type: 'backup-declined' }), NO_COPY]);
     expect(file.readyState).toBe('closed');
     expect(backup.readyState).toBe('open');
   });

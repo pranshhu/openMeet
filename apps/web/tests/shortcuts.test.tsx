@@ -19,6 +19,7 @@ const callProps = {
   remoteScreenStream: null,
   localScreenStream: null,
   localName: 'Alice',
+  hostName: null,
   peerName: 'Bob',
   screenSharing: false,
   canRecord: true,
@@ -452,7 +453,7 @@ describe('Shortcuts: opened by its caller, with actions of its own', () => {
 });
 
 describe('CallStage: shortcut keys', () => {
-  const prompter = () => screen.queryByRole('button', { name: 'Close teleprompter' });
+  const prompter = () => screen.queryByLabelText('Script');
 
   it('A and V press the microphone and camera buttons', () => {
     const onToggleMic = vi.fn();
@@ -503,14 +504,12 @@ describe('CallStage: shortcut keys', () => {
   it('leaves the chat field and the teleprompter script alone', () => {
     const onToggleMic = vi.fn();
     render(<CallStage {...callProps} onToggleMic={onToggleMic} />);
-    press('c');
-    press('t');
-    for (const field of ['Message', 'Teleprompter script']) {
+    for (const [open, field] of [['c', 'Message'], ['t', 'Script']] as const) {
+      press(open);
       for (const key of ['a', 'c', 't']) press(key, {}, screen.getByLabelText(field));
+      expect(screen.getByLabelText(field)).toBeInTheDocument();
     }
     expect(onToggleMic).not.toHaveBeenCalled();
-    expect(screen.getByTestId('chat-column')).toBeInTheDocument();
-    expect(prompter()).toBeInTheDocument();
   });
 
   it('names each key in its button’s tooltip and leaves the accessible name as it was', () => {
@@ -935,7 +934,7 @@ describe('Shortcuts: the switch for the single keys', () => {
     expect(onToggleCam).not.toHaveBeenCalled();
     expect(onMark).not.toHaveBeenCalled();
     expect(screen.queryByTestId('chat-column')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Close teleprompter' })).toBeNull();
+    expect(screen.queryByLabelText('Script')).toBeNull();
     expect(note()).toBeNull();
 
     // Only the keys are off.

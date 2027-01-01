@@ -6,7 +6,8 @@ import { RoomView } from '@/components/RoomView';
 let state: Record<string, unknown>;
 let hook: Record<string, unknown>;
 
-vi.mock('@/hooks/useRoom', () => ({
+vi.mock('@/hooks/useRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRoom')>()),
   useRoom: () => ({ state, join: vi.fn(), leave: vi.fn(), setMic: vi.fn(), setCam: vi.fn(), ...hook }),
 }));
 
@@ -20,6 +21,7 @@ beforeEach(() => {
     localStream: null,
     localName: 'Gita',
     connectionWarning: null,
+    links: {},
     syncReportUrl: null,
     chaptersUrl: null,
     backupBlobUrl: 'blob:backup',
@@ -38,27 +40,28 @@ beforeEach(() => {
     summary: null,
     recordingError: null,
     incomingScript: null,
-    drained: false,
-    backupQueued: true,
-    sidecarsSaved: false,
+    backupUnsent: true,
+    backupTransfers: [],
+    lastTakeRecorded: true,
+    recordedHere: true,
+    sidecarFiles: null,
   };
 });
 
-describe('a take whose backup was offered to the host', () => {
-  it('hands the call the flag', () => {
+describe('a take that the host confirmed', () => {
+  it('reads so in the bar', () => {
+    state = { ...state, backupUnsent: false };
     render(<RoomView slug="abc-defg-hij" />);
-    expect(
-      screen.getByText('Your backup of this take holds all of it and was offered to the host.')
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Your recording reached the host' })).toBeInTheDocument();
   });
 });
 
 describe('a take that did not all arrive and whose backup was not offered', () => {
   it('sends the guest to the download', () => {
-    state = { ...state, backupQueued: false };
     render(<RoomView slug="abc-defg-hij" />);
     expect(
-      screen.getByText('Some of your recording may not have reached the host — download your backup.')
+      screen.getByRole('button', { name: 'Your recording may not have reached the host' })
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download my copy' })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import type { GuestBackupFile } from '@/hooks/useRoom';
+import type { TakeEntry } from '@/lib/take-words';
 
 export const baseProps = {
   role: 'host' as const,
@@ -12,6 +13,7 @@ export const baseProps = {
   localScreenStream: null,
   localName: 'Alice',
   peerName: 'Bob',
+  hostName: null,
   screenSharing: false,
   canRecord: true,
   roomRecording: false,
@@ -45,8 +47,11 @@ export const baseProps = {
   capabilities: {},
 };
 
+/** The host's line after a take, which opens its panel. */
+export const takeLine = () => screen.getByRole('button', { name: /^Take \d+ (saved|needs attention)$/ });
+
 /** The key of the More menu, whatever it says is waiting. */
-export const moreKey = () => screen.getByRole('button', { name: /^More/ });
+export const moreKey = () => screen.getByRole('button', { name: /^More(?! for )/ });
 
 /** Opens the More menu if it is closed. */
 export function openMore(): void {
@@ -80,16 +85,29 @@ export const takeSummary = {
   backupNote: '',
   integrity: { ok: true, text: 'Integrity verified' },
   warnings: [],
+  lost: [],
   markers: [],
   commands: [],
 };
+/** A take whose files were all checked. */
+export const takeEntry = (over: Partial<TakeEntry> = {}): TakeEntry => ({
+  take: 2,
+  startedAt: 0,
+  durationMs: 60_000,
+  discarded: false,
+  files: 2,
+  verdict: 'checked',
+  trouble: [],
+  ...over,
+});
 const bob = Object.assign(new EventTarget(), { id: 'stream-bob' }) as unknown as MediaStream;
 export const doneProps = {
   ...baseProps,
   role: 'host' as const,
   phase: 'done' as const,
   summary: takeSummary,
-  takes: [{ take: 2, durationMs: 60_000, discarded: false }],
+  takes: [takeEntry()],
+  sidecarFiles: { sync: 'sync_1_take2.json', chapters: null },
   syncReportUrl: 'blob:sync',
   backupUrl: 'blob:backup',
   remoteStream: bob,
