@@ -848,6 +848,10 @@ export function CallStage({
   const [aloneOk, setAloneOk] = useState(false);
   if (aloneOk && remotePeers.length > 0) setAloneOk(false);
   const stageRef = useRef<HTMLElement>(null);
+  // What was pressed to come here went with the page before this one.
+  useEffect(() => {
+    if (document.activeElement === document.body) stageRef.current?.focus();
+  }, []);
   // Runs as the card goes, while it is still in the page: a key that had the focus gives it to the stage.
   const leftCardRef = useCallback(
     (card: HTMLDivElement) => () => {
@@ -1335,6 +1339,11 @@ export function CallStage({
     const pill = 'button[aria-keyshortcuts="Alt+S"]';
     if (phase === 'finalizing') document.querySelector<HTMLElement>(pill)?.focus();
     else if (focused.matches(`${pill}, button[aria-label^="Marker"]`)) focusRecord();
+    else if (phase === 'recording' && focused.matches('button[aria-label="Start recording"], [data-countdown], [data-countdown] *')) {
+      // Never to End & save: a second Enter there would end the take.
+      document.querySelector<HTMLElement>('button[aria-label^="Marker"]')?.focus();
+      if (document.activeElement === document.body) stageRef.current?.focus();
+    }
     // A count takes Invite and its popover away.
     else if (countdownEndsAt !== null) stageRef.current?.focus();
   }, [phase, countdownEndsAt]);

@@ -269,11 +269,11 @@ describe('CallStage: the summary and the panel', () => {
     expect(screen.queryByTestId('summary-column')).toBeNull();
   });
 
-  it('is there from the start when the call screen comes back to one, and takes no focus', async () => {
+  it('is there from the start when the call screen comes back to one, and leaves the focus to the stage', async () => {
     windowThatIs(false);
     const { container } = render(<CallStage {...done} />, { wrapper: StrictMode });
     expect(panel('Take')).toBeInTheDocument();
-    expect(document.body).toHaveFocus();
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
   });
 

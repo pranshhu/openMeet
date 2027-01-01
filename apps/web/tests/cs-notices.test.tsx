@@ -1453,6 +1453,8 @@ describe('countdown before a take', () => {
     vi.useFakeTimers();
     try {
       const { unmount } = render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
+      // jsdom tells of a focus that moved in a timer of its own.
+      act(() => void vi.advanceTimersByTime(0));
       unmount();
       expect(vi.getTimerCount()).toBe(0);
     } finally {

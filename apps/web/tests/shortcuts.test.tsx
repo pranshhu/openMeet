@@ -549,6 +549,8 @@ describe('CallStage: shortcut keys', () => {
   it('opens the list from the More menu and with ?, and has no button for it in the status bar', async () => {
     const { container } = render(<CallStage {...callProps} />);
     expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
+    // A press gives the key the focus, which fireEvent does not.
+    moreKey().focus();
     pressMore('Keyboard shortcuts');
     const list = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(within(list).getByRole('heading', { name: 'For the host' })).toBeInTheDocument();

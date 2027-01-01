@@ -920,7 +920,8 @@ describe('the person asked to restart their connection', () => {
     expect(liveRegion('assertive')).not.toHaveTextContent(question);
     expect(screen.queryByText(/Your recording goes on/)).toBeNull();
     expect(hook.restartConnection).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(document.body);
+    // The stage had it from the start: the question takes none.
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(hook.dismissHelpAsk).toHaveBeenCalledTimes(1);

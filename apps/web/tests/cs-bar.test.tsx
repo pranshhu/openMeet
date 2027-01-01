@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
@@ -565,6 +565,8 @@ describe('CallStage initial device state from stream', () => {
     const producer = { ...baseProps, role: 'producer' as const, canRecord: false, onToggleScreen };
     const { rerender } = render(<CallStage {...producer} />);
     expect(screen.queryByRole('button', { name: /^Share/ })).toBeNull();
+    // A press gives the key the focus, which fireEvent does not.
+    moreKey().focus();
     fireEvent.click(moreKey());
     fireEvent.click(within(screen.getByRole('group', { name: 'Share' })).getByRole('menuitem', { name: 'Share your screen' }));
     // In the press itself: a browser opens its picker only then.
@@ -701,6 +703,8 @@ describe('CallStage after a take', () => {
     it('leaves no timer behind when the call goes in that second', () => {
       const { rerender, unmount } = render(<CallStage {...doneProps} phase="finalizing" />);
       rerender(<CallStage {...doneProps} />);
+      // jsdom tells of a focus that moved in a timer of its own.
+      act(() => void vi.advanceTimersByTime(0));
       expect(vi.getTimerCount()).toBeGreaterThan(0);
       unmount();
       expect(vi.getTimerCount()).toBe(0);
@@ -789,6 +793,74 @@ describe('CallStage after a take', () => {
       rerender(<CallStage {...host} phase="done" />);
       expect(document.body).toHaveFocus();
     });
+  });
+
+  describe('the focus as a take starts', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const count = () => ({ countdownEndsAt: Date.now() + 3000, onCancelCountdown: vi.fn() });
+    const record = () => screen.getByRole('button', { name: 'Start recording' });
+    const marker = () => screen.getByRole('button', { name: /^Marker/ });
+    const stage = () => screen.getByTestId('stage-main');
+
+    it('goes from Record to Marker, never to End & save', () => {
+      const { rerender } = render(<CallStage {...baseProps} />);
+      record().focus();
+      rerender(<CallStage {...baseProps} {...count()} />);
+      expect(record()).toHaveFocus();
+      rerender(<CallStage {...baseProps} countdownEndsAt={null} />);
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(marker()).toHaveFocus();
+    });
+
+    it('goes from Cancel to Record as the count ends by itself, and on to Marker', () => {
+      const props = { ...baseProps, ...count() };
+      const { rerender } = render(<CallStage {...props} />);
+      screen.getByRole('button', { name: 'Cancel' }).focus();
+      act(() => void vi.advanceTimersByTime(3000));
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(record()).toHaveFocus();
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(marker()).toHaveFocus();
+    });
+
+    it('goes from Cancel to Marker when the count and Record go at once', () => {
+      const { rerender } = render(<CallStage {...baseProps} {...count()} />);
+      screen.getByRole('button', { name: 'Cancel' }).focus();
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(marker()).toHaveFocus();
+    });
+
+    it('goes from the count to the stage for a guest, who has neither key', () => {
+      const guest = { ...baseProps, role: 'guest' as const, canRecord: false };
+      const { rerender } = render(<CallStage {...guest} {...count()} />);
+      // A browser lets the keyboard into a box that scrolls; jsdom does not.
+      const box = within(stage()).getByRole('alert');
+      box.tabIndex = 0;
+      box.focus();
+      expect(box).toHaveFocus();
+      rerender(<CallStage {...guest} phase="recording" roomRecording />);
+      expect(stage()).toHaveFocus();
+    });
+
+    it('stays where it is anywhere else', () => {
+      const { rerender } = render(<CallStage {...baseProps} />);
+      moreKey().focus();
+      rerender(<CallStage {...baseProps} {...count()} />);
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(moreKey()).toHaveFocus();
+    });
+  });
+
+  it('takes the focus as it opens, when what had it went with the page before, and from nothing that has it', () => {
+    const { unmount } = render(<CallStage {...baseProps} />);
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
+    unmount();
+    render(<button type="button">Elsewhere</button>);
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    render(<CallStage {...baseProps} />);
+    expect(elsewhere).toHaveFocus();
   });
 
   // A take needs no guest, so nobody left to record is no reason to stop.
