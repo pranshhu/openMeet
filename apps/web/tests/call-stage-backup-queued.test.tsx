@@ -163,7 +163,7 @@ describe('CallStage: the notices after a guest’s take', () => {
       </>
     );
     const { container, rerender } = render(page(recording));
-    expect(screen.queryByText(TOAST)).toBeNull();
+    expect(notices('toast').map((n) => n.textContent).join()).not.toContain(TOAST);
     rerender(page(guest));
     act(() => void vi.advanceTimersByTime(1000));
     expect(told()).toEqual([`${TOAST}A safety copy stays in this browser. You need it only if Hana asks.`]);
@@ -184,9 +184,9 @@ describe('CallStage: the notices after a guest’s take', () => {
 
     rerender(<CallStage {...recording} />);
     rerender(<CallStage {...guest} />);
-    expect(screen.getByText(TOAST)).toBeInTheDocument();
+    expect(notice('toast')).toHaveTextContent(TOAST);
     rerender(<CallStage {...recording} />);
-    expect(screen.queryByText(TOAST)).toBeNull();
+    expect(notices('toast').map((n) => n.textContent).join()).not.toContain(TOAST);
   });
 
   it('waits for the host’s word, warns until then, and says it once when it comes', async () => {
