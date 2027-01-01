@@ -644,7 +644,7 @@ These need a device or a tool that a desktop Chrome cannot stand in for. Run the
   reload:** the host's "not recorded" for them is forgotten, and a removed one gets back
   in by reloading.
 - **A removed participant who presses Leave call instead of Stop and save gets the page
-  of somebody who left,** and its **Rejoin** ends on "The host removed you from this call".
+  of somebody who left,** without **Rejoin**. It does not say that the host removed them.
 - **A backup a removed participant was sending back stays stalled on the host,** and a
   Present-only device removed during a take gets a download link only for a screen that
   is not whole in its browser's storage.

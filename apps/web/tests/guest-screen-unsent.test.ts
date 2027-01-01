@@ -4,7 +4,9 @@
 // backups, over an in-memory browser storage. Faked: signalling, the
 // connection and what the browser itself provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { createElement } from 'react';
+import { render, renderHook, act } from '@testing-library/react';
+import { LeftScreen } from '@/components/LeftScreen';
 import { useRoom } from '@/hooks/useRoom';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { fakeChannel, type FakeChannel } from './backup-fakes';
@@ -649,6 +651,42 @@ describe('a shared screen whose copy is whole in this browser', () => {
     await screenArrives(room);
     expect(screens(room)).toEqual([]);
   });
+});
+
+describe('the page after leaving, for a guest whose camera arrived and whose shared screen did not', () => {
+  const IN_BROWSER = 'Your recording is in this browser.';
+  const afterLeaving = async (room: Room) => {
+    await act(() => room.current.leave());
+    expect(room.current.state.backupUnsent).toBe(true);
+    return render(
+      createElement(LeftScreen, { slug: ROOM, state: room.current.state, hostName: 'Hana', onDownload: () => {} })
+    ).container;
+  };
+
+  it('leads to the screen', async () => {
+    const room = await presentingGuest('who is also on camera');
+    await settled();
+    channels.screen.readyState = 'closed';
+    await endTake(room);
+    const { url } = room.current.state.lastTakeBackups.find((f) => f.kind === 'screen')!;
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent(IN_BROWSER);
+    expect([...page.querySelectorAll('.bg-primary')].map((el) => el.getAttribute('href'))).toEqual([url]);
+  }, 60_000);
+
+  it('does not call the camera the missing recording when the browser kept nothing of the screen', async () => {
+    const room = await presentingGuest('who is also on camera');
+    await settled();
+    channels.screen.readyState = 'closed';
+    backupStop = vi.spyOn(BackupRecorder.prototype, 'stop').mockRejectedValueOnce(new Error('storage'));
+    await stopPresenting(room);
+    await endTake(room);
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent('Part of your recording may not have reached Hana');
+    expect(page).not.toHaveTextContent(IN_BROWSER);
+    expect(page.querySelector('.bg-primary')).toHaveTextContent('Back to home');
+    expect(page.querySelector('a[download]')).toHaveClass('underline');
+  }, 60_000);
 });
 
 describe('a guest the host removes just after they stopped presenting', () => {

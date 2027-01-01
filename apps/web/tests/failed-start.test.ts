@@ -3,7 +3,9 @@
 // in-memory browser storage. Faked: signalling, the connections, the folder
 // and what the browser itself provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { createElement } from 'react';
+import { render, renderHook, act } from '@testing-library/react';
+import { LeftScreen } from '@/components/LeftScreen';
 import { useRoom } from '@/hooks/useRoom';
 import {
   bindHostAudioChannel,
@@ -2013,6 +2015,17 @@ describe('a save that failed', () => {
       Object.assign(navigator.storage, { estimate });
       await nextTakeWorks(room);
       expectOnOffer();
+
+      // The lobby lists neither, and Rejoin would drop them.
+      await act(async () => void (await room.current.leave()));
+      const { container } = render(
+        createElement(LeftScreen, { slug: ROOM, state: room.current.state, hostName: null, onDownload: () => {} })
+      );
+      expect(container).toHaveTextContent('Take 1 didn’t finish saving. Your recording is only in this tab.');
+      expect(container).not.toHaveTextContent('the lobby lists');
+      const inOrder = [...container.querySelectorAll('main a, main button')];
+      expect(inOrder.slice(0, 2).map((el) => el.getAttribute('href'))).toEqual([backupBlobUrl, screen]);
+      expect(inOrder[0]).toHaveClass('bg-primary');
     }
   );
 

@@ -594,9 +594,13 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   saved" with the folders, where a failed take is in no count. Both the first and the last list "Takes this session".
   Anybody else: not `reachedHost`: "Part of your recording may not have reached <host>", which turns into "Your
   recording reached <host>" when the host's word comes later; `recordedHere`: that one; else "You left the call".
-  All have Rejoin + Back to home and the files of `tabFiles`. The tab's own Backup and WAV are large buttons with
-  their sizes (`backupBytes`, `wavBackupBytes`) where the file is needed, the rest are links, and each press is told to
-  `markBackupDownloaded`. The tab's Backup belongs to the last take: for an earlier one the host is sent to the lobby.
+  All have Rejoin + Back to home and the files of `tabFiles`. The files that are needed are large buttons, the last
+  take's Backup and WAV with their sizes (`backupBytes`, `wavBackupBytes`), the rest are links, and each press is told to
+  `markBackupDownloaded`. The tab's Backup belongs to the last take: for an earlier one the host is sent to the lobby,
+  unless `earlierTakeBackups` holds a `tabOnly` file of that take, which no lobby lists: that file then leads. A guest is
+  led to the files that are `notArrived` and not saved since, as in the call; where the tab holds none of them, the words
+  name only an older copy whose sending did not finish, or nothing. A guest who was removed during the take
+  (`recordingReason`, which the save takes back, so `RoomView` remembers it) gets no Rejoin and is not told to send.
   Closing or reloading the tab asks first while `heldInTab` is true, as it does during a take, since Rejoin
   reloads), `error` ("Can’t reach openMeet" with Try again; with `connectFailed` it reads "We couldn’t connect you to
   the call", with `DoorActions` without a message and a closed Disclosure "Details" that holds `state.error`, which the
@@ -3124,9 +3128,9 @@ minute (`readingMinutes`).
   End & save does not wait for them. A capture that had started but not yet reached the host
   is ended for them instead, and they get the removed screen; its backup is in their browser.
 - **A removed participant who presses Leave call instead of Stop and save gets the page of
-  somebody who left.** The take is saved the same way and that page offers the backup, but its
-  **Rejoin** is refused: joining again from that tab ends on "The host removed you from
-  this call".
+  somebody who left.** The take is saved the same way and that page offers the backup. It does not
+  say that the host removed them, and has no **Rejoin**, which the room would refuse. When the removal comes
+  while the save that Leave started is ending, the page can still have it.
 - **A backup a removed participant was sending back stays stalled on the host.** That person
   still finds it in the lobby of any ordinary room link, unless the browser clears it.
 - **A guest whose connection to the host is broken while the host is still in the room reads

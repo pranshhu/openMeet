@@ -198,6 +198,7 @@ describe('a host whose recordings are saved', () => {
   it('reads one sentence for each folder', () => {
     show(host({ takes: [take(), take({ take: 2, folder: 'Show' }), take({ take: 3 })] }));
     expect(text()).toContain('They’re in Podcast: 2 takes, 8 files. It’s in Show: 1 take, 4 files.');
+    expect(text()).toContain('Give these folders to your editor. You can close this tab.');
   });
 
   it('counts no failed take, also when it is marked, and strikes the words of a marked one', () => {
@@ -341,6 +342,60 @@ describe('a host with a take in trouble', () => {
     ]);
   });
 
+  /** Take 1 failed when the browser had no room for a copy of it, and Take 2 went well. */
+  const ALONE = {
+    takes: [failed(), take({ take: 2, startedAt: STARTED + 900_000 })],
+    ...COPY,
+    heldInTab: true,
+    earlierTakeBackups: (['camera', 'wav', 'screen'] as const).map((kind) =>
+      guestFile({ url: `blob:1-${kind}`, kind, startedAtMs: STARTED })
+    ),
+  };
+  const ONLY_TAB = 'Your recording is only in this tab. Download it before you close it.';
+
+  it('is led to every file of an earlier take that is only in this tab, and not to the lobby', () => {
+    show(host(ALONE));
+    expect(text()).toContain(`Take 1 didn’t finish saving. ${ONLY_TAB}`);
+    expect(text()).not.toContain('the lobby lists');
+    expect(choices()).toEqual([
+      'primary: Backup video of the earlier take',
+      'secondary: Backup audio (WAV) of the earlier take',
+      'secondary: Backup shared screen of the earlier take',
+      'link: Download recording (4 MB)',
+      'link: Download studio audio (2 MB)',
+      'ghost: Rejoin',
+      'ghost: Back to home',
+    ]);
+  });
+
+  it('is led to it also when no take came after it', () => {
+    show(host({ takes: [failed()], heldInTab: true, earlierTakeBackups: ALONE.earlierTakeBackups.slice(0, 1) }));
+    expect(text()).toContain(ONLY_TAB);
+    expect(choices()).toEqual(['primary: Backup video of the earlier take', 'ghost: Rejoin', 'ghost: Back to home']);
+  });
+
+  it('is led to it before the copy of a last take that failed too', () => {
+    show(host({ ...ALONE, takes: [failed(), failed({ take: 2, startedAt: STARTED + 900_000 })] }));
+    expect(text()).toContain(ONLY_TAB);
+    expect(text()).toContain(DOWNLOAD);
+    expect(choices().slice(0, 4)).toEqual([
+      'primary: Backup video of the earlier take',
+      'secondary: Backup audio (WAV) of the earlier take',
+      'secondary: Backup shared screen of the earlier take',
+      'secondary: Download recording (4 MB)',
+    ]);
+  });
+
+  it.each([
+    ['of another take', { startedAtMs: STARTED + 1 }],
+    ['whole in the browser too', { tabOnly: false }],
+  ])('is sent to the lobby when the file here is %s', (_what, over) => {
+    show(host({ ...ALONE, earlierTakeBackups: [{ ...ALONE.earlierTakeBackups[0]!, ...over }] }));
+    expect(text()).toContain(REJOIN);
+    expect(text()).not.toContain(ONLY_TAB);
+    expect(choices()).toContain('link: Backup video of the earlier take');
+  });
+
   it('is sent to the lobby for a screen that this tab does not hold', () => {
     const own = { takes: [attention([wrong({ own: true, kind: 'screen' })])], ...COPY };
     const { unmount } = show(host(own));
@@ -462,6 +517,71 @@ describe('a guest whose recording may not have reached the host', () => {
   it('gets no download when none is here, and Rejoin to send it', () => {
     show(state({ backupTransfers: lost }));
     expect(choices()).toEqual(['primary: Back to home', 'ghost: Rejoin']);
+  });
+
+  /** The camera and the WAV of the last take, which the host has. */
+  const ARRIVED = files(false).map((f) => ({ ...f, notArrived: false }));
+  const SMALL = ['link: Download recording (4 MB)', 'link: Download studio audio (2 MB)'];
+  const said = () => [IN_BROWSER, IN_TAB, SEND, 'You can close this tab.'].filter((line) => text()!.includes(line));
+
+  it.each<[string, Partial<RoomState>, string, string]>([
+    ['a screen of the last take', { lastTakeBackups: [...ARRIVED, guestFile({ tabOnly: false })] }, IN_BROWSER, 'Backup shared screen'],
+    ['a screen that is only in this tab', { lastTakeBackups: [...ARRIVED, guestFile()], heldInTab: true }, IN_TAB, 'Backup shared screen'],
+    [
+      'an earlier take',
+      { lastTakeBackups: ARRIVED, earlierTakeBackups: [guestFile({ kind: 'camera', tabOnly: false })] },
+      IN_BROWSER,
+      'Backup video of the earlier take',
+    ],
+    [
+      'an earlier take, beside a last one that is only in this tab',
+      { lastTakeBackups: ARRIVED.map((f) => ({ ...f, tabOnly: true })), earlierTakeBackups: [guestFile({ kind: 'camera', tabOnly: false })] },
+      IN_BROWSER,
+      'Backup video of the earlier take',
+    ],
+  ])('is led to what is missing, not to what arrived: %s', (_what, over, words, label) => {
+    show(state({ recordedHere: true, backupUnsent: true, ...COPY, ...over }));
+    expect(said()).toEqual([words]);
+    expect(choices()).toEqual([`primary: ${label}`, ...SMALL, 'ghost: Back to home', 'ghost: Rejoin']);
+  });
+
+  it('is asked to send an old copy, over small links to a last take that arrived', () => {
+    show(state({ recordedHere: true, backupTransfers: lost, ...COPY, lastTakeBackups: ARRIVED }));
+    expect(said()).toEqual([SEND]);
+    expect(choices()).toEqual(['primary: Back to home', 'ghost: Rejoin', ...SMALL]);
+  });
+
+  it.each<[string, Partial<RoomState>]>([
+    ['the browser kept none of it', { backupUnsent: true, lastTakeBackups: ARRIVED }],
+    [
+      'the host turned down a file here that had arrived',
+      {
+        backupTransfers: lost,
+        lastTakeBackups: ARRIVED.map((f) => (f.kind === 'wav' ? { ...f, tabOnly: true, transferId: lost[0]!.id } : f)),
+      },
+    ],
+  ])('reads the title alone over small links when %s', (_what, over) => {
+    show(state({ recordedHere: true, ...COPY, ...over }));
+    expect(title()).toBe('Part of your recording may not have reached Maya');
+    expect(said()).toEqual([]);
+    expect(text()).not.toContain('Your recording is');
+    expect(choices()).toEqual(['primary: Back to home', 'ghost: Rejoin', ...SMALL]);
+  });
+
+  // The room refuses this tab until the call has ended.
+  it.each<[string, Partial<RoomState>, string, string[]]>([
+    ['the copy in this browser', { backupUnsent: true, ...COPY, lastTakeBackups: files(false) }, 'Your recording is in this browser. Download it now.',
+      ['primary: Download recording (4 MB)', 'secondary: Download studio audio (2 MB)', 'ghost: Back to home']],
+    ['the copy in this tab', { backupUnsent: true, heldInTab: true, ...COPY, lastTakeBackups: files(true) }, IN_TAB,
+      ['primary: Download recording (4 MB)', 'secondary: Download studio audio (2 MB)', 'ghost: Back to home']],
+    ['an old copy in this browser', { backupTransfers: lost }, 'Your recording is in this browser. This tab can’t rejoin until the call has ended.',
+      ['primary: Back to home']],
+    ['nothing missing', {}, 'You can close this tab.', ['primary: Back to home']],
+  ])('is not sent back into a call the host removed them from, with %s', (_what, over, words, buttons) => {
+    show(state({ recordedHere: true, recordingReason: 'removed', ...over }));
+    expect(text()).toContain(words);
+    expect(text()).not.toContain('next time you open the room');
+    expect(choices()).toEqual(buttons);
   });
 
   it('reads the good news when the host’s word comes later, with the focus on it', () => {
