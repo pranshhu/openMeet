@@ -9,6 +9,7 @@ import { reachedHost, useRoom } from '@/hooks/useRoom';
 import { bindHostChannel } from '@/hooks/recording-controller';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { getScreenStream } from '@/lib/screen';
 import { DiskFullError } from '@/lib/fs-writer';
 import { openTakeJournal } from '@/lib/take-journal';
 import { fakeChannel, type FakeChannel } from './backup-fakes';
@@ -122,6 +123,10 @@ vi.mock('@/lib/signal', () => ({
     };
   }),
 }));
+vi.mock('@/lib/screen', async () => ({
+  ...(await vi.importActual<typeof import('@/lib/screen')>('@/lib/screen')),
+  getScreenStream: vi.fn(),
+}));
 vi.mock('@/lib/media', () => ({
   MediaManager: vi.fn().mockImplementation(() => ({
     adopt: vi.fn(),
@@ -154,12 +159,17 @@ vi.mock('@/lib/peer', () => ({
   })),
 }));
 
+let recorders: FakeMediaRecorder[] = [];
 /** Hands over three pieces: as it starts, a moment later, and as it stops. */
 class FakeMediaRecorder {
   static isTypeSupported = () => true;
   state = 'inactive';
   ondataavailable: ((ev: any) => void) | null = null;
   onstop: (() => void) | null = null;
+  onerror: ((ev: { error: Error }) => void) | null = null;
+  constructor(readonly stream: MediaStream) {
+    recorders.push(this);
+  }
   private emit() {
     this.ondataavailable?.({ data: new Blob([new Uint8Array(8)]) });
   }
@@ -275,6 +285,7 @@ beforeEach(() => {
   signalHandlers = {};
   drawn = [];
   backupChannels = {};
+  recorders = [];
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
   vi.stubGlobal('MediaStreamTrackProcessor', FakeTrackProcessor);
@@ -738,6 +749,54 @@ describe('the safety copies that are marked delivered', () => {
     expect(delivered().sort()).toEqual(['camera', 'wav']);
   });
 
+  /** For each screen that was shared, in order, whether its copy is marked. */
+  const screens = () =>
+    [...storage.entries.values()].flatMap((dir) =>
+      dir instanceof FakeDirectoryHandle && dir.name.includes('-screen-') ? [dir.entries.has('delivered')] : []
+    );
+
+  it('are, of two screens of one person, only the one that arrived whole', async () => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest();
+    await startTake(room);
+    const press = async () => {
+      await act(async () => void (await room.current.toggleScreenShare()));
+      await pass(500);
+    };
+    await press();
+    await press();
+    expect(screens()).toEqual([true]);
+    host = { screen: { refuses: 0 } };
+    await press();
+    await press();
+    await endTake(room);
+    await pass(121_000);
+    expect(screens()).toEqual([true, false]);
+  });
+
+  it.each<[string, HostFile]>([
+    ['the folder refused the last piece', { refuses: 2 }],
+    ['the file was open only after the take was saved', { opensLate: true }],
+    ['the host’s word never came', { holds: true }],
+  ])('are not the screen’s when %s', async (_how, screen) => {
+    host = { screen };
+    const room = await joinedGuest(stream(track('screen', 'video')));
+    await take(room);
+    await pass(121_000);
+    expect(screens()).toEqual([false]);
+  });
+
+  it('are not the screen’s when its recorder did not hand over everything', async () => {
+    const room = await joinedGuest(stream(track('screen', 'video')));
+    await startTake(room);
+    const ofScreen = recorders.filter((r) => r.stream.getVideoTracks()[0]?.id === 'screen');
+    expect(ofScreen.length).toBeGreaterThan(0);
+    act(() => ofScreen.forEach((r) => r.onerror?.({ error: new Error('encoder') })));
+    await endTake(room);
+    await pass(1000);
+    expect(screens()).toEqual([false]);
+  });
+
   // The files at the host count from 0 and are confirmed to the end, and still lack what was said before the connection.
   it('are none of a take that began three seconds before the guest was connected, and the guest is not told that it was sent', async () => {
     const room = await joinedGuest();
@@ -785,10 +844,10 @@ describe('the safety copies that are marked delivered', () => {
     for (const name of first) expect((storage.entries.get(name) as FakeDirectoryHandle).entries.has('delivered')).toBe(false);
   });
 
-  it('are none of a shared screen, whose word is not asked for here', async () => {
+  it('are the shared screen’s too, once the host has all of it', async () => {
     const room = await joinedGuest(stream(track('screen', 'video')));
     await take(room);
     await pass(121_000);
-    expect(delivered().sort()).toEqual(['camera', 'wav']);
+    expect(delivered().sort()).toEqual(['camera', 'screen', 'wav']);
   });
 });

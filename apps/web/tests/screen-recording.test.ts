@@ -144,6 +144,8 @@ describe('screen recording', () => {
           order.push('sb.stop');
           return null;
         },
+        dirName: null,
+        whenOpen: async () => {},
       } as never,
       screenChannel: { readyState: 'open', send: vi.fn(), close: vi.fn() } as never,
       screenSender: {

@@ -2758,6 +2758,7 @@ export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () =>
       confirming.delete(channel);
       letGo();
       if (!all || !sb) return;
+      if (!rec?.failed) void noteDelivery(sender, sb);
       h.screenUnsent?.delete(sb);
       h.onScreenArrived?.();
     });

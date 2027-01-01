@@ -589,7 +589,8 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   home for somebody other than a host whose page never reached `in-call`, `recording`, `finalizing` or `done`
   (`wasInCall`) and holds no file, which Join again, a reload, would drop; everyone else gets
   `components/LeftScreen.tsx`, where `leftView` takes the first that fits. A host: a take that is not marked as
-  discarded failed, or lacks something no guest has sent since (`copyAdded`): what is wrong with it and what to do,
+  discarded failed, or lacks something no guest has sent since (`copyAdded`; of two screens of one person it cannot tell
+  which copy came, and relies on the lobby of the sharer, which marks the whole one **Delivered**): what is wrong with it and what to do,
   in red; `heldInTab`: "Download your files before you close this tab"; any take that did not fail: "Your recording is
   saved" with the folders, where a failed take is in no count. Both the first and the last list "Takes this session".
   Anybody else: not `reachedHost`: "Part of your recording may not have reached <host>", which turns into "Your
@@ -2491,7 +2492,7 @@ minute (`readingMinutes`).
    next take or a Leave ends that wait (`hurryRef`), and so does a removal. A sender that still keeps pieces back when the take ends, as after a reconnect until the
    host answers, does not hold the end up: it counts as not drained, so the Backup is offered, and it sends the
    finish message itself behind its last piece (`finishDue`), so the host's file comes whole all the same.
-   Beside that, `noteDelivery` marks the Backup of the camera and of the WAV `delivered` once the host has confirmed
+   Beside that, `noteDelivery` marks the Backup of the camera, of the WAV and of each shared screen `delivered` once the host has confirmed
    the last piece that was sent (`lastAckedIdx >= lastSentIdx`), and the stop does not wait for it. It is asked only when
    the stream drained, its channel is open and the take did not begin over two seconds before the recording channel
    was there (`RecordingHandles.hostMissesStart`: the Backup then holds a beginning the host never got, so the take also
@@ -2499,7 +2500,8 @@ minute (`readingMinutes`).
    and not when the recorder that feeds the host reported an error (`failed` on `ChunkRecorder` and `PcmRecorder`: it failed, lost a piece, or the camera's took over
    five seconds to stop): the Backup has a recorder of its own and can hold more than was sent. It gives up
    when the stream is abandoned or after `GUEST_TAIL_HARD_CAP_MS` (two minutes), and an unmarked copy reads **Not
-   confirmed**. A shared screen's Backup is never marked by a take, only when it is sent later and saved.
+   confirmed**. A shared screen's Backup is marked when its own stretch has stopped and arrived (`stopScreenRecording`), so of two
+   shares in one take only the one that the host has whole. A sharer whose tab closes before that word sees **Not confirmed**.
    A guest's stop ends with one more clock-sync round, three seconds at most, before its
    `recording-finalized`.
    The stop can land while a guest's start still waits for a channel or for storage. `endRecording`

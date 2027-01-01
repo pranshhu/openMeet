@@ -66,7 +66,10 @@ const COPY_KIND: Partial<Record<SummaryFile['kind'], BackupTransfer['kind']>> = 
 
 /**
  * Whose saved copies stand in for every file that is wrong with this take; none when one of them has no copy. Of two
- * screens of one person nothing says which copy is the cut one's, so all copies of that kind have to be saved.
+ * screens of one person nothing here says which copy is the cut one's, so all copies of that kind have to be saved. The
+ * sharer's own browser knows: it marks the one that arrived whole `delivered`, and their lobby does not offer it.
+ * shortcut: a whole screen whose mark never came, as when the tab closed at once, can be sent and count for the cut one;
+ * keep the file's name in `trouble` and in the copy when that is seen.
  * shortcut: two people with the same full name count as one, match by person when `trouble` and the copies hold an id.
  */
 export function copyAdded(t: TakeEntry, transfers: readonly BackupTransfer[], takes: readonly TakeEntry[]): string[] {
