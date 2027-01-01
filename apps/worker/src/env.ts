@@ -14,8 +14,4 @@ export interface Env {
   TURN_URLS?: string;
   TURN_USERNAME?: string;
   TURN_CREDENTIAL?: string;
-  POLAR_ACCESS_TOKEN?: string;
-  POLAR_PRODUCT_ID?: string;
-  SPONSOR_CHECKOUT_URL?: string;
-  POLAR_API_BASE?: string;
 }

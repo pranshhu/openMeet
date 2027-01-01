@@ -24,7 +24,6 @@ vi.mock('@/lib/api', () => ({
   getRoom: vi.fn(),
   getTurnCred: vi.fn(),
   patchRecording: vi.fn().mockResolvedValue({}),
-  getSponsors: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('@/lib/host-token', () => ({

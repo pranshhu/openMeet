@@ -143,13 +143,12 @@ For security vulnerabilities, do **not** open a public issue. See
 
 The demo at https://openmeet.pages.dev is the `[env.demo]` section of
 `apps/worker/wrangler.toml`: the same `openmeet-worker` script, pointed at the
-demo's D1 database, Pages origin and Polar product. Everything in that section is
-a public identifier. Its three secrets live on the Worker, never in a file:
+demo's D1 database and Pages origin. Everything in that section is
+a public identifier. Its two secrets live on the Worker, never in a file:
 
 ```bash
 pnpm --filter @openmeet/worker exec wrangler secret put TURN_APP_ID --env demo
 pnpm --filter @openmeet/worker exec wrangler secret put TURN_API_TOKEN --env demo
-pnpm --filter @openmeet/worker exec wrangler secret put POLAR_ACCESS_TOKEN --env demo
 ```
 
 To deploy `main`:

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createRoom, createProblem, NOT_A_SLUG, getRoom, getTurnCred, patchRecording, getSponsors } from '@/lib/api';
+import { createRoom, createProblem, NOT_A_SLUG, getRoom, getTurnCred, patchRecording } from '@/lib/api';
 
 describe('api client', () => {
   beforeEach(() => {
@@ -74,25 +74,6 @@ describe('api client', () => {
     await patchRecording('rec1', { status: 'finalized' });
     const [, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
-  });
-
-  it('getSponsors fetches /api/sponsors and returns sponsors data', async () => {
-    const mockData = {
-      checkoutUrl: 'https://buy.polar.sh/sample',
-      sponsors: [{ name: 'Acme', url: 'https://acme.com', logo: null }],
-    };
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      new Response(JSON.stringify(mockData), { status: 200 })
-    );
-    const data = await getSponsors();
-    expect(data).toEqual(mockData);
-    const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
-    expect(String(url)).toContain('/api/sponsors');
-  });
-
-  it('getSponsors throws on non-200', async () => {
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(new Response('{}', { status: 500 }));
-    await expect(getSponsors()).rejects.toThrow();
   });
 });
 

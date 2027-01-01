@@ -54,25 +54,6 @@ export async function createRoom(name?: string): Promise<CreateRoomResult> {
   return (await res.json()) as CreateRoomResult;
 }
 
-export interface Sponsor {
-  name: string;
-  url: string | null;
-  logo: string | null;
-}
-
-export interface SponsorsResponse {
-  checkoutUrl: string | null;
-  sponsors: Sponsor[];
-}
-
-export async function getSponsors(): Promise<SponsorsResponse> {
-  const res = await fetch(`${API_BASE}/api/sponsors`);
-  if (!res.ok) {
-    throw new Error(`getSponsors failed: ${res.status}`);
-  }
-  return (await res.json()) as SponsorsResponse;
-}
-
 export async function getRoom(slug: string): Promise<RoomMeta | null> {
   const res = await fetch(`${API_BASE}/api/rooms/${slug}`, { credentials: 'include' });
   if (res.status === 404) return null;

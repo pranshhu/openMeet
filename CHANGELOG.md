@@ -623,11 +623,6 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   or blocked site storage). It explains why, and a browser without the folder picker can
   copy the home page's address. Before the page is left, it checks that the host token was
   stored.
-- Sponsors on the home page stand in one quiet strip under the page instead of a wall beside
-  it: every tile is the same size, the highest total first, with a **Sponsor openMeet** link.
-  With no sponsors yet it says that $25 or more puts a logo there. A window narrower than
-  640 px shows the strip only to someone who comes back from the checkout, and then only a
-  thank-you line.
 - The home page says "Up to 4 on camera, or 8 on microphone only" and "Video, plus studio
   audio in Chrome, Edge or Arc", in place of two lines that promised more than openMeet does.
 - **Record** and **End & save** are pills with their words on them at every width, and the
@@ -1216,10 +1211,15 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   moment, or the message that it is complete. Their page now lets what it has sent arrive first,
   for 3 seconds at most. The camera and the microphone are off before that.
 
+### Removed
+
+- The optional sponsor wall on the home page, with `GET /api/sponsors` and the Worker's four settings
+  for it (`POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `SPONSOR_CHECKOUT_URL`, `POLAR_API_BASE`). If you had
+  set it up, delete the secret with `wrangler secret delete POLAR_ACCESS_TOKEN` and switch the checkout
+  link off in Polar. Pages no longer load pictures from other sites.
+
 ### Security
 
-- `GET /api/sponsors` no longer sends `weight` or `available`, the numbers from which each
-  sponsor's amount could be worked out. The order stays: highest total first.
 - The room now limits how much one person can send, which slows a flood of messages down but
   does not end it: a person who joins again starts from zero. Each person can send at most 20
   chat messages in ten seconds to each person in the call, and your page tells you which ones

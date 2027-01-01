@@ -310,7 +310,6 @@ describe('scrub', () => {
     '/api/recordings/rec-123',
     '/api/health/abc-defg-hij',
     '/api/turn-cred/abc-defg-hij',
-    '/api/sponsors/abc-defg-hij',
   ])('turns unknown same-origin path %s into [page]', (path) => {
     expect(scrub(`${origin}${path}`)).toBe(`${origin}/[page]`);
   });
@@ -321,7 +320,6 @@ describe('scrub', () => {
     `${origin}/api/rooms`,
     `${origin}/api/rooms/`,
     `${origin}/api/turn-cred`,
-    `${origin}/api/sponsors`,
   ])('leaves known same-origin route %s unchanged', (url) => {
     expect(scrub(url)).toBe(url);
   });

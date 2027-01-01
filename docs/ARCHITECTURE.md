@@ -48,7 +48,7 @@ error or a call to the API before Sentry has loaded is not reported. Any other a
 a room code typed in the wrong place, and reports nothing. Every outgoing event passes through
 `scrub` in `lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
 `/_next/static/`), drops query strings, turns any other path on this site other than `r/[slug]`,
-`rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/sponsors`, `api/health`,
+`rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/health`,
 `ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
 `<origin>/[page]` (the next page sends it to Sentry only, as the page the visitor came from), and
 blanks the `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
@@ -226,13 +226,6 @@ wrong five times on one socket or twenty times in the room, reason `passcode`).
   **not** check room expiry).
   PATCH validates field values (400 `invalid_field` on bad fields, 200 on no-op);
   setting status to `finalized` stamps `finalized_at` with server time.
-- `GET /api/sponsors` → 200 JSON sponsor strip data read from Polar (`POLAR_ACCESS_TOKEN`,
-  `POLAR_PRODUCT_ID`, `SPONSOR_CHECKOUT_URL`, optional `POLAR_API_BASE`). Filtered to customers
-  with `metadata.sponsor_approved` (`true` or `"true"`) and total ≥ 2500 cents ($25). Returns only
-  `checkoutUrl` and `sponsors` (`name`, `url`, `logo`), sorted highest total first (equal totals by
-  `name`), and never an amount or a number made from one. Cached for 10 minutes
-  (`caches.default`, `max-age=600`). Unconfigured or Polar errors degrade gracefully to 200
-  empty shape (errors cache for 60s); never logs or returns tokens, emails, or amounts.
 - `*  /ws/r/:slug` → 400 on a bad slug format; **403 when an `Origin` header is present and isn't
   `PAGES_ORIGIN`** (`isAllowedOrigin`, `lib/cors.ts` — CORS doesn't cover WebSocket handshakes;
   a missing Origin is non-browser tooling and the tests, so it's allowed) →
@@ -491,7 +484,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (20/60s), `PAGES_ORIGIN` var, secrets `TURN_API_TOKEN`/`TURN_APP_ID` (or, for self-hosted TURN,
   `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`).
   `[env.demo]` is the maintainers' public demo (openmeet.pages.dev): same script name
-  `openmeet-worker`, real D1 `openmeet` id, demo `PAGES_ORIGIN` and Polar vars — public
+  `openmeet-worker`, real D1 `openmeet` id, demo `PAGES_ORIGIN` — public
   identifiers only; its secrets are set with `wrangler secret put --env demo`. wrangler does not
   inherit `vars`/`d1_databases`/`durable_objects`/`unsafe` into an env, so the section repeats them
   (`[[migrations]]` and `[observability]` are inherited). `install.sh`'s sed rewrites only lines
@@ -507,8 +500,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `create(name?)` is the only caller of `createRoom`; it opens `/r/${slug}/` (**trailing slash
   required** for static export) only after `storeHostToken` returned true. `createProblem` puts
   409 and 400 for a chosen name on the field and everything else in a callout with **Try again**.
-  When `getSponsors()` returns a `checkoutUrl`, `Landing` passes `SponsorStrip` to `DeskPage`'s
-  `strip` slot, between `<main>` and the footer. `storeHostToken` also keeps the slug of the
+  `storeHostToken` also keeps the slug of the
   newest room as `om_last_host`, in its own `try`. When that room's token is still here, `look()`
   asks `getRoom` once: found shows **Back to your room** and makes **New Room** secondary, a 404
   removes the pointer (never the token), an error only hides the card. Its place is laid out with
@@ -551,7 +543,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   (`script-src 'self' 'unsafe-inline'` for the export's inline bootstrap scripts; `connect-src
   'self' https: wss:` stays generic because each deploy's Worker URL differs), `X-Frame-Options:
   DENY`, `Referrer-Policy`, `nosniff`, `Permissions-Policy` (camera/mic/display-capture/fullscreen
-  self only). A new external script/font/frame, or a `blob:` worker or AudioWorklet, needs a CSP change. The
+  self only). A new external script/font/frame/picture, or a `blob:` worker or AudioWorklet, needs a CSP change. The
   PDF renderer's worker is a script served from the site itself, which `script-src 'self'` allows,
   and it evaluates no code, so the policy needs no `'unsafe-eval'`.
 - `RoomView` switches on `state.phase` → Lobby / WaitingRoom (also for `connecting`, with a spinner

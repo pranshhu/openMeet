@@ -3,7 +3,6 @@ import type { Env } from './env.js';
 import { postRooms, getRoomsSlug } from './api/rooms.js';
 import { postTurnCred } from './api/turn.js';
 import { getRecording, patchRecording } from './api/recordings.js';
-import { getSponsors } from './api/sponsors.js';
 import { corsHeaders, handlePreflight, isAllowedOrigin } from './lib/cors.js';
 import { isValidSlugFormat } from './lib/slug.js';
 
@@ -31,7 +30,6 @@ app.get('/api/rooms/:slug', getRoomsSlug);
 app.post('/api/turn-cred', postTurnCred);
 app.get('/api/recordings/:id', getRecording);
 app.patch('/api/recordings/:id', patchRecording);
-app.get('/api/sponsors', getSponsors);
 
 app.all('/ws/r/:slug', async (c) => {
   const slug = c.req.param('slug');
