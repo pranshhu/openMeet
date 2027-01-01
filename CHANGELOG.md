@@ -29,12 +29,6 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   that company.
 - The home page shows the newest room you made in this browser, with **Back to your room**,
   until that room expires. Anyone who uses the same browser profile sees its name there.
-- Optional error reporting to your own Sentry project and page-view analytics to your own
-  PostHog project. Both are off unless the build sets `NEXT_PUBLIC_SENTRY_DSN` or
-  `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`; room links and query strings are removed from
-  everything sent, and the page "This page doesn’t exist" reports nothing. PostHog is not told
-  which page a visitor came from. Their code is downloaded only on a site that uses them. When
-  either is on, the lobby and the home page footer say so, with a link to what is sent.
 - The host copies the record-alone link from the arrow beside **Copy invite link**; a
   recording made alone lands in the folder as `solo_…` with a note saying so.
 - Guests can record on their own from the room link with `?solo=1`, with the teleprompter. The page

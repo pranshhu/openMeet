@@ -396,39 +396,6 @@ pnpm --filter @openmeet/worker exec wrangler secret put TURN_API_TOKEN   # the T
 …or bring your own, which removes the last metered dependency — see
 [Self-hosted TURN](#self-hosted-turn) below.
 
-### Error reporting and analytics (optional)
-
-Off by default: a build sends nothing to anyone unless you set a variable for it. Like
-`NEXT_PUBLIC_API_BASE`, each is inlined at build time, so it goes on the build command.
-
-| Variable | Turns on |
-|---|---|
-| `NEXT_PUBLIC_SENTRY_DSN` | Error reports and page-load timings, sent to your own [Sentry](https://sentry.io) project |
-| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, with `NEXT_PUBLIC_POSTHOG_HOST` for your region | Page views, sent to your own [PostHog](https://posthog.com) project |
-
-Both report on the web app only. Neither is given audio, video, chat or files, and
-recordings still go nowhere but the host's disk. Before anything leaves the browser the
-room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
-to join a room and carries no name from a view link. A page address that does not exist
-reports nothing. The reporting code is downloaded only on a site built with a key, and an
-error or a call to the server's API in the first moments of a page, before that code has
-loaded, is not reported. Sentry
-is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
-`title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
-with click capture, heatmaps, session replay, feature flags, page-leave events and device model
-off, and stores nothing in the browser. It counts each day's visitors on its own server with a
-daily hash. Switch on "cookieless tracking" in PostHog's project settings first, or PostHog
-throws every page view away. PostHog receives the visitor's IP address with each request, uses
-it for the daily hash and does not store it. It is not told which page a visitor came from.
-
-For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
-`SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
-
-The lobbies (under the recording notice where there is one), the home page footer, and the
-404 footer always link to [docs/privacy/data-map.md](docs/privacy/data-map.md) (as `Privacy`
-when neither key is set); when either key is on, they also tell visitors what is reported.
-Neither asks for consent, so check that this is enough where you run the instance.
-
 ### Ready sounds of your own (optional)
 
 The media board offers three ready sounds that are made in the browser. To offer

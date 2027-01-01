@@ -14,7 +14,7 @@ import { MicTest } from '@/components/MicTest';
 import { CalendarInvite } from '@/components/CalendarInvite';
 import { ShowLook } from '@/components/ShowLook';
 import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
-import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { PrivacyLink } from '@/components/PrivacyLink';
 import { CopyButton, roomLink } from '@/components/CopyButton';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
@@ -232,7 +232,7 @@ export function HostLobby({ slug, isHost, capture, kept, folder, onSubmitJoin, o
           )}
         </div>
       </div>
-      <TelemetryNotice short className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
+      <PrivacyLink className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
     </main>
   );
 }

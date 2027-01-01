@@ -4,7 +4,7 @@ import { RoomView } from '@/components/RoomView';
 import Landing from '@/app/page';
 import NotFound from '@/app/not-found';
 import RoomPage from '@/app/r/[slug]/page';
-import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 import { axe } from './helpers/axe';
 
 /**
@@ -118,7 +118,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllEnvs();
 });
 
 describe('terminal status screens', () => {
@@ -329,33 +328,12 @@ describe('unknown addresses', () => {
       [footer.getByRole('link', { name: 'Source on GitHub' }), REPO],
       [footer.getByRole('link', { name: 'Self-host on Cloudflare' }), `${REPO}#self-hosting`],
     ] as const;
+    expect(footer.getAllByRole('link')).toHaveLength(3);
     for (const [link, href] of links) {
       expect(link).toHaveAttribute('href', href);
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
-  });
-
-  it('the 404 footer tells a visitor what the build reports, with a link to the data map', () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
-    render(<NotFound />);
-    const footer = within(screen.getByRole('contentinfo'));
-    expect(footer.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
-    expect(
-      footer.getByText(/Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./),
-    ).toBeInTheDocument();
-    expect(footer.getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toHaveAttribute('href', DATA_MAP_URL);
-  });
-
-  it('the 404 footer says nothing about reporting in a build with neither key', () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    render(<NotFound />);
-    const footer = within(screen.getByRole('contentinfo'));
-    expect(footer.queryByText(/Sentry|PostHog/)).toBeNull();
-    expect(footer.queryByRole('link', { name: /^What is sent to/ })).toBeNull();
-    expect(footer.getAllByRole('link', { name: /^Privacy/ })).toHaveLength(1);
   });
 
   it('a room address with no slug shows the 404 page instead of a blank one', async () => {

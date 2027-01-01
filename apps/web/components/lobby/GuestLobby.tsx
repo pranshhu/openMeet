@@ -9,7 +9,7 @@ import type { CheckLevel } from '@/lib/preflight';
 import { recallName, rememberName } from '@/lib/join-name';
 import { MoreWaysToJoin } from '@/components/MoreWaysToJoin';
 import { PreflightPanel } from '@/components/PreflightPanel';
-import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { PrivacyLink } from '@/components/PrivacyLink';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { RecBadge } from '@/components/ui/RecBadge';
@@ -208,7 +208,7 @@ export function GuestLobby({ slug, isHost, capture, kept, onSubmitJoin, onPresen
         {/* After the join column in the DOM, so narrow desktop windows reach Join before the checklist. */}
         {!phone && <div className="w-full max-w-2xl lg:col-start-1 lg:row-start-2">{trouble}</div>}
       </div>
-      <TelemetryNotice short className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
+      <PrivacyLink className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
     </main>
   );
 }

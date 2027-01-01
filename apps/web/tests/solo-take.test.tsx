@@ -4,7 +4,7 @@ import { RECORD_COUNTDOWN_S } from '@openmeet/protocol';
 import { Announcer } from '@/components/Announcer';
 import { RoomView } from '@/components/RoomView';
 import { SoloTake, type SoloPhase } from '@/components/SoloTake';
-import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { cameraVideoBps, chooseBitrate, DEFAULT_BITRATE_ID } from '@/lib/quality';
 import { fakeFolder, type FakeFolderHandle } from './backup-fakes';
@@ -278,7 +278,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   window.history.replaceState({}, '', '/');
   localStorage.removeItem(`om_host_${SLUG}`);
   localStorage.removeItem('om_bitrate');
@@ -320,21 +319,11 @@ describe('the record-alone link', () => {
     }
   });
 
-  it('says what is sent to Sentry and PostHog at its foot, and only links to Privacy when neither is set', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
-    const first = await openSolo();
-    const notice = screen.getByText(
-      /Error reports and page-load timings go to Sentry\. Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./
-    );
-    expect(within(notice).getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toHaveAttribute('href', DATA_MAP_URL);
-    first.unmount();
-
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+  it('ends with one Privacy link', async () => {
     await openSolo();
-    expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
-    expect(screen.getAllByRole('link', { name: /^Privacy/ })).toHaveLength(1);
+    const links = screen.getAllByRole('link', { name: /^Privacy/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
   });
 
   it('keeps the producer lobby for ?producer=1 and the check page when ?solo is absent', async () => {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Logo } from '@/components/Logo';
-import { DATA_MAP_URL, TelemetryNotice } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 
 const REPO = 'https://github.com/pranshhu/openMeet';
 const SELF_HOST = `${REPO}#self-hosting`;
@@ -41,7 +41,6 @@ export function DeskPage({ children }: { children: ReactNode }): ReactNode {
           </span>
           <Quiet href={SELF_HOST}>Self-host on Cloudflare</Quiet>
         </div>
-        <TelemetryNotice short privacyLink={false} className="mt-1 text-sm/5 text-fg-2" />
       </footer>
     </div>
   );

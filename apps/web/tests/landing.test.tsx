@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import Landing from '@/app/page';
-import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 import { ANNOUNCER_IDS } from '@/lib/announce';
 import { axe } from './helpers/axe';
 
@@ -41,7 +41,6 @@ describe('Landing page', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
   });
 
   async function showPage() {
@@ -51,8 +50,6 @@ describe('Landing page', () => {
   }
 
   it('is a header, the page and a footer, and asks the server for nothing', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
     const container = await showPage();
     expect(screen.getByRole('banner')).toHaveTextContent('openMeet');
     const footer = screen.getByRole('contentinfo');
@@ -60,7 +57,6 @@ describe('Landing page', () => {
     const privacy = within(footer).getAllByRole('link', { name: /^Privacy/ });
     expect(privacy).toHaveLength(1);
     expect(privacy[0]).toHaveAttribute('href', DATA_MAP_URL);
-    expect(footer).not.toHaveTextContent(/Sentry|PostHog/);
     expect(fetch).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -1053,44 +1049,5 @@ describe('Back to your room', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Hosting needs Chrome, Edge or Arc on a computer');
     expect(screen.queryByRole('link', { name: 'Back to your room' })).toBeNull();
     expect(lookupCalls()).toHaveLength(0);
-  });
-});
-
-describe('Error-reporting notice in the footer', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn());
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-  });
-
-  async function showPage() {
-    const { container } = render(<Landing />);
-    await screen.findByRole('heading', { level: 1, name: HEADLINE });
-    return container;
-  }
-
-  it('says what is reported, with a link, when the build has a Sentry DSN', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    const container = await showPage();
-    const footer = screen.getByRole('contentinfo');
-    expect(footer).toHaveTextContent('Error reports and page-load timings go to Sentry. No room links or media are sent.');
-    expect(within(footer).getByRole('link', { name: /^What is sent to Sentry/ })).toBeInTheDocument();
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it('shows only a Privacy link on a build without telemetry keys', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    const container = await showPage();
-    const footer = screen.getByRole('contentinfo');
-    expect(footer).not.toHaveTextContent(/Sentry|PostHog/);
-    const links = within(footer).getAllByRole('link', { name: /^Privacy/ });
-    expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
-    expect(await axe(container)).toHaveNoViolations();
   });
 });

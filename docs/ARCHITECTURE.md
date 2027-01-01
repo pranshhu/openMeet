@@ -38,25 +38,8 @@ pnpm --filter @openmeet/worker run db:migrate:demo # D1 migrations on the demo d
 `NEXT_PUBLIC_API_BASE` (default `http://localhost:8787`) points web at the Worker; `WS_BASE`
 is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 
-**Telemetry is opt-in per build.** `apps/web/instrumentation-client.ts` starts Sentry
-(`@sentry/nextjs`: errors and tracing, client only, since production is a static export) when
-`NEXT_PUBLIC_SENTRY_DSN` is set and PostHog (`posthog-js`: page views; no autocapture,
-replay, heatmaps, feature flags, page-leave events, device model, cookies or local storage) when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.
-Each is loaded with `import()` after the page, only when its key is set and only on `/` and
-`/r/<slug>`. Without a key its file is never asked for, a load that fails stays silent, and an
-error or a call to the API before Sentry has loaded is not reported. Any other address can hold
-a room code typed in the wrong place, and reports nothing. Every outgoing event passes through
-`scrub` in `lib/telemetry.ts`, which replaces everything after `r` or `rooms` with `[slug]` (except under
-`/_next/static/`), drops query strings, turns any other path on this site other than `r/[slug]`,
-`rooms/[slug]`, `api/rooms`, `api/rooms/[slug]`, `api/turn-cred`, `api/health`,
-`ws/r/[slug]` (each with an optional trailing `/`), and `_next/static/…` into
-`<origin>/[page]` (the next page sends it to Sentry only, as the page the visitor came from), and
-blanks the `aria-label`, `title`, `name` and `alt` values in the element descriptions that Sentry's
-click breadcrumbs and web-vital spans carry. `TelemetryNotice` tells visitors in the lobby,
-home footer, and 404 footer what is reported whenever either key is set, and otherwise renders
-a `Privacy` link to the data map (`DeskPage` passes `privacyLink={false}` because its footer
-already renders `Privacy`). `withSentryConfig` in `next.config.ts`
-uploads source maps only when the build has `SENTRY_AUTH_TOKEN`. The Worker reports nowhere.
+**No error reporting and no analytics**, in the web app or the Worker. `PrivacyLink` at the foot of every
+lobby, and the footer of `DeskPage`, link to the data map.
 
 ---
 
@@ -514,7 +497,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   `role="alert"` on the two paragraphs only so focusing `<h1>` does not read it twice, a closed
   native `<details>` **Details** holding the error message and optional `digest` in monospace,
   `window.location.reload()` instead of Next's `retry` because the old Room is still closing its
-  files, and guarded `Sentry.captureException`) and `app/global-error.tsx` (renders its own
+  files) and `app/global-error.tsx` (renders its own
   `<html lang="en">` with Geist font variables, `globals.css`, and
   `<title>Something went wrong · openMeet</title>`, mounts no `<Announcer />`, and catches errors
   in `app/page.tsx`, `app/not-found.tsx`, `app/layout.tsx`, and `app/r/[slug]/layout.tsx`).
@@ -620,8 +603,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   the door, then the base, or "<name> wants to join" for one knock and "<n> people want to join"
   for several. An ended screen (`ENDED_PHASES`) names no knock. A knock in a hidden tab also plays
   one 660 Hz chime (`useChime`, below). The title names the room, and in a host's hidden tab a
-  guest at the door, so both reach the browser's history and tab strip, and PostHog's `before_send`
-  deletes `properties.title` from every event before `scrub`. The link preview is static:
+  guest at the door, so both reach the browser's history and tab strip. The link preview is static:
   `app/r/[slug]/layout.tsx`, a Server Component (the page is `'use client'`, and `metadata` works
   only in a Server Component), exports `metadata` with the title "Join the call · openMeet" and
   the description "You’ve been invited to a call on openMeet. The host may record it.", the same
@@ -813,7 +795,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   a dark page with `LobbyHeader` (no badge), the **Check your setup** chip beside **Nothing is recorded on this page**,
   a `verdict()` summary in an always-mounted `role="status"` region, `BrowserNote`, closed `TroubleRow` (with `rowRef`),
   `PreflightPanel` (`copyResult={false}`, memoized checks reported via `useEffectEvent`), **Wear headphones.** under `TroubleRow`,
-  **Go to the room**, `InviteLinks` at the bottom (keeping **Copy check link** for hosts), and `TelemetryNotice short` in the footer.
+  **Go to the room**, `InviteLinks` at the bottom (keeping **Copy check link** for hosts), and `PrivacyLink` in the footer.
   It waits for the connection check to answer and a sound to be heard before saying **You’re all set** (a connection `warn` counts as
   a problem while other warnings stay under the verdict), updates when a camera track ends, renders microphone problem callouts outside
   the verdict live region (with **Choose another microphone** opening `TroubleRow` and focusing `Microphone`, also when the mic is off
