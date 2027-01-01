@@ -1647,7 +1647,8 @@ describe('a save that failed', () => {
       recordingError: null,
       recordingReason: null,
       takeNotice: { take: 1, saved: 2, total: 2, missing: [], syncSaved: true },
-      heldInTab: true,
+      // All of it is in the folder, so the tab closes without a question.
+      heldInTab: false,
     });
     const saved = (name: RegExp) => [...folder.files].find(([n]) => name.test(n))?.[1];
     expect(saved(/^guest-gita_/)).toMatchObject({ closed: true, bytes: new Uint8Array([1, 2, 3]) });
@@ -1655,6 +1656,37 @@ describe('a save that failed', () => {
     expect(saved(/^host-hana_[^_]+\.mp4$/)).toMatchObject({ closed: true, bytes: new Uint8Array(16) });
     expect((await findTakeJournals()).map((j) => j.dirName)).toEqual([OTHER_ROOM]);
     await nextTakeWorks(room);
+  });
+
+  it('names the folder that the take was saved into in the end, and only for that take', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    await end(room);
+    act(() => room.current.newTake());
+    await record(room);
+    folder.mode.gone = true;
+    await end(room);
+    folder.mode.gone = false;
+    expect(room.current.state.takes.map((t) => t.folder)).toEqual(['Podcast', 'Podcast']);
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce({ ...folder.dir, name: 'Show' } as never);
+    await save(room);
+    expect(room.current.state.takes).toMatchObject([{ take: 1, folder: 'Podcast' }, { take: 2, folder: 'Show', verdict: 'saved' }]);
+  });
+
+  it('goes on holding the sync file of an earlier take that no folder has', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    Object.assign(folder.mode, { refuse: /^sync_/, error: named('NoModificationAllowedError') });
+    await end(room);
+    folder.mode.refuse = undefined;
+    expect(room.current.state).toMatchObject({ sidecarFiles: null, heldInTab: true });
+    act(() => room.current.newTake());
+    await record(room);
+    folder.mode.gone = true;
+    await end(room);
+    folder.mode.gone = false;
+    await save(room);
+    expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: { take: 2, missing: [], syncSaved: true }, heldInTab: true });
   });
 
   it('goes on offering the take when the folder still takes nothing', async () => {
@@ -2015,6 +2047,59 @@ describe('a save that failed', () => {
       expectOnOffer();
     }
   );
+
+  describe('with the host’s camera and screen only in this tab, and a crash copy', () => {
+    async function failedInTab() {
+      const { getDirectoryHandle } = storage;
+      const open = getDirectoryHandle.bind(storage);
+      storage.getDirectoryHandle = (name, o) =>
+        name.startsWith('openmeet-backup-') ? Promise.reject(named('QuotaExceededError')) : open(name, o);
+      let links = 0;
+      vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:${++links}`);
+      const room = await takeWithGuest();
+      await present(room);
+      await act(flush);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      Object.assign(storage, { getDirectoryHandle });
+      const { resumeOffer, backupBlobUrl, lastTakeBackups } = room.current.state;
+      expect(resumeOffer).toMatchObject({ take: 1, tabOnly: true });
+      return { room, camera: backupBlobUrl!, screen: lastTakeBackups.find((f) => f.kind === 'screen')!.url };
+    }
+
+    it('keeps both links on offer, over the next take as well, once it is left for later', async () => {
+      const { room, camera, screen } = await failedInTab();
+      const both = [
+        { url: camera, kind: 'camera', tabOnly: true, notArrived: true },
+        { url: screen, kind: 'screen', tabOnly: true, notArrived: true },
+      ];
+      act(() => room.current.leaveRecordingForLater());
+      expect(room.current.state).toMatchObject({ resumeOffer: null, lastTakeBackups: both });
+      const expectOnOffer = () => {
+        expect(room.current.state.earlierTakeBackups).toMatchObject(both);
+        for (const url of [camera, screen]) expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
+        // The tab asks before it closes.
+        expect(room.current.state.heldInTab).toBe(true);
+      };
+      act(() => room.current.newTake());
+      expectOnOffer();
+      await nextTakeWorks(room);
+      expectOnOffer();
+    });
+
+    it('keeps nothing of it after a save that succeeds', async () => {
+      const { room, camera, screen } = await failedInTab();
+      await save(room);
+      expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: { missing: [] }, heldInTab: false });
+      // Nothing is left to leave for later.
+      act(() => room.current.leaveRecordingForLater());
+      act(() => room.current.newTake());
+      expect(room.current.state).toMatchObject({ lastTakeBackups: [], earlierTakeBackups: [], heldInTab: false });
+      for (const url of [camera, screen]) expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
+      await nextTakeWorks(room);
+    });
+  });
 
   it.each(['DiskFullError', 'QuotaExceededError'])('notes a take whose save met a full disk (%s)', async (name) => {
     const room = await takeWithGuest();

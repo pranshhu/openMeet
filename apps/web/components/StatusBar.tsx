@@ -162,7 +162,8 @@ export function StatusBar({
           </span>
         )}
         {phase === 'recording' && unprotectedRecording && (
-          <span role="status" className={`text-warn ${oneRow ? 'order-last basis-full' : ''}`}>
+          // Not live: the notice says it.
+          <span aria-live="off" className={`text-warn ${oneRow ? 'order-last basis-full' : ''}`}>
             This take isn’t protected if the browser crashes.
           </span>
         )}

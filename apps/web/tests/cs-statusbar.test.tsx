@@ -60,8 +60,9 @@ describe('CallStage recording-capability labels', () => {
   // or a call that is not recording, must stay quiet.
   it('tells the host when the running take has no crash copy', async () => {
     const { container } = render(<CallStage {...baseProps} phase="recording" unprotectedRecording />);
-    const line = within(screen.getByTestId('status-bar')).getByRole('status');
-    expect(line).toHaveTextContent('This take isn’t protected if the browser crashes.');
+    const line = within(screen.getByTestId('status-bar')).getByText('This take isn’t protected if the browser crashes.');
+    // The notice says it, and the bar is a live region.
+    expect(line.closest('[aria-live], [role="status"]')).toHaveAttribute('aria-live', 'off');
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -95,7 +96,7 @@ describe('CallStage recording-capability labels', () => {
     render(<CallStage {...baseProps} phase="recording" markerCount={1} unprotectedRecording />);
     const bar = screen.getByTestId('status-bar');
     const markers = within(bar).getByText('1 marker');
-    const line = within(bar).getByRole('status');
+    const line = within(bar).getByText(/protected if the browser crashes/);
     expect(markers.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

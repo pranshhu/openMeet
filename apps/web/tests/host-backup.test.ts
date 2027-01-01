@@ -1113,12 +1113,12 @@ describe('host backup recording', () => {
       expect(h.hostPcm).toBeUndefined();
     }
 
-    it('records the camera and names both the audio file and the backup copy when neither starts', async () => {
+    it('records the camera and warns of the backup copy and of the audio file, each on its own, when neither starts', async () => {
       failsAt = [1, 2];
       const { files, dir } = folder();
       const { h, warnings, reasons } = await resume(dir);
-      expect(warnings).toEqual([lost('the uncompressed audio file and the backup copy')]);
-      expect(reasons).toEqual(['no-crash-copy']);
+      expect(warnings).toEqual([lost('the backup copy'), lost('the uncompressed audio file')]);
+      expect(reasons).toEqual(['no-crash-copy', 'no-wav']);
       await cameraOnly(h, files);
       expect(h.backup).toBeDefined();
       expect(h.wavBackup).toBeUndefined();

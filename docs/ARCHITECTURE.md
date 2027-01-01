@@ -1552,8 +1552,9 @@ The writers are `beginGuestRecording`, the three `endRecording` setStates, `newT
 sets it when `sync.json` or the chapters did not reach the folder (`!sidecarFiles`), or when trouble in the take
 or an empty host file leaves a Backup as the only complete copy and one exists; a save that threw keeps an
 earlier true and adds a Backup that exists; `newTake` drops the Backups and leaves it true only while the
-last take's sidecars are unsaved, or while a save that failed without an offer (no crash copy, or one that had stopped)
-left files whole only in this tab: those move into `earlierTakeBackups` and stay on offer. A host's shared screens count
+last take's sidecars are unsaved, or while a save that failed without an offer (no crash copy, or one that had stopped),
+or whose offer was left for later (`leftOnlyHereRef`), left files whole only in this tab: those move into `earlierTakeBackups`
+and stay on offer. A **Save what was recorded** that puts the whole take into a folder works it out the same way, and gives the take that folder's name. A host's shared screens count
 as Backups here; their links are the host's `lastTakeBackups`. A Present-only page with the host's key can be a guest first and the host after it reconnects to
 an empty room: what is still at risk of its takes as a guest then moves into `earlierTakeBackups` too (`offerBackups`)
 and keeps `heldInTab` true. A guest's is worked out from two lists of `GuestBackupFile`,
@@ -2249,10 +2250,11 @@ minute (`readingMinutes`).
   when the take's warning callback hears a warning with the reason `no-crash-copy` (one file's
   crash copy can stop on a commit that never answers while the journal lives, and the host's own files are in
   no journal: their Backup is the crash copy, and it can fall back to memory) or finds the journal dead, so the take's own status line outlives the shared notice; a warning for a take
-  that has ended is ignored. A guest's take sets it on that warning too, and every start of a take clears it. `CallNotices` draws
-  the amber "This take isn’t protected if the browser crashes" from it while the take runs or is saved, and its **×** leaves the
-  status line. `no-crash-copy`, `no-wav` (amber) and `send-later-refused` (a toast) stay in `recordingError` but are neither
-  the red notice nor the alarm (`drawnProblem`). `takeTroubleRef` reads the flag as well as `recordingError`. In the call, Resume and Save of an interrupted take share one
+  that has ended is ignored. A guest's take sets it on that warning too; the end of a guest's take and every start of a take clear it. `CallNotices` draws
+  the amber "This take isn’t protected if the browser crashes" from it while the take runs or is saved, and for a guest also while its page records and still waits for the connection to the host; its **×** leaves the
+  status line. `no-crash-copy`, `no-wav` (amber) and `send-later-refused` (a toast) are quiet (`isQuiet`): `withProblem` puts one into
+  `recordingError` only where no other problem stands, and it is neither the red notice nor the alarm (`drawnProblem`). The notices of the last two
+  are drawn from `quietProblems`, so each stands beside whatever else went wrong. `takeTroubleRef` reads the flag as well as `recordingError`. In the call, Resume and Save of an interrupted take share one
   in-flight flag (`recoveryBusy`: neither runs twice or beside the other, Record waits, and the tab
   holds the take lock from the click). The channels waiting for a resume are one camera and one
   audio entry per connection, never a producer's or a present-only device's, and no screen channel.

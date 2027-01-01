@@ -384,8 +384,10 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   hand, everybody else reads who for 8 seconds; "Saved 4 files to your folder." goes away by itself.
 - A guest who sends the host a file sees that it waits, with its name and size, and that a running take comes
   first. The host is asked with the guest's initials, and a file that was not saved is an amber note instead of a red one.
-- While some of the host's interrupted recording is only in the open tab, the call offers **Save what was recorded** and no
-  longer **Leave it for later**, which would have lost it.
+- When some of the host's recording is only in the open tab after a save that failed, **Leave it for later** keeps those files
+  on offer as downloads, over the next take too. After a save that then succeeds the page names the folder that was chosen for
+  it, and the tab closes without a question.
+- A quieter note, such as a crash copy that is missing, no longer takes the place of a red notice that still holds.
 - A red notice in the call says what happened to a recording, whose it is, and gives the one thing to do as a button:
   **Save my recording** or **End & save** after being disconnected or removed, **Download my copy** when a part may not
   have reached the host, **Choose microphone** for a microphone that has been silent, **Try again** for each person who

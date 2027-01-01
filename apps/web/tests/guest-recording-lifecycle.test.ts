@@ -907,6 +907,20 @@ describe('guest recording lifecycle in useRoom', () => {
       expect(result.current.state).toMatchObject({ recordingError: null, unprotectedRecording: false });
     });
 
+    it('is no longer unprotected once the take is over: the next one can leave this guest out', async () => {
+      const result = await recordingGuest();
+      act(() => warnOfTake()('Backup lives in memory only.', 'no-crash-copy'));
+      await stopTake();
+      expect(result.current.state).toMatchObject({ phase: 'done', unprotectedRecording: false });
+    });
+
+    it.each(['disk-full', 'not-reaching-host', 'own-screen'] as const)('goes on being told of %s as well', async (red) => {
+      const result = await recordingGuest();
+      act(() => warnOfTake()('Something red.', red));
+      act(() => warnOfTake()('Backup lives in memory only.', 'no-crash-copy'));
+      expect(result.current.state).toMatchObject({ recordingError: 'Something red.', recordingReason: red, unprotectedRecording: true });
+    });
+
     it('is told nothing of it by a warning of another kind', async () => {
       const result = await recordingGuest();
       act(() => warnOfTake()('Something.', 'guest-part'));
@@ -1252,6 +1266,35 @@ describe('host backup after a take in useRoom', () => {
     const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
     act(() => warn('Storage write failed — backup is continuing in memory only.', 'no-crash-copy'));
     expect(result.current.state).toMatchObject({ unprotectedRecording: true, recordingReason: 'no-crash-copy' });
+    await act(async () => {
+      await result.current.endRecording();
+    });
+  });
+
+  describe.each(['disk-full', 'not-reaching-host', 'own-screen'] as const)('a take with a red problem, %s', (red) => {
+    it.each(['no-crash-copy', 'no-wav', 'send-later-refused'] as const)('keeps it when %s comes second, and has both', async (quiet) => {
+      const { result } = await startHostTake({ journal: { note: vi.fn(), finish: vi.fn(), notes: { files: [] }, dead: false } });
+      const warn = vi.mocked(startHostRecording).mock.calls[0]![0].onWarn!;
+      const second = quiet === 'no-crash-copy' ? { unprotectedRecording: true } : { quietProblems: { [quiet]: 'Something quiet.' } };
+      act(() => warn('Something red.', red));
+      act(() => warn('Something quiet.', quiet));
+      expect(result.current.state).toMatchObject({ recordingError: 'Something red.', recordingReason: red, ...second });
+      // The next red one takes its place, and not that of the quiet one.
+      act(() => warn('Something else.', 'guest-part'));
+      expect(result.current.state).toMatchObject({ recordingError: 'Something else.', recordingReason: 'guest-part', ...second });
+      await act(async () => {
+        await result.current.endRecording();
+      });
+    });
+  });
+
+  it('starts the next take without what was said quietly of the last one', async () => {
+    const { result } = await hostTake(() => vi.mocked(startHostRecording).mock.calls.at(-1)![0].onWarn!('No audio file.', 'no-wav'));
+    expect(result.current.state).toMatchObject({ recordingReason: 'no-wav', quietProblems: { 'no-wav': 'No audio file.' } });
+    act(() => result.current.newTake());
+    await act(async () => void (await result.current.startRecording()));
+    expect(result.current.state.recordingReason).toBeNull();
+    expect(result.current.state.quietProblems).toEqual({});
     await act(async () => {
       await result.current.endRecording();
     });
@@ -6259,9 +6302,9 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state.recordingError).toBe('Some files were late.');
     expect(result.current.state.unprotectedRecording).toBe(false);
 
-    // One file's crash copy stopping is said by the receiver in these words.
+    // One file's crash copy stopping is a fact of its own, and the banner stays.
     act(() => warn('Crash protection stopped for this take — browser storage would not take it.', 'no-crash-copy'));
-    expect(result.current.state.recordingError).toMatch(/^Crash protection stopped/);
+    expect(result.current.state.recordingError).toBe('Some files were late.');
     expect(result.current.state.unprotectedRecording).toBe(true);
 
     await act(async () => {

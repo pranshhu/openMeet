@@ -55,7 +55,7 @@ import type { MicWarning } from '@/lib/mic-watch';
 import { canPopOut, usePopOut } from '@/hooks/use-pop-out';
 import { useStageFeeds } from '@/hooks/use-stage-feeds';
 import type { Reaction, ShownReactions } from '@/lib/reactions';
-import { asksToKeepTake, SCREEN_NOT_SAVED, unrecordedScreenLine, type ProblemReason, type ProblemWho } from '@/lib/problem';
+import { asksToKeepTake, SCREEN_NOT_SAVED, unrecordedScreenLine, type ProblemReason, type ProblemWho, type QuietProblems } from '@/lib/problem';
 import type { RemoteScreen } from '@/lib/remote-screens';
 import { shareNote } from '@/lib/share-note';
 
@@ -171,6 +171,8 @@ export function CallStage({
   reactions,
   onReact,
   unprotectedRecording = false,
+  quietProblems = {},
+  onDismissSendLaterRefused,
   backupTransfers,
   backupUnsent = false,
   backupQueued = false,
@@ -346,6 +348,8 @@ export function CallStage({
   onReact?: (reaction: Reaction) => void;
   /** The running take has no crash copy in this browser, so say so. */
   unprotectedRecording?: boolean;
+  quietProblems?: QuietProblems;
+  onDismissSendLaterRefused?: () => void;
   /** Returned backups: what the guests are sending back, and the host's answer. */
   backupTransfers?: BackupTransfer[];
   /** A take of this visit did not all arrive, and its backup, or a shared screen's, was not offered to the host. */
@@ -1733,6 +1737,12 @@ export function CallStage({
               folderName={folderName}
               hostMuted={hostMuted}
               onUnmute={() => {
+                // The pressed button goes with its notice. Its focus goes to the key it stood for, or to the stage while a panel hides the bar.
+                const pressed = document.activeElement;
+                if (stageRef.current?.contains(pressed)) {
+                  document.querySelector<HTMLElement>('button[aria-label="Muted, turn on microphone"]')?.focus();
+                  if (document.activeElement === pressed) stageRef.current?.focus();
+                }
                 setMicOn(true);
                 onToggleMic(true);
               }}
@@ -1744,6 +1754,8 @@ export function CallStage({
               onDismissBackgroundNote={dismissBackgroundNote}
               batteryPercent={batteryPercent}
               unprotectedRecording={unprotectedRecording}
+              quietProblems={quietProblems}
+              onDismissSendLaterRefused={onDismissSendLaterRefused}
               resumeOffer={resumeOffer}
               recoveryBusy={recoveryBusy}
               onResumeRecording={onResumeRecording}

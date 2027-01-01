@@ -236,7 +236,7 @@ describe('FileNotice, for the person who sent the file', () => {
   it('says the file waits for the host, during a take as well, and offers no answer', () => {
     const { rerender } = show({ role: 'guest', transfers: [mine()] });
     const waiting =
-      'Waiting for the host to acceptHeadshot.JPG · 1 MBIf a take is running, the host sees this when it ends. Keep this tab open.';
+      'Waiting for the host to acceptHeadshot.JPG · 1 MB If a take is running, the host sees this when it ends. Keep this tab open.';
     expect(notice('toast').textContent).toBe(waiting);
     expect(notice('toast').querySelector('.animate-spin')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('button')).toBeNull();
@@ -248,7 +248,7 @@ describe('FileNotice, for the person who sent the file', () => {
   it('names the host while the file waits, and passes axe', async () => {
     const { container } = show({ role: 'guest', hostName: 'Maya', transfers: [mine({ name: 'notes.pdf', size: 2_000_000 })] });
     expect(notice('toast').textContent).toBe(
-      'Waiting for Maya to acceptnotes.pdf · 2 MBIf a take is running, Maya sees this when it ends. Keep this tab open.'
+      'Waiting for Maya to acceptnotes.pdf · 2 MB If a take is running, Maya sees this when it ends. Keep this tab open.'
     );
     expect(Array.from(notice('toast').querySelectorAll('bdi'), (b) => b.textContent)).toEqual(['Maya', 'notes.pdf', 'Maya']);
     expect(await axe(container)).toHaveNoViolations();
