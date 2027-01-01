@@ -419,7 +419,7 @@ describe('what each person is told when a take starts', () => {
     rerender(withRegions({ roomAccess: { locked: false, waitingRoom: true, passcode: false, waiting } }));
     expect(apart()).toEqual([typed]);
     expect(notice('knock')).toHaveTextContent(`${typed} wants to join`);
-    expect(screen.getByRole('button', { name: `Let ${typed} in` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Let in ${typed}` })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 

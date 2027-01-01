@@ -417,12 +417,12 @@ describe('KnockNotice', () => {
     expect(notice('knock')).toHaveTextContent('Wanda wants to join');
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Let Wanda in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Let in Wanda' }));
     expect(onAdmit).toHaveBeenLastCalledWith('w-1', true);
     fireEvent.click(screen.getByRole('button', { name: 'Refuse Wanda' }));
     expect(onAdmit).toHaveBeenLastCalledWith('w-1', false);
     expect(onAdmit).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('button', { name: 'Let Wanda in' })).toHaveTextContent(/^Let in$/);
+    expect(screen.getByRole('button', { name: 'Let in Wanda' })).toHaveTextContent(/^Let in$/);
     expect(screen.getByRole('button', { name: 'Refuse Wanda' })).toHaveTextContent(/^Refuse$/);
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -445,16 +445,16 @@ describe('KnockNotice', () => {
       'PMPia Moss (Producer) wants to joinLet inRefuse',
       'CCam · Present only wants to joinLet inRefuse',
     ]);
-    expect(screen.getByRole('button', { name: 'Let Pia Moss (Producer) in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Let in Pia Moss (Producer)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refuse Guest' })).toBeInTheDocument();
   });
 
   it('draws three rows and “and 2 more waiting” for five people, none of them a live region', () => {
     const five = Array.from({ length: 5 }, (_, i) => person({ peerId: `w-${i}`, displayName: `W${i}` }));
     render(<KnockNotice role="host" waiting={five} onAdmit={vi.fn()} />);
-    expect(screen.getAllByRole('button', { name: /^Let .* in$/ })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^Let in ./ })).toHaveLength(3);
     expect(screen.getByText('and 2 more waiting')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Let W3 in' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Let in W3' })).toBeNull();
     expect(screen.getByText('and 2 more waiting')).not.toHaveAttribute('role');
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -464,7 +464,7 @@ describe('KnockNotice', () => {
     const three = Array.from({ length: 3 }, (_, i) => person({ peerId: `w-${i}`, displayName: `W${i}` }));
     const { container, rerender } = render(<KnockNotice role="host" waiting={three} onAdmit={vi.fn()} />);
     expect(screen.queryByText(/more waiting/)).toBeNull();
-    expect(screen.getAllByRole('button', { name: /^Let .* in$/ })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^Let in ./ })).toHaveLength(3);
 
     rerender(<KnockNotice role="host" waiting={[]} onAdmit={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
@@ -636,7 +636,7 @@ describe('CallStage and the notice', () => {
   it('draws the row for a host, and passes the answer on', () => {
     const onAdmit = vi.fn();
     render(<CallStage {...stage} role="host" roomAccess={access} onAdmit={onAdmit} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Let Wanda in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Let in Wanda' }));
     expect(onAdmit).toHaveBeenCalledWith('w-1', true);
   });
 
@@ -653,7 +653,7 @@ describe('CallStage and the notice', () => {
       </>
     );
     expect(screen.queryByText(/wants to join/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Let Wanda in' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Let in Wanda' })).toBeNull();
     expect(liveRegion()).toBeEmptyDOMElement();
     expect(liveRegion('assertive')).toBeEmptyDOMElement();
   });
@@ -680,13 +680,13 @@ describe('CallStage and the notice', () => {
         <Announcer />
       </>
     );
-    expect(screen.getByRole('button', { name: 'Let Wanda in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Let in Wanda' })).toBeInTheDocument();
     expect(liveRegion()).toBeEmptyDOMElement();
   });
 
   it('draws no row when nobody waits', () => {
     render(<CallStage {...stage} role="host" roomAccess={{ ...access, waiting: [] }} onAdmit={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: /^Let .* in$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Let in ./ })).toBeNull();
   });
 
   const hostInCall = {

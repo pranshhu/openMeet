@@ -667,7 +667,7 @@ describe('PeoplePanel: who waits at the door', () => {
     const items = within(screen.getByRole('list', { name: 'Waiting · 5' })).getAllByRole('listitem');
     expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent(/^AOAna Ortiz wants to joinLet inRefuse$/);
-    press('Let Ana Ortiz in');
+    press('Let in Ana Ortiz');
     press('Refuse Wd');
     expect(onAdmit.mock.calls).toEqual([['w-1', true], ['d', false]]);
     update({ waiting: [] });
@@ -678,9 +678,9 @@ describe('PeoplePanel: who waits at the door', () => {
   it('does not answer the next person with the second press of a double-click', () => {
     const onAdmit = vi.fn();
     draw({ waiting: [wanda], onAdmit });
-    for (const name of ['Let Ana Ortiz in', 'Refuse Ana Ortiz']) fireEvent.click(button(name), { detail: 2 });
+    for (const name of ['Let in Ana Ortiz', 'Refuse Ana Ortiz']) fireEvent.click(button(name), { detail: 2 });
     expect(onAdmit).not.toHaveBeenCalled();
-    fireEvent.click(button('Let Ana Ortiz in'), { detail: 1 });
+    fireEvent.click(button('Let in Ana Ortiz'), { detail: 1 });
     expect(onAdmit.mock.calls).toEqual([['w-1', true]]);
   });
 
@@ -733,7 +733,7 @@ describe('the People panel in the call: the focus and the actions', () => {
       expect(home()).toHaveFocus();
     });
 
-    it.each(['Let Wanda in', 'Refuse Wanda'])('goes to the panel after %s', (name) => {
+    it.each(['Let in Wanda', 'Refuse Wanda'])('goes to the panel after %s', (name) => {
       render(<CallStage {...inCall} roomAccess={access(wanda)} />);
       openPeople();
       act(() => button(name).focus());
@@ -882,11 +882,11 @@ describe('the People panel in the call: the focus and the actions', () => {
     const said = spoken();
     openPeople();
     rerender(page(wanda));
-    expect(screen.getAllByRole('button', { name: 'Let Wanda in' })).toHaveLength(1);
-    expect(screen.getByRole('tabpanel', { name: 'People' })).toContainElement(button('Let Wanda in'));
+    expect(screen.getAllByRole('button', { name: 'Let in Wanda' })).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'People' })).toContainElement(button('Let in Wanda'));
     expect(screen.queryByText(/more waiting/)).toBeNull();
     openPeople();
-    expect(notice('knock')).toContainElement(button('Let Wanda in'));
+    expect(notice('knock')).toContainElement(button('Let in Wanda'));
     expect(said()).toEqual(['Wanda wants to join']);
   });
 });

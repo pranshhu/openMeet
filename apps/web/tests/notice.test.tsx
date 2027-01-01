@@ -153,10 +153,10 @@ describe('Notice draws', () => {
   });
 
   it('its actions by their label, or by a longer name, and a disabled one that answers no press', () => {
-    const letIn = action('Let in', { name: 'Let Wanda in' });
+    const letIn = action('Let in', { name: 'Let in Wanda' });
     const refuse = action('Refuse', { disabled: true });
     render(notice({ kind: 'knock', actions: [letIn, refuse] }));
-    const first = screen.getByRole('button', { name: 'Let Wanda in' });
+    const first = screen.getByRole('button', { name: 'Let in Wanda' });
     expect(first).toHaveTextContent(/^Let in$/);
     fireEvent.click(first);
     expect(letIn.onClick).toHaveBeenCalledTimes(1);

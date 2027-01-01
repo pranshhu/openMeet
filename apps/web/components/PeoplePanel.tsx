@@ -335,7 +335,7 @@ export function PeoplePanel({
                   </p>
                   {onAdmit && (
                     <div className="ml-auto flex flex-wrap gap-1">
-                      <Button size="sm" aria-label={`Let ${label} in`} onClick={admit(true)}>
+                      <Button size="sm" aria-label={`Let in ${label}`} onClick={admit(true)}>
                         Let in
                       </Button>
                       <Button kind="ghost" size="sm" aria-label={`Refuse ${label}`} onClick={admit(false)}>
