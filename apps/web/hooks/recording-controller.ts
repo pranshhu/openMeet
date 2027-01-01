@@ -291,6 +291,8 @@ export interface RecordingHandles {
   take?: number;
   screenSegment?: number;
   screenRecorder?: ChunkRecorder | undefined;
+  /** Host: the recorder of each of its own shares of this take, also of those that have stopped. */
+  screenRecorders?: ChunkRecorder[];
   screenWriter?: FileWriter | undefined;
   screenSender?: ChunkSender | undefined;
   screenBackup?: BackupRecorder | undefined;
@@ -2599,6 +2601,7 @@ export async function startScreenRecording(
       }
       h.screenWriter = writer;
       h.screenRecorder = rec;
+      (h.screenRecorders ??= []).push(rec);
       recordBackup(h, screenBackup, 'screen', writer.fileName, Math.max(0, Date.now() - (h.hostStartMs ?? Date.now())));
     } catch (e) {
       // Its own failure must not hide the reason.

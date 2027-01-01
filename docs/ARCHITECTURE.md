@@ -1574,8 +1574,10 @@ not say that it was saved, and also a file that is only in the tab and that the 
 not saved, since the notice about it says to download it here; and revokes every other link. A shared
 screen's finished Backup comes from `screenStops`, so a stretch that stopped just before the take is
 waited for and is whole. A saved earlier file is no longer drawn. `takeTroubleRef` is sticky: it keeps a host's Backups
-unmarked, so the lobby lists them, but it holds the tab only when some file is not checked as complete or a Backup has no
-file of its own in the folder (`backupFiles`). A host whose Backup sits safely in OPFS beside such a file, or whose save
+unmarked, so the lobby lists them, but it holds the tab only when some file is not checked as complete, a Backup has no
+file of its own in the folder (`backupFiles`), or one of the host's own recorders failed in the take (`hostRecorder`, `hostPcm`,
+`screenRecorders`): its file then ends early and still reads "Complete", and such a failure alone keeps the Backups and holds
+the tab too. A host whose Backup sits safely in OPFS beside such a file, or whose save
 threw, is asked once more than needed.
 `beginGuestRecording` sets it as soon as the guest's local Backup starts, because `phase` becomes `recording` only once the recording channel to the
 host opens, and that channel may never open: the connection dropped before Record, or the guest joined
