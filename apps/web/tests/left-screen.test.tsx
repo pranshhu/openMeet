@@ -4,7 +4,7 @@ import { LeftScreen, leftView, type LeftView } from '@/components/LeftScreen';
 import { StatusScreen } from '@/components/StatusScreen';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import type { RoomState } from '@/hooks/useRoom';
-import { buildSyncReport } from '@/lib/sync-report';
+import { buildSyncReport, unrecordedShareText } from '@/lib/sync-report';
 import { takeCheck, type TakeEntry } from '@/lib/take-words';
 import { axe } from './helpers/axe';
 import { guestFile, takeEntry } from './helpers/call-stage';
@@ -252,6 +252,26 @@ describe('a host with a take in trouble', () => {
     show(host(over));
     expect(title()).toBe(heading);
     for (const s of sentences) expect(text()).toContain(s);
+  });
+
+  it('does not call a take saved that lacks a part of a shared screen, also once the sharer’s camera copy has come', () => {
+    const { data } = buildSyncReport({
+      recordingId: 'r',
+      hostFile: 'host_r.mp4',
+      hostStartMs: STARTED,
+      guests: [],
+      checks: new Map([['host_r.mp4', { bytes: 9 }]]),
+      shareLost: [unrecordedShareText('Sam Rivera')],
+    });
+    show(
+      host({
+        takes: [take(takeCheck(data, false))],
+        backupTransfers: [transfer({ id: `openmeet-backup-${STARTED + 1000}-abc-defg-hij.mp4`, kind: 'camera', from: 'Sam Rivera' })],
+      })
+    );
+    expect(title()).toBe('Take 1 needs your attention');
+    expect(text()).toContain('Something is missing from Take 1.');
+    expect(rows().join()).toContain('something is missing');
   });
 
   it('says a thing once, and never what it does not know', () => {

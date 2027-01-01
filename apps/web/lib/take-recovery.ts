@@ -488,6 +488,7 @@ export async function saveRecoveredTake(
       guests,
       screenSegments,
       checks,
+      shareLost: notes.shareLost,
       interrupted: true,
       recordingNotice: crashCopyNotice(noted),
     });

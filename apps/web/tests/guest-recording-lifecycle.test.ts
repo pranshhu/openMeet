@@ -15,7 +15,7 @@ import { SignalClient } from '@/lib/signal';
 import * as screenLib from '@/lib/screen';
 import { patchRecording } from '@/lib/api';
 import type { ProblemReason } from '@/lib/problem';
-import { buildSyncReport } from '@/lib/sync-report';
+import { buildSyncReport, unrecordedShareText } from '@/lib/sync-report';
 import { takeCheck } from '@/lib/take-words';
 import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
@@ -6530,6 +6530,44 @@ describe('resuming a crashed take from inside the call', () => {
     expect(result.current.state).toMatchObject({ phase: 'recording', unrecordedScreens: [] });
     await end(result);
     expect(backup.markFinalized).toHaveBeenCalledTimes(1);
+  });
+
+  /** A resumed take with a present-only device, which has no file but its share. */
+  async function resumedWithDeck(over: Partial<RecordingHandles> = {}, shares = true) {
+    const { result } = await hostAfterReload();
+    vi.mocked(findTakeJournals).mockResolvedValue([takeJournal({ files: [] })]);
+    await assignHost({ peers: [companion] });
+    if (shares) channelFrom('p-screen', 'recording-screen-1');
+    vi.mocked(resumeHostRecording).mockResolvedValue({ ...resumed, ...over });
+    await act(async () => void (await result.current.resumeRecording()));
+    return result;
+  }
+
+  // The part from after the reload is missing whatever the sharer does then.
+  it.each([
+    ['goes on without sharing again', () => {}],
+    ['shares again', () => void channelFrom('p-screen', 'recording-screen-2')],
+    ['leaves', () => act(() => emitSignal('peer-left', { type: 'peer-left', role: 'guest', reason: 'disconnect', peerId: 'p-screen' }))],
+  ])('says after the take that a part of a share is missing when its sharer %s', async (_, happens) => {
+    const notes: Partial<TakeJournal['notes']> = { files: [], backups: [] };
+    const flushNotes = vi.fn();
+    const journal = { notes, note: (change: (n: typeof notes) => void) => change(notes), flushNotes, finish: vi.fn().mockResolvedValue(undefined) };
+    const result = await resumedWithDeck({ journal: journal as never });
+    // A second reload reads it from the crash copy.
+    expect(notes.shareLost).toEqual([unrecordedShareText('Deck')]);
+    expect(flushNotes).toHaveBeenCalled();
+    happens();
+    await end(result);
+    expect(result.current.state.summary!.lost).toEqual([unrecordedShareText('Deck')]);
+    expect(result.current.state.summary!.warnings.join()).toContain(unrecordedShareText('Deck'));
+    expect(result.current.state.takes.at(-1)).toMatchObject({ verdict: 'attention' });
+  });
+
+  it('says nothing of a missing share when none was running', async () => {
+    const result = await resumedWithDeck({}, false);
+    await end(result);
+    expect(result.current.state.summary!.lost).toEqual([]);
+    expect(result.current.state.takes.at(-1)!.verdict).not.toBe('attention');
   });
 
   // A Room that restarted sends no peer-left: who is gone is only missing from its list.

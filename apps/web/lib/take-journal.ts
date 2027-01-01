@@ -46,6 +46,8 @@ export interface TakeNotes {
   /** This browser's own BackupRecorder directories, one entry per file they hold; `offsetMs` is the start of a shared screen, or of a part recorded after a resume, from `hostStartMs`. */
   backups: { dir: string; file: string; kind: 'camera' | 'wav' | 'screen'; audioOnly?: true; offsetMs?: number }[];
   markers: { atMs: number; label: string; from: Role; name?: string }[];
+  /** `RecordingHandles.shareLost`, for the report of a take that goes on, or is saved, after another reload. */
+  shareLost?: string[];
 }
 
 export interface TakeJournalInit {
@@ -124,6 +126,8 @@ const KEY_RE = /^[A-Za-z0-9-]{0,64}$/;
 // The take's id becomes part of file names in the recording folder.
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_NOTES_TEXT = 200;
+/** A sentence of `shareLost`, with a name in it. */
+const MAX_LOST_TEXT = 500;
 // Room for every shared screen of a long take: one note that is dropped is a file that no save brings back.
 const MAX_BACKUPS = 256;
 // Removal retries for up to 20 s while the browser holds the directory.
@@ -631,7 +635,17 @@ function notesFrom(value: unknown): TakeNotes | null {
     const marker = markerFrom(entry);
     if (marker) markers.push(marker);
   }
-  return { room, recordingId, take: value.take, hostStartMs: value.hostStartMs, files, backups, markers };
+  const shareLost = (Array.isArray(value.shareLost) ? value.shareLost : []).flatMap((t) => shortString(t, MAX_LOST_TEXT) ?? []);
+  return {
+    room,
+    recordingId,
+    take: value.take,
+    hostStartMs: value.hostStartMs,
+    files,
+    backups,
+    markers,
+    ...(shareLost.length > 0 ? { shareLost } : {}),
+  };
 }
 
 /** A file handle if present, null if missing, or false if refused (marking `state.unread`). */

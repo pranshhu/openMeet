@@ -1134,7 +1134,7 @@ async function startResumedHostTracks(
     } catch {
       void hostWavWriter.discard(dir).catch(() => {});
       wavLost = true;
-      (h.shareLost ??= new Set()).add('The host’s uncompressed audio could not be recorded after the resume.');
+      noteLost(h, 'The host’s uncompressed audio could not be recorded after the resume.');
     }
   }
   let backupLost = false;
@@ -1184,6 +1184,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     dir,
     journal: args.journal,
     resumed: true,
+    ...(notes.shareLost ? { shareLost: new Set(notes.shareLost) } : {}),
     guestSlots: new Map(),
     slotPeerIds: new Map(),
     ...(args.onWarn ? { onWarn: args.onWarn } : {}),
@@ -1352,7 +1353,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
       'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.',
       'own-tracks'
     );
-    (h.shareLost ??= new Set()).add('The host’s own camera and microphone could not be recorded after the resume.');
+    noteLost(h, 'The host’s own camera and microphone could not be recorded after the resume.');
   }
 
   // The pre-crash host part lives only in its backup, and assembling one can be
@@ -2022,6 +2023,14 @@ function giveUpScreenOpenings(h: RecordingHandles): void {
 
 const isGone = (channel: RTCDataChannel) => channel.readyState === 'closing' || channel.readyState === 'closed';
 
+/** For the take's report, and for the crash copy: another reload forgets what this page knows. */
+export function noteLost(h: RecordingHandles, text: string): void {
+  const all = (h.shareLost ??= new Set()).add(text);
+  h.journal?.note((n) => {
+    n.shareLost = [...all];
+  });
+}
+
 const SHARE_LOST_TEXT =
   'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
 
@@ -2036,7 +2045,7 @@ function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
   o.onError?.(withReason(lost, 'guest-part', o.who));
-  (h.shareLost ??= new Set()).add(SHARE_LOST_TEXT);
+  noteLost(h, SHARE_LOST_TEXT);
 }
 
 /**
@@ -2225,7 +2234,7 @@ export async function endHostRecording(
     const lost = new Error('A screen share was not saved here: it did not arrive in time. The sharer may still have it in their own backup.');
     lost.name = 'GuestLimitError';
     tell?.(withReason(lost, 'guest-part', h.screenSharersByFile?.get(r.fileName)));
-    (h.shareLost ??= new Set()).add(lost.message);
+    noteLost(h, lost.message);
   }
   // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
   const cameWhole = (key: string) => {

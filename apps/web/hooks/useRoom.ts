@@ -72,6 +72,7 @@ import {
   type SyncReport,
   type SyncReportData,
   type ChatMessage,
+  unrecordedShareText,
 } from '@/lib/sync-report';
 import {
   startHostRecording,
@@ -105,6 +106,7 @@ import {
   SCREEN_OPENING_TIMEOUT_MS,
   syncCallCopies,
   resumeHostRecording,
+  noteLost,
   type PendingRecordingChannel,
   type RecordingHandles,
   type TrackReading,
@@ -3105,11 +3107,15 @@ export function useRoom(slug: string) {
         const screen = idleScreensRef.current.get(connection);
         // A share that has stopped closed its channel.
         if (!screen || screen.readyState === 'closed') continue;
-        unrecorded.set(id, remotePeersRef.current.find((r) => r.peerId === id)?.name ?? '');
+        const name = remotePeersRef.current.find((r) => r.peerId === id)?.name ?? '';
+        unrecorded.set(id, name);
+        // The notice goes when they share again; that a part is missing stays true.
+        noteLost(h, unrecordedShareText(name));
         // The close is what tells the sharer's page, too.
         screen.close();
       }
       unrecordedScreensRef.current = unrecorded;
+      if (h.shareLost) void h.journal?.flushNotes();
       // The take after this one must not reuse its number: the summary lists
       // takes by it.
       takeRef.current = Math.max(takeRef.current, h.take ?? 0);

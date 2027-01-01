@@ -4,7 +4,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { TakePanel } from '@/components/TakePanel';
 import type { BackupTransfer } from '@/hooks/backup-return';
-import { buildSyncReport, type SummaryFile, type SyncReportData } from '@/lib/sync-report';
+import { buildSyncReport, unrecordedShareText, type SummaryFile, type SyncReportData } from '@/lib/sync-report';
 import { takeCheck, type TakeEntry } from '@/lib/take-words';
 import { axe } from './helpers/axe';
 import { liveRegion, onScreen } from './helpers/announce';
@@ -142,6 +142,27 @@ describe('TakePanel: what the take came to', () => {
     expect(after(screen.getByText(lost), screen.getByRole('button', { name: 'Done' }))).toBe(true);
     for (const warning of [rollUp, 'no WAV master for Bob']) {
       expect(screen.getByText(warning).closest('ul')).toHaveClass('text-warn');
+    }
+  });
+
+  it('says that a part of a shared screen is missing, also once the sharer’s camera copy has come', () => {
+    const line = unrecordedShareText('Sam Rivera');
+    const { data } = buildSyncReport({
+      recordingId: 'r',
+      hostFile: 'host_r.mp4',
+      hostStartMs: 0,
+      guests: [],
+      checks: new Map([['host_r.mp4', { bytes: 9 }]]),
+      shareLost: [line],
+    });
+    const copy: BackupTransfer = { id: 'openmeet-backup-0000000001000-abc-defg-hij.mp4', kind: 'camera', size: 1, status: 'saved', percent: 100, from: 'Sam Rivera' };
+    for (const transfers of [[], [copy]]) {
+      const { unmount } = render(panel(data, { transfers }));
+      expect(title()).toHaveTextContent('Take 1 saved · something is missing');
+      expect(title()).not.toHaveTextContent('added');
+      expect(title().previousElementSibling).toHaveClass('text-rec');
+      expect(screen.getAllByText(line)).toHaveLength(1);
+      unmount();
     }
   });
 
