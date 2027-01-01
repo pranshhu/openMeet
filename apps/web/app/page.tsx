@@ -1,14 +1,13 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { createProblem, createRoom, getRoom, getSponsors } from '@/lib/api';
-import type { CreateProblem, SponsorsResponse } from '@/lib/api';
+import { createProblem, createRoom, getRoom } from '@/lib/api';
+import type { CreateProblem } from '@/lib/api';
 import { canStoreHostToken, clearLastHostRoom, getLastHostRoom, storeHostToken } from '@/lib/host-token';
 import { isFsAccessSupported } from '@/lib/fs-writer';
 import { isPhone } from '@/lib/switchable-media';
 import { useCopy } from '@/hooks/use-copy';
 import { NamedRoom } from '@/components/NamedRoom';
-import { SponsorStrip } from '@/components/SponsorStrip';
 import { ProductFrame } from '@/components/landing/ProductFrame';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
@@ -34,8 +33,6 @@ export default function Landing() {
   const [form, setForm] = useState<Form>('closed');
   const [last, setLast] = useState<LastRoom>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
-  const [sponsorsData, setSponsorsData] = useState<SponsorsResponse | null>(null);
-  const [sponsored, setSponsored] = useState(false);
 
   const creatingRef = useRef(false);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -73,7 +70,6 @@ export default function Landing() {
   }
 
   useEffect(() => {
-    let active = true;
     look();
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -83,27 +79,7 @@ export default function Landing() {
       look();
     };
     window.addEventListener('pageshow', onPageShow);
-
-    if (typeof getSponsors === 'function') {
-      getSponsors()
-        .then((data) => {
-          if (active && data && data.checkoutUrl) {
-            setSponsorsData(data);
-          }
-        })
-        .catch(() => {
-          if (active) setSponsorsData(null);
-        });
-    }
-
-    if (typeof window !== 'undefined') {
-      setSponsored(new URLSearchParams(window.location.search).get('sponsored') === '1');
-    }
-
-    return () => {
-      active = false;
-      window.removeEventListener('pageshow', onPageShow);
-    };
+    return () => window.removeEventListener('pageshow', onPageShow);
   }, []);
 
   useEffect(() => {
@@ -151,13 +127,7 @@ export default function Landing() {
     copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Couldn’t copy' : 'Copy openMeet address';
 
   return (
-    <DeskPage
-      strip={
-        sponsorsData?.checkoutUrl ? (
-          <SponsorStrip sponsors={sponsorsData.sponsors} checkoutUrl={sponsorsData.checkoutUrl} thanks={sponsored} />
-        ) : null
-      }
-    >
+    <DeskPage>
       {/* self-start: main centres its child, so opening Choose your own link would move the headline. */}
       <div className="flex w-full max-w-[736px] flex-col gap-8 self-start pt-4 pb-8 xl:max-w-[1344px] xl:flex-row xl:gap-12 xl:pt-[max(2rem,calc((100dvh-37.5rem)/2))]">
         <div className="flex max-w-[560px] flex-col gap-6 xl:w-[560px] xl:shrink-0">

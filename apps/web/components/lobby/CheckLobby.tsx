@@ -8,7 +8,7 @@ import { isRecordingSupported } from '@/lib/recorder';
 import { useCopy } from '@/hooks/use-copy';
 import { Icon } from '@/components/Icon';
 import { PreflightPanel } from '@/components/PreflightPanel';
-import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { PrivacyLink } from '@/components/PrivacyLink';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Chip } from '@/components/ui/Chip';
@@ -279,7 +279,7 @@ export function CheckLobby({ slug, isHost, capture }: LobbyBodyProps): ReactNode
         </div>
       </div>
 
-      <TelemetryNotice short className="mx-auto mt-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
+      <PrivacyLink className="mx-auto mt-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
     </main>
   );
 }

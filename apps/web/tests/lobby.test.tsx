@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testi
 import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { PreflightPanel } from '@/components/PreflightPanel';
-import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 import { PreviewTile } from '@/components/lobby/PreviewTile';
 import { RecordingDisclosure } from '@/components/lobby/RecordingDisclosure';
 import { InviteLinks } from '@/components/lobby/InviteLinks';
@@ -1589,66 +1589,6 @@ describe('Lobby', () => {
       await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     } finally {
       localStorage.removeItem('om_host_xyz-abcd-pqr');
-    }
-  });
-
-  it('tells the guest about error reporting before they join, on a build with a Sentry DSN', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-      const notice = screen.getByText(/Error reports and page-load timings go to Sentry\./);
-      const consent = screen.getByText(/The host may record this call\./);
-      expect(consent.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('tells a producer about error reporting too', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    try {
-      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} producer />);
-      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
-      expect(await axe(container)).toHaveNoViolations();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('tells a present-only screen about error reporting, under its recording notice', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    try {
-      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} present />);
-      const notice = screen.getByText(/Error reports and page-load timings go to Sentry\./);
-      const consent = screen.getByText(/your shared screen is not saved\. Your chat is saved on the host’s computer/);
-      expect(consent.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(await axe(container)).toHaveNoViolations();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('tells the visitor about error reporting on solo recording too', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    try {
-      const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} solo />);
-      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
-      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
-      expect(await axe(container)).toHaveNoViolations();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('tells the visitor about error reporting on the check-your-setup link too', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    try {
-      render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} checkOnly />);
-      expect(screen.getByText(/Error reports and page-load timings go to Sentry\./)).toBeInTheDocument();
-      await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
-    } finally {
-      vi.unstubAllEnvs();
     }
   });
 
@@ -3568,7 +3508,6 @@ describe('Lobby: the host’s page', () => {
     localStorage.removeItem(`om_host_${SLUG}`);
     window.history.replaceState({}, '', '/');
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
   });
 
   it('is the host’s from the first paint', async () => {
@@ -4439,22 +4378,9 @@ describe('Lobby: the host’s page', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('ends with what the build reports, and with only a Privacy link on a build that reports nothing', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
-    const { unmount } = render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
-    await ready();
-    const link = screen.getByRole('link', { name: /^What is sent to Sentry and PostHog/ });
-    expect(link.parentElement).toHaveTextContent(
-      'Error reports and page-load timings go to Sentry. Page views go to PostHog, which stores nothing in this browser. No room links or media are sent.'
-    );
-    unmount();
-
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
+  it('ends with one Privacy link', async () => {
     render(<Lobby slug={SLUG} onJoin={vi.fn()} />);
     await ready();
-    expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
     const links = screen.getAllByRole('link', { name: /^Privacy/ });
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
@@ -4966,7 +4892,6 @@ describe('Guest lobby', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
     localStorage.clear();
     sessionStorage.clear();
   });
@@ -5190,29 +5115,14 @@ describe('Guest lobby', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('puts the short TelemetryNotice in the footer on builds with and without telemetry keys', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
-    const withKeys = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const main1 = withKeys.container.querySelector('main')!;
-    const notice1 = screen.getByText(
-      /Error reports and page-load timings go to Sentry\. Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./
-    );
-    expect(main1.lastElementChild).toBe(notice1);
-    const detailsLink = within(notice1).getByRole('link', { name: /^What is sent to Sentry and PostHog/ });
-    expect(detailsLink).toHaveAttribute('href', DATA_MAP_URL);
-    await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
-    withKeys.unmount();
-
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    const noKeys = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
-    const main2 = noKeys.container.querySelector('main')!;
-    expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
+  it('puts the Privacy link last on the page', async () => {
+    const { container } = render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     const privacyLinks = screen.getAllByRole('link', { name: /^Privacy/ });
     expect(privacyLinks).toHaveLength(1);
     expect(privacyLinks[0]).toHaveAttribute('href', DATA_MAP_URL);
-    expect(main2.lastElementChild).toBe(privacyLinks[0]!.closest('p'));
+    expect(container.querySelector('main')!.lastElementChild).toBe(privacyLinks[0]!.closest('p'));
+    expect(privacyLinks[0]).toHaveAttribute('target', '_blank');
+    expect(privacyLinks[0]).toHaveAttribute('rel', 'noopener noreferrer');
     await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
   });
 

@@ -47,8 +47,7 @@ demo may still run one, and names it has stored stay until they are deleted (see
 [data map](docs/privacy/data-map.md#kept-by-this-sites-server)).
 
 It's one shared public instance on Cloudflare's free-tier limits, so it can hit them.
-For real work, [run your own](#get-your-own-instance). The sponsor strip on its landing
-page funds the project.
+For real work, [run your own](#get-your-own-instance).
 
 ---
 
@@ -212,10 +211,6 @@ metadata are kept, with no end date, and the
   openMeet renders nothing itself. A take where nobody has a camera gets a command that
   mixes everyone's audio into one WAV instead
 - `chapters.txt` if anyone dropped markers
-
-**Optional**
-- A sponsor strip on the landing page, backed by your own Polar account. Off unless
-  you configure it — see [Sponsor strip](#sponsor-strip-optional)
 
 ---
 
@@ -400,85 +395,6 @@ pnpm --filter @openmeet/worker exec wrangler secret put TURN_API_TOKEN   # the T
 
 …or bring your own, which removes the last metered dependency — see
 [Self-hosted TURN](#self-hosted-turn) below.
-
-### Sponsor strip (optional)
-
-Off by default. Until it's configured, the landing page is the plain one: the
-headline, **New Room**, and a link to the source. Nothing is fetched from Polar.
-
-Turned on, the landing page gets one quiet row under the page: the logo or name of
-every sponsor you've approved, all the same size, the highest total first, each linked
-to their site if they gave one, then a "Sponsor openMeet" link to your checkout. It
-runs on **your own** [Polar](https://polar.sh) account, so the money goes to you.
-
-To turn it on:
-
-1. **In Polar**, create a product for sponsorships and a checkout link for it. Give
-   the checkout custom fields with these exact keys: `sponsor_name` (required — a
-   sponsor without one never shows), `sponsor_website` and `sponsor_logo_url` (both
-   `https://` only; anything else is dropped). Optionally set the checkout's success
-   URL to `https://<your-site>/?sponsored=1`, which shows the sponsor a thank-you note.
-2. **In `apps/worker/wrangler.toml` `[vars]`**, set `POLAR_PRODUCT_ID` to the
-   product's id and `SPONSOR_CHECKOUT_URL` to the checkout link. Neither is a secret.
-3. **Create a read-only Polar access token** with only the `orders:read` and
-   `customers:read` scopes, and store it as a Worker secret, never in a file:
-
-   ```bash
-   pnpm --filter @openmeet/worker exec wrangler secret put POLAR_ACCESS_TOKEN   # paste the token at the prompt
-   ```
-4. **Redeploy the Worker:** `pnpm --filter @openmeet/worker run deploy`.
-
-The strip stays off until all three values are set. After that:
-
-- **Nobody appears until you approve them.** In Polar, set `sponsor_approved` to
-  `true` in the customer's metadata.
-- **A sponsor needs at least $25 in total**, across their paid orders for the
-  product, net of refunds.
-- **Changes can take up to about 20 minutes to show** — the Worker caches the list for
-  10 minutes, and a returning visitor's browser can keep its copy another 10.
-- **The Worker never passes on emails or amounts** — only each sponsor's name,
-  links and the order (highest total first).
-- To test against Polar's sandbox, set `POLAR_API_BASE = "https://sandbox-api.polar.sh"`
-  in `[vars]` and use a sandbox token.
-- **The strip's words**, with "Sponsor openMeet", are in
-  `apps/web/components/SponsorStrip.tsx`; change them there to collect under your own name.
-
-**Privacy:** with the strip on, every visitor's browser loads each sponsor's logo
-straight from the URL the sponsor gave (with no referrer), so that host sees the
-visitor's IP address. Look at a sponsor's logo URL before you approve them.
-
-### Error reporting and analytics (optional)
-
-Off by default: a build sends nothing to anyone unless you set a variable for it. Like
-`NEXT_PUBLIC_API_BASE`, each is inlined at build time, so it goes on the build command.
-
-| Variable | Turns on |
-|---|---|
-| `NEXT_PUBLIC_SENTRY_DSN` | Error reports and page-load timings, sent to your own [Sentry](https://sentry.io) project |
-| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, with `NEXT_PUBLIC_POSTHOG_HOST` for your region | Page views, sent to your own [PostHog](https://posthog.com) project |
-
-Both report on the web app only. Neither is given audio, video, chat or files, and
-recordings still go nowhere but the host's disk. Before anything leaves the browser the
-room link becomes `/r/[slug]` and the query string is dropped, so a report cannot be used
-to join a room and carries no name from a view link. A page address that does not exist
-reports nothing. The reporting code is downloaded only on a site built with a key, and an
-error or a call to the server's API in the first moments of a page, before that code has
-loaded, is not reported. Sentry
-is told to keep no IP address or user identity, and the labels it uses to describe a clicked element (`aria-label`,
-`title`, `name`, `alt`) are blanked, since they can hold a guest's name. PostHog runs
-with click capture, heatmaps, session replay, feature flags, page-leave events and device model
-off, and stores nothing in the browser. It counts each day's visitors on its own server with a
-daily hash. Switch on "cookieless tracking" in PostHog's project settings first, or PostHog
-throws every page view away. PostHog receives the visitor's IP address with each request, uses
-it for the daily hash and does not store it. It is not told which page a visitor came from.
-
-For readable Sentry stack traces, also give the build `SENTRY_ORG`, `SENTRY_PROJECT` and
-`SENTRY_AUTH_TOKEN`; `pnpm build` then uploads the source maps.
-
-The lobbies (under the recording notice where there is one), the home page footer, and the
-404 footer always link to [docs/privacy/data-map.md](docs/privacy/data-map.md) (as `Privacy`
-when neither key is set); when either key is on, they also tell visitors what is reported.
-Neither asks for consent, so check that this is enough where you run the instance.
 
 ### Ready sounds of your own (optional)
 

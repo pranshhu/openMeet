@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Logo } from '@/components/Logo';
-import { DATA_MAP_URL, TelemetryNotice } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 
 const REPO = 'https://github.com/pranshhu/openMeet';
 const SELF_HOST = `${REPO}#self-hosting`;
@@ -18,7 +18,7 @@ function Quiet({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /** The light shell of a page that is not a call. */
-export function DeskPage({ children, strip }: { children: ReactNode; strip?: ReactNode }): ReactNode {
+export function DeskPage({ children }: { children: ReactNode }): ReactNode {
   return (
     <div className="theme-light flex min-h-dvh flex-col bg-bg text-fg">
       <header className="flex min-h-18 shrink-0 flex-wrap items-center justify-between px-4 sm:px-12">
@@ -29,7 +29,6 @@ export function DeskPage({ children, strip }: { children: ReactNode; strip?: Rea
         </nav>
       </header>
       <main className="flex flex-1 items-center justify-center px-4 sm:px-12">{children}</main>
-      {strip}
       <footer className="flex min-h-16 shrink-0 flex-col justify-center px-4 py-4 text-sm/5 text-fg-2 sm:px-12 sm:py-0">
         <div className="-ml-2 flex flex-col items-start sm:ml-0 sm:flex-row sm:items-center sm:gap-4">
           <Quiet href={DATA_MAP_URL}>Privacy</Quiet>
@@ -42,7 +41,6 @@ export function DeskPage({ children, strip }: { children: ReactNode; strip?: Rea
           </span>
           <Quiet href={SELF_HOST}>Self-host on Cloudflare</Quiet>
         </div>
-        <TelemetryNotice short privacyLink={false} className="mt-1 text-sm/5 text-fg-2" />
       </footer>
     </div>
   );

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { NameField } from '@/components/lobby/NameField';
 import { PresentLobby } from '@/components/lobby/PresentLobby';
 import { ProducerLobby } from '@/components/lobby/ProducerLobby';
-import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 import { axe } from './helpers/axe';
 
 const SLUG = 'xyz-abcd-pqr';
@@ -25,7 +25,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   sessionStorage.removeItem('om_name');
 });
 
@@ -190,23 +189,13 @@ describe('the foot of both lobbies', () => {
   it.each([
     ['producer', <ProducerLobby key="p" slug={SLUG} isHost={false} onJoin={vi.fn()} />],
     ['Present only', <PresentLobby key="s" slug={SLUG} isHost={false} error={null} onPresentOnly={vi.fn()} />],
-  ])('%s: says what is sent to Sentry and PostHog, and only links to Privacy when neither is set', async (_page, lobby) => {
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
-    const first = render(lobby);
-    const notice = screen.getByText(
-      /Error reports and page-load timings go to Sentry\. Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./
-    );
-    expect(screen.getByRole('main').lastElementChild).toBe(notice);
-    expect(within(notice).getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toHaveAttribute('href', DATA_MAP_URL);
-    expect(await axe(first.container)).toHaveNoViolations();
-    first.unmount();
-
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
-    render(lobby);
-    expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
-    expect(screen.getAllByRole('link', { name: /^Privacy/ })).toHaveLength(1);
+  ])('%s: ends with one Privacy link', async (_page, lobby) => {
+    const { container } = render(lobby);
+    const links = screen.getAllByRole('link', { name: /^Privacy/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);
+    expect(screen.getByRole('main').lastElementChild).toBe(links[0]!.closest('p'));
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

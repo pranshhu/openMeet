@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { StatusScreen } from '@/components/StatusScreen';
 import { Button } from '@/components/ui/Button';
@@ -15,11 +15,6 @@ function messageOf(error: unknown): string {
 }
 
 export default function CrashScreen({ error }: { error: unknown }): ReactNode {
-  useEffect(() => {
-    if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
-    import('@sentry/nextjs').then(({ captureException }) => captureException(error)).catch(() => {});
-  }, [error]);
-
   const message = messageOf(error);
   const digest =
     error instanceof Error && 'digest' in error && typeof error.digest === 'string' ? error.digest : undefined;

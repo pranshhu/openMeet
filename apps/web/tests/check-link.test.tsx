@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { RoomView } from '@/components/RoomView';
-import { DATA_MAP_URL } from '@/components/TelemetryNotice';
+import { DATA_MAP_URL } from '@/components/PrivacyLink';
 import type { TakeJournal } from '@/lib/take-journal';
 import { liveRegion, onScreen } from './helpers/announce';
 import { axe } from './helpers/axe';
@@ -70,7 +70,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   window.history.replaceState({}, '', '/');
   localStorage.removeItem(`om_host_${SLUG}`);
   localStorage.removeItem(`om_mic_only_${SLUG}`);
@@ -700,26 +699,10 @@ describe('check page verdict and summary', () => {
     expect(screen.queryByRole('button', { name: 'Choose another microphone' })).toBeNull();
   });
 
-  it('shows the short telemetry footer when keys are set and only Privacy when none are', async () => {
+  it('ends with one Privacy link', async () => {
     stubSetup();
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', 'phc_test');
-    const first = renderCheck();
-    await waitFor(() => expect(verdict()).toHaveTextContent('You’re all set'));
-    const notice = screen.getByText(
-      /Error reports and page-load timings go to Sentry\. Page views go to PostHog, which stores nothing in this browser\. No room links or media are sent\./
-    );
-    expect(within(notice).getByRole('link', { name: /^What is sent to Sentry and PostHog/ })).toHaveAttribute(
-      'href',
-      DATA_MAP_URL
-    );
-    first.unmount();
-
-    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-    vi.stubEnv('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', '');
     renderCheck();
     await waitFor(() => expect(verdict()).toHaveTextContent('You’re all set'));
-    expect(screen.queryByText(/Sentry|PostHog/)).toBeNull();
     const links = screen.getAllByRole('link', { name: /^Privacy/ });
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', DATA_MAP_URL);

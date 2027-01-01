@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { recallName, rememberName } from '@/lib/join-name';
-import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { PrivacyLink } from '@/components/PrivacyLink';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { RecBadge } from '@/components/ui/RecBadge';
@@ -71,7 +71,7 @@ export function ProducerLobby({
           </div>
         </div>
       </div>
-      <TelemetryNotice short className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
+      <PrivacyLink className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
     </main>
   );
 }

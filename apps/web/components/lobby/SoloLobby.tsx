@@ -7,7 +7,7 @@ import { PreflightPanel } from '@/components/PreflightPanel';
 import { CountdownLeft } from '@/components/RecordingNotice';
 import { SoloTake, type SoloPhase } from '@/components/SoloTake';
 import { Elapsed } from '@/components/StatusBar';
-import { TelemetryNotice } from '@/components/TelemetryNotice';
+import { PrivacyLink } from '@/components/PrivacyLink';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { RecBadge } from '@/components/ui/RecBadge';
@@ -106,7 +106,7 @@ export function SoloLobby({ slug, isHost, capture, kept }: LobbyBodyProps): Reac
           )}
         </div>
       </div>
-      <TelemetryNotice short className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
+      <PrivacyLink className="mx-auto max-w-188 px-4 pb-10 text-center text-sm/5 text-fg-2" />
     </main>
   );
 }

@@ -9,18 +9,13 @@ vi.mock('@/app/fonts', () => ({
   geistMono: { variable: 'font-geist-mono' },
 }));
 
-const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock('@sentry/nextjs', () => ({ captureException }));
-
 const FIRST_PARAGRAPH =
   'If this tab was recording, your camera and microphone have stopped. A screen you were sharing stops when you reload.';
 const SECOND_PARAGRAPH =
   'If you are the host, wait a few seconds before you reload, so your files can finish closing in your folder. The lobby at the room’s normal link lists any recording or safety copy this browser still holds.';
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
   document.documentElement.className = '';
 });
 
@@ -79,24 +74,6 @@ it.each([
 ])('still shows the screen for %s', (_name, error) => {
   render(<CrashScreen error={error} />);
   expect(screen.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
-});
-
-it('reports the error once to Sentry when NEXT_PUBLIC_SENTRY_DSN is set', async () => {
-  const error = new Error('boom');
-  vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'https://key@o1.ingest.sentry.io/1');
-  render(<CrashScreen error={error} />);
-  await vi.dynamicImportSettled();
-  await vi.waitFor(() => {
-    expect(captureException.mock.calls).toEqual([[error]]);
-  });
-});
-
-it('reports nothing to Sentry when NEXT_PUBLIC_SENTRY_DSN is unset', async () => {
-  vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
-  render(<CrashScreen error={new Error('boom')} />);
-  await vi.dynamicImportSettled();
-  await new Promise((resolve) => setTimeout(resolve));
-  expect(captureException).not.toHaveBeenCalled();
 });
 
 it('puts both Geist font classes on html and sets the document title in GlobalError', () => {
