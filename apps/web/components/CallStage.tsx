@@ -756,6 +756,7 @@ export function CallStage({
   const shortcuts = (
     <Shortcuts
       role={role}
+      companion={companion}
       recording={takeActive}
       counting={countdownEndsAt !== null}
       takeSeq={roomRecordingSeq}
