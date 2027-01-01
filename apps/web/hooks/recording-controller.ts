@@ -2387,7 +2387,8 @@ export async function endGuestRecording(
       : []
   );
   return {
-    drained: drained && wavDrained,
+    // Without its start it is not all there, whatever was sent since.
+    drained: drained && wavDrained && !h.hostMissesStart,
     backup: backup.value,
     wavBackup: wavBackup.value,
     ...(unconfirmed.length ? { unconfirmed } : {}),

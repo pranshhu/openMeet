@@ -2492,7 +2492,8 @@ minute (`readingMinutes`).
    Beside that, `noteDelivery` marks the Backup of the camera and of the WAV `delivered` once the host has confirmed
    the last piece that was sent (`lastAckedIdx >= lastSentIdx`), and the stop does not wait for it. It is asked only when
    the stream drained, its channel is open and the take did not begin over two seconds before the recording channel
-   was there (`RecordingHandles.hostMissesStart`: the Backup then holds a beginning the host never got),
+   was there (`RecordingHandles.hostMissesStart`: the Backup then holds a beginning the host never got, so the take also
+   counts as not drained, and the Backup is offered),
    and not when the recorder that feeds the host reported an error (`failed` on `ChunkRecorder` and `PcmRecorder`: it failed, lost a piece, or the camera's took over
    five seconds to stop): the Backup has a recorder of its own and can hold more than was sent. It gives up
    when the stream is abandoned or after `GUEST_TAIL_HARD_CAP_MS` (two minutes), and an unmarked copy reads **Not

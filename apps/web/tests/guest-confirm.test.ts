@@ -739,7 +739,7 @@ describe('the safety copies that are marked delivered', () => {
   });
 
   // The files at the host count from 0 and are confirmed to the end, and still lack what was said before the connection.
-  it('are none of a take that began three seconds before the guest was connected', async () => {
+  it('are none of a take that began three seconds before the guest was connected, and the guest is not told that it was sent', async () => {
     const room = await joinedGuest();
     connectsAfter = 3_000;
     await emitSignal('recording-started', { recordingId: 'take' });
@@ -747,7 +747,7 @@ describe('the safety copies that are marked delivered', () => {
     expect(room.current.state.phase).toBe('recording');
     await endTake(room);
     await pass(121_000);
-    expect(saysSent(room)).toBe(true);
+    expect(saysSent(room)).toBe(false);
     expect(delivered()).toEqual([]);
   });
 

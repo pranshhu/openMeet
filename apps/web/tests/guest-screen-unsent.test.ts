@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { render, renderHook, act } from '@testing-library/react';
 import { LeftScreen } from '@/components/LeftScreen';
-import { useRoom } from '@/hooks/useRoom';
+import { reachedHost, useRoom } from '@/hooks/useRoom';
 import { BackupRecorder } from '@/lib/backup-recorder';
 import { getScreenStream } from '@/lib/screen';
 import { fakeChannel, type FakeChannel } from './backup-fakes';
@@ -664,15 +664,17 @@ describe('a shared screen whose copy is whole in this browser', () => {
   });
 });
 
+/** The page after leaving a take that did not all arrive. */
+const afterLeaving = async (room: Room) => {
+  await act(() => room.current.leave());
+  expect(room.current.state.backupUnsent).toBe(true);
+  return render(
+    createElement(LeftScreen, { slug: ROOM, state: room.current.state, hostName: 'Hana', onDownload: () => {} })
+  ).container;
+};
+
 describe('the page after leaving, for a guest whose camera arrived and whose shared screen did not', () => {
   const IN_BROWSER = 'Your recording is in this browser.';
-  const afterLeaving = async (room: Room) => {
-    await act(() => room.current.leave());
-    expect(room.current.state.backupUnsent).toBe(true);
-    return render(
-      createElement(LeftScreen, { slug: ROOM, state: room.current.state, hostName: 'Hana', onDownload: () => {} })
-    ).container;
-  };
 
   it('leads to the screen', async () => {
     const room = await presentingGuest('who is also on camera');
@@ -697,6 +699,56 @@ describe('the page after leaving, for a guest whose camera arrived and whose sha
     expect(page).not.toHaveTextContent(IN_BROWSER);
     expect(page.querySelector('.bg-primary')).toHaveTextContent('Back to home');
     expect(page.querySelector('a[download]')).toHaveClass('underline');
+  }, 60_000);
+});
+
+describe('a take whose channel opened late, so that its start is only in the guest’s own copy', () => {
+  /** A take of a guest on camera, whose channel to the host opens this long after the press on Record. */
+  async function takeOpening(afterMs: number) {
+    const now = vi.spyOn(performance, 'now');
+    try {
+      const room = await joinedGuest('who is also on camera');
+      channelsOpen = false;
+      await emitSignal('recording-started', { recordingId: 'take-1' });
+      await settled();
+      const pressedAt = performance.now();
+      now.mockReturnValue(pressedAt + afterMs);
+      channels.camera.readyState = 'open';
+      await act(async () => {
+        for (const [type, opened] of channels.camera.addEventListener.mock.calls) if (type === 'open') opened();
+      });
+      await until(room, 'recording');
+      return room;
+    } finally {
+      now.mockRestore();
+    }
+  }
+
+  it('is offered to the host from the disk, and is not said to have arrived', async () => {
+    const room = await takeOpening(3000);
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ backupQueued: true, heldInTab: false, drained: false });
+    expect(reachedHost(room.current.state)).toBe(false);
+    expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'camera', tabOnly: false, notArrived: true }]);
+    expect(room.current.state.backupTransfers).toHaveLength(1);
+  }, 60_000);
+
+  it('is held in the tab when it is on no disk, and the page says so, also after leaving', async () => {
+    Reflect.deleteProperty(navigator, 'storage');
+    const room = await takeOpening(3000);
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ backupUnsent: true, backupQueued: false, heldInTab: true });
+    expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'camera', tabOnly: true, notArrived: true }]);
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent('Part of your recording may not have reached Hana');
+    expect(page).not.toHaveTextContent('reached the host');
+  }, 60_000);
+
+  it('counts as arrived when the channel opened in time', async () => {
+    const room = await takeOpening(1000);
+    await endTake(room);
+    await untilSafe(room);
+    expect(room.current.state).toMatchObject({ backupUnsent: false, backupQueued: false, heldInTab: false, drained: true });
   }, 60_000);
 });
 
