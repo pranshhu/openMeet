@@ -2061,7 +2061,7 @@ describe('CallStage: a connection that is lost', () => {
         const cases: [Partial<ComponentProps<typeof CallStage>>, number][] = [
           [{ ...ended, backupUnsent: true }, 1],
           [{ ...ended, backupUnsent: false, lastTakeBackups: [guestFile({ notArrived: false })] }, 2],
-          [{ ...ended, backupTransfers: [{ ...copy, status: 'declined' }] }, 1],
+          [{ ...ended, backupTransfers: [{ ...copy, status: 'failed', declined: true }] }, 1],
           [{ ...host, phase: 'done', backupTransfers: [{ ...copy, status: 'saved' }] }, 1],
           [{ ...host, remotePeers: [dana], readTrackHealth: read, onAskPeer: () => false }, 2],
         ];
