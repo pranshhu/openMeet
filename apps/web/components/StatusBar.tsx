@@ -24,14 +24,23 @@ export function Elapsed({
 }): ReactNode {
   const [drawn] = useState(() => Date.now());
   const [now, setNow] = useState(drawn);
+  const since = from ?? drawn;
+  // On the take's own whole seconds, so that two clocks of one take change together.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
+    let id: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      id = setTimeout(() => {
+        setNow(Date.now());
+        wait();
+      }, 1000 - ((Date.now() - since) % 1000));
+    };
+    wait();
+    return () => clearTimeout(id);
+  }, [since]);
   // aria-live off: the bar is a live region, and a clock read out every second would drown out what matters.
   return (
     <span role="timer" aria-live="off">
-      {format(now - (from ?? drawn))}
+      {format(now - since)}
     </span>
   );
 }
@@ -74,7 +83,7 @@ export function StatusBar({
   peopleCount: number;
   markerCount: number;
   unprotectedRecording?: boolean | undefined;
-  /** How the take is going, in a few words. */
+  /** How the take is going, in a few words. On a phone it stands on the stage instead. */
   line?: ReactNode;
   spoken: readonly string[];
   invite?: ReactNode;
@@ -102,17 +111,18 @@ export function StatusBar({
                 : null;
   return (
     // Always mounted and live: "am I being recorded" is the one status that must not be silent.
+    // Three columns from 861px at the usual text size, in rem: with larger text they would leave the line no width.
+    // The first is never narrower than the room name: a long badge wraps instead of lying over it.
     <div
       data-testid="status-bar"
-      data-clock={phase === 'recording' || typeof stopped?.atMs === 'number' ? '' : undefined}
       aria-live="polite"
-      className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[861px]:grid min-[861px]:min-h-14 min-[861px]:grid-cols-[1fr_auto_1fr] min-[861px]:px-14`}
+      className={`relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface ${oneRow ? 'px-3 py-[7px]' : 'px-4 py-2'} text-sm min-[53.8125rem]:grid min-[53.8125rem]:min-h-14 min-[53.8125rem]:grid-cols-[minmax(min-content,1fr)_auto_1fr] min-[53.8125rem]:px-14`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {/* Not a link: going home would drop the call. */}
         <Logo mark={narrow} className="shrink-0" />
         {!oneRow && (
-          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-control px-3 font-mono text-sm font-medium text-fg">
+          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-control px-3 font-mono text-sm font-medium whitespace-nowrap text-fg">
             <Icon name="meeting_room" size={16} className="shrink-0 text-fg-2" />
             {slug}
           </span>
@@ -152,7 +162,8 @@ export function StatusBar({
           </span>
         )}
         {phase === 'recording' && unprotectedRecording && (
-          <span role="status" className={`text-warn ${oneRow ? 'order-last basis-full' : ''}`}>
+          // Not live: the notice says it.
+          <span aria-live="off" className={`text-warn ${oneRow ? 'order-last basis-full' : ''}`}>
             This take isn’t protected if the browser crashes.
           </span>
         )}

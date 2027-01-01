@@ -27,6 +27,8 @@ const IN_THE_CALL: Row[] = [
   ['C', 'Chat'],
   ['T', 'Teleprompter'],
 ];
+/** A Present-only device has no Mic key, no Camera key and no teleprompter, so nothing answers these there. */
+const NOT_WHEN_PRESENTING = ['A', 'V', 'T'];
 const LAST: Row[] = [
   [ARROWS, 'Previous or next slide'],
   ['?', 'This list'],
@@ -71,6 +73,7 @@ function Column({ title, rows, children }: { title: string; rows: Row[]; childre
  */
 export function Shortcuts({
   role,
+  companion,
   recording,
   takeSeq,
   counting,
@@ -79,6 +82,8 @@ export function Shortcuts({
   actions,
 }: {
   role: Role | null;
+  /** A Present-only device. */
+  companion?: boolean | undefined;
   recording: boolean;
   takeSeq?: number | undefined;
   counting?: boolean | undefined;
@@ -153,6 +158,9 @@ export function Shortcuts({
   }, []);
 
   const host = role === 'host';
+  const has = (key: ReactNode) => !companion || !NOT_WHEN_PRESENTING.includes(String(key));
+  const inTheCall = IN_THE_CALL.filter(([key]) => has(key));
+  const letters = `${['A', 'V', 'C', 'T', 'M', 'N'].filter(has).join(', ')} and ?`;
   return (
     <>
       {/* Not below sm: a phone has no keyboard, and its top bar has no room. */}
@@ -164,7 +172,7 @@ export function Shortcuts({
             aria-label="Keyboard shortcuts"
             title={singleKeys ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
             aria-expanded={open}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-base font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-base font-medium text-fg-2 transition-colors hover:bg-hover hover:text-fg"
           >
             ?
           </button>
@@ -179,8 +187,8 @@ export function Shortcuts({
               label="Single-key shortcuts"
               hint={
                 singleKeys
-                  ? 'A, V, C, T, M, N and ? work on their own. Turn this off if you use voice control or dictation.'
-                  : 'Single-key shortcuts are off. Turn them on if you want A, V, C, T, M, N and ? to work.'
+                  ? `${letters} work on their own. Turn this off if you use voice control or dictation.`
+                  : `Single-key shortcuts are off. Turn them on if you want ${letters} to work.`
               }
               checked={singleKeys}
               onChange={setSingleKeys}
@@ -188,14 +196,14 @@ export function Shortcuts({
             <hr className="border-hairline" />
             {host ? (
               <div className="flex flex-col gap-6 sm:flex-row sm:gap-8">
-                <Column title="In the call" rows={[...IN_THE_CALL, ...LAST]} />
+                <Column title="In the call" rows={[...inTheCall, ...LAST]} />
                 <Column title="For the host" rows={FOR_THE_HOST}>
                   <p>M and N work during a take.</p>
                   <p>Alt+R and Alt+S stay on when single-key shortcuts are off.</p>
                 </Column>
               </div>
             ) : (
-              <Column title="In the call" rows={[...IN_THE_CALL, ...MARKERS, ...LAST]}>
+              <Column title="In the call" rows={[...inTheCall, ...MARKERS, ...LAST]}>
                 <p>The arrow keys keep working when single-key shortcuts are off.</p>
               </Column>
             )}

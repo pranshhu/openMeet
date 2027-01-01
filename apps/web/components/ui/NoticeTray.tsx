@@ -28,13 +28,15 @@ export function NoticeTray({
   // No dependency list: a child decides for itself whether it draws an alert.
   useEffect(() => {
     const el = box.current!;
+    // Read once: a change of size can be heard after the tray has gone and before this effect is cleaned up.
+    const stage = ref.current!.parentElement!;
     const alerts = [...el.querySelectorAll<HTMLElement>('[data-kind=alert]')];
     const measure = () => {
       const lowest = alerts.at(-1);
       // The difference is a sideways scrollbar, which a wide toast brings.
       const room = lowest ? lowest.offsetTop + lowest.offsetHeight + el.offsetHeight - el.clientHeight : 0;
       // On the element the tray sits in, where what lies on the stage starts under the alerts too.
-      ref.current!.parentElement!.style.setProperty('--alerts', `${room}px`);
+      stage.style.setProperty('--alerts', `${room}px`);
     };
     measure();
     // As it is heard: seconds that count on do not make another alert.
@@ -49,6 +51,8 @@ export function NoticeTray({
   return (
     <div
       ref={ref}
+      role="region"
+      aria-label="Notices"
       // The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free,
       // unless something on the stage is above it there: `--note-room`. `--dock` is the height of the teleprompter's text at the bottom.
       className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-[var(--note-room,4rem)]'} sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)] ${chatSheet ? ABOVE_SHEET : 'bottom-[var(--dock,0px)]'}`}
@@ -56,8 +60,9 @@ export function NoticeTray({
       <div
         ref={box}
         data-testid="notice-tray"
+        // A warning lies over your own tile on a phone, not over the other person's. By px, as the sheets are.
         // As high as the alerts, so that a low stage does not clip them: they lie over the bar. The limit keeps many of them scrolling.
-        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
+        className={`pointer-events-none relative flex flex-col items-center overflow-y-auto overscroll-contain px-4 pt-4 *:data-[kind=alert]:order-1 *:data-[kind=knock]:order-2 *:data-[kind=offer]:order-2 *:data-[kind=toast]:order-5 *:data-[kind=warn]:order-3 ${covered || chatSheet ? '' : 'max-[640px]:*:data-[kind=warn]:order-5'} ${covered ? 'min-h-0 sm:min-h-[min(var(--alerts),15rem)] sm:flex-1' : 'min-h-[min(var(--alerts),15rem)] flex-1'} ${covered && !chatSheet ? 'max-sm:pt-18' : ''}`}
       >
         <div className={`order-4 flex-1 ${covered ? 'hidden sm:block' : ''}`} />
         {children}

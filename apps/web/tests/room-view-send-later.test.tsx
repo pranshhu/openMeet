@@ -58,7 +58,7 @@ describe('send my recording later', () => {
     hook.setSendLater = vi.fn();
     const { container } = render(<RoomView slug="abc-defg-hij" />);
 
-    expect(screen.getByText(/Your recording stays on this device during a take/)).toBeInTheDocument();
+    expect(screen.getByText(/^Send later is on\./)).toBeInTheDocument();
     const item = moreRow('Send my recording later');
     expect(item).toHaveAttribute('aria-checked', 'true');
     expect(await axe(container)).toHaveNoViolations();

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, renderHook, act } from '@testing-library/react';
+import { render, screen, fireEvent, renderHook, act, within } from '@testing-library/react';
 import { isServerMessage, isClientMessage, type ServerMessage } from '@openmeet/protocol';
 import { RoomView } from '@/components/RoomView';
 import { RoomAccess } from '@/components/RoomAccess';
@@ -549,6 +549,8 @@ describe('PasscodeForm', () => {
     expect(show).toHaveAttribute('type', 'button');
     expect(show).toHaveTextContent(/^Show$/);
     expect(show).toHaveClass('min-h-8', 'bg-transparent');
+    // On a phone with large text the word took the whole field.
+    expect(within(show).getByText('Show')).toHaveClass('max-[20rem]:hidden');
 
     fireEvent.click(show);
     expect(field).toHaveAttribute('type', 'text');

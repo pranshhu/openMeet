@@ -165,7 +165,7 @@ describe('CallStage: pop out', () => {
     expect(floating).toBeNull();
     expect(made[0]!.srcObject).toBeNull();
     expect(ticked('Bob')).toBe(false);
-    expect(notices('alert')).toEqual([]);
+    expect(notices('warn')).toEqual([]);
   });
 
   it('moves the window to the next person picked, and closes it with the call screen', async () => {
@@ -193,7 +193,7 @@ describe('CallStage: pop out', () => {
     expect(ticked('Bob')).toBe(false);
     expect(made[0]!.srcObject).toBeNull();
     expect(exit).not.toHaveBeenCalled();
-    expect(notices('alert')).toEqual([]);
+    expect(notices('warn')).toEqual([]);
   });
 
   it('is not offered on a phone, where the browser has no such window, or for a person whose picture has not arrived', () => {
@@ -241,14 +241,12 @@ describe('CallStage: pop out', () => {
     const { container } = render(<CallStage {...props} />);
     await popOutPerson('Bob');
     expect(await axe(container)).toHaveNoViolations();
-    expect(notice('alert')).toHaveTextContent(
-      'Could not open the pop-out window. Try again once you can see them.'
-    );
+    expect(notice('warn')).toHaveTextContent('Couldn’t open the pop-out windowTry again once you can see the others.');
     expect(ticked('Bob')).toBe(false);
     expect(made[0]!.srcObject).toBeNull();
 
     await popOutPerson('Bob');
-    expect(notices('alert')).toEqual([]);
+    expect(notices('warn')).toEqual([]);
     expect(ticked('Bob')).toBe(true);
   });
 
@@ -261,7 +259,7 @@ describe('CallStage: pop out', () => {
       await Promise.resolve();
     });
     expect(request).toHaveBeenCalledTimes(1);
-    expect(notices('alert')).toEqual([]);
+    expect(notices('warn')).toEqual([]);
   });
 
   it('names a person who gave no display name Guest', () => {
@@ -303,7 +301,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     );
     expect(exit).toHaveBeenCalledTimes(2);
     expect(floating).toBeNull();
-    expect(notices('alert')).toEqual([]);
+    expect(notices('warn')).toEqual([]);
   });
 
   it('closes, and the items go, while incoming video is stopped', async () => {
@@ -329,13 +327,11 @@ describe('CallStage: a popped-out window without its picture', () => {
       act(() => {
         vi.advanceTimersByTime(2999);
       });
-      expect(notices('alert')).toEqual([]);
+      expect(notices('warn')).toEqual([]);
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(notice('alert')).toHaveTextContent(
-        'Could not open the pop-out window. Try again once you can see them.'
-      );
+      expect(notice('warn')).toHaveTextContent('Couldn’t open the pop-out windowTry again once you can see the others.');
       expect(made[0]!.srcObject).toBeNull();
       expect(request).not.toHaveBeenCalled();
       expect(ticked('Bob')).toBe(false);
@@ -368,7 +364,7 @@ describe('CallStage: a popped-out window without its picture', () => {
     expect(exit).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
     expect(ticked('Bob')).toBe(true);
-    expect(notices('alert')).toEqual([]);
+    expect(notices('warn')).toEqual([]);
   });
 });
 

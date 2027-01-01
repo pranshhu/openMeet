@@ -123,7 +123,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notice('toast').textContent).toBe(
-      'Receiving 2 backup files — 20%. Keep this tab open.Stop'
+      'Receiving Asha’s safety copy: 20%. Keep this tab open.Stop'
     );
   });
 
@@ -135,7 +135,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notice('toast').textContent).toBe(
-      'Receiving 2 backup files — 37%. Keep this tab open.Stop'
+      'Receiving Asha’s safety copy: 37%. Keep this tab open.Stop'
     );
   });
 
@@ -146,8 +146,8 @@ describe('BackupNotice', () => {
         item({ id: BACKUP_2, status: 'active', percent: 50, from: 'Bo' }),
       ],
     });
-    expect(notice('toast').textContent).toBe('Receiving 1 backup file — 50%. Keep this tab open.Stop');
-    expect(notice('warn').textContent).toBe('A backup stopped at 40%. It continues when Asha reconnects.Dismiss');
+    expect(notice('toast').textContent).toBe('Receiving Bo’s safety copy: 50%. Keep this tab open.Stop');
+    expect(notice('warn').textContent).toBe('Asha’s safety copy stopped at 40%It goes on when Asha is back.Dismiss');
   });
 
   it('a stalled transfer keeps its line and its Dismiss while another transfer is moving', () => {
@@ -159,7 +159,7 @@ describe('BackupNotice', () => {
       ],
       onDismiss,
     });
-    expect(screen.getByText(/It continues when Asha reconnects/)).toBeTruthy();
+    expect(notice('warn')).toHaveTextContent('It goes on when Asha is back.');
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).toHaveBeenCalledWith(BACKUP);
   });
@@ -181,7 +181,7 @@ describe('BackupNotice', () => {
     // The row waits for the engine's verdict: stopping here would take the
     // failed row and its own way out with it.
     expect(notice('toast').textContent).toBe(
-      'Receiving 2 backup files — 25%. Keep this tab open.Stop'
+      'Receiving safety copies from Asha and Bo: 25%.Stop'
     );
   });
 
@@ -211,7 +211,7 @@ describe('BackupNotice', () => {
       expect(() => fireEvent.click(stopButton)).not.toThrow();
       expect(onError).not.toHaveBeenCalled();
       expect(notice('toast').textContent).toBe(
-        'Receiving 1 backup file — 40%. Keep this tab open.Stop'
+        'Receiving Asha’s safety copy: 40%. Keep this tab open.Stop'
       );
     } finally {
       window.removeEventListener('error', onError);
@@ -266,10 +266,53 @@ describe('BackupNotice', () => {
     const { container } = show({ transfers: [transfer] });
 
     expect(notice('warn').textContent).toContain(
-      'A backup stopped at 30%. It continues when Asha reconnects.'
+      'Asha’s safety copy stopped at 30%It goes on when Asha is back.'
     );
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(container.innerHTML).toBe('');
+  });
+
+  it.each<[string, BackupTransfer[], string, string]>([
+    ['one person, by first name', [item({ id: 'a', from: 'Sam Rivera' }), item({ id: 'b', from: 'Sam Rivera' })], 'Sam’s safety copy stopped at 40%', 'It goes on when Sam is back.'],
+    ['several', [item({ id: 'a', from: 'Sam Rivera' }), item({ id: 'b', from: 'Ana' })], 'Safety copies from Sam and Ana stopped at 40%', 'They go on when they are back.'],
+    ['nobody known', [nameless()], 'A guest’s safety copy stopped at 40%', 'It goes on when they are back.'],
+  ])('says whose copy stopped, and what it waits for: %s', async (_, transfers, title, text) => {
+    const { container } = show({ transfers: transfers.map((t) => ({ ...t, status: 'stalled' as const, percent: 40 })) });
+    expect(notice('warn').textContent).toBe(`${title}${text}Dismiss`);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('calls a sender without a name a guest inside a sentence too', () => {
+    show({ transfers: [nameless({ status: 'active', percent: 40 })] });
+    expect(notice('toast')).toHaveTextContent('Receiving a guest’s safety copy: 40%.');
+  });
+
+  it('names the host in every line about a guest’s copy, set apart from the words', () => {
+    const view = show({ role: 'guest', hostName: 'Maya', transfers: [nameless()] });
+    const lines: string[] = [];
+    for (const over of [{}, { status: 'active', percent: 40 }, { status: 'stalled', percent: 40 }, { status: 'saved', percent: 100 }] as const) {
+      view.rerender(
+        <BackupNotice role="guest" transfers={[nameless(over)]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} hostName="Maya" />
+      );
+      const [line] = notices();
+      expect(line!.querySelector('bdi')).toHaveTextContent('Maya');
+      lines.push(line!.textContent!);
+    }
+    expect(lines).toEqual([
+      'Waiting for Maya to accept your safety copy. Keep this tab open.',
+      'Sending your safety copy to Maya: 40%. Keep this tab open.',
+      'Lost the connection to Maya at 40%Sending goes on when it’s back.Dismiss',
+      'Maya saved your safety copy and checked it. You can delete it from this device in the lobby.Dismiss',
+    ]);
+  });
+
+  it('cuts a long folder name on the button, and says it whole', () => {
+    const onAccept = vi.fn();
+    show({ transfers: [item()], folderName: 'Podcast season three, raw recordings', onAccept });
+    const save = screen.getByRole('button', { name: 'Save to Podcast season three, raw recordings' });
+    expect(save.textContent).toBe('Save to Podcast season three…');
+    fireEvent.click(save);
+    expect(onAccept).toHaveBeenCalledTimes(1);
   });
 
   it('hands a stalled host transfer to the engine when the host dismisses the row', () => {
@@ -360,7 +403,7 @@ describe('BackupNotice', () => {
   it('drops a guest’s saved line when the next take starts', () => {
     const saved = item({ status: 'saved', percent: 100 });
     const view = show({ role: 'guest', transfers: [saved] });
-    expect(notice('toast').textContent).toContain('The host saved your backup');
+    expect(notice('toast').textContent).toContain('The host saved your safety copy');
 
     view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={true} unsent={false} downloadsHidden={false} {...plain} />);
     view.rerender(<BackupNotice role="guest" transfers={[saved]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />);
@@ -394,7 +437,7 @@ describe('BackupNotice', () => {
       transfers: [nameless({ id: 'a' }), nameless({ id: 'b', size: 500_000_000 })],
     });
     expect(
-      screen.getByText('Waiting for the host to accept your backup (2 files, 2.0 GB). Keep this tab open.')
+      screen.getByText('Waiting for the host to accept your safety copy. Keep this tab open.')
     ).toBeTruthy();
 
     view.rerender(
@@ -408,19 +451,19 @@ describe('BackupNotice', () => {
       />
     );
     expect(notice('toast').textContent).toBe(
-      'Sending your backup to the host — 60%. Keep this tab open.'
+      'Sending your safety copy to the host: 60%. Keep this tab open.'
     );
 
     view.rerender(
       <BackupNotice role="guest" transfers={[item({ status: 'active', percent: 60 })]} takeActive unsent={false} downloadsHidden={false} {...plain} />
     );
-    expect(screen.getByText('Sending your backup is paused while this take records.')).toBeTruthy();
+    expect(screen.getByText('Sending is paused while this take records.')).toBeTruthy();
 
     view.rerender(
       <BackupNotice role="guest" transfers={[item({ status: 'stalled', percent: 15 })]} takeActive={false} unsent={false} downloadsHidden={false} {...plain} />
     );
     expect(notice('warn').textContent).toContain(
-      'Lost the connection to the host at 15%. Sending continues when it’s back.'
+      'Lost the connection to the host at 15%Sending goes on when it’s back.'
     );
 
     view.rerender(
@@ -428,7 +471,7 @@ describe('BackupNotice', () => {
     );
     expect(
       screen.getByText(
-        'The host saved your backup and verified it. You can delete it from this device in the lobby.'
+        'The host saved your safety copy and checked it. You can delete it from this device in the lobby.'
       )
     ).toBeTruthy();
 
@@ -474,6 +517,8 @@ describe('BackupNotice', () => {
     it.each<[string, BackupTransfer[], string, string]>([
       ['one person, by first name', [lost('a', 'Sam Rivera'), lost('b', 'Sam Rivera')], 'Sam’s safety copy didn’t arrive intact', 'Ask Sam to send it again.'],
       ['several', [lost('a', 'Sam Rivera'), lost('b', 'Ana')], 'Safety copies from Sam and Ana didn’t arrive intact', 'Ask them to send it again.'],
+      ['two people of one first name', [lost('a', 'Sam Rivera'), lost('b', 'Sam Lee')], 'Safety copies from Sam Rivera and Sam Lee didn’t arrive intact', 'Ask them to send it again.'],
+      ['two of one first name and another', [lost('a', 'Sam Rivera'), lost('b', 'Ana Ortiz'), lost('c', 'Sam Lee')], 'Safety copies from Sam Rivera, Ana and Sam Lee didn’t arrive intact', 'Ask them to send it again.'],
       ['nobody known', [lost('a')], 'A guest’s safety copy didn’t arrive intact', 'Ask them to send it again.'],
       ['one known, one not', [lost('a', 'Sam'), lost('b')], 'Safety copies from Sam and a guest didn’t arrive intact', 'Ask them to send it again.'],
       [
@@ -530,7 +575,7 @@ describe('BackupNotice', () => {
     show({ role: null, transfers: [item({ status: 'offered' })] });
     expect(
       screen.getByText(
-        'Waiting for the host to accept your backup (1 file, 1.5 GB). Keep this tab open.'
+        'Waiting for the host to accept your safety copy. Keep this tab open.'
       )
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
@@ -545,7 +590,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notice('toast').textContent).toBe(
-      'Sending your backup to the host — 60%. Keep this tab open.'
+      'Sending your safety copy to the host: 60%. Keep this tab open.'
     );
 
     view.rerender(
@@ -562,7 +607,7 @@ describe('BackupNotice', () => {
       />
     );
     expect(notice('toast').textContent).toBe(
-      'Waiting for the host to accept your backup (1 file, 1.5 GB). Keep this tab open.'
+      'Waiting for the host to accept your safety copy. Keep this tab open.'
     );
   });
 
@@ -621,7 +666,7 @@ describe('BackupNotice', () => {
       />
     );
     expect(notice('warn').textContent).toContain(
-      'A backup stopped at 30%. It continues when A guest reconnects.'
+      'A guest’s safety copy stopped at 30%It goes on when they are back.'
     );
   });
 
@@ -648,7 +693,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notices().map((row) => row.textContent)).toEqual([
-      'Receiving 1 backup file — 40%. Keep this tab open.Stop',
+      'Receiving Asha’s safety copy: 40%. Keep this tab open.Stop',
       'Asha’s safety copy saved and checked.It’s in your recording folder.Dismiss',
     ]);
   });
@@ -661,7 +706,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notices().map((row) => row.textContent)).toEqual([
-      'A backup stopped at 40%. It continues when Asha reconnects.Dismiss',
+      'Asha’s safety copy stopped at 40%It goes on when Asha is back.Dismiss',
       'Bo’s safety copy saved and checked.It’s in your recording folder.Dismiss',
     ]);
   });
@@ -675,7 +720,7 @@ describe('BackupNotice', () => {
       ],
     });
     expect(notices().map((row) => row.textContent)).toEqual([
-      'Sending your backup to the host — 60%. Keep this tab open.',
+      'Sending your safety copy to the host: 60%. Keep this tab open.',
     ]);
   });
 });
@@ -738,6 +783,7 @@ describe('a safety copy and the take it is of', () => {
     ['the files are of two takes', [copy(start), copy(start - 600_000)], 'Sam offers a safety copy (6 MB)'],
     ['one of the files fits none', [copy(start), copy(start + 90_000)], 'Sam offers a safety copy (6 MB)'],
     ['two people send', [copy(start), copy(start + 1, { from: 'Ana' })], 'Sam and Ana offer safety copies (6 MB)'],
+    ['two people of one first name send', [copy(start, { from: 'Sam Rivera' }), copy(start + 1, { from: 'Sam Lee' })], 'Sam Rivera and Sam Lee offer safety copies (6 MB)'],
   ])('is offered without a number when %s', (_when, transfers, title) => {
     show({ transfers, takes });
     expect(screen.getByText(title)).toBeInTheDocument();
@@ -789,7 +835,7 @@ describe('a guest whose copy the host put off', () => {
 });
 
 describe('the guest may delete the backup', () => {
-  const SAVED = 'The host saved your backup and verified it. You can delete it from this device in the lobby.';
+  const SAVED = 'The host saved your safety copy and checked it. You can delete it from this device in the lobby.';
   const done = item({ id: 'a', status: 'saved', percent: 100 });
   const lost = item({ id: 'b', status: 'failed', percent: 15 });
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useRoom } from '@/hooks/useRoom';
 import { endGuestRecording } from '@/hooks/recording-controller';
+import { BackupRecorder } from '@/lib/backup-recorder';
 
 // As in tests/guest-fatal-close-save.test.tsx: the room, the connections and
 // the recorders are replaced. deferGuestStreams runs for real, on senders that
@@ -143,7 +144,7 @@ vi.mock('@/hooks/recording-controller', async () => {
 
 const ROOM = 'abc-defg-hij';
 const ON_DISK = 'openmeet-backup-1700000000000-abc-defg-hij';
-const REFUSED = 'This browser can’t keep your recording on disk, so it is sent to the host while it records.';
+const REFUSED = 'This browser can’t send later. It sends your recording while it records.';
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -330,6 +331,26 @@ describe('a guest sending its recording later', () => {
     expect(result.current.state.sendLater).toBe(false);
     for (const s of senders) expect(s.defer).not.toHaveBeenCalled();
     expect(result.current.state.recordingError).toBe(REFUSED);
+  });
+
+  it('is refused again after the first refusal was sent away, and never in place of a red problem', async () => {
+    backupDir = null;
+    const result = await joined('guest');
+    await hostStarts('rec-host-1');
+    const refused = () => result.current.state.quietProblems['send-later-refused'];
+
+    act(() => result.current.setSendLater(true));
+    expect(refused()).toBe(REFUSED);
+    act(() => result.current.dismissSendLaterRefused());
+    expect(refused()).toBeUndefined();
+    expect(result.current.state).toMatchObject({ recordingError: null, recordingReason: null });
+
+    act(() => vi.mocked(BackupRecorder).mock.calls.at(-1)![0].onWarn!('Something red.', 'not-reaching-host'));
+    act(() => result.current.setSendLater(true));
+    expect(refused()).toBe(REFUSED);
+    act(() => result.current.dismissSendLaterRefused());
+    expect(refused()).toBeUndefined();
+    expect(result.current.state).toMatchObject({ recordingError: 'Something red.', recordingReason: 'not-reaching-host' });
   });
 
   it('chosen before a take whose backup is not kept on disk: the take is streamed and the choice taken back', async () => {

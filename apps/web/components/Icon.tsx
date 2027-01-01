@@ -1,12 +1,9 @@
 'use client';
 
 // Paths adapted from Google Material Icons (24x24, fill=currentColor), Apache
-// License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The videocam path
-// is also inlined in app/page.tsx, and Material's send icon in
-// components/ChatPanel.tsx.
+// License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Material's send
+// icon is also inlined in components/ChatPanel.tsx.
 const PATHS = {
-  arrow_drop_up: <path d="m7 14 5-5 5 5z" />,
-  arrow_drop_down: <path d="m7 10 5 5 5-5z" />,
   mic: (
 
     <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 11h-2z" />
@@ -33,9 +30,6 @@ const PATHS = {
   pause: <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />,
   script: (
     <path d="M4 3h13a2 2 0 0 1 2 2v13a3 3 0 0 0 3 3H7a3 3 0 0 1-3-3V3zm3 4v2h9V7H7zm0 4v2h9v-2H7zm0 4v2h6v-2H7z" />
-  ),
-  settings: (
-    <path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.65 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />
   ),
   bookmark: <path d="M6 2h12a1 1 0 0 1 1 1v18l-7-4-7 4V3a1 1 0 0 1 1-1z" />,
   hand: (
@@ -141,9 +135,6 @@ const PATHS = {
   slideshow: (
     <path d="M10 8v8l5-4-5-4zm9-5H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z" />
   ),
-  speaker: (
-    <path d="M17 2H7c-1.1 0-2 .9-2 2v16c0 1.1.9 1.99 2 1.99L17 22c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-5 2c1.1 0 2 .9 2 2s-.9 2-2 2a2 2 0 1 1 0-4zm0 16c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
-  ),
   stop_screen_share: (
     <path d="m21.22 18.02 2 2H24v-2h-2.78zm.77-2 .01-10a2 2 0 0 0-2-2H7.22l5.23 5.23c.18-.04.36-.07.55-.1V7.02l4 3.73-1.58 1.47 5.54 5.54c.61-.33 1.03-.99 1.03-1.74zM2.39 1.73 1.11 3l1.54 1.54c-.4.36-.65.89-.65 1.48v10a2 2 0 0 0 2 2H0v2h18.13l2.71 2.71 1.27-1.27L2.39 1.73zM7 15.02c.31-1.48.92-2.95 2.07-4.06l1.59 1.59c-1.54.38-2.7 1.18-3.66 2.47z" />
   ),
@@ -169,14 +160,13 @@ const PATHS = {
 } satisfies Record<string, React.ReactNode>;
 
 type PathName = keyof typeof PATHS;
-type AliasName = 'present_to_all' | 'content_copy' | 'fiber_manual_record' | 'pan_tool' | 'subject';
+type AliasName = 'present_to_all' | 'content_copy' | 'pan_tool' | 'subject';
 export type IconName = PathName | AliasName;
 
-// The design system's names for five of the app's own drawings.
+// The design system's names for four of the app's own drawings.
 const ALIASES: Record<AliasName, PathName> = {
   present_to_all: 'present',
   content_copy: 'copy',
-  fiber_manual_record: 'record',
   pan_tool: 'hand',
   subject: 'script',
 };

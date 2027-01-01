@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { RECORDING_FRAME_RATE } from '@openmeet/protocol';
-import { buildSyncReport, formatTimecode, buildChapters, integrityVerdict, buildChatLog, sanitizeText, formatBytes, fileVerdict, type FileCheck, type FileVerdict, type SummaryFile } from '@/lib/sync-report';
+import { buildSyncReport, unrecordedShareText, formatTimecode, buildChapters, integrityVerdict, buildChatLog, sanitizeText, formatBytes, fileVerdict, type FileCheck, type FileVerdict, type SummaryFile } from '@/lib/sync-report';
 
 describe('buildSyncReport', () => {
   const base = {
@@ -295,6 +295,13 @@ describe('post-session report', () => {
       expect((JSON.parse(r.json) as { integrity: string }).integrity).toBe(lost.join(' '));
       expect(report([lost[0]!], ['Gita']).data.integrity.text).toBe(`${lost[0]} ${LATE('Gita')}`);
       expect(report([]).data.integrity.ok).toBe(true);
+    });
+
+    it('says whose shared screen lacks a part after a resume, and where it may be', () => {
+      const rest =
+        '’s shared screen was not recorded in full: a part after the reload is missing. Their browser may still have a safety copy: ask them to open the room link again.';
+      expect(unrecordedShareText('Sam\n Rivera ')).toBe(`Sam Rivera${rest}`);
+      expect(unrecordedShareText('')).toBe(`A guest${rest}`);
     });
 
     it('changes nothing when nobody is missing', () => {
@@ -1419,6 +1426,36 @@ describe('verification and file sizes', () => {
 
   it.each(verdicts)('gives a file %s its verdict', (_row, check, expected, kind) => {
     expect(fileVerdict(check, 'Priya', kind)).toEqual(expected);
+  });
+
+  describe('a file the folder refused a piece of', () => {
+    const STOPPED = 'Incomplete. The folder stopped taking this file during the take, so part of it is missing.';
+    const COPY = ' This browser’s safety copy may have the rest.';
+
+    it.each([
+      ['camera', 'video', 1249, STOPPED + COPY],
+      ['uncompressed audio', 'audio', 10, STOPPED + COPY],
+      ['shared screen', 'screen', 10, STOPPED + COPY],
+      // Nothing of it is there, but something was recorded.
+      ['shared screen, from its first piece on,', 'screen', 0, STOPPED + COPY],
+      ['copy of a live call, of which there is no safety copy,', 'call', 10, STOPPED],
+    ] as const)('is incomplete when it is the host’s own %s', (_what, kind, bytes, text) => {
+      expect(fileVerdict({ bytes, refused: true }, 'Priya', kind)).toEqual({ status: 'incomplete', text });
+    });
+
+    it('is incomplete when a guest sent it without a digest, and claims no digest', () => {
+      expect(fileVerdict({ bytes: 10, refused: true, received: received({}) }, 'Priya')).toEqual({
+        status: 'incomplete',
+        text: 'Incomplete. Part of this file is missing or damaged: it differs from what Priya sent. Ask Priya for the backup their browser kept; it is listed in the lobby on their device.',
+      });
+    });
+
+    it('is judged by its digest when a guest sent one', () => {
+      const verdict = (sha256Written: string) =>
+        fileVerdict({ bytes: 10, refused: true, received: received({ sha256Sent: 'a', sha256Written }) }, 'Priya');
+      expect(verdict('a')).toEqual({ status: 'complete', text: 'Complete. Matches what Priya sent (SHA-256).' });
+      expect(verdict('b').text).toContain('it differs from what Priya sent (SHA-256)');
+    });
   });
 
   it('reports missingHostCamera when 0 files are flagged and alongside 1 flagged file', () => {

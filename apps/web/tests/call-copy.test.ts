@@ -520,6 +520,20 @@ describe('syncCallCopies', () => {
         ],
       ]);
     });
+
+    it('names every guest whose file did not open', async () => {
+      const { dir } = slowDir(/^(call1|guest)/);
+      const onWarn = vi.fn();
+      const h = { ...handles(dir), onWarn };
+      syncCallCopies(h, [peer('p0')]);
+      for (const [i, name] of ['Gita', 'Ana'].entries()) {
+        const channel = { label: `recording#g-${i}`, readyState: 'open', send: vi.fn() } as unknown as RTCDataChannel;
+        void bindHostGuestChannel(channel, h, `p${i}`, undefined, name);
+      }
+      void endHostRecording(h);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(onWarn.mock.calls).toEqual([[expect.stringContaining('for Gita, Ana in time'), 'guest-part', ['Gita', 'Ana']]]);
+    });
   });
 
   it('a track that ended while its file was opening gets no recorder', async () => {
@@ -686,8 +700,15 @@ describe('syncCallCopies', () => {
     expect((await collectFileChecks(h)).has('call1_rec.m4a')).toBe(false);
   });
 
-  it('a copy whose write fails after bytes reached the file is not listed either', async () => {
-    const { dir, files, removeEntry } = fakeDir();
+  it.each([
+    ['the folder took nothing more, so it holds the last commit', 6, new Error('close failed')],
+    ['the file could still be closed', 10, undefined],
+    // It is there for the host to see, and nothing is in it.
+    ['nothing was committed', 0, new Error('close failed')],
+  ])('a copy whose write fails after bytes reached the file is listed as cut, with the size it has there: %s', async (_when, size, closeError) => {
+    const { dir: base, files, removeEntry } = fakeDir();
+    const open = base.getFileHandle;
+    const dir = { ...base, getFileHandle: async (name: string) => ({ ...(await open(name)), getFile: async () => ({ size }) }) };
     const h = handles(dir);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     syncCallCopies(h, [peer('p1')]);
@@ -698,14 +719,15 @@ describe('syncCallCopies', () => {
     await tick();
     const file = files.get('call1_rec.m4a')!;
     file.write.mockRejectedValue(new Error('write failed'));
+    if (closeError) file.close.mockRejectedValue(closeError);
     mr.emit(6);
     await tick();
     await h.callCopies![0]!.finished;
 
     expect(file.write.mock.calls.length).toBe(2);
     expect(removeEntry).not.toHaveBeenCalled();
-    expect(collectCallCopies(h)).toEqual([]);
-    expect((await collectFileChecks(h)).has('call1_rec.m4a')).toBe(false);
+    expect(collectCallCopies(h).map((c) => c.file)).toEqual(['call1_rec.m4a']);
+    expect((await collectFileChecks(h)).get('call1_rec.m4a')).toEqual({ bytes: size, refused: true });
   });
 
   it('a copy whose close fails is not listed, so the summary cannot call it complete', async () => {

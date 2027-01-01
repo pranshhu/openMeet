@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, within, cleanup } from '@testing-library/react';
 import { CallStage } from '@/components/CallStage';
 import { LaneChip, RecordingHealth } from '@/components/RecordingHealth';
-import type { TrackReading } from '@/hooks/recording-controller';
+import { collectTrackHealth, type TrackReading } from '@/hooks/recording-controller';
 import {
   BACKLOG_WARN_BYTES,
   HEALTH_SAMPLE_MS,
@@ -12,6 +12,9 @@ import {
   type TrackHealth,
   type TrackRow,
 } from '@/hooks/use-track-health';
+import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { FileWriter } from '@/lib/fs-writer';
+import { encodeChunkHeader } from '@openmeet/protocol';
 import { axe } from './helpers/axe';
 import { baseProps, guestFile } from './helpers/call-stage';
 
@@ -342,7 +345,7 @@ describe('CallStage: the border and the sizes', () => {
   const sam = { peerId: 'p-sam', name: 'Sam', stream: null, role: 'guest' as const };
   const jo = { ...sam, peerId: 'p-jo', name: 'Jo', notRecorded: true };
   const call = { ...baseProps, remoteStream: stream('sam'), remotePeers: [sam, jo] };
-  const tile = (name: string) => within(within(screen.getByTestId('stage-main')).getByText(name).parentElement!);
+  const tile = (name: string) => within(within(screen.getByTestId('stage-main')).getByText(name, { ignore: '[data-kind] *' }).parentElement!);
   let n = 0;
   const read = (): TrackReading[] => {
     n += 1;
@@ -396,12 +399,12 @@ describe('CallStage: the border and the sizes', () => {
           <CallStage {...call} phase="recording" roomRecording readTrackHealth={sampled} />
         </Profiler>
       );
-      // The clock of the take and the sampler.
-      expect(spy).toHaveBeenCalledTimes(2);
+      // The sampler. The clocks set a timeout from second to second.
+      expect(spy).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByTestId('track-health'));
       const tab = within(screen.getByRole('tabpanel', { name: 'Tracks' }));
-      // The clock of the tab. It reads nothing itself.
-      expect(spy).toHaveBeenCalledTimes(3);
+      // The tab reads nothing itself.
+      expect(spy).toHaveBeenCalledTimes(1);
       const before = drawn.stage;
       commits.mockClear();
       tick(3000);
@@ -412,6 +415,22 @@ describe('CallStage: the border and the sizes', () => {
       expect(drawn.stage).toBe(before);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('draws the call screen not once more for a sample on a phone either, where the line stands on the stage', () => {
+    vi.stubGlobal('matchMedia', (q: string) => Object.assign(new EventTarget(), { matches: q === '(max-width: 639px)' }));
+    try {
+      const own = () => read().slice(0, 1).map((r) => ({ ...r, acked: r.bytes }));
+      render(<CallStage {...call} role="guest" phase="recording" roomRecording readTrackHealth={own} />);
+      const line = within(screen.getByTestId('stage-line'));
+      expect(line.getByText('Your recording is starting')).toBeInTheDocument();
+      const before = drawn.stage;
+      tick();
+      expect(line.getByText('Your recording is reaching the host')).toBeInTheDocument();
+      expect(drawn.stage).toBe(before);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
@@ -516,6 +535,48 @@ describe('CallStage: the chip on somebody else’s shared screen', () => {
     rerender(<CallStage {...call} readTrackHealth={read} links={{ 'p-sam': { up: true, lostAt: null } }} {...props} />);
     tick();
     expect(screen.queryByText(CHIP)).toBeNull();
+  });
+
+  it.each<[string, (nth: number) => boolean]>([
+    ['every piece after the first two', (nth) => nth >= 2],
+    ['one piece in the middle', (nth) => nth === 2],
+  ])('is gone for the rest of the take once the folder refused %s, with no second alarm', async (_, refuses) => {
+    let nth = 0;
+    const write = async () => {
+      if (refuses(nth++)) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    };
+    const writer = new FileWriter();
+    await writer.openIn(
+      { getFileHandle: async (name: string) => ({ name, createWritable: async () => ({ write, close: async () => {} }) }) } as never,
+      'sam_screen.mp4'
+    );
+    const onError = vi.fn();
+    const receiver = new ChunkReceiver({ recordingId: 'rec', writer, sendControl: () => {}, onError });
+    let idx = 0;
+    const piece = async () => {
+      await receiver.handleMessage(encodeChunkHeader({ idx, offset: idx * 4, size: 4, ts: 0 }));
+      await receiver.handleMessage(new ArrayBuffer(4));
+      idx += 1;
+    };
+    const h = { recordingId: 'rec', screenReceivers: new Map([[1, receiver]]), screenLive: new Map([[1, 'p-sam']]) };
+    const read = () => collectTrackHealth(h, [{ peerId: 'p-sam', name: 'Sam Rivera', expected: true }]);
+    await piece();
+    render(<CallStage {...call} readTrackHealth={read} />);
+    await piece();
+    tick();
+    expect(picture(SAMS).getByText(CHIP)).toBeInTheDocument();
+    const alerts = screen.queryAllByRole('alert').length;
+
+    await piece();
+    expect(onError).toHaveBeenCalledTimes(1);
+    tick();
+    expect(screen.queryByText(CHIP)).toBeNull();
+    await piece();
+    tick();
+    expect(screen.queryByText(CHIP)).toBeNull();
+    tick(10 * 60_000);
+    expect(screen.queryByText(CHIP)).toBeNull();
+    expect(screen.queryAllByRole('alert')).toHaveLength(alerts);
   });
 
   it('is never on your own shared picture, nor on a guest’s page', () => {

@@ -95,12 +95,12 @@ describe('CallStage: slides', () => {
     expect(screen.queryByRole('menu', { name: 'Present options' })).toBeNull();
   });
 
-  it('gives every item of the Share menu a 44 px minimum height on a phone', () => {
+  it('gives every item of the Share menu a 48 px minimum height on a phone', () => {
     render(<CallStage {...props} screenShareSupported={false} onToggleScreen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
     const items = within(screen.getByRole('menu', { name: 'Present options' })).getAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual(['Present slides (PDF or pictures)', 'A photo or video', 'Rear camera']);
-    expect(items.filter((item) => !item.className.split(' ').includes('min-h-11'))).toEqual([]);
+    expect(items.filter((item) => !item.className.split(' ').includes('min-h-12'))).toEqual([]);
   });
 
   it('does nothing when no file was chosen', () => {
@@ -169,7 +169,8 @@ describe('CallStage: slides', () => {
   it('says why the files cannot be presented, and shows nothing when they can', async () => {
     const onToggleScreen = vi
       .fn()
-      .mockResolvedValueOnce('Could not open this PDF.')
+      .mockResolvedValueOnce('It couldn’t be opened.')
+      .mockResolvedValueOnce('Pick one PDF, or one or more pictures.')
       .mockResolvedValueOnce(null);
     const { container } = render(<CallStage {...props} onToggleScreen={onToggleScreen} />);
     const choose = () => {
@@ -178,11 +179,14 @@ describe('CallStage: slides', () => {
     };
 
     choose();
-    await waitFor(() => expect(notice('alert').textContent).toBe('Could not open this PDF.'));
+    await waitFor(() => expect(notice('warn')).toHaveTextContent('Can’t present this PDFIt couldn’t be opened.'));
     expect(await axe(container)).toHaveNoViolations();
 
     choose();
-    await waitFor(() => expect(notices('alert')).toEqual([]));
-    expect(onToggleScreen).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(notice('warn')).toHaveTextContent('Can’t present thisPick one PDF, or one or more pictures.'));
+
+    choose();
+    await waitFor(() => expect(notices('warn')).toEqual([]));
+    expect(onToggleScreen).toHaveBeenCalledTimes(3);
   });
 });

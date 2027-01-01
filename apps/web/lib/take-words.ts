@@ -1,12 +1,20 @@
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from './backup-recorder';
-import { firstName } from './problem';
+import { firstName, shortNames } from './problem';
 import { whoOf, type SummaryFile, type SyncReportData } from './sync-report';
 
 export type TakeVerdict = 'checked' | 'saved' | 'attention' | 'failed';
 /** What a take came to. `trouble`: the incomplete files, then one with `kind: null` for each thing that is missing and has no file. */
 export interface TakeCheck { files: number; verdict: TakeVerdict; trouble: { who: string | null; own: boolean; kind: SummaryFile['kind'] | null; endedEarly: boolean }[] }
-export interface TakeEntry extends TakeCheck { take: number; startedAt: number; durationMs: number; discarded: boolean; folder?: string }
+export interface TakeEntry extends TakeCheck {
+  take: number;
+  startedAt: number;
+  durationMs: number;
+  discarded: boolean;
+  folder?: string;
+  /** Of a failed save: what of the guests is missing also once the crash copy is saved. */
+  stillMissing?: TakeCheck['trouble'];
+}
 
 /** Whose file it is. A guest without a name, or with one that shows nothing, has no `who` and is not `own`. */
 export function ownerOf(data: SyncReportData, f: SummaryFile): { who: string | null; own: boolean; endedEarly: boolean } {
@@ -57,22 +65,27 @@ const COPY_KIND: Partial<Record<SummaryFile['kind'], BackupTransfer['kind']>> = 
 };
 
 /**
- * Whose saved copies stand in for every file that is wrong with this take; none when one of them has no copy.
- * shortcut: files are matched by owner and kind, so of two screens of one person a copy of the whole one can count for the
- * other, compare their start times when `trouble` holds them.
+ * Whose saved copies stand in for every file that is wrong with this take; none when one of them has no copy. Of two
+ * screens of one person nothing here says which copy is the cut one's, so all copies of that kind have to be saved. The
+ * sharer's own browser knows: it marks the one that arrived whole `delivered`, and their lobby does not offer it.
+ * shortcut: a whole screen whose mark never came, as when the tab closed at once, can be sent and count for the cut one;
+ * keep the file's name in `trouble` and in the copy when that is seen.
+ * shortcut: two people with the same full name count as one, match by person when `trouble` and the copies hold an id.
  */
 export function copyAdded(t: TakeEntry, transfers: readonly BackupTransfer[], takes: readonly TakeEntry[]): string[] {
-  const copies = transfers.filter((c) => c.status === 'saved' && takeOf(c.id, takes)?.take === t.take);
+  // The later of two sends of one copy counts.
+  const latest = [...new Map(transfers.map((c) => [c.id, c])).values()];
+  const copies = latest.filter((c) => takeOf(c.id, takes)?.take === t.take);
   for (const f of t.trouble) {
-    const at = copies.findIndex((c) => f.who !== null && f.kind !== null && c.from === f.who && c.kind === COPY_KIND[f.kind]);
-    if (at < 0) return [];
+    const theirs = copies.filter((c) => f.who !== null && f.kind !== null && c.from === f.who && c.kind === COPY_KIND[f.kind]);
+    if (!theirs[0] || theirs.some((c) => c.status !== 'saved')) return [];
     // A copy stands in for one file.
-    copies.splice(at, 1);
+    copies.splice(copies.indexOf(theirs[0]), 1);
   }
   return [...new Set(t.trouble.flatMap((f) => f.who ?? []))];
 }
 
-const KIND: Record<SummaryFile['kind'], string> = {
+export const KIND: Record<SummaryFile['kind'], string> = {
   video: 'video',
   'audio-only': 'audio',
   audio: 'studio audio',
@@ -85,7 +98,7 @@ export function takeWords(t: TakeCheck & { take: number }, added: readonly strin
   if (added.length > 0) {
     // The file that a copy stands in for stays cut, so the panel goes on saying it.
     const { title, row } = takeWords(t, []);
-    const names = [...new Set(added.map((name) => `${firstName(name)}’s`))];
+    const names = shortNames(added).map((name) => `${name}’s`);
     const copy = `${andList(names)} ${names.length > 1 ? 'copies' : 'copy'} added`;
     return { line: `Take ${t.take} saved · ${copy}`, title: `${title} · ${copy}`, row: `${row} · ${copy}` };
   }
@@ -101,11 +114,13 @@ export function takeWords(t: TakeCheck & { take: number }, added: readonly strin
   // Two files of guests without a name can be two people's.
   const together = files.length === 1 || ((one.own || one.who) && files.every((f) => f.own === one.own && f.who === one.who));
   const whose = one.own ? 'your own' : one.who ? `${one.who}’s` : 'a guest’s';
+  // The copy of the live call is not that guest's recording.
+  const what = files.every((f) => f.kind === 'call') ? KIND.call : 'recording';
   const early = files.every((f) => f.endedEarly);
   const owner = one.own ? 'Your' : one.who ? `${firstName(one.who)}’s` : 'A guest’s';
   return {
     line,
-    title: `${saved} · ${together ? `${whose} recording ${early ? 'stopped early' : 'is incomplete'}` : `${files.length} files are incomplete`}`,
+    title: `${saved} · ${together ? `${whose} ${what} ${early ? 'stopped early' : 'is incomplete'}` : `${files.length} files are incomplete`}`,
     row: files.length > 1 ? `${files.length} files need attention` : `${owner} ${KIND[one.kind!]} ${one.endedEarly ? 'cut short' : 'incomplete'}`,
   };
 }

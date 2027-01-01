@@ -14,7 +14,11 @@ const HOST_GONE_TEXT = HOST_GONE_STILL_RECORDING.slice(HOST_GONE.length + 1);
 export const SCREEN_NOT_SAVED =
   'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
 
-/** The same for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
+/** The host closed the channel of a share that runs: its recorder and its Backup go on. */
+export const SCREEN_NOT_REACHING =
+  'Your screen isn’t reaching the host. This browser still records it. Stop sharing, then share again.';
+
+/** The same as `SCREEN_NOT_SAVED` for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
 export const EARLIER_SCREEN_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
 
 /** The same for a share of the host's own: the folder has every name taken that its file could have. */
@@ -36,18 +40,28 @@ export const CANNOT_CONNECT = {
 export type ProblemReason =
   | 'disconnected' | 'removed' | 'host-gone' | 'folder' | 'folder-lost' | 'disk-full' | 'save-failed' | 'send-failed'
   | 'no-crash-copy' | 'not-reaching-host' | 'no-wav' | 'send-later-refused' | 'cannot-record' | 'own-screen'
-  | 'guest-screen-name' | 'guest-part' | 'own-tracks' | 'guest-failed' | 'failed';
+  | 'screen-not-reaching' | 'guest-screen-name' | 'guest-part' | 'own-tracks' | 'guest-failed' | 'failed';
 
-/** Hears a recorder's warning. `who` is the person whose part it is about. */
-export type OnWarn = (msg: string, reason?: ProblemReason, who?: string) => void;
+/** Said in amber or quietly: the take goes on, and there is nothing to run for. */
+export const isQuiet = (reason: ProblemReason | null): boolean =>
+  reason === 'no-crash-copy' || reason === 'no-wav' || reason === 'send-later-refused';
+
+/** The sentence of each quiet problem that stands, whatever else went wrong. A lost crash copy has `unprotectedRecording`. */
+export type QuietProblems = { 'no-wav'?: string | undefined; 'send-later-refused'?: string | undefined };
+
+/** Whose part a problem is about: one person, or all of them when it is about files of several. */
+export type ProblemWho = string | readonly string[];
+
+/** Hears a recorder's warning. */
+export type OnWarn = (msg: string, reason?: ProblemReason, who?: ProblemWho) => void;
 
 /** A problem as the room's state holds it. This and `NO_PROBLEM` are the only writers of these four fields. */
 export function problem(
   reason: ProblemReason,
   text: string,
-  who?: string,
+  who?: ProblemWho,
   folder?: string
-): { recordingError: string; recordingReason: ProblemReason; recordingWho: string | null; recordingFolder: string | null } {
+): { recordingError: string; recordingReason: ProblemReason; recordingWho: ProblemWho | null; recordingFolder: string | null } {
   return { recordingError: text, recordingReason: reason, recordingWho: who || null, recordingFolder: folder || null };
 }
 
@@ -61,6 +75,12 @@ export const NO_PROBLEM: { recordingError: null; recordingReason: null; recordin
 /** What a person is called in the middle of a sentence. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
 
+/** What several people are called in one sentence: two of one first name keep their full names. '' stays ''. */
+export function shortNames(names: readonly string[]): string[] {
+  const first = names.map(firstName);
+  return names.map((name, i) => (first.indexOf(first[i]!) === first.lastIndexOf(first[i]!) ? first[i]! : name.trim()));
+}
+
 /**
  * What people read about a problem. `raw` is the sentence of its error: it is shown for a reason without words
  * of its own, and else only tells the causes of one reason apart. `recording`: a take runs, and for a full disk
@@ -71,7 +91,7 @@ export function problemWords(p: {
   raw: string;
   role: Role | null;
   recording: boolean;
-  who: string | null;
+  who: ProblemWho | null;
   hostName: string | null;
   folderName: string | null;
   /** The folder of the take whose save failed: another can be chosen since. */
@@ -81,7 +101,9 @@ export function problemWords(p: {
   const folder = p.folderName || 'your recording folder';
   const guest = p.role === 'guest';
   const host = p.hostName || 'the host';
-  const who = p.who?.trim() || null;
+  const people = [p.who ?? []].flat().flatMap((name) => name.trim() || []);
+  const several = people.length > 1;
+  const who = people[0] ?? null;
   const sam = who ? firstName(who) : 'them';
   const askForCopy = `After the take, ask ${sam} to send the copy from ${who ? `${sam}’s` : 'their'} browser, if it kept one.`;
   const sameNames = `${p.folderName || 'The folder'} has too many files with the same name.`;
@@ -121,6 +143,11 @@ export function problemWords(p: {
             text: 'This browser can’t record video. Open the link in Chrome or Edge to be recorded.',
           }
         : { title: p.raw };
+    case 'screen-not-reaching':
+      return {
+        title: `Your screen isn’t reaching ${host}`,
+        text: 'This browser still records it. Stop sharing, then share again.',
+      };
     case 'own-screen':
       return {
         title: 'Your screen isn’t being recorded',
@@ -136,6 +163,12 @@ export function problemWords(p: {
     case 'own-tracks':
       return { title: 'Your camera and microphone aren’t being recorded', text: 'The resume couldn’t restart them.' };
     case 'guest-part':
+      if (several) {
+        return {
+          title: `Part of ${new Intl.ListFormat('en-GB').format(people.map((name) => `${name}’s`))} recordings wasn’t saved`,
+          text: 'After the take, ask them to send the copies from their browsers, if they kept one.',
+        };
+      }
       return { title: `Part of ${who ?? 'a guest'}’s recording wasn’t saved`, text: askForCopy };
     case 'guest-screen-name':
       return { title: `${who ?? 'A guest'}’s screen isn’t being saved`, text: `${sameNames} ${askForCopy}` };
@@ -177,13 +210,18 @@ export function asksToKeepTake(reason: ProblemReason | null): boolean {
   return reason === 'disconnected' || reason === 'removed' || reason === 'host-gone';
 }
 
+/** The same of a guest's share: after the take there is none to share again for. */
+export function asksToShareAgain(reason: ProblemReason | null): boolean {
+  return reason === 'own-screen' || reason === 'screen-not-reaching';
+}
+
 /** What the host reads about screen shares a resume could not take up, or null when there is none. '' is a sharer without a name. */
 export function unrecordedScreenLine(names: readonly string[]): { title: string; text: string } | null {
   const [name, ...others] = names;
   if (name === undefined) return null;
   return {
     title: others.length
-      ? `Screens not being recorded: ${names.map((n) => firstName(n) || 'a guest').join(', ')}`
+      ? `Screens not being recorded: ${shortNames(names).map((n) => n || 'a guest').join(', ')}`
       : `${name.trim() || 'A guest'}’s screen isn’t being recorded`,
     text: `Ask ${(!others.length && firstName(name)) || 'them'} to stop sharing, then share again.`,
   };

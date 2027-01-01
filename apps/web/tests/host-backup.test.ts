@@ -188,6 +188,9 @@ describe('host backup recording', () => {
     expect((handles.backup as unknown as { opts: { fileName?: string } }).opts.fileName).toBe(
       'openmeet-backup-host'
     );
+    // Also without a crash copy the end of the take can ask whether the folder has this file.
+    expect(handles.journal).toBeUndefined();
+    expect(handles.backupFiles?.get(handles.backup!)).toBe(handles.hostWriter!.fileName);
 
     for (const mr of FakeMediaRecorder.instances) {
       if (mr.state === 'recording') {
@@ -1084,12 +1087,12 @@ describe('host backup recording', () => {
       return { files, dir };
     }
 
-    async function resume(dir: unknown, backups: TakeNotes['backups'] = []) {
+    async function resume(dir: unknown, backups: TakeNotes['backups'] = [], journal = resumeJournal(backups).journal) {
       const warn = vi.fn();
       const video = { getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
       const audio = {};
       const h = await resumeHostRecording({
-        journal: resumeJournal(backups).journal,
+        journal,
         dir: dir as never,
         localStream: {
           getTracks: () => [video, audio],
@@ -1113,12 +1116,12 @@ describe('host backup recording', () => {
       expect(h.hostPcm).toBeUndefined();
     }
 
-    it('records the camera and names both the audio file and the backup copy when neither starts', async () => {
+    it('records the camera and warns of the backup copy and of the audio file, each on its own, when neither starts', async () => {
       failsAt = [1, 2];
       const { files, dir } = folder();
       const { h, warnings, reasons } = await resume(dir);
-      expect(warnings).toEqual([lost('the uncompressed audio file and the backup copy')]);
-      expect(reasons).toEqual(['no-crash-copy']);
+      expect(warnings).toEqual([lost('the backup copy'), lost('the uncompressed audio file')]);
+      expect(reasons).toEqual(['no-crash-copy', 'no-wav']);
       await cameraOnly(h, files);
       expect(h.backup).toBeDefined();
       expect(h.wavBackup).toBeUndefined();
@@ -1205,8 +1208,51 @@ describe('host backup recording', () => {
         expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_CAMERA });
       });
 
+      it('still names it after a second reload', async () => {
+        const { journal } = resumeJournal();
+        const { start } = FakeMediaRecorder.prototype;
+        FakeMediaRecorder.prototype.start = () => {
+          throw new Error('no encoder');
+        };
+        await endHostRecording((await resume(folder().dir, [], journal)).h);
+        FakeMediaRecorder.prototype.start = start;
+        const { h } = await resume(folder().dir, [], journal);
+        expect([...h.shareLost!]).toEqual([NO_CAMERA]);
+        await endHostRecording(h);
+      });
+
       it('names a camera whose file the folder refused', async () => {
         expect(await verdict(folder('host_rec_resumed.mp4').dir)).toEqual({ ok: false, text: NO_CAMERA });
+      });
+
+      it('calls the part after the reload cut when the folder refused a piece of it', async () => {
+        const { dir } = folder();
+        const open = dir.getFileHandle;
+        let refusals = 1;
+        dir.getFileHandle = async (name, opts) => {
+          const handle = await open(name, opts);
+          return {
+            ...handle,
+            createWritable: async () => {
+              const w = await handle.createWritable();
+              return {
+                ...w,
+                write: async (d) => {
+                  if (name === 'host_rec_resumed.mp4' && refusals-- > 0) throw new Error('refused');
+                  await w.write(d);
+                },
+              };
+            },
+          };
+        };
+        const { h } = await resume(dir);
+        FakeMediaRecorder.instances[0]!.emit(64);
+        await vi.waitFor(() => expect(refusals).toBe(0));
+        FakeMediaRecorder.instances[0]!.emit(64);
+        await endHostRecording(h);
+        const checks = await collectFileChecks(h);
+        expect(checks.get('host_rec_resumed.mp4')).toMatchObject({ bytes: 128, refused: true });
+        expect(checks.get('host_rec_resumed.wav')).not.toHaveProperty('refused');
       });
 
       it('names the uncompressed audio when only that did not start', async () => {

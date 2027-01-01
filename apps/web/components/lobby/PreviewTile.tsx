@@ -14,10 +14,10 @@ import { Teleprompter } from '@/components/Teleprompter';
 import type { LobbyCapture, MicStatus } from './types';
 
 // The tile is dark on a light page too, so what is drawn over it reads the palette and not the page's tokens.
-const round =
+export const round =
   'pointer-events-auto inline-flex size-[44px] items-center justify-center rounded-full transition-colors focus-visible:outline-white';
-const roundOn = 'bg-scrim text-white hover:bg-scrim-strong';
-const roundOff = 'bg-(--stage-3) text-white hover:bg-(--stage-2)';
+export const roundOn = 'bg-scrim text-white hover:bg-scrim-strong';
+export const roundOff = 'bg-(--stage-3) text-white hover:bg-(--stage-2)';
 
 const quiet =
   'min-h-11 rounded-lg px-4 text-sm/5 font-semibold text-link transition-colors enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';

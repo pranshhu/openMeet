@@ -894,6 +894,9 @@ export class BackupSend {
       if (!Number.isSafeInteger(msg.lastIdx)) return;
       this.ready = true;
       this.sender?.resume(msg.lastIdx as number);
+      // Taken after all: what goes wrong from here on is no "not now".
+      const { declined, ...taken } = this.current;
+      this.current = taken;
       this.set({ status: 'active' });
       if (this.started) return;
       this.started = true;

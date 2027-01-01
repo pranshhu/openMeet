@@ -6,9 +6,10 @@ import { CANVAS_HEIGHT, CANVAS_WIDTH } from './screen';
 export const MAX_PDF_BYTES = 100 * 1024 * 1024;
 export const MAX_PDF_PAGES = 1000;
 // What the presenter reads when a PDF cannot be presented.
-const TOO_BIG = 'This PDF is over 100 MB.';
-const HAS_PASSWORD = 'This PDF has a password. Save a copy without one and present that.';
-const WONT_OPEN = 'Could not open this PDF.';
+const TOO_BIG = 'It’s over 100 MB.';
+const HAS_PASSWORD = 'It has a password. Save a copy without one and present that.';
+const WONT_OPEN = 'It couldn’t be opened.';
+const TOO_SLOW = 'It took too long to open.';
 const MAX_IMAGE_PIXELS = 50_000_000;
 const OPEN_MS = 15_000;
 const RENDER_MS = 10_000;
@@ -57,11 +58,11 @@ export async function openPdf(file: File): Promise<PdfDeck> {
   // Set once opening has failed: a step that finishes after that makes nothing more.
   let abandoned = false;
   const stopIfAbandoned = () => {
-    if (abandoned) throw new Error('PDF took too long to open');
+    if (abandoned) throw new Error(TOO_SLOW);
   };
   try {
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('PDF took too long to open')), OPEN_MS);
+      timer = setTimeout(() => reject(new Error(TOO_SLOW)), OPEN_MS);
     });
     // The bound covers fetching PDF.js too: a chunk that cannot be fetched fails
     // or hangs, and the presenter waits for it.
@@ -92,7 +93,8 @@ export async function openPdf(file: File): Promise<PdfDeck> {
     abandoned = true;
     if (task) quietly(() => task!.destroy());
     worker?.terminate();
-    throw new Error((e as { name?: unknown } | null)?.name === 'PasswordException' ? HAS_PASSWORD : WONT_OPEN);
+    const why = e as { name?: unknown; message?: unknown } | null;
+    throw new Error(why?.name === 'PasswordException' ? HAS_PASSWORD : why?.message === TOO_SLOW ? TOO_SLOW : WONT_OPEN);
   } finally {
     clearTimeout(timer);
   }

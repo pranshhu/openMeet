@@ -5,6 +5,7 @@ import { PresenceBadge } from '@/components/PresenceBadge';
 import { RoomView } from '@/components/RoomView';
 import { axe } from './helpers/axe';
 import { moreKey, moreRow, pressMore } from './helpers/call-stage';
+import { notice, notices } from './helpers/notices';
 
 // RoomView is drawn from a fixed state, as in room-view-screens.test.tsx.
 let state: Record<string, unknown>;
@@ -66,7 +67,7 @@ const props = {
 };
 
 /** The tile whose name tag reads exactly `name`. */
-const tileOf = (name: string) => screen.getByText(name).parentElement!;
+const tileOf = (name: string) => screen.getByText(name, { ignore: '[data-kind] *' }).parentElement!;
 const HAND = { name: 'Hand raised' };
 
 describe('PresenceBadge: raised hand', () => {
@@ -127,8 +128,8 @@ describe('CallStage: raise hand', () => {
     expect(within(tileOf('Bob')).getByRole('img', HAND)).toBeInTheDocument();
     expect(within(tileOf('Carol')).queryByRole('img', HAND)).toBeNull();
     expect(within(tileOf('Alice (you)')).queryByRole('img', HAND)).toBeNull();
-    const said = within(screen.getByTestId('status-bar')).getByText('Hand raised: Bob');
-    expect(said.className).toMatch(/\bsr-only\b/);
+    expect(notices('toast').map((n) => n.textContent)).toEqual(['Bob raised a hand']);
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent('Bob');
 
     rerender(
       <CallStage
@@ -139,10 +140,10 @@ describe('CallStage: raise hand', () => {
         ]}
       />
     );
-    expect(within(screen.getByTestId('status-bar')).getByText('Hand raised: Bob, Carol')).toBeInTheDocument();
+    expect(notices('toast').map((n) => n.textContent)).toEqual(['Bob raised a hand', 'Carol raised a hand']);
 
     rerender(<CallStage {...props} />);
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent('Hand raised');
+    expect(notices('toast')).toEqual([]);
   });
 
   it('says a raiser with no name as a guest', () => {
@@ -152,7 +153,7 @@ describe('CallStage: raise hand', () => {
         remotePeers={[{ peerId: 'p-anon', name: null, stream: carol, presence: { ...on, handRaised: true } }]}
       />
     );
-    expect(within(screen.getByTestId('status-bar')).getByText('Hand raised: A guest')).toBeInTheDocument();
+    expect(notice('toast').textContent).toBe('A guest raised a hand');
   });
 
   // A producer and a present-only device have no tile. One that sends the flag
@@ -169,7 +170,7 @@ describe('CallStage: raise hand', () => {
         ]}
       />
     );
-    expect(screen.getByTestId('status-bar')).not.toHaveTextContent('Hand raised');
+    expect(notices('toast')).toEqual([]);
     expect(screen.queryByRole('img', HAND)).toBeNull();
   });
 

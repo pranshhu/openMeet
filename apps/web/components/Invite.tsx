@@ -31,9 +31,9 @@ export function InviteOptions({ access, onAccess }: InviteProps): ReactNode {
           Copy<span className="sr-only"> room link</span>
         </CopyButton>
       </div>
-      {/* At large text the message button gives up its icon and its side padding, so that its longest word stays whole. */}
+      {/* At large text the message button gives up its icon and its side padding, and its words wrap, so that its longest word stays whole. */}
       <div className="@container">
-        <div className="grid grid-cols-1 gap-2 @max-[9rem]:[&_button]:px-2 @max-[9rem]:[&_svg]:hidden">
+        <div className="grid grid-cols-1 gap-2 @max-[12rem]:[&_button]:px-2 @max-[12rem]:[&_button]:whitespace-normal @max-[12rem]:[&_svg]:hidden">
           <CopyButton kind="primary" size="lg" text={() => inviteMessage(roomLink())} done="Message copied">
             Copy invite message
           </CopyButton>
@@ -99,7 +99,7 @@ export function InvitePopover({ access, onAccess }: InviteProps): ReactNode {
   }
 
   return (
-    // Not live: the bar around it is, and would read out the whole popover. 44 px tall on a phone, and the negative
+    // Not live: the bar around it is, and would read out the whole popover. 44 px tall for a finger, and the negative
     // margin keeps the bar as high as it is.
     <div
       ref={root}
@@ -107,7 +107,7 @@ export function InvitePopover({ access, onAccess }: InviteProps): ReactNode {
       onKeyDown={(e) => {
         if (open && e.key === 'Escape' && !isComposing(e)) close();
       }}
-      className="-my-2 inline-flex max-[639px]:[&>button]:min-h-11"
+      className="-my-2 inline-flex [&>button]:min-h-11 pointer-fine:[&>button]:min-h-8"
     >
       <Button
         kind="secondary"
@@ -125,7 +125,7 @@ export function InvitePopover({ access, onAccess }: InviteProps): ReactNode {
           role="dialog"
           aria-label="Invite guests"
           tabIndex={-1}
-          className="absolute top-full left-4 z-[60] mt-2 w-[400px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-float p-4 shadow-elev min-[861px]:left-14"
+          className="absolute top-full left-4 z-[60] mt-2 w-[400px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-hairline bg-float p-4 shadow-elev min-[53.8125rem]:left-14"
         >
           <InviteOptions access={access} onAccess={onAccess} />
         </div>

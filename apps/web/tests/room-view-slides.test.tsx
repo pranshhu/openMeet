@@ -46,7 +46,7 @@ vi.mock('@/hooks/useRoom', () => ({
 
 describe('RoomView: slides that cannot be presented', () => {
   it('shows the reason the presenter hook resolves with', async () => {
-    toggleScreenShare.mockResolvedValue('This PDF is over 100 MB.');
+    toggleScreenShare.mockResolvedValue('It’s over 100 MB.');
     const { container } = render(<RoomView slug="abc-defg-hij" />);
     fireEvent.click(screen.getByRole('button', { name: 'Share, present a photo, video or your rear camera' }));
     const input = document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!;
@@ -54,8 +54,8 @@ describe('RoomView: slides that cannot be presented', () => {
 
     fireEvent.change(input, { target: { files } });
 
-    const why = await screen.findByText('This PDF is over 100 MB.');
-    expect(why.closest('[data-kind]')).toHaveAttribute('data-kind', 'alert');
+    const why = await screen.findByText('It’s over 100 MB.');
+    expect(why.closest('[data-kind]')).toHaveAttribute('data-kind', 'warn');
     expect(await axe(container)).toHaveNoViolations();
     expect(toggleScreenShare).toHaveBeenCalledWith(files);
   });

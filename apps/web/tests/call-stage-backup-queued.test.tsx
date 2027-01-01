@@ -109,7 +109,11 @@ describe('CallStage: a guest’s line after a take', () => {
     fireEvent.click(links[0]!);
     expect(onBackupDownloaded.mock.calls).toEqual([['blob:backup']]);
     expect(await axe(container)).toHaveNoViolations();
-    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Close' }));
+    // jsdom lays nothing out, so these read the classes: 44 px on a phone, as in a notice.
+    expect(links[0]!.closest('ul')).toHaveClass('max-sm:[&_a]:min-h-11');
+    const close = within(dialog()!).getByRole('button', { name: 'Close' });
+    expect(close.parentElement).toHaveClass('max-sm:[&_button]:min-h-11', 'max-sm:[&_button]:min-w-11');
+    fireEvent.click(close);
     expect(dialog()).toBeNull();
     expect(key).toHaveFocus();
   });
@@ -159,7 +163,7 @@ describe('CallStage: the notices after a guest’s take', () => {
       </>
     );
     const { container, rerender } = render(page(recording));
-    expect(screen.queryByText(TOAST)).toBeNull();
+    expect(notices('toast').map((n) => n.textContent).join()).not.toContain(TOAST);
     rerender(page(guest));
     act(() => void vi.advanceTimersByTime(1000));
     expect(told()).toEqual([`${TOAST}A safety copy stays in this browser. You need it only if Hana asks.`]);
@@ -180,9 +184,9 @@ describe('CallStage: the notices after a guest’s take', () => {
 
     rerender(<CallStage {...recording} />);
     rerender(<CallStage {...guest} />);
-    expect(screen.getByText(TOAST)).toBeInTheDocument();
+    expect(notice('toast')).toHaveTextContent(TOAST);
     rerender(<CallStage {...recording} />);
-    expect(screen.queryByText(TOAST)).toBeNull();
+    expect(notices('toast').map((n) => n.textContent).join()).not.toContain(TOAST);
   });
 
   it('waits for the host’s word, warns until then, and says it once when it comes', async () => {
@@ -230,11 +234,11 @@ describe('CallStage: the notices after a guest’s take', () => {
   it('leaves the word to the lines about the copy while there are any', () => {
     const { rerender } = render(<CallStage {...recording} />);
     rerender(<CallStage {...guest} backupTransfers={sending('offered')} />);
-    expect(told()).toEqual([expect.stringMatching(/^Waiting for the host to accept your backup/)]);
+    expect(told()).toEqual([expect.stringMatching(/^Waiting for Hana to accept your safety copy\./)]);
     // The host saved it: its own line says so, and the toast does not say it again.
     const saved = sending('saved');
     rerender(<CallStage {...guest} backupTransfers={saved} />);
-    expect(told()).toEqual([expect.stringMatching(/^The host saved your backup and verified it\./)]);
+    expect(told()).toEqual([expect.stringMatching(/^Hana saved your safety copy and checked it\./)]);
     expect(line()).toBe(GOOD);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(told()).toEqual([]);
@@ -244,11 +248,74 @@ describe('CallStage: the notices after a guest’s take', () => {
     expect(told()).toEqual([expect.stringContaining(TOAST)]);
   });
 
-  it('warns once the line about a copy that was put off is sent away', () => {
-    render(<CallStage {...guest} backupTransfers={sending('failed', { declined: true })} />);
-    expect(told()).toEqual([expect.stringMatching(/^Hana will take it later/)]);
+  it.each<[string, BackupTransfer['status'], Partial<BackupTransfer>, boolean]>([
+    ['until the host answers', 'offered', {}, true],
+    ['while it is sent', 'active', { percent: 40 }, true],
+    ['not once the host saved it', 'saved', {}, false],
+    ['not once the host turned it down', 'failed', { declined: true }, false],
+  ])('says that the copy offered after the take holds all of it: %s', async (_when, status, over, there) => {
+    const words = 'Your safety copy holds the whole take and was offered to Hana.';
+    const has = () => told().includes(`${words}Dismiss`);
+    const { container, rerender } = render(<CallStage {...guest} backupQueued backupTransfers={sending(status, over)} />);
+    expect(has()).toBe(there);
+    expect(bar().queryByText(words)).toBeNull();
+    vi.useRealTimers();
+    expect(await axe(container)).toHaveNoViolations();
+    if (!there) return;
+    rerender(<CallStage {...guest} backupTransfers={sending(status, over)} />);
+    expect(has()).toBe(false);
+    rerender(<CallStage {...guest} backupQueued backupTransfers={sending(status, over)} />);
+    fireEvent.click(within(notices('toast').find((n) => n.textContent?.startsWith(words))!).getByRole('button', { name: 'Dismiss' }));
+    expect(has()).toBe(false);
+  });
+
+  it.each<[string, Props]>([
+    ['a part of it was left out of the offer', { backupUnsent: true }],
+    ['the next take runs', { phase: 'recording', roomRecording: true }],
+    ['the next take waits for the connection to the host, or runs without this guest', { roomRecording: true }],
+  ])('does not say so when %s', (_when, props) => {
+    render(<CallStage {...guest} backupQueued backupTransfers={sending('offered')} {...props} />);
+    expect(told().join()).not.toContain('holds the whole take');
+  });
+
+  it.each<[string, Partial<BackupTransfer>, RegExp]>([
+    ['was put off', { declined: true }, /^Hana will take it later/],
+    ['failed', {}, /^Your safety copy wasn’t saved on Hana’s computer/],
+  ])('does not warn after the line about a copy that %s is sent away, until the next take', (_how, over, words) => {
+    const backupTransfers = sending('failed', over);
+    const { rerender } = render(<CallStage {...guest} backupTransfers={backupTransfers} />);
+    expect(told()).toEqual([expect.stringMatching(words)]);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(told()).toEqual([]);
+    expect(line()).toBe(MAYBE);
+    rerender(<CallStage {...recording} backupTransfers={backupTransfers} />);
+    rerender(<CallStage {...guest} backupTransfers={backupTransfers} />);
     expect(told()).toEqual([expect.stringContaining(PART)]);
+  });
+
+  const camera = guestFile({ url: 'blob:backup', kind: 'camera', transferId: id, tabOnly: false, notArrived: false });
+  const missing = guestFile({ tabOnly: false });
+  it.each<[string, Props]>([
+    ['beside a camera that arrived', { lastTakeBackups: [camera, missing] }],
+    ['on a device that only presents', { companion: true, backupUrl: null, lastTakeBackups: [missing] }],
+    ['of an earlier take', { lastTakeBackups: [camera], earlierTakeBackups: [missing] }],
+    ['beside a camera that is only in this tab and arrived', { lastTakeBackups: [{ ...camera, tabOnly: true }, missing] }],
+  ])('leads to a shared screen that did not arrive and is in this browser: %s', (_which, props) => {
+    render(<CallStage {...guest} {...props} backupUnsent />);
+    expect(told()).toEqual([`${PART}Your safety copy is in this browser.Download my copyDismiss`]);
+    fireEvent.click(screen.getByRole('button', { name: 'Download my copy' }));
+    expect(within(dialog()!).getAllByRole('link').map((a) => a.getAttribute('href'))).toContain('blob:screen');
+  });
+
+  it.each<[string, Props]>([
+    ['the copy here arrived', { lastTakeBackups: [camera] }],
+    ['the host saved the copy here', { lastTakeBackups: [{ ...camera, notArrived: true }], backupTransfers: sending('saved') }],
+  ])('offers no copy when the missing part has none: %s', (_why, props) => {
+    render(<CallStage {...guest} {...props} backupUnsent />);
+    expect(told()).toEqual([`${PART}Dismiss`]);
+    // The line still opens what this tab has.
+    fireEvent.click(bar().getByRole('button', { name: MAYBE }));
+    expect(within(dialog()!).getAllByRole('link')).toHaveLength(1);
   });
 
   it('says nothing about a take this guest was left out of', () => {

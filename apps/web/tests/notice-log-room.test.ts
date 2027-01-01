@@ -306,14 +306,14 @@ describe('the record of who was told, in a take', () => {
     });
     clock = 1_000_400;
     channelFrom('p-bob', 'recording#K1');
-    // A full disk: the files do not close, no sync file is built and the
-    // take's crash copy stays in browser storage.
+    // A full disk: the files do not close and the take's crash copy stays in browser storage. The report is asked
+    // only for what the guests' files lack, without the record.
     vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
     await act(async () => {
       await result.current.endRecording();
     });
     expect(result.current.state.phase).toBe('done');
-    expect(buildSyncReport).not.toHaveBeenCalled();
+    expect(vi.mocked(buildSyncReport).mock.lastCall?.[0]).not.toHaveProperty('recordingNotice');
 
     // The Room hands out roles again (a reconnect), the page offers that take
     // and the host resumes it.

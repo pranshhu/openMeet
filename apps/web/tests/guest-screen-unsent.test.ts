@@ -4,9 +4,12 @@
 // backups, over an in-memory browser storage. Faked: signalling, the
 // connection and what the browser itself provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
-import { useRoom } from '@/hooks/useRoom';
+import { createElement } from 'react';
+import { render, renderHook, act } from '@testing-library/react';
+import { LeftScreen } from '@/components/LeftScreen';
+import { reachedHost, useRoom } from '@/hooks/useRoom';
 import { BackupRecorder } from '@/lib/backup-recorder';
+import { getScreenStream } from '@/lib/screen';
 import { fakeChannel, type FakeChannel } from './backup-fakes';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
 
@@ -22,6 +25,8 @@ const channels = {} as Record<'camera' | 'screen', any>;
 let heldConfirmations: (() => void)[] | null = null;
 /** Whether a new channel is open at once, or never opens. */
 let channelsOpen = true;
+/** The browser refuses a channel for a screen. */
+let noScreenChannel = false;
 /** A channel to a host that confirms what reached it, as the finish message does: nothing does while `bufferedAmount` is up. */
 const channel = (kind: 'camera' | 'screen') => {
   const ch = Object.assign(fakeChannel(kind), { addEventListener: vi.fn() });
@@ -69,6 +74,10 @@ vi.mock('@/lib/signal', () => ({
     };
   }),
 }));
+vi.mock('@/lib/screen', async () => ({
+  ...(await vi.importActual<typeof import('@/lib/screen')>('@/lib/screen')),
+  getScreenStream: vi.fn(),
+}));
 vi.mock('@/lib/media', () => ({
   MediaManager: vi.fn().mockImplementation(() => ({
     adopt: vi.fn(),
@@ -90,7 +99,10 @@ vi.mock('@/lib/peer', () => ({
     connectionState: 'connected',
     whenConnected: vi.fn().mockResolvedValue(undefined),
     createRecordingChannel: vi.fn(() => channel('camera')),
-    createRecordingScreenChannel: vi.fn(() => channel('screen')),
+    createRecordingScreenChannel: vi.fn(() => {
+      if (noScreenChannel) throw new Error('no channel');
+      return channel('screen');
+    }),
     createBackupChannel: vi.fn((name: string) => (backupChannels[name] = fakeChannel(name))),
   })),
 }));
@@ -213,6 +225,7 @@ beforeEach(() => {
   heldConfirmations = null;
   heldStops = null;
   channelsOpen = true;
+  noScreenChannel = false;
   guestTracks = [];
   pieceBytes = { camera: 8, screen: 8 };
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
@@ -613,6 +626,132 @@ describe('a shared screen whose only whole copy is in this tab', () => {
   });
 });
 
+describe('a shared screen whose copy is whole in this browser', () => {
+  const screens = (room: Room) => room.current.state.lastTakeBackups.filter((f) => f.kind === 'screen');
+  /** The guest stops presenting, and the host's word on it comes before the take ends. */
+  async function screenArrives(room: Room) {
+    await stopPresenting(room);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 250))));
+    await endTake(room);
+  }
+
+  it.each(KINDS)('is on offer for a guest %s when it did not arrive, also after a good take, and holds no tab', async (kind) => {
+    const room = await presentingGuest(kind);
+    await settled();
+    channels.screen.readyState = 'closed';
+    await endTake(room);
+    expect(screens(room)).toMatchObject([
+      { tabOnly: false, notArrived: true, transferId: expect.stringContaining('-screen-') },
+    ]);
+    expect(vi.mocked(URL.createObjectURL).mock.calls.map(([blob]) => (blob as Blob).size).at(-1)).toBe(16);
+    expect(room.current.state.heldInTab).toBe(false);
+
+    const { url } = screens(room)[0]!;
+    await startTake(room, 'take-2');
+    await settled();
+    await screenArrives(room);
+    expect(screens(room)).toEqual([]);
+    expect(room.current.state.earlierTakeBackups.map((f) => f.url)).toEqual([url]);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
+    expect(room.current.state).toMatchObject({ backupUnsent: true, heldInTab: false });
+  }, 60_000);
+
+  it.each(KINDS)('is not on offer for a guest %s when it arrived', async (kind) => {
+    const room = await presentingGuest(kind);
+    await settled();
+    await screenArrives(room);
+    expect(screens(room)).toEqual([]);
+  });
+});
+
+/** The page after leaving a take that did not all arrive. */
+const afterLeaving = async (room: Room) => {
+  await act(() => room.current.leave());
+  expect(room.current.state.backupUnsent).toBe(true);
+  return render(
+    createElement(LeftScreen, { slug: ROOM, state: room.current.state, hostName: 'Hana', onDownload: () => {} })
+  ).container;
+};
+
+describe('the page after leaving, for a guest whose camera arrived and whose shared screen did not', () => {
+  const IN_BROWSER = 'Your recording is in this browser.';
+
+  it('leads to the screen', async () => {
+    const room = await presentingGuest('who is also on camera');
+    await settled();
+    channels.screen.readyState = 'closed';
+    await endTake(room);
+    const { url } = room.current.state.lastTakeBackups.find((f) => f.kind === 'screen')!;
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent(IN_BROWSER);
+    expect([...page.querySelectorAll('.bg-primary')].map((el) => el.getAttribute('href'))).toEqual([url]);
+  }, 60_000);
+
+  it('does not call the camera the missing recording when the browser kept nothing of the screen', async () => {
+    const room = await presentingGuest('who is also on camera');
+    await settled();
+    channels.screen.readyState = 'closed';
+    backupStop = vi.spyOn(BackupRecorder.prototype, 'stop').mockRejectedValueOnce(new Error('storage'));
+    await stopPresenting(room);
+    await endTake(room);
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent('Part of your recording may not have reached Hana');
+    expect(page).not.toHaveTextContent(IN_BROWSER);
+    expect(page.querySelector('.bg-primary')).toHaveTextContent('Back to home');
+    expect(page.querySelector('a[download]')).toHaveClass('underline');
+  }, 60_000);
+});
+
+describe('a take whose channel opened late, so that its start is only in the guest’s own copy', () => {
+  /** A take of a guest on camera, whose channel to the host opens this long after the press on Record. */
+  async function takeOpening(afterMs: number) {
+    const now = vi.spyOn(performance, 'now');
+    try {
+      const room = await joinedGuest('who is also on camera');
+      channelsOpen = false;
+      await emitSignal('recording-started', { recordingId: 'take-1' });
+      await settled();
+      const pressedAt = performance.now();
+      now.mockReturnValue(pressedAt + afterMs);
+      channels.camera.readyState = 'open';
+      await act(async () => {
+        for (const [type, opened] of channels.camera.addEventListener.mock.calls) if (type === 'open') opened();
+      });
+      await until(room, 'recording');
+      return room;
+    } finally {
+      now.mockRestore();
+    }
+  }
+
+  it('is offered to the host from the disk, and is not said to have arrived', async () => {
+    const room = await takeOpening(3000);
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ backupQueued: true, heldInTab: false, drained: false });
+    expect(reachedHost(room.current.state)).toBe(false);
+    expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'camera', tabOnly: false, notArrived: true }]);
+    expect(room.current.state.backupTransfers).toHaveLength(1);
+  }, 60_000);
+
+  it('is held in the tab when it is on no disk, and the page says so, also after leaving', async () => {
+    Reflect.deleteProperty(navigator, 'storage');
+    const room = await takeOpening(3000);
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ backupUnsent: true, backupQueued: false, heldInTab: true });
+    expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'camera', tabOnly: true, notArrived: true }]);
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent('Part of your recording may not have reached Hana');
+    expect(page).not.toHaveTextContent('reached the host');
+  }, 60_000);
+
+  it('counts as arrived when the channel opened in time', async () => {
+    const room = await takeOpening(1000);
+    await endTake(room);
+    await untilSafe(room);
+    expect(room.current.state).toMatchObject({ backupUnsent: false, backupQueued: false, heldInTab: false, drained: true });
+  }, 60_000);
+});
+
 describe('a guest the host removes just after they stopped presenting', () => {
   it('has the camera and the microphone off as soon as both are recorded, and keeps the camera and the screen', async () => {
     Reflect.deleteProperty(navigator, 'storage');
@@ -683,6 +822,60 @@ describe('a guest who only presents and becomes the host without a reload', () =
     expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'screen', tabOnly: false }]);
     expectKept(room, url);
   });
+});
+
+describe('a shared screen that this browser did not record at all', () => {
+  it.each(KINDS)('is known to be missing after the take of a guest %s, without a copy and without asking to share again', async (kind) => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest(kind);
+    await startTake(room, 'take-1');
+    noScreenChannel = true;
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    expect(room.current.state.recordingReason).toBe('own-screen');
+    // The next share is recorded, and that does not bring this one back.
+    noScreenChannel = false;
+    await stopPresenting(room);
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    expect(room.current.state.recordingReason).toBeNull();
+    await stopPresenting(room);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 250))));
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ recordingReason: null, drained: true, backupUnsent: true });
+    expect(room.current.state.lastTakeBackups.filter((f) => f.kind === 'screen')).toEqual([]);
+  }, 60_000);
+
+  it('leaves no red notice behind when nothing else was shared', async () => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest('who is also on camera');
+    await startTake(room, 'take-1');
+    noScreenChannel = true;
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ recordingError: null, recordingReason: null, backupUnsent: true });
+  }, 60_000);
+
+  it('is said after its own take and on the page after leaving, and not again after a later take that arrived', async () => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest('who is also on camera');
+    await startTake(room, 'take-1');
+    noScreenChannel = true;
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    await stopPresenting(room);
+    await endTake(room);
+    expect(room.current.state.backupUnsent).toBe(true);
+
+    await startTake(room, 'take-2');
+    await settled();
+    await emitSignal('recording-stop', { recordingId: 'take-2' });
+    await until(room, 'done');
+    await untilSafe(room);
+    const page = await afterLeaving(room);
+    expect(page).toHaveTextContent('Part of your recording may not have reached Hana');
+  }, 60_000);
 });
 
 describe('a take in which a guest who only presents recorded no screen', () => {

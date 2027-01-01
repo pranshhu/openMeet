@@ -17,7 +17,7 @@ import { ChunkReceiver, oncePerTimeslice } from '@/lib/chunk-receiver';
 import { afterRunningTime } from '@/lib/running-time';
 import { BackupRecorder, deleteBackup, markDelivered, type OpfsRootGetter } from '@/lib/backup-recorder';
 import { ClockSync } from '@/lib/clock-sync';
-import { NO_NAME_FOR_SCREEN, type OnWarn, type ProblemReason } from '@/lib/problem';
+import { NO_NAME_FOR_SCREEN, type OnWarn, type ProblemReason, type ProblemWho } from '@/lib/problem';
 import { cameraVideoBps, presetForTrack } from '@/lib/quality';
 import {
   DATA_CHANNEL_RECORDING,
@@ -34,7 +34,7 @@ import type { CallCopyInput, FileCheck, GuestSyncInput, ScreenSegmentInput } fro
 import { roleWithName } from '@/lib/file-names';
 
 /** An error that says itself what went wrong, and whose part it is about. Its name still decides its words. */
-const withReason = (e: Error, reason: ProblemReason | undefined, who?: string): Error => Object.assign(e, { reason, who });
+const withReason = (e: Error, reason: ProblemReason | undefined, who?: ProblemWho): Error => Object.assign(e, { reason, who });
 
 /** An error on one guest's file, with whose it is. A full disk or a lost folder is nobody's own trouble. */
 const ofGuest = (e: unknown, who: string | undefined): unknown =>
@@ -117,6 +117,8 @@ export interface CallCopy {
   finished?: Promise<void>;
   /** A write or the close failed, so what the folder holds of it is unknown. */
   failed?: boolean;
+  /** The size in the folder of a copy that it refused a piece of; none when the folder has no such file. */
+  cutBytes?: number | undefined;
   /** Commits the file every `CALL_COPY_CHECKPOINT_MS` while the copy runs. */
   checkpointer?: ReturnType<typeof setInterval>;
 }
@@ -289,17 +291,23 @@ export interface RecordingHandles {
   take?: number;
   screenSegment?: number;
   screenRecorder?: ChunkRecorder | undefined;
+  /** Host: the recorder of each of its own shares of this take, also of those that have stopped. */
+  screenRecorders?: ChunkRecorder[];
   screenWriter?: FileWriter | undefined;
   screenSender?: ChunkSender | undefined;
   screenBackup?: BackupRecorder | undefined;
   screenBackups?: BackupRecorder[] | undefined;
+  /** Host: the name in the folder of the file each Backup stands for. */
+  backupFiles?: Map<BackupRecorder, string>;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
+  /** Guest: a share of this take has no recording in this browser either, so no copy can bring it to the host. */
+  screenMissed?: boolean;
   /** Channels of this guest's stretches that are sent and wait for the host's word. */
   screenConfirming?: Set<RTCDataChannel>;
   /** The guest pressed Leave: see `closeSentChannels`. */
   leaving?: boolean;
-  /** Guest: the finished backup of every stretch that stopped, once its recorder has handed over the last piece. */
+  /** The finished backup of every stretch that stopped, once its recorder has handed over the last piece. */
   screenStops?: Map<BackupRecorder, Promise<Blob | null>>;
   /** Guest: when this take started on this device. */
   guestStartMs?: number;
@@ -735,12 +743,14 @@ export async function startHostRecording(args: StartHostArgs): Promise<Recording
 function recordBackup(
   h: RecordingHandles,
   b: BackupRecorder | undefined,
-  kind: 'camera' | 'wav',
+  kind: 'camera' | 'wav' | 'screen',
   file: string | undefined,
   offsetMs?: number
 ): void {
   const { journal } = h;
-  if (!journal || !b || !file) return;
+  if (!b || !file) return;
+  (h.backupFiles ??= new Map()).set(b, file);
+  if (!journal) return;
   void b.whenOpen().then(() => {
     journal.note((n) =>
       n.backups.push({
@@ -1113,7 +1123,7 @@ async function startResumedHostTracks(
   h.hostRecorder = hostRecorder;
   parts.push({ name: hostWriter.fileName, offsetMs, kind: 'camera' });
 
-  const lost: string[] = [];
+  let wavLost = false;
   if (recordsPcm) {
     try {
       if (!wavOpen) throw new Error('the WAV file did not open');
@@ -1128,8 +1138,8 @@ async function startResumedHostTracks(
       parts.push({ name: hostWavWriter.fileName, offsetMs, kind: 'wav' });
     } catch {
       void hostWavWriter.discard(dir).catch(() => {});
-      lost.push('the uncompressed audio file');
-      (h.shareLost ??= new Set()).add('The host’s uncompressed audio could not be recorded after the resume.');
+      wavLost = true;
+      noteLost(h, 'The host’s uncompressed audio could not be recorded after the resume.');
     }
   }
   let backupLost = false;
@@ -1144,10 +1154,10 @@ async function startResumedHostTracks(
       void b?.whenOpen().then(() => b.markUndone());
     }
   }
-  if (backupLost) lost.push('the backup copy');
-  if (lost.length > 0) {
-    warn?.(`Your recording continues after the resume, but ${lost.join(' and ')} could not be started.`, backupLost ? 'no-crash-copy' : 'no-wav');
-  }
+  const sayLost = (what: string, reason: ProblemReason) =>
+    warn?.(`Your recording continues after the resume, but ${what} could not be started.`, reason);
+  if (backupLost) sayLost('the backup copy', 'no-crash-copy');
+  if (wavLost) sayLost('the uncompressed audio file', 'no-wav');
   recordBackup(h, h.backup, 'camera', hostWriter.fileName, offsetMs);
   // Also for a WAV that did not start: its backup is then the only one there is.
   recordBackup(h, h.wavBackup, 'wav', nameOf('wav', part), offsetMs);
@@ -1179,6 +1189,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
     dir,
     journal: args.journal,
     resumed: true,
+    ...(notes.shareLost ? { shareLost: new Set(notes.shareLost) } : {}),
     guestSlots: new Map(),
     slotPeerIds: new Map(),
     ...(args.onWarn ? { onWarn: args.onWarn } : {}),
@@ -1324,6 +1335,13 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
   const screenNotes = notes.files.filter((note) => note.kind === 'screen' && note.file.startsWith('guest'));
   h.guestScreenSegments = Math.max(screenNotes.length, ...screenNotes.map((note) => note.segment ?? 0));
 
+  // The host's own stretches go on after the noted ones, for the same reason: the
+  // host can have picked another folder, and a Save puts those into that one.
+  const ownScreens = notes.backups.filter((b) => b.kind === 'screen');
+  if (ownScreens.length > 0) {
+    h.screenSegment = Math.max(...ownScreens.map((b) => Number(/_(\d+)(?:_take\d+)?\.mp4$/.exec(b.file)?.[1] ?? 1)));
+  }
+
   // The host's own files are not journaled, so these notes hold only the
   // pre-crash backups. Each is a first part of the take's host track once its
   // copy is in the folder; until then the track is the files opened below.
@@ -1340,7 +1358,7 @@ export async function resumeHostRecording(args: ResumeHostArgs): Promise<Recordi
       'The host’s own camera and microphone could not be recorded after the resume; the guests’ files are unaffected.',
       'own-tracks'
     );
-    (h.shareLost ??= new Set()).add('The host’s own camera and microphone could not be recorded after the resume.');
+    noteLost(h, 'The host’s own camera and microphone could not be recorded after the resume.');
   }
 
   // The pre-crash host part lives only in its backup, and assembling one can be
@@ -1695,7 +1713,9 @@ export async function rebindGuestRecordingWhenConnected(
   peer: PeerConnection,
   recordingRef: { current: RecordingHandles | null },
   screenStream?: MediaStream | null,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  /** The running share is being recorded and sent again. */
+  onScreenTaken?: () => void
 ): Promise<void> {
   // The stretch running now, if any. Its recorder and backup keep going while
   // the connection is rebuilt, so the file the host holds can be continued.
@@ -1721,6 +1741,7 @@ export async function rebindGuestRecordingWhenConnected(
       running.rebind(channel);
       running.hold();
       bindGuestChannel(channel, running, undefined, undefined, (lastIdx) => {
+        if (h.screenSender === running && !running.isAbandoned) onScreenTaken?.();
         // A host that holds less than it acknowledged is not holding this file:
         // what is still queued would land at offsets past the start of a new
         // one. This stretch ends and the share goes on in a new file. A stretch
@@ -1742,6 +1763,7 @@ export async function rebindGuestRecordingWhenConnected(
     } else {
       await stopScreenRecording(h);
       await startScreenRecording(h, screenStream, 'guest', peer, onError);
+      if (h.screenRecorder) onScreenTaken?.();
     }
   }
 }
@@ -1815,6 +1837,8 @@ function finishCallCopy(h: RecordingHandles, c: CallCopy): Promise<void> {
   })().catch((e: unknown) => {
     c.failed = true;
     warnCallCopy(e);
+  }).then(async () => {
+    if (c.writer.failed && h.dir) c.cutBytes = (await folderFile(h.dir, c.writer.fileName))?.size;
   }));
 }
 
@@ -2008,6 +2032,14 @@ function giveUpScreenOpenings(h: RecordingHandles): void {
 
 const isGone = (channel: RTCDataChannel) => channel.readyState === 'closing' || channel.readyState === 'closed';
 
+/** For the take's report, and for the crash copy: another reload forgets what this page knows. */
+export function noteLost(h: RecordingHandles, text: string): void {
+  const all = (h.shareLost ??= new Set()).add(text);
+  h.journal?.note((n) => {
+    n.shareLost = [...all];
+  });
+}
+
 const SHARE_LOST_TEXT =
   'A screen share was not saved here: the folder did not open its file in time. The sharer may still have it in their own backup.';
 
@@ -2022,7 +2054,7 @@ function tellNotInTime(h: RecordingHandles, o: ScreenOpening): void {
   const lost = new Error(SHARE_LOST_TEXT);
   lost.name = 'GuestLimitError';
   o.onError?.(withReason(lost, 'guest-part', o.who));
-  (h.shareLost ??= new Set()).add(SHARE_LOST_TEXT);
+  noteLost(h, SHARE_LOST_TEXT);
 }
 
 /**
@@ -2211,7 +2243,7 @@ export async function endHostRecording(
     const lost = new Error('A screen share was not saved here: it did not arrive in time. The sharer may still have it in their own backup.');
     lost.name = 'GuestLimitError';
     tell?.(withReason(lost, 'guest-part', h.screenSharersByFile?.get(r.fileName)));
-    (h.shareLost ??= new Set()).add(lost.message);
+    noteLost(h, lost.message);
   }
   // After that wait as well: a file can have opened late and come whole, or have begun to open only since.
   const cameWhole = (key: string) => {
@@ -2226,7 +2258,7 @@ export async function endHostRecording(
     h.onWarn?.(
       [...(h.shareLost ?? []), lateFilesText(names)].join(' '),
       'guest-part',
-      names.length === 1 ? names[0] : undefined
+      names.length === 1 ? names[0] : names
     );
   }
 
@@ -2358,7 +2390,8 @@ export async function endGuestRecording(
       : []
   );
   return {
-    drained: drained && wavDrained,
+    // Without its start it is not all there, whatever was sent since.
+    drained: drained && wavDrained && !h.hostMissesStart,
     backup: backup.value,
     wavBackup: wavBackup.value,
     ...(unconfirmed.length ? { unconfirmed } : {}),
@@ -2568,6 +2601,8 @@ export async function startScreenRecording(
       }
       h.screenWriter = writer;
       h.screenRecorder = rec;
+      (h.screenRecorders ??= []).push(rec);
+      recordBackup(h, screenBackup, 'screen', writer.fileName, Math.max(0, Date.now() - (h.hostStartMs ?? Date.now())));
     } catch (e) {
       // Its own failure must not hide the reason.
       await screenBackup.stop().catch(() => {});
@@ -2618,6 +2653,7 @@ export async function startScreenRecording(
       return;
     }
     if (!opened && !h.ending) {
+      h.screenMissed = true;
       onError?.(
         withReason(new Error('The screen-recording channel did not open; the screen is not being recorded.'), 'own-screen')
       );
@@ -2660,6 +2696,7 @@ export async function startScreenRecording(
         });
       }
     } catch (e) {
+      h.screenMissed = true;
       letGo();
       h.screenSender = undefined;
       await screenBackup.stop();
@@ -2724,6 +2761,7 @@ export async function stopScreenRecording(h: RecordingHandles, onFlushed?: () =>
       confirming.delete(channel);
       letGo();
       if (!all || !sb) return;
+      if (!rec?.failed) void noteDelivery(sender, sb);
       h.screenUnsent?.delete(sb);
       h.onScreenArrived?.();
     });
@@ -3186,11 +3224,14 @@ export function collectScreenSegments(
 
 /**
  * Copies the folder really holds: the writer committed bytes and no write or
- * close of it failed. A failed copy may be gone or half-written, so the summary
- * and the sync file must not name it.
+ * close of it failed, or the folder refused a piece and was asked what it has.
+ * Any other failed copy may be gone or half-written, so the summary and the
+ * sync file must not name it.
  */
 const keptCallCopies = (h: RecordingHandles): CallCopy[] =>
-  (h.callCopies ?? []).filter((c) => !c.failed && c.writer.size > 0 && c.writer.fileName);
+  (h.callCopies ?? []).filter(
+    (c) => c.cutBytes !== undefined || (!c.failed && c.writer.size > 0 && c.writer.fileName)
+  );
 
 /** Call copies that are in the folder, each with its start relative to the host recording start. */
 export function collectCallCopies(h: RecordingHandles): CallCopyInput[] {
@@ -3223,17 +3264,18 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
     // its received block, with the digest comparison withheld because no
     // digest can stand for the whole file, so it still reads Incomplete.
     // A resumed file the sender finished can still be known to have a hole:
-    // its replay stopped short, nothing arrived for it after the reload, or the
-    // receiver gave up on a gap. That is not merely unverified: it is never
+    // its replay stopped short, nothing arrived for it after the reload, the
+    // folder refused a piece, or the receiver gave up on a gap. That is not merely unverified: it is never
     // "recovered", and the sender's digest is compared, so it reads as
     // differing from what was sent.
     const finished = Boolean(r?.resumed && r.receivedFinalized && !r.isAbandoned);
     const holed = Boolean(
-      r && finished && (h.shortFiles?.has(w.fileName) || r.bytesWritten === 0 || r.gaveUpOnGap)
+      r && finished && (h.shortFiles?.has(w.fileName) || r.bytesWritten === 0 || w.failed || r.gaveUpOnGap)
     );
     const recovered = finished && !holed;
     out.set(w.fileName, {
       bytes: w.size,
+      ...(w.failed ? { refused: true } : {}),
       ...((w === h.hostWriter && h.audioOnly) || r?.senderAudioOnly ? { audioOnly: true } : {}),
       ...(recovered
         ? { recovered: true }
@@ -3266,8 +3308,24 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
   }
   // A finished call copy closed its own file and is not in allWriters; one the
   // take removed, or whose write or close failed, has no file to check.
-  for (const c of keptCallCopies(h)) out.set(c.writer.fileName, { bytes: c.writer.size });
+  for (const c of keptCallCopies(h)) {
+    out.set(c.writer.fileName, c.cutBytes === undefined ? { bytes: c.writer.size } : { bytes: c.cutBytes, refused: true });
+  }
   return out;
+}
+
+/**
+ * The guests' files that are not whole when a save has failed. The crash copy takes a piece only once the folder has it,
+ * and every file is closed by now, so what is missing here is missing there: a refused piece, and a tail that is on its way.
+ */
+export function cutGuestFiles(h: RecordingHandles): string[] {
+  const receivers = [
+    h.receiver,
+    h.wavReceiver,
+    ...[...(h.guestReceivers?.values() ?? [])].map((e) => e.receiver),
+    ...(h.screenReceivers?.values() ?? []),
+  ];
+  return receivers.flatMap((r) => (r && !r.isWhole ? r.fileName : []));
 }
 
 /** One recorded file's progress at one instant. The health panel reads these on a timer. */

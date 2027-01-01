@@ -112,10 +112,55 @@ function Slider({
 const sizeWord = (px: number) => (px < 24 ? 'Small' : px < 36 ? 'Medium' : px < 48 ? 'Large' : 'Extra large');
 const speedWord = (pxPerSecond: number) => (pxPerSecond < 30 ? 'Slow' : pxPerSecond < 70 ? 'Medium' : 'Fast');
 
+/** What the offer of the host's script says. `own`: there is a script that it would replace. */
+function offerLine(incoming: string, hostName: string | null | undefined, own: boolean): string {
+  return `${hostName ?? 'The host'} sent a script, about ${readingMinutes(incoming)} min to read.${own ? ' Using it replaces yours.' : ''}`;
+}
+
 function getsCopy(to: readonly string[]): string {
   if (to.length === 0) return 'Nobody else is here yet.';
   const who = to.length > 3 ? 'Everyone here' : new Intl.ListFormat('en-GB').format(to);
   return `${who} ${to.length === 2 || to.length === 3 ? 'get' : 'gets'} a copy. They can use it or ignore it.`;
+}
+
+/** The host's script, waiting beside what this person writes or reads. `onAnswer` gives the focus a place: both keys go with the offer. */
+function Offer({
+  prompter,
+  incoming,
+  onIncomingDone,
+  hostName,
+  onAnswer,
+}: {
+  prompter: Prompter;
+  incoming: string;
+  onIncomingDone: (() => void) | undefined;
+  hostName: string | null | undefined;
+  onAnswer(use: boolean): void;
+}): ReactNode {
+  const answer = (use: boolean) => {
+    if (use) {
+      // Here the host's script replaces this person's own: their click.
+      prompter.setText(incoming);
+      prompter.setReading(false);
+    }
+    onAnswer(use);
+    onIncomingDone?.();
+  };
+  return (
+    <div
+      role="group"
+      aria-label={`Script from ${hostName ?? 'the host'}`}
+      className="flex flex-col gap-3 rounded-2xl border border-hairline bg-control p-4 text-sm/5 text-fg"
+    >
+      <p className="wrap-anywhere">{offerLine(incoming, hostName, !!prompter.text.trim())}</p>
+      <div className="flex flex-wrap gap-2 max-sm:[&_button]:min-h-[44px]">
+        <Button onClick={() => answer(true)}>Use it</Button>
+        <Button kind="secondary" onClick={() => answer(false)}>
+          Ignore
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function PrompterEditor({
@@ -138,7 +183,6 @@ export function PrompterEditor({
   const { text, setText, size, setSize, speed, setSpeed, backdrop, setBackdrop, minutes, setReading } = prompter;
   // What the last Send did. An edit clears it: the line is about the text that was sent.
   const [sent, setSent] = useState<boolean | null>(null);
-  const incomingMinutes = useMemo(() => readingMinutes(incoming ?? ''), [incoming]);
   const keys = useRef<HTMLDivElement>(null);
   const empty = !text.trim();
   const tooLong = text.length > MAX_SCRIPT_LENGTH;
@@ -150,36 +194,18 @@ export function PrompterEditor({
         ? 'Not sent: no connection. Try again in a moment.'
         : null;
 
-  const answer = (use: boolean) => {
-    if (use) {
-      // The one place the host's script replaces this person's own: their click.
-      setText(incoming ?? '');
-      setReading(false);
-    }
-    // Both buttons go with the offer, and a letter typed on the page switches the microphone.
-    keys.current?.querySelector('button')?.focus();
-    onIncomingDone?.();
-  };
-
   return (
     <>
       <div className="flex flex-col gap-4 p-4">
         {incoming != null && (
-          <div
-            role="group"
-            aria-label={`Script from ${hostName ?? 'the host'}`}
-            className="flex flex-col gap-3 rounded-2xl border border-hairline bg-control p-4 text-sm/5 text-fg"
-          >
-            <p className="wrap-anywhere">
-              {`${hostName ?? 'The host'} sent a script, about ${incomingMinutes} min to read.${empty ? '' : ' Using it replaces yours.'}`}
-            </p>
-            <div className="flex flex-wrap gap-2 max-sm:[&_button]:min-h-[44px]">
-              <Button onClick={() => answer(true)}>Use it</Button>
-              <Button kind="secondary" onClick={() => answer(false)}>
-                Ignore
-              </Button>
-            </div>
-          </div>
+          <Offer
+            prompter={prompter}
+            incoming={incoming}
+            onIncomingDone={onIncomingDone}
+            hostName={hostName}
+            // A letter typed on the page switches the microphone.
+            onAnswer={() => keys.current?.querySelector('button')?.focus()}
+          />
         )}
         <div className="flex flex-col gap-2">
           <label htmlFor="teleprompter-script" className="text-sm/5 font-semibold text-fg">
@@ -239,6 +265,31 @@ export function PrompterEditor({
 
 const TICK_MS = 33;
 
+const atEnd = (el: HTMLElement) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+
+/** Scrolls what is in `box` from its first line as it appears, until its end or a stop. */
+function useScroll(speed: number) {
+  const [scrolling, setScrolling] = useState(true);
+  const box = useRef<HTMLDivElement>(null);
+  // The part of a pixel left over: at slow speeds a whole-pixel step per tick stutters.
+  const carry = useRef(0);
+  useEffect(() => {
+    if (!scrolling) return;
+    const id = setInterval(() => {
+      const el = box.current;
+      if (!el) return;
+      carry.current += (speed * TICK_MS) / 1000;
+      const step = Math.floor(carry.current);
+      if (step < 1) return;
+      carry.current -= step;
+      el.scrollTop += step;
+      if (atEnd(el)) setScrolling(false);
+    }, TICK_MS);
+    return () => clearInterval(id);
+  }, [scrolling, speed]);
+  return { scrolling, setScrolling, box, carry };
+}
+
 /** The text over the stage, in a column that decides how much room it has. It scrolls from the first line as it appears. */
 export function PrompterStage({
   prompter,
@@ -250,28 +301,10 @@ export function PrompterStage({
   onClose: () => void;
 }): ReactNode {
   const { text, size, speed, backdrop, setDock } = prompter;
-  const [scrolling, setScrolling] = useState(true);
-  const box = useRef<HTMLDivElement>(null);
+  const { scrolling, setScrolling, box, carry } = useScroll(speed);
   const keys = useRef<HTMLDivElement>(null);
-  // The part of a pixel left over: at slow speeds a whole-pixel step per tick stutters.
-  const carry = useRef(0);
 
   useEffect(() => keys.current?.querySelector('button')?.focus(), []);
-
-  useEffect(() => {
-    if (!scrolling) return;
-    const id = setInterval(() => {
-      const el = box.current;
-      if (!el) return;
-      carry.current += (speed * TICK_MS) / 1000;
-      const step = Math.floor(carry.current);
-      if (step < 1) return;
-      carry.current -= step;
-      el.scrollTop += step;
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) setScrolling(false);
-    }, TICK_MS);
-    return () => clearInterval(id);
-  }, [scrolling, speed]);
 
   return (
     <section
@@ -323,6 +356,164 @@ export function PrompterStage({
         </div>
       </div>
     </section>
+  );
+}
+
+// As high as half the window leaves beside the sheet's title, Show tools and the keys, so that those stay in view. The sheet
+// is then as high as it may be, and what comes under the keys does not push them up.
+const SHEET_TEXT =
+  'h-[max(88px,50dvh-267px)] overflow-y-auto leading-[1.3] tracking-[-0.012em] whitespace-pre-wrap wrap-anywhere focus-visible:-outline-offset-2';
+const SHEET_KEYS = 'flex flex-wrap gap-[8px] [&_button]:min-h-[48px] [&>button]:grow';
+
+/** The text in the sheet, scrolling at once. An offer that comes meanwhile stands under the keys, so that none of them moves. */
+function PrompterReading({
+  prompter,
+  incoming,
+  onIncomingDone,
+  hostName,
+  onTop,
+  onEdit,
+}: {
+  prompter: Prompter;
+  incoming: string | null;
+  onIncomingDone: (() => void) | undefined;
+  hostName: string | null;
+  onTop: () => void;
+  onEdit: () => void;
+}): ReactNode {
+  const { scrolling, setScrolling, box } = useScroll(prompter.speed);
+  const keys = useRef<HTMLDivElement>(null);
+  const start = () => {
+    box.current!.scrollTop = 0;
+    setScrolling(true);
+  };
+  return (
+    <section aria-label="Script" className="flex flex-col gap-[12px] p-4">
+      {/* Reached with Tab, so that the arrow keys can scroll it. */}
+      <div ref={box} data-testid="prompter-text" tabIndex={0} className={SHEET_TEXT} style={{ fontSize: prompter.size }}>
+        {prompter.text}
+        {/* Trailing space so the last line can scroll to the middle of the box. */}
+        <div aria-hidden className="h-24" />
+      </div>
+      <div ref={keys} className={SHEET_KEYS}>
+        <Button
+          kind="secondary"
+          icon={scrolling ? 'pause' : 'play_arrow'}
+          // At the end it starts over: the next tick would only stop it.
+          onClick={() => (!scrolling && atEnd(box.current!) ? start() : setScrolling(!scrolling))}
+        >
+          {scrolling ? 'Stop scrolling' : 'Start scrolling'}
+        </Button>
+        <Button kind="ghost" icon="vertical_align_top" aria-label="Top, move the script to the top of the screen" onClick={onTop}>
+          Top
+        </Button>
+        <Button kind="ghost" onClick={onEdit}>
+          Edit
+        </Button>
+      </div>
+      {incoming !== null && (
+        <Offer
+          prompter={prompter}
+          incoming={incoming}
+          onIncomingDone={onIncomingDone}
+          hostName={hostName}
+          onAnswer={(use) => {
+            if (use) start();
+            keys.current?.querySelector('button')?.focus();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** A guest's teleprompter in the sheet of a phone: the host's offer, the text to read, or the editor. */
+export function PrompterSheet({
+  prompter,
+  incoming,
+  onIncomingDone,
+  onOfferBelow,
+  hostName,
+  onTop,
+}: {
+  prompter: Prompter;
+  incoming: string | null;
+  onIncomingDone: (() => void) | undefined;
+  /** Whether an offer waits under the keys of the text, where a low screen does not show it. */
+  onOfferBelow: (below: boolean) => void;
+  hostName: string | null;
+  onTop: () => void;
+}): ReactNode {
+  const empty = !prompter.text.trim();
+  const [editing, setEditing] = useState(false);
+  // Kept, not worked out: the first letter that is typed does not take the field away.
+  if (!editing && empty && incoming === null) setEditing(true);
+  // An offer that waited as the sheet opened comes first. One that comes later takes no line from somebody who reads.
+  const [offerFirst, setOfferFirst] = useState(incoming !== null);
+  if (offerFirst && incoming === null) setOfferFirst(false);
+  // While somebody writes, the editor shows the offer itself.
+  const view = editing ? 'edit' : incoming !== null && (offerFirst || empty) ? 'offer' : 'read';
+  const offerBelow = view === 'read' && incoming !== null;
+  useEffect(() => {
+    onOfferBelow(offerBelow);
+    return () => onOfferBelow(false);
+  }, [offerBelow]);
+  const box = useRef<HTMLDivElement>(null);
+  const drawn = useRef(view);
+  useEffect(() => {
+    if (drawn.current === view) return;
+    drawn.current = view;
+    // The key that was pressed is gone, and on the page itself one letter switches the microphone. The offer takes the
+    // focus itself: on Use it, a press that was meant for another key would replace the script.
+    if (document.activeElement !== document.body) return;
+    box.current?.querySelector<HTMLElement>({ edit: empty ? 'button' : 'textarea', offer: 'section', read: 'button' }[view])?.focus();
+  }, [view]);
+  return (
+    <div ref={box} className="contents">
+      {view === 'edit' ? (
+        <>
+          <PrompterEditor prompter={prompter} incoming={incoming} onIncomingDone={onIncomingDone} hostName={hostName} />
+          <div className={`px-4 pb-4 ${SHEET_KEYS}`}>
+            <Button kind="secondary" disabled={empty} onClick={() => setEditing(false)}>
+              Done
+            </Button>
+          </div>
+        </>
+      ) : view === 'read' ? (
+        <PrompterReading
+          prompter={prompter}
+          incoming={incoming}
+          onIncomingDone={onIncomingDone}
+          hostName={hostName}
+          onTop={onTop}
+          onEdit={() => setEditing(true)}
+        />
+      ) : (
+        incoming !== null && (
+          <section tabIndex={-1} aria-label={`Script from ${hostName ?? 'the host'}`} className="flex flex-col gap-[12px] p-4">
+            <p className="text-sm/5 text-fg-2 wrap-anywhere">{offerLine(incoming, hostName, !empty)}</p>
+            <div tabIndex={0} className={`${SHEET_TEXT} text-fg-2`} style={{ fontSize: prompter.size }}>
+              {incoming}
+            </div>
+            <div className={SHEET_KEYS}>
+              <Button
+                onClick={() => {
+                  // The one place here where the host's script replaces this person's own: their click.
+                  prompter.setText(incoming);
+                  prompter.setReading(false);
+                  onIncomingDone?.();
+                }}
+              >
+                Use it
+              </Button>
+              <Button kind="ghost" onClick={() => onIncomingDone?.()}>
+                Ignore
+              </Button>
+            </div>
+          </section>
+        )
+      )}
+    </div>
   );
 }
 

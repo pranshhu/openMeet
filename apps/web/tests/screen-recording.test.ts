@@ -144,6 +144,8 @@ describe('screen recording', () => {
           order.push('sb.stop');
           return null;
         },
+        dirName: null,
+        whenOpen: async () => {},
       } as never,
       screenChannel: { readyState: 'open', send: vi.fn(), close: vi.fn() } as never,
       screenSender: {
@@ -1835,6 +1837,7 @@ describe('the key of a guest screen stretch', () => {
       expect(errors.map((e) => [problemOf(e), recordingErrorMessage(e)])).toEqual([
         ['own-screen', 'Recording failed: The screen-recording channel did not open; the screen is not being recorded.'],
       ]);
+      expect(h.screenMissed).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -1867,6 +1870,19 @@ describe('the key of a guest screen stretch', () => {
     expect(h.screenKey).toBeUndefined();
     await stopScreenRecording(h);
   });
+});
+
+it('keeps the recorder of each of the host’s own shares, so that the end of the take can ask whether one failed', async () => {
+  installMediaRecorder();
+  const h: RecordingHandles = { recordingId: 'rec-host', dir: fakeDir() };
+  const shares = [];
+  for (let n = 0; n < 2; n++) {
+    await startScreenRecording(h, fakeScreen(), 'host', null);
+    shares.push(h.screenRecorder);
+    await stopScreenRecording(h);
+  }
+  expect(h.screenRecorder).toBeUndefined();
+  expect(h.screenRecorders).toEqual(shares);
 });
 
 describe('two starts of a guest screen share that overlap', () => {

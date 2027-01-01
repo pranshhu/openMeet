@@ -395,7 +395,7 @@ describe('cascade contracts that jsdom cannot see in a browser', () => {
     expect(ring?.decls).toEqual({ outline: '2px solid var(--ring)', 'outline-offset': '2px' });
   });
 
-  it('draws the focus outline in forced colours from an unlayered rule, which beats the outline-none utilities', () => {
+  it('draws the focus outline in forced colours from an unlayered rule, which beats a focus utility on the element', () => {
     const forced = sheet.find((r) => r.head === '@media (forced-colors: active)');
     expect(forced?.rules.find((r) => r.head === ':focus-visible')?.decls).toEqual({
       outline: '2px solid Highlight',

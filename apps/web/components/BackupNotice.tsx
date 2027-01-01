@@ -4,21 +4,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { BackupTransfer } from '@/hooks/backup-return';
 import { parseBackupName } from '@/lib/backup-recorder';
-import { firstName } from '@/lib/problem';
+import { shortNames } from '@/lib/problem';
 import { formatBytes } from '@/lib/sync-report';
 import { andList, takeOf, type TakeEntry } from '@/lib/take-words';
 import { isolate } from './isolate';
 import { Notice, type NoticeAction } from './ui/Notice';
 
-/** The names of a row's senders, or a stand-in when the offer carried none. */
-export function whoOf(row: BackupTransfer[]): string {
-  const names = [...new Set(row.map((t) => t.from).filter((n): n is string => Boolean(n)))];
-  return names.length > 0 ? names.join(', ') : 'A guest';
-}
-
 /** Whose files came to nothing, for the host: `owner` starts a sentence about one person, `list` ends one about several, `them` is whom to ask again. */
 export function sendersOf(row: BackupTransfer[]) {
-  const names = [...new Set(row.map((t) => firstName(t.from ?? '')))];
+  const names = shortNames([...new Set(row.map((t) => (t.from ?? '').trim()))]);
   const several = names.length > 1;
   return {
     several,
@@ -27,6 +21,16 @@ export function sendersOf(row: BackupTransfer[]) {
     list: new Intl.ListFormat('en-GB').format(names.map((name) => name || 'a guest')),
     them: (!several && names[0]) || 'them',
   };
+}
+
+const FOLDER_LETTERS = 20;
+
+/** The button that saves an offer. A long folder name is cut on screen and said whole. */
+export function saveTo(folderName: string | null, onClick: () => void): NoticeAction {
+  const letters = Array.from(folderName ?? 'folder');
+  const cut = letters.length > FOLDER_LETTERS && `Save to ${letters.slice(0, FOLDER_LETTERS).join('').trimEnd()}…`;
+  const label = `Save to ${folderName ?? 'folder'}`;
+  return { label: cut || label, name: cut ? label : undefined, onClick };
 }
 
 /** The button of a notice for a copy that this tab holds. */
@@ -63,13 +67,9 @@ function copiesOf(row: BackupTransfer[], takes: readonly TakeEntry[]) {
   const [take] = numbers;
   return {
     people,
-    names: people.map((name) => (name ? firstName(name) : 'A guest')),
+    names: shortNames(people.map((name) => name ?? '')).map((name) => name || 'A guest'),
     take: people.length === 1 && numbers.size === 1 ? take : undefined,
   };
-}
-
-function files(n: number): string {
-  return `${n} backup file${n === 1 ? '' : 's'}`;
 }
 
 /**
@@ -99,6 +99,8 @@ export function BackupNotice(props: {
   onBackupDownloaded?: ((url: string) => void) | undefined;
   onAccept?: (() => void) | undefined;
   onDecline?: (() => void) | undefined;
+  /** Guest: a line that said a copy is not with the host was sent away. */
+  onAnswerDismissed?: (() => void) | undefined;
   /** The host gave up on a dead transfer: drop it so its name can come back. */
   onDismiss?: ((id: string) => void) | undefined;
   /** The host ends a running transfer, keeping the part that arrived. */
@@ -141,6 +143,11 @@ export function BackupNotice(props: {
     setDismissed((d) => [...d, ...row]);
   };
 
+  const dismissAnswer = (row: BackupTransfer[]) => {
+    dismiss(row, false);
+    props.onAnswerDismissed?.();
+  };
+
   // A rejoin reloads the page, and the lobby then lists no whole copy of such a file.
   const onlyInTab = (row: BackupTransfer[]) => row.some((t) => props.tabOnlyIds?.includes(t.id));
 
@@ -167,7 +174,7 @@ export function BackupNotice(props: {
     const inTab = failed.find((t) => props.tabOnlyIds?.includes(t.id));
     const shown = inTab ?? failed.find((t) => props.copyOf(t.id));
     const copy = shown && !props.downloadsHidden ? props.copyOf(shown.id) : null;
-    const dismissIt = { label: 'Dismiss', onClick: () => dismiss(failed, false) };
+    const dismissIt = { label: 'Dismiss', onClick: () => dismissAnswer(failed) };
     rows.push(
       <Notice
         key="failed"
@@ -206,7 +213,7 @@ export function BackupNotice(props: {
           title={`${andList(names)} ${several ? 'offer' : 'offers'} ${what} (${formatBytes(offered.reduce((sum, t) => sum + t.size, 0))})`}
           text={`It’s checked and saved in ${props.folderName ?? 'the folder you choose'}.`}
           actions={[
-            { label: `Save to ${props.folderName ?? 'folder'}`, onClick: () => props.onAccept?.() },
+            saveTo(props.folderName, () => props.onAccept?.()),
             { label: 'Not now', onClick: () => props.onDecline?.() },
           ]}
         />
@@ -214,22 +221,36 @@ export function BackupNotice(props: {
     }
 
     if (active.length > 0) {
+      const { several, names, list } = sendersOf(active);
       rows.push(
         <Notice
           key="moving"
           kind="toast"
-          title={<>Receiving {files(active.length)} — {pct(active)}. Keep this tab open.</>}
+          title={
+            <>
+              {isolate(`Receiving ${several ? `safety copies from ${list}` : `${list}’s safety copy`}: `, names)}
+              {pct(active)}.{!several && ' Keep this tab open.'}
+            </>
+          }
           actions={[{ label: 'Stop', onClick: () => active.forEach((t) => props.onStop?.(t.id)) }]}
         />
       );
     }
 
     if (stalled.length > 0) {
+      const { several, names, owner, list } = sendersOf(stalled);
+      const back = names.length === 1 && names[0] ? `${names[0]} is back` : 'they are back';
       rows.push(
         <Notice
           key="stalled"
           kind="warn"
-          title={<>A backup stopped at {pct(stalled)}. It continues when {whoOf(stalled)} reconnects.</>}
+          title={
+            <>
+              {isolate(`${several ? `Safety copies from ${list}` : `${owner}’s safety copy`} stopped at `, names)}
+              {pct(stalled)}
+            </>
+          }
+          text={isolate(`${several ? 'They go' : 'It goes'} on when ${back}.`, names)}
           onDismiss={() => dismiss(stalled, true)}
         />
       );
@@ -245,7 +266,7 @@ export function BackupNotice(props: {
             key={`saved-${folder ?? ''}`}
             kind="toast"
             tone="ok"
-            title={`${whose} ${names.length > 1 ? 'safety copies' : take ? `copy of Take ${take}` : 'safety copy'} saved and checked.`}
+            title={isolate(`${whose} ${names.length > 1 ? 'safety copies' : take ? `copy of Take ${take}` : 'safety copy'} saved and checked.`, names)}
             text={`It’s in ${folder ?? 'your recording folder'}.`}
             onDismiss={() => dismiss(group, false)}
           />
@@ -253,13 +274,14 @@ export function BackupNotice(props: {
       }
     }
   } else {
+    const host = props.hostName ?? 'the host';
     if (declined.length > 0) {
       const here = onlyInTab(declined);
       rows.push(
         <Notice
           key="declined"
           kind="toast"
-          title={`${props.hostName ?? 'The host'} will take it later`}
+          title={isolate(`${props.hostName ?? 'The host'} will take it later`, [props.hostName])}
           text={
             here
               ? 'It’s only in this tab. Download it before you close it.'
@@ -270,21 +292,26 @@ export function BackupNotice(props: {
               ? [{ label: 'Download my copy', onClick: props.onDownload }]
               : undefined
           }
-          onDismiss={() => dismiss(declined, false)}
+          onDismiss={() => dismissAnswer(declined)}
         />
       );
     }
 
     if (active.length > 0 && props.takeActive) {
       rows.push(
-        <Notice key="paused" kind="toast" title="Sending your backup is paused while this take records." />
+        <Notice key="paused" kind="toast" title="Sending is paused while this take records." />
       );
     } else if (active.length > 0) {
       rows.push(
         <Notice
           key="sending"
           kind="toast"
-          title={<>Sending your backup to the host — {pct(active)}. Keep this tab open.</>}
+          title={
+            <>
+              {isolate(`Sending your safety copy to ${host}: `, [props.hostName])}
+              {pct(active)}. Keep this tab open.
+            </>
+          }
         />
       );
     } else if (stalled.length > 0) {
@@ -292,7 +319,13 @@ export function BackupNotice(props: {
         <Notice
           key="lost"
           kind="warn"
-          title={<>Lost the connection to the host at {pct(stalled)}. Sending continues when it’s back.</>}
+          title={
+            <>
+              {isolate(`Lost the connection to ${host} at `, [props.hostName])}
+              {pct(stalled)}
+            </>
+          }
+          text="Sending goes on when it’s back."
           onDismiss={() => dismiss(stalled, false)}
         />
       );
@@ -303,9 +336,7 @@ export function BackupNotice(props: {
         <Notice
           key="waiting"
           kind="toast"
-          title={`Waiting for the host to accept your backup (${offered.length} file${
-            offered.length === 1 ? '' : 's'
-          }, ${formatBytes(offered.reduce((sum, t) => sum + t.size, 0))}). Keep this tab open.`}
+          title={isolate(`Waiting for ${host} to accept your safety copy. Keep this tab open.`, [props.hostName])}
         />
       );
     }
@@ -318,7 +349,10 @@ export function BackupNotice(props: {
           key="saved"
           kind="toast"
           tone="ok"
-          title="The host saved your backup and verified it. You can delete it from this device in the lobby."
+          title={isolate(
+            `${props.hostName ?? 'The host'} saved your safety copy and checked it. You can delete it from this device in the lobby.`,
+            [props.hostName]
+          )}
           onDismiss={() => dismiss(saved, false)}
         />
       );

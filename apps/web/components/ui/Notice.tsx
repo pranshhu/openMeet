@@ -35,6 +35,11 @@ const FIRST_ACTION: Record<NoticeKind, ButtonKind> = {
   toast: 'link',
 };
 
+/** Runs as a button goes, while it is still in the page: the focus that it has goes to the stage, never to the page's body. */
+const focusToStage = (button: HTMLElement) => () => {
+  if (button === document.activeElement) button.closest('main')?.focus();
+};
+
 /** What a screen reader gets of it: a copy without the hidden parts. */
 export function heard(el: Element): Element {
   const copy = el.cloneNode(true) as Element;
@@ -57,6 +62,7 @@ export function Notice({
   busy,
   pickerContainer,
   hidden,
+  waiting,
 }: {
   kind: NoticeKind;
   title: ReactNode;
@@ -74,6 +80,8 @@ export function Notice({
   pickerContainer?: boolean | undefined;
   /** Drawn only: a screen reader is told elsewhere. */
   hidden?: boolean | undefined;
+  /** Somebody else has to answer: a spinner in the icon's place. */
+  waiting?: boolean | undefined;
 }): ReactNode {
   const words = useRef<HTMLDivElement>(null);
   const said = useRef('');
@@ -110,49 +118,60 @@ export function Notice({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // The margin is the 8 px between two notices, which a notice drawn outside a tray needs too.
-      className={`pointer-events-auto ${layer} mb-2 flex flex-wrap items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
+      className={`pointer-events-auto ${layer} mb-2 flex items-center gap-3 rounded-2xl border py-3 pr-3 pl-4 text-left text-sm/5 shadow-elev max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [&>button]:min-w-[44px]! [&>button]:self-start [&>button]:px-0 max-sm:[&>button]:min-h-[44px]! ${BOXES[kind]} ${kind === 'warn' ? (actions?.length === 2 ? 'max-w-180' : 'max-w-140') : ''}`}
     >
-      {avatar !== undefined ? (
-        <Avatar name={avatar} />
-      ) : (
-        icon && (
-          <Icon
-            name={icon}
-            size={24}
-            className={`shrink-0 ${kind === 'warn' ? 'text-warn' : kind === 'alert' ? '' : 'text-ok'}`}
-          />
-        )
-      )}
-      {/* The basis is what sends the actions to a line of their own where they do not fit beside the words. */}
-      <div ref={words} className="max-h-48 min-w-0 flex-[1_1_12rem] overflow-y-auto wrap-anywhere">
-        <div className="font-semibold">{title}</div>
-        {text && (
-          <div id={textId} className={kind === 'alert' ? '' : 'text-fg-2'}>
-            {text}
+      {/* Beside the ×, which so stays at the end of the first line whatever wraps in here. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+        {/* The basis is what sends the actions to a line of their own where they do not fit beside the words. */}
+        <div className={`flex min-w-0 flex-wrap items-center gap-3 ${waiting || icon || avatar !== undefined ? 'flex-[1_1_14.25rem]' : 'flex-[1_1_12rem]'}`}>
+          {waiting ? (
+            <span
+              aria-hidden="true"
+              className="size-8 shrink-0 animate-spin rounded-full border-[3px] border-hairline border-t-fg motion-reduce:animate-none"
+            />
+          ) : avatar !== undefined ? (
+            <Avatar name={avatar} />
+          ) : (
+            icon && (
+              <Icon
+                name={icon}
+                size={24}
+                className={`shrink-0 ${kind === 'warn' ? 'text-warn' : kind === 'alert' ? '' : 'text-ok'}`}
+              />
+            )
+          )}
+          <div ref={words} className="max-h-48 min-w-0 flex-[1_1_6rem] overflow-y-auto wrap-anywhere">
+            <div className="font-semibold">{title}</div>
+            {text && (
+              <div id={textId} className={kind === 'alert' ? '' : 'text-fg-2'}>
+                {text}
+              </div>
+            )}
+          </div>
+        </div>
+        {actions && (
+          <div className="ml-auto flex flex-wrap gap-2">
+            {/* Counted from the end: the focus stays on an action whose label changes, and on the last when one comes before it. */}
+            {actions.map((action, i) => {
+              const button = {
+                kind: i === 0 ? FIRST_ACTION[kind] : ('ghost' as const),
+                size: 'sm' as const,
+                'aria-label': action.name,
+                disabled: action.disabled,
+                onClick: action.onClick,
+                ref: kind === 'alert' ? focusToStage : undefined,
+                children: action.label,
+              };
+              const key = actions.length - i;
+              return action.href === undefined ? (
+                <Button key={key} {...button} />
+              ) : (
+                <Button key={key} {...button} href={action.href} download={action.download} />
+              );
+            })}
           </div>
         )}
       </div>
-      {actions && (
-        <div className="ml-auto flex flex-wrap gap-2">
-          {/* Counted from the end: the focus stays on an action whose label changes, and on the last when one comes before it. */}
-          {actions.map((action, i) => {
-            const button = {
-              kind: i === 0 ? FIRST_ACTION[kind] : ('ghost' as const),
-              size: 'sm' as const,
-              'aria-label': action.name,
-              disabled: action.disabled,
-              onClick: action.onClick,
-              children: action.label,
-            };
-            const key = actions.length - i;
-            return action.href === undefined ? (
-              <Button key={key} {...button} />
-            ) : (
-              <Button key={key} {...button} href={action.href} download={action.download} />
-            );
-          })}
-        </div>
-      )}
       {onDismiss && kind !== 'alert' && actions?.length !== 2 && !fadeMs && (
         <Button kind="ghost" size="sm" onClick={onDismiss}>
           <Icon name="close" size={16} />

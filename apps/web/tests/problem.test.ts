@@ -30,6 +30,7 @@ const REASONS: Record<ProblemReason, boolean> = {
   'send-later-refused': false,
   'cannot-record': false,
   'own-screen': false,
+  'screen-not-reaching': false,
   'guest-screen-name': false,
   'guest-part': false,
   'own-tracks': false,
@@ -162,6 +163,12 @@ describe('problemWords', () => {
         NOT_RECORDED,
         'One of your screen shares wasn’t saved in this take.',
       ],
+      [
+        'a share that the host takes no more of',
+        { reason: 'screen-not-reaching' },
+        'Your screen isn’t reaching Maya',
+        'This browser still records it. Stop sharing, then share again.',
+      ],
       ['anything else', { reason: 'failed' }, 'Something went wrong with your recording', 'Keep this tab open and tell Maya.'],
     ])('%s', (_, over, title, text) => {
       expect(problemWords({ ...maya, ...over })).toEqual({ title, text });
@@ -171,6 +178,7 @@ describe('problemWords', () => {
       const nobody = { ...maya, hostName: null };
       expect(problemWords({ ...nobody, reason: 'failed' }).text).toBe('Keep this tab open and tell the host.');
       expect(problemWords({ ...nobody, reason: 'send-failed' }).title).toBe('Part of your recording may not have reached the host');
+      expect(problemWords({ ...nobody, reason: 'screen-not-reaching' }).title).toBe('Your screen isn’t reaching the host');
       expect(problemWords({ ...nobody, reason: 'not-reaching-host' }).text).toContain('offered to the host after');
     });
   });
@@ -218,6 +226,12 @@ describe('problemWords', () => {
         'One of your screen shares wasn’t saved in this take.',
       ],
       ['guest-part', { reason: 'guest-part' }, 'Part of Sam Rivera’s recording wasn’t saved', ASK_SAM],
+      [
+        'guest-part, of several',
+        { reason: 'guest-part', who: ['Sam Rivera', 'Ana Lee', 'Leo'] },
+        'Part of Sam Rivera’s, Ana Lee’s and Leo’s recordings wasn’t saved',
+        'After the take, ask them to send the copies from their browsers, if they kept one.',
+      ],
       ['guest-part, of nobody known', { reason: 'guest-part', who: null }, 'Part of a guest’s recording wasn’t saved', ASK_THEM],
       [
         'guest-screen-name',
@@ -268,7 +282,7 @@ describe('problemOf', () => {
     ['ConnectionTimeoutError', 'not-reaching-host'],
     ['ChannelNeverOpenedError', 'not-reaching-host'],
     ['StreamAbandonedError', 'not-reaching-host'],
-    ['ShareTurnedAwayError', 'own-screen'],
+    ['ShareTurnedAwayError', 'screen-not-reaching'],
     // Only a failed start says that these are about a folder.
     ['NotAllowedError', 'failed'],
     ['NotFoundError', 'failed'],
@@ -304,6 +318,7 @@ describe('unrecordedScreenLine', () => {
     [['Sam Rivera'], 'Sam Rivera’s screen isn’t being recorded', 'Ask Sam to stop sharing, then share again.'],
     [[''], 'A guest’s screen isn’t being recorded', 'Ask them to stop sharing, then share again.'],
     [['Sam Rivera', 'Ana Ortiz'], 'Screens not being recorded: Sam, Ana', 'Ask them to stop sharing, then share again.'],
+    [['Sam Rivera', 'Ana Ortiz', 'Sam Lee'], 'Screens not being recorded: Sam Rivera, Ana, Sam Lee', 'Ask them to stop sharing, then share again.'],
     [['Sam Rivera', ''], 'Screens not being recorded: Sam, a guest', 'Ask them to stop sharing, then share again.'],
   ])('%j', (names, title, text) => {
     expect(unrecordedScreenLine(names)).toEqual({ title, text });

@@ -549,6 +549,8 @@ describe('CallStage: shortcut keys', () => {
   it('opens the list from the More menu and with ?, and has no button for it in the status bar', async () => {
     const { container } = render(<CallStage {...callProps} />);
     expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
+    // A press gives the key the focus, which fireEvent does not.
+    moreKey().focus();
     pressMore('Keyboard shortcuts');
     const list = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(within(list).getByRole('heading', { name: 'For the host' })).toBeInTheDocument();
@@ -580,12 +582,54 @@ describe('CallStage: shortcut keys', () => {
       fireEvent.click(button()!);
       const list = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
       // The status bar reads out whatever changes in it, and the list is not news.
-      expect(within(list).getByText('Microphone on or off').closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
+      expect(within(list).getByText('This list').closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
       expect(await axe(container)).toHaveNoViolations();
       fireEvent.click(within(list).getByRole('switch', { name: 'Single-key shortcuts' }));
       fireEvent.click(within(list).getByRole('button', { name: 'Close' }));
       press('?', { shiftKey: true });
       expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    });
+
+    it('lists the keys that work there, and no key for a microphone, a camera or the teleprompter', () => {
+      const onMark = vi.fn(() => ({ atMs: 0, label: '', from: 'guest' as const }));
+      render(<CallStage {...present} phase="recording" roomRecording onMark={onMark} />);
+      // What the keys do: C, M and N are taken, A, V and T are left to the browser.
+      for (const key of ['a', 'v', 't']) expect(press(key)).toBe(true);
+      expect(press('c')).toBe(false);
+      expect(screen.getByTestId('chat-column')).toBeInTheDocument();
+      press('c');
+      press('m');
+      expect(onMark).toHaveBeenCalledTimes(1);
+      expect(press('n')).toBe(false);
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Note for this marker' }), { key: 'Escape' });
+
+      press('?', { shiftKey: true });
+      const list = within(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }));
+      expect(list.getAllByRole('definition').map((dd) => [dd.previousElementSibling!.textContent, dd.textContent])).toEqual([
+        ['C', 'Chat'],
+        ['M', 'Mark this moment, while recording'],
+        ['N', 'Mark with a note, while recording'],
+        ['', 'Previous or next slide'],
+        ['?', 'This list'],
+      ]);
+      const toggle = list.getByRole('switch', { name: 'Single-key shortcuts' });
+      expect(toggle).toHaveAccessibleDescription(/^C, M, N and \? work on their own\./);
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAccessibleDescription(/Turn them on if you want C, M, N and \? to work\.$/);
+    });
+
+    it('lists the host’s own keys beside them for a host', () => {
+      render(<CallStage {...present} role="host" canRecord />);
+      press('?', { shiftKey: true });
+      expect(screen.getAllByRole('definition').map((dd) => dd.textContent)).toEqual([
+        'Chat',
+        'Previous or next slide',
+        'This list',
+        'Record',
+        'End & save',
+        'Marker',
+        'Marker with a note',
+      ]);
     });
 
     it('closes the list when a count begins', () => {

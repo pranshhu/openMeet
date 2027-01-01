@@ -362,7 +362,7 @@
   }
 }
 
-/* Unlayered on purpose: a layered rule loses to the outline-none utilities still in the components. */
+/* Unlayered on purpose: a layered rule loses to a focus utility on the element, such as focus-visible:outline-white. */
 @media (forced-colors: active) {
   :focus-visible {
     outline: 2px solid Highlight;

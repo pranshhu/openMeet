@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { CallStage } from '@/components/CallStage';
@@ -565,6 +565,8 @@ describe('CallStage initial device state from stream', () => {
     const producer = { ...baseProps, role: 'producer' as const, canRecord: false, onToggleScreen };
     const { rerender } = render(<CallStage {...producer} />);
     expect(screen.queryByRole('button', { name: /^Share/ })).toBeNull();
+    // A press gives the key the focus, which fireEvent does not.
+    moreKey().focus();
     fireEvent.click(moreKey());
     fireEvent.click(within(screen.getByRole('group', { name: 'Share' })).getByRole('menuitem', { name: 'Share your screen' }));
     // In the press itself: a browser opens its picker only then.
@@ -701,6 +703,8 @@ describe('CallStage after a take', () => {
     it('leaves no timer behind when the call goes in that second', () => {
       const { rerender, unmount } = render(<CallStage {...doneProps} phase="finalizing" />);
       rerender(<CallStage {...doneProps} />);
+      // jsdom tells of a focus that moved in a timer of its own.
+      act(() => void vi.advanceTimersByTime(0));
       expect(vi.getTimerCount()).toBeGreaterThan(0);
       unmount();
       expect(vi.getTimerCount()).toBe(0);
@@ -789,6 +793,74 @@ describe('CallStage after a take', () => {
       rerender(<CallStage {...host} phase="done" />);
       expect(document.body).toHaveFocus();
     });
+  });
+
+  describe('the focus as a take starts', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const count = () => ({ countdownEndsAt: Date.now() + 3000, onCancelCountdown: vi.fn() });
+    const record = () => screen.getByRole('button', { name: 'Start recording' });
+    const marker = () => screen.getByRole('button', { name: /^Marker/ });
+    const stage = () => screen.getByTestId('stage-main');
+
+    it('goes from Record to Marker, never to End & save', () => {
+      const { rerender } = render(<CallStage {...baseProps} />);
+      record().focus();
+      rerender(<CallStage {...baseProps} {...count()} />);
+      expect(record()).toHaveFocus();
+      rerender(<CallStage {...baseProps} countdownEndsAt={null} />);
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(marker()).toHaveFocus();
+    });
+
+    it('goes from Cancel to Record as the count ends by itself, and on to Marker', () => {
+      const props = { ...baseProps, ...count() };
+      const { rerender } = render(<CallStage {...props} />);
+      screen.getByRole('button', { name: 'Cancel' }).focus();
+      act(() => void vi.advanceTimersByTime(3000));
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(record()).toHaveFocus();
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(marker()).toHaveFocus();
+    });
+
+    it('goes from Cancel to Marker when the count and Record go at once', () => {
+      const { rerender } = render(<CallStage {...baseProps} {...count()} />);
+      screen.getByRole('button', { name: 'Cancel' }).focus();
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(marker()).toHaveFocus();
+    });
+
+    it('goes from the count to the stage for a guest, who has neither key', () => {
+      const guest = { ...baseProps, role: 'guest' as const, canRecord: false };
+      const { rerender } = render(<CallStage {...guest} {...count()} />);
+      // A browser lets the keyboard into a box that scrolls; jsdom does not.
+      const box = within(stage()).getByRole('alert');
+      box.tabIndex = 0;
+      box.focus();
+      expect(box).toHaveFocus();
+      rerender(<CallStage {...guest} phase="recording" roomRecording />);
+      expect(stage()).toHaveFocus();
+    });
+
+    it('stays where it is anywhere else', () => {
+      const { rerender } = render(<CallStage {...baseProps} />);
+      moreKey().focus();
+      rerender(<CallStage {...baseProps} {...count()} />);
+      rerender(<CallStage {...baseProps} phase="recording" roomRecording />);
+      expect(moreKey()).toHaveFocus();
+    });
+  });
+
+  it('takes the focus as it opens, when what had it went with the page before, and from nothing that has it', () => {
+    const { unmount } = render(<CallStage {...baseProps} />);
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
+    unmount();
+    render(<button type="button">Elsewhere</button>);
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    render(<CallStage {...baseProps} />);
+    expect(elsewhere).toHaveFocus();
   });
 
   // A take needs no guest, so nobody left to record is no reason to stop.
@@ -1193,7 +1265,7 @@ describe('CallStage: the More menu', () => {
       ['In the call', ['Raise hand'], ...REACTIONS, ['Teleprompter'], ['Volume', 'Only changes what you hear'], ['Sounds']],
       [
         'Connection and view',
-        ['Send my recording later', 'Goes to Maya after the take. Keep this tab open.'],
+        ['Send my recording later', 'Offered to Maya after the take. Keep this tab open.'],
         ['Stop incoming video', 'You still hear everyone'],
         ['Pop out Maya Chen'],
       ],
@@ -1246,7 +1318,7 @@ describe('CallStage: the More menu', () => {
     render(<CallStage {...guest} hostName={null} remotePeers={[{ ...maya, name: null }]} incomingScript="Welcome" />);
     expect(moreRow('Teleprompter')).toHaveAccessibleDescription('The host sent a script');
     expect(moreRow('Send my recording later')).toHaveAccessibleDescription(
-      'Goes to the host after the take. Keep this tab open.'
+      'Offered to the host after the take. Keep this tab open.'
     );
   });
 
@@ -1394,7 +1466,7 @@ describe('CallStage: camera settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Camera options' }));
 
     const item = screen.getByRole('menuitem', { name: 'Camera settings…' });
-    expect(item).toHaveClass('min-h-11');
+    expect(item).toHaveClass('min-h-12', 'sm:min-h-10');
     expect(
       screen.getByText('Camera', { selector: 'div' }).compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
@@ -1593,5 +1665,657 @@ describe('CallStage: test your mic', () => {
     expect(dialog()).toBeNull();
     expect(container.querySelector('audio')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mic-test');
+  });
+});
+
+describe('CallStage: the menus of a guest on a phone', () => {
+  const streamOf = (id: string) => Object.assign(new EventTarget(), { id }) as unknown as MediaStream;
+  const mic = { kind: 'audio', enabled: true, getSettings: () => ({}) };
+  /** This person's own stream. `settings` is what the browser says of the camera; null is no camera. */
+  const own = (settings: object | null, capabilities: object = {}) => {
+    const cam = {
+      kind: 'video',
+      enabled: true,
+      readyState: 'live',
+      getSettings: () => settings,
+      getCapabilities: () => capabilities,
+      getConstraints: () => ({}),
+      applyConstraints: vi.fn().mockResolvedValue(undefined),
+    };
+    return Object.assign(new EventTarget(), {
+      getTracks: () => (settings ? [mic, cam] : [mic]),
+      getAudioTracks: () => [mic],
+      getVideoTracks: () => (settings ? [cam] : []),
+    }) as unknown as MediaStream;
+  };
+  const maya = { peerId: 'p-maya', name: 'Maya Chen', role: 'host' as const, stream: streamOf('s-maya') };
+  const onToggleScreen = vi.fn();
+  const onSwitchCamera = vi.fn();
+  const guest = {
+    ...baseProps,
+    role: 'guest' as const,
+    canRecord: false,
+    localStream: own({ deviceId: 'cam-1', facingMode: 'user' }),
+    remoteStream: maya.stream,
+    remotePeers: [maya], hostName: 'Maya',
+    onSetHandRaised: vi.fn(),
+    onReact: vi.fn(),
+    onSetIncomingVideoOff: vi.fn(),
+    onSetSendLater: vi.fn(),
+    onSwitchCamera,
+    onToggleScreen,
+    onDismissHelpAsk: vi.fn(),
+    onDismissScript: vi.fn(),
+  };
+  const getUserMedia = vi.fn();
+  const useCameras = (labels: string[]) =>
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), {
+        getUserMedia,
+        enumerateDevices: () =>
+          Promise.resolve([
+            { deviceId: 'mic-1', kind: 'audioinput', label: 'Desk Mic', groupId: 'a' },
+            ...labels.map((label, i) => ({ deviceId: `cam-${i + 1}`, kind: 'videoinput', label, groupId: 'b' })),
+          ]),
+      }),
+    });
+  /** A window that is a phone's or not; the returned function changes its width. */
+  function windowThatIs(narrow: boolean) {
+    const query = Object.assign(new EventTarget(), { matches: narrow });
+    vi.stubGlobal('matchMedia', (q: string) => (q === '(max-width: 639px)' ? query : { matches: false }));
+    return (next: boolean) =>
+      act(() => {
+        query.matches = next;
+        query.dispatchEvent(new Event('change'));
+      });
+  }
+  /** Waits for the device list too. */
+  async function draw(props: object = {}) {
+    const view = render(<CallStage {...guest} {...props} />);
+    await act(async () => {});
+    return view;
+  }
+  let turn: ReturnType<typeof windowThatIs>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useCameras(['Front', 'Back']);
+    turn = windowThatIs(true);
+    return () => {
+      cleanup();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, 'mediaDevices');
+    };
+  });
+
+  const MIC = 'Microphone and speaker';
+  const sheet = (name: string) => screen.queryByRole('dialog', { name });
+  const menu = (name: string) => screen.queryByRole('menu', { name });
+  const button = (name: string) => screen.getByRole('button', { name });
+  const items = () => Array.from(screen.getByRole('menu').querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+  /** Each row of the open menu as [name] or [name, the line under it]. */
+  const rows = () =>
+    items().map((row) => {
+      const text = (attr: string) => document.getElementById(row.getAttribute(attr) ?? '')?.textContent;
+      const name = row.getAttribute('aria-label') ?? text('aria-labelledby') ?? row.querySelector('[id$="-label"]')!.textContent;
+      const note = text('aria-describedby');
+      return note ? [name, note] : [name];
+    });
+  const openMenu = () => fireEvent.click(moreKey());
+  const openCamera = () => fireEvent.click(button('Camera options'));
+  const openMic = () => pressMore('Microphone options');
+  const pressRow = (name: string) => fireEvent.click(screen.getByRole('menuitem', { name }));
+  const videos = () => Array.from(document.querySelectorAll('video'));
+
+  it('has everything in More, from the top, in rows of 48 px on the bar', async () => {
+    const { container, rerender } = await draw({ incomingScript: 'Hello' });
+    openMenu();
+    expect(within(sheet('More')!).getByRole('menu', { name: 'More' })).toBeInTheDocument();
+    // No box between them is positioned, or the sheet would be as wide as that.
+    for (const key of [moreKey(), button('Camera options')])
+      expect(key.closest('[data-picker-container]')).toHaveClass('group-data-five/bar:static');
+    expect(screen.getByRole('toolbar')).toHaveClass('relative', 'w-full');
+    expect(rows()).toEqual([
+      ['Raise hand'],
+      ['Thumbs up'],
+      ['Clap'],
+      ['Laugh'],
+      ['Heart'],
+      ['Teleprompter', 'Maya sent a script'],
+      ['Volume', 'Only changes what you hear'],
+      ['Sounds'],
+      ['Send my recording later', 'Offered to Maya after the take. Keep this tab open.'],
+      ['Stop incoming video', 'You still hear everyone'],
+      ['Share', 'Your screen, a photo, video or slides'],
+      ['Microphone options'],
+      ['Keyboard shortcuts'],
+    ]);
+    for (const row of items()) expect(row.className).toMatch(/(^| )(min-)?h-12( |$)/);
+    // Large text leaves the room of a low window to the rows.
+    expect(within(sheet('More')!).getByRole('button', { name: 'Close' }).parentElement).toHaveClass('[&>button]:min-h-[48px]');
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(<CallStage {...guest} phase="recording" screenShareSupported={false} />);
+    expect(rows().slice(4, 8)).toEqual([
+      ['Heart'],
+      ['Mark this moment'],
+      ['Mark with a note'],
+      ['Teleprompter'],
+    ]);
+    expect(rows()).toContainEqual(['Share', 'A photo, video, slides or your rear camera']);
+    rerender(<CallStage {...guest} phase="recording" screenSharing />);
+    expect(rows().flat()).not.toContain('Share');
+    pressMore('Stop sharing');
+    expect(onToggleScreen.mock.calls).toEqual([[]]);
+    expect(sheet('More')).toBeNull();
+  });
+
+  it('draws the two that stay on as switches, and the row itself says how they stand', async () => {
+    const { rerender } = await draw();
+    const names = ['Send my recording later', 'Stop incoming video'];
+    for (const name of names) {
+      expect(moreRow(name)).toHaveAttribute('aria-checked', 'false');
+      expect(moreRow(name).lastElementChild).toHaveClass('rounded-full', 'border-edge');
+      expect(moreRow(name).lastElementChild).toHaveAttribute('aria-hidden', 'true');
+    }
+    rerender(<CallStage {...guest} sendLater incomingVideoOff />);
+    for (const name of names) {
+      expect(moreRow(name)).toHaveAttribute('aria-checked', 'true');
+      expect(moreRow(name).lastElementChild).toHaveClass('bg-fg');
+    }
+  });
+
+  it('is a menu, with the rows it had, for everybody else and in a wide window', async () => {
+    const { rerender } = await draw({ role: 'host', canRecord: true });
+    openMenu();
+    expect(menu('More')).toBeInTheDocument();
+    openCamera();
+    expect(screen.getByRole('menuitem', { name: 'Flip camera' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    openCamera();
+    rerender(<CallStage {...guest} role="producer" />);
+    openMenu();
+    expect(within(screen.getByRole('group', { name: 'Share' })).getAllByRole('menuitem')).toHaveLength(3);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    openMenu();
+    turn(false);
+    rerender(<CallStage {...guest} />);
+    openMenu();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Connection and view' })).toBeInTheDocument();
+  });
+
+  describe('Share, the second step', () => {
+    it('has the focus on its first row, and More starts from its own the next time', async () => {
+      const { container } = await draw();
+      pressMore('Share');
+      expect(sheet('More')).toBeNull();
+      expect(within(sheet('Share')!).getByRole('heading', { name: 'Share' })).toBeInTheDocument();
+      expect(menu('Present options')).toBeInTheDocument();
+      expect(rows()).toEqual([['Share your screen'], ['Present slides (PDF or pictures)'], ['A photo or video']]);
+      expect(items()[0]).toHaveFocus();
+      expect(onToggleScreen).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
+      fireEvent.keyDown(items()[0]!, { key: 'Escape' });
+      expect(moreKey()).toHaveFocus();
+      openMenu();
+      expect(sheet('More')).toBeInTheDocument();
+    });
+
+    it('has the rear camera where the browser shares no screen', async () => {
+      await draw({ screenShareSupported: false });
+      pressMore('Share');
+      expect(rows()).toEqual([['Present slides (PDF or pictures)'], ['A photo or video'], ['Rear camera']]);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rear camera' }));
+      expect(onToggleScreen.mock.calls).toEqual([['rear-camera']]);
+      expect(sheet('Share')).toBeNull();
+      expect(moreKey()).toHaveFocus();
+    });
+
+    it('keeps its file field while the system’s picker is over the page, then hands the file over and closes', async () => {
+      await draw();
+      pressMore('Share');
+      const field = () => document.querySelector<HTMLInputElement>('input[type="file"]:not([multiple])')!;
+      const input = field();
+      const opened = vi.spyOn(input, 'click');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'A photo or video' }));
+      expect(opened).toHaveBeenCalledTimes(1);
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent.blur(window);
+      turn(false);
+      expect(field()).toBe(input);
+      const file = new File(['p'], 'p.png', { type: 'image/png' });
+      fireEvent.change(input, { target: { files: [file] } });
+      expect(onToggleScreen.mock.calls).toEqual([[file]]);
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(moreKey()).toHaveFocus();
+      // Only now the bar is the wide one.
+      expect(button('Mic options')).toBeInTheDocument();
+    });
+  });
+
+  describe('the camera’s sheet', () => {
+    const radios = () => screen.getAllByRole('menuitemradio').map((r) => [r.textContent, r.getAttribute('aria-checked')]);
+
+    it('has the two ways a phone’s camera looks, then the mirror', async () => {
+      const { container } = await draw();
+      openCamera();
+      expect(within(sheet('Camera')!).getByRole('menu', { name: 'Camera' })).toBeInTheDocument();
+      expect(radios()).toEqual([
+        ['Front camera', 'true'],
+        ['Back camera', 'false'],
+      ]);
+      expect(rows()).toEqual([['Front camera'], ['Back camera'], ['Mirror my picture']]);
+      expect(await axe(container)).toHaveNoViolations();
+      const press = (name: string) =>
+        act(async () => {
+          const radio = screen.getByRole('menuitemradio', { name });
+          radio.focus();
+          fireEvent.click(radio);
+        });
+      await press('Back camera');
+      expect(onSwitchCamera.mock.calls).toEqual([['environment']]);
+      expect(sheet('Camera')).toBeNull();
+      expect(button('Camera options')).toHaveFocus();
+      openCamera();
+      await press('Front camera');
+      expect(onSwitchCamera).toHaveBeenLastCalledWith('user');
+    });
+
+    it('also has every camera by name when there are three', async () => {
+      useCameras(['Front', 'Back', 'Tele']);
+      await draw({ localStream: own({ deviceId: 'cam-3', facingMode: 'environment' }) });
+      openCamera();
+      expect(radios().slice(0, 2)).toEqual([
+        ['Front camera', 'false'],
+        ['Back camera', 'true'],
+      ]);
+      const all = within(screen.getByRole('group', { name: 'All cameras' }));
+      expect(all.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Front', 'Back', 'Tele']);
+      await act(async () => fireEvent.click(all.getByRole('menuitemradio', { name: 'Tele' })));
+      expect(onSwitchCamera.mock.calls).toEqual([['cam-3']]);
+    });
+
+    it('has the cameras by name where the browser does not say which way they look', async () => {
+      await draw({ localStream: own({ deviceId: 'cam-2' }) });
+      openCamera();
+      expect(radios()).toEqual([
+        ['Front', 'false'],
+        ['Back', 'true'],
+      ]);
+      expect(screen.queryByRole('group', { name: 'All cameras' })).toBeNull();
+    });
+
+    it('has Camera settings… last, for a camera that offers any', async () => {
+      await draw({ localStream: own({ deviceId: 'cam-1', facingMode: 'user' }, { zoom: { min: 1, max: 3 } }) });
+      openCamera();
+      expect(rows().slice(-2)).toEqual([['Mirror my picture'], ['Camera settings…']]);
+      pressRow('Camera settings…');
+      expect(sheet('Camera')).toBeNull();
+      expect(sheet('Camera settings')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['during a take that cannot switch', { isFallbackMedia: true, phase: 'recording' }, 'Switch after this take'],
+      ['with none', { localStream: own({}) }, 'No cameras found'],
+      ['without a camera', { localStream: own(null) }, 'You joined without a camera. To use one, leave and join again.'],
+    ])('says %s what holds', async (_when, props, words) => {
+      useCameras([]);
+      await draw(props);
+      fireEvent.click(screen.getByRole('button', { name: /^Camera.* options$/ }));
+      expect(sheet('Camera')).toHaveTextContent(words);
+      expect(screen.queryByRole('menuitemradio')).toBeNull();
+    });
+  });
+
+  it('gives the focus from the microphone’s sheet to More on Close', async () => {
+    const { container } = await draw();
+    openMic();
+    expect(within(sheet(MIC)!).getByRole('menu', { name: MIC })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: 'Desk Mic' })).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(within(sheet(MIC)!).getByRole('button', { name: 'Close' }));
+    expect(sheet(MIC)).toBeNull();
+    expect(moreKey()).toHaveFocus();
+  });
+
+  it.each([
+    ['microphone', MIC, 'Desk Mic'],
+    ['camera', 'Camera', 'Front camera'],
+  ] as const)('opens the right sheet on its first row when the host asks for another %s, in the place of More', async (ask, title, first) => {
+    await draw({ helpAsk: ask });
+    openMenu();
+    fireEvent.click(button(`Choose ${ask}`));
+    expect(sheet('More')).toBeNull();
+    expect(sheet(title)).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: first })).toHaveFocus();
+  });
+
+  it('leaves the focus in the note’s field after Mark with a note', async () => {
+    await draw({ phase: 'recording' });
+    moreRow('Mark with a note').focus();
+    pressMore('Mark with a note');
+    expect(sheet('More')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note for this marker' })).toHaveFocus();
+  });
+
+  it('closes when the phone is turned, and touches no device and no picture', async () => {
+    await draw({ phase: 'recording', roomRecording: true });
+    const before = videos();
+    expect(before).toHaveLength(2);
+    const same = () => {
+      expect(videos()).toHaveLength(2);
+      videos().forEach((v, i) => expect(v === before[i]).toBe(true));
+    };
+    for (const [open, title] of [
+      [openMenu, 'More'],
+      [openCamera, 'Camera'],
+      [openMic, MIC],
+    ] as const) {
+      open();
+      expect(sheet(title)).toBeInTheDocument();
+      items()[0]!.focus();
+      same();
+      turn(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(button('Mic options')).toBeInTheDocument();
+      expect(document.body).not.toHaveFocus();
+      turn(true);
+      expect(screen.queryByRole('menu')).toBeNull();
+      same();
+    }
+    pressMore('Share');
+    same();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(onSwitchCamera).not.toHaveBeenCalled();
+  });
+
+  it('ends the pictures and the notices above every sheet, takes the slide keys, and leaves the bar in view', async () => {
+    const deck = {
+      count: 9,
+      index: 0,
+      show: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(),
+      stream: streamOf('stream-deck'),
+    } satisfies PresentedSlides;
+    await draw({ screenSharing: true, localScreenStream: deck.stream, slides: deck, hostMuted: true });
+    const EDGE = 'bottom-[min((100dvh+var(--kb,0px))/2,100%)]';
+    const box = () => Array.from(screen.getByTestId('stage-main').children).find((c) => c.querySelector('video'))!;
+    const tray = () => screen.getByTestId('notice-tray').parentElement!;
+    for (const [open, title] of [
+      [openMenu, 'More'],
+      [openCamera, 'Camera'],
+      [openMic, MIC],
+      [() => pressMore('Volume'), 'Volume'],
+    ] as const) {
+      expect(box()).toHaveClass('bottom-0');
+      open();
+      expect(sheet(title)).toBeInTheDocument();
+      expect(box()).toHaveClass(EDGE);
+      expect(tray()).toHaveClass(EDGE);
+      expect(tray()).toHaveTextContent(/muted your microphone/);
+      expect(screen.getByRole('toolbar').parentElement).not.toHaveClass('hidden');
+      fireEvent.keyDown(window, { key: 'PageDown' });
+      expect(deck.show).not.toHaveBeenCalled();
+      fireEvent.click(within(sheet(title)!).getByRole('button', { name: 'Close' }));
+    }
+    fireEvent.keyDown(window, { key: 'PageDown' });
+    expect(deck.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('has Stop and save first in the bar as it is drawn, and it stays the same key when the phone is turned', async () => {
+    await draw({ phase: 'recording', recordingError: 'You were removed.', recordingReason: 'removed' });
+    const stop = button('Stop and save my recording');
+    const keys = () => within(screen.getByRole('toolbar')).getAllByRole('button');
+    expect(keys()[0]).toBe(stop);
+    stop.focus();
+    fireEvent.keyDown(stop, { key: 'ArrowRight' });
+    expect(keys()[1]).toHaveFocus();
+    expect(keys()[1]).toHaveAccessibleName(/microphone$/);
+    openMenu();
+    expect(sheet('More')).not.toContainElement(stop);
+    openMenu();
+    const chat = button('Chat');
+    chat.focus();
+    turn(false);
+    expect(button('Stop and save my recording')).toBe(stop);
+    expect(keys().indexOf(stop)).toBeGreaterThan(keys().indexOf(chat));
+    expect(chat).toHaveFocus();
+    turn(true);
+    expect(keys()[0]).toBe(stop);
+    expect(chat).toHaveFocus();
+  });
+
+  describe('the script', () => {
+    const SCRIPT = 'om_prompter_abc-defg-hij';
+    const region = (name: string) => screen.queryByRole('region', { name });
+    const words = () => screen.getByTestId('prompter-text');
+    const field = () => screen.queryByRole('textbox', { name: 'Script' });
+    const press = (name: string) => {
+      button(name).focus();
+      fireEvent.click(button(name));
+    };
+
+    it('comes as an offer that can be looked at, and after Use it scrolls from its first line', async () => {
+      localStorage.setItem(SCRIPT, 'Mine');
+      const { container, rerender } = await draw({ incomingScript: 'Hi, I’m Sam.' });
+      pressMore('Teleprompter');
+      const offer = region('Script from Maya');
+      expect(sheet('Teleprompter')).toContainElement(offer);
+      expect(offer).toHaveTextContent('Maya sent a script, about 1 min to read. Using it replaces yours.');
+      expect(offer).toHaveTextContent('Hi, I’m Sam.');
+      expect(field()).toBeNull();
+      expect(await axe(container)).toHaveNoViolations();
+      press('Use it');
+      expect(guest.onDismissScript).toHaveBeenCalledTimes(1);
+      rerender(<CallStage {...guest} />);
+      expect(within(region('Script')!).getAllByRole('button').map((b) => b.textContent)).toEqual([
+        'Stop scrolling',
+        'Top',
+        'Edit',
+      ]);
+      expect(words()).toHaveTextContent('Hi, I’m Sam.');
+      expect(words().scrollTop).toBe(0);
+      expect(document.body).not.toHaveFocus();
+      press('Stop scrolling');
+      expect(button('Start scrolling')).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('is written in the sheet where there is none, also after Ignore', async () => {
+      const { rerender } = await draw({ hostName: null, remotePeers: [{ ...maya, name: null }], incomingScript: 'Theirs' });
+      pressMore('Teleprompter');
+      expect(region('Script from the host')).toHaveTextContent(/The host sent a script, about 1 min to read\.Theirs/);
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      expect(field()).toHaveValue('');
+      expect(document.body).not.toHaveFocus();
+      expect(button('Done')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.change(field()!, { target: { value: 'My own' } });
+      // The reading view does not come under somebody's hands.
+      expect(field()).toHaveValue('My own');
+      press('Done');
+      expect(field()).toBeNull();
+      expect(words()).toHaveTextContent('My own');
+      expect(button('Stop scrolling')).toHaveFocus();
+      press('Edit');
+      expect(field()).toHaveFocus();
+      // A script that comes now takes no letter from the hands that write.
+      rerender(<CallStage {...guest} incomingScript="Theirs" />);
+      expect(field()).toHaveFocus();
+      expect(screen.getByRole('group', { name: 'Script from Maya' })).toBeInTheDocument();
+      press('Done');
+      expect(words()).toHaveTextContent('My own');
+      expect(screen.getByRole('group', { name: 'Script from Maya' })).toBeInTheDocument();
+    });
+
+    it('stays where it is, scrolling or stopped, when an offer comes while it is read, and after Ignore', async () => {
+      localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
+      const { container, rerender } = await draw();
+      vi.useFakeTimers();
+      try {
+        pressMore('Teleprompter');
+        const text = words();
+        Object.defineProperty(text, 'scrollHeight', { value: 5000 });
+        text.scrollTop = 900;
+        const key = button('Stop scrolling');
+        key.focus();
+        rerender(<CallStage {...guest} incomingScript="Theirs" />);
+        expect(words()).toBe(text);
+        expect(text.scrollTop).toBe(900);
+        expect(key).toHaveFocus();
+        const offer = screen.getByRole('group', { name: 'Script from Maya' });
+        expect(offer).toHaveTextContent('Maya sent a script, about 1 min to read. Using it replaces yours.');
+        expect(button('Edit').compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        act(() => void vi.advanceTimersByTime(1000));
+        const at = text.scrollTop;
+        expect(at).toBeGreaterThan(900);
+        press('Ignore');
+        expect(guest.onDismissScript).toHaveBeenCalledTimes(1);
+        rerender(<CallStage {...guest} />);
+        expect(offer).not.toBeInTheDocument();
+        expect(words()).toBe(text);
+        expect(text.scrollTop).toBe(at);
+        expect(button('Stop scrolling')).toHaveFocus();
+
+        press('Stop scrolling');
+        rerender(<CallStage {...guest} incomingScript="Theirs again" />);
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(words()).toBe(text);
+        expect(text.scrollTop).toBe(at);
+        expect(button('Start scrolling')).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it.each(['Ignore', 'Use it'])('keeps the 1 on More while an offer waits under the keys, until %s', async (answer) => {
+      localStorage.setItem(SCRIPT, 'Mine');
+      const { rerender } = await draw({ incomingScript: 'The first' });
+      const one = () => within(moreKey()).queryByTestId('badge') !== null;
+      expect(one()).toBe(true);
+      pressMore('Teleprompter');
+      // The sheet shows the offer itself.
+      expect(one()).toBe(false);
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      expect(one()).toBe(false);
+      rerender(<CallStage {...guest} incomingScript="The second" />);
+      expect(moreKey()).toHaveAccessibleName('More, 1 script waiting');
+      expect(within(moreKey()).getByTestId('badge')).toHaveTextContent('1');
+      // So does the editor, in the sheet and in the drawer.
+      press('Edit');
+      expect(one()).toBe(false);
+      press('Done');
+      expect(one()).toBe(true);
+      turn(false);
+      expect(one()).toBe(false);
+      turn(true);
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      rerender(<CallStage {...guest} incomingScript="The third" />);
+      expect(one()).toBe(true);
+      press(answer);
+      rerender(<CallStage {...guest} />);
+      expect(one()).toBe(false);
+    });
+
+    it('starts at the first line of the host’s script after Use it on an offer that came while reading', async () => {
+      localStorage.setItem(SCRIPT, 'Mine');
+      const { rerender } = await draw({ incomingScript: 'The first' });
+      pressMore('Teleprompter');
+      expect(region('Script from Maya')).toHaveTextContent('The first');
+      press('Ignore');
+      rerender(<CallStage {...guest} />);
+      press('Stop scrolling');
+      words().scrollTop = 900;
+      rerender(<CallStage {...guest} incomingScript="The second" />);
+      expect(words()).toHaveTextContent('Mine');
+      press('Use it');
+      expect(guest.onDismissScript).toHaveBeenCalledTimes(2);
+      rerender(<CallStage {...guest} />);
+      expect(words()).toHaveTextContent('The second');
+      expect(words().scrollTop).toBe(0);
+      expect(button('Stop scrolling')).toHaveFocus();
+    });
+
+    it('scrolls from the first line again when Start scrolling is pressed at the end', async () => {
+      localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
+      await draw();
+      vi.useFakeTimers();
+      try {
+        pressMore('Teleprompter');
+        Object.defineProperty(words(), 'scrollHeight', { value: 5000 });
+        words().scrollTop = 4999;
+        act(() => void vi.advanceTimersByTime(100));
+        press('Start scrolling');
+        expect(words().scrollTop).toBe(0);
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(words().scrollTop).toBeGreaterThan(0);
+        expect(button('Stop scrolling')).toBeInTheDocument();
+        // Anywhere else it goes on from its line.
+        press('Stop scrolling');
+        const at = words().scrollTop;
+        press('Start scrolling');
+        expect(words().scrollTop).toBe(at);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('scrolls with the size and the speed of the editor', async () => {
+      localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
+      await draw();
+      vi.useFakeTimers();
+      try {
+        pressMore('Teleprompter');
+        press('Edit');
+        fireEvent.change(screen.getByRole('slider', { name: 'Text size' }), { target: { value: '40' } });
+        fireEvent.change(screen.getByRole('slider', { name: 'Scroll speed' }), { target: { value: '100' } });
+        press('Done');
+        expect(words().style.fontSize).toBe('40px');
+        Object.defineProperty(words(), 'scrollHeight', { value: 5000 });
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(words().scrollTop).toBeGreaterThan(90);
+        expect(words().scrollTop).toBeLessThanOrEqual(100);
+        press('Stop scrolling');
+        const at = words().scrollTop;
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(words().scrollTop).toBe(at);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('goes to the top of the stage with Top, the sheet closed and the focus on its Stop scrolling', async () => {
+      localStorage.setItem(SCRIPT, 'line\n'.repeat(200));
+      const cara = (n: number) => ({ peerId: `p-${n}`, name: `Cara ${n}`, role: 'guest' as const, stream: streamOf(`s-${n}`) });
+      await draw({ remotePeers: [maya, cara(1), cara(2)] });
+      const before = videos();
+      pressMore('Teleprompter');
+      press('Top, move the script to the top of the screen');
+      expect(sheet('Teleprompter')).toBeNull();
+      const stage = region('Teleprompter')!;
+      expect(screen.getByTestId('stage-main')).toContainElement(stage);
+      // Three tiles or more would put a text that nobody placed at the bottom.
+      expect(stage).not.toHaveClass('mt-auto');
+      expect(within(stage).getByRole('button', { name: 'Stop scrolling' })).toHaveFocus();
+      videos().forEach((v, i) => expect(v === before[i]).toBe(true));
+    });
+
+    it('is the editor alone for a host, and for a guest in a wide window', async () => {
+      localStorage.setItem(SCRIPT, 'Mine');
+      const { rerender } = await draw({ role: 'host', canRecord: true });
+      pressMore('Teleprompter');
+      expect(field()).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+      rerender(<CallStage {...guest} />);
+      expect(field()).toBeNull();
+      turn(false);
+      expect(field()).toBeInTheDocument();
+    });
   });
 });

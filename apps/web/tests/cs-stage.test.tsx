@@ -921,7 +921,7 @@ describe('CallStage: whether what you share is recorded', () => {
     expect(screen.getByText('You’re sharing your screen')).toBeInTheDocument();
     if (note) expect(dotOf(note) !== null).toBe(live);
     // Beside the alert every sentence about a save would be untrue.
-    else expect(container).not.toHaveTextContent(/is saved on|is offered to|isn’t recorded/);
+    else expect(container).not.toHaveTextContent(/is saved on|screen is offered to|isn’t recorded/);
   });
 
   it('asks the recorder at once and then every second, only while a share can be in a take', () => {

@@ -57,7 +57,8 @@ export function Drawer({
   };
 
   return (
-    <div
+    <aside
+      aria-label="Call panel"
       onKeyDown={(e) => {
         // An open menu closes on the same press, and only it.
         if (e.key === 'Escape' && !isComposing(e) && !e.currentTarget.querySelector('[role="menu"]')) onClose();
@@ -97,6 +98,6 @@ export function Drawer({
       >
         {children}
       </div>
-    </div>
+    </aside>
   );
 }

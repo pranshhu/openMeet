@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { useLayoutEffect, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
@@ -153,10 +153,10 @@ describe('Notice draws', () => {
   });
 
   it('its actions by their label, or by a longer name, and a disabled one that answers no press', () => {
-    const letIn = action('Let in', { name: 'Let Wanda in' });
+    const letIn = action('Let in', { name: 'Let in Wanda' });
     const refuse = action('Refuse', { disabled: true });
     render(notice({ kind: 'knock', actions: [letIn, refuse] }));
-    const first = screen.getByRole('button', { name: 'Let Wanda in' });
+    const first = screen.getByRole('button', { name: 'Let in Wanda' });
     expect(first).toHaveTextContent(/^Let in$/);
     fireEvent.click(first);
     expect(letIn.onClick).toHaveBeenCalledTimes(1);
@@ -173,6 +173,15 @@ describe('Notice draws', () => {
     rerender(notice({ kind: 'knock', avatar: 'Ana Ortiz' }));
     expect(boxOf('Saved')).toHaveTextContent(/^AOSaved$/);
     expect(boxOf('Saved').querySelector('svg')).toBeNull();
+  });
+
+  it('a spinner in place of the icon while something waits, still for a person who wants less motion', async () => {
+    const { container } = render(notice({ waiting: true }));
+    const drawn = boxOf('Saved').querySelectorAll('[aria-hidden="true"]');
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toHaveClass('animate-spin', 'motion-reduce:animate-none');
+    expect(boxOf('Saved').querySelector('svg')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('a knock with the first action filled and the second plain', () => {
@@ -208,6 +217,22 @@ describe('Notice draws', () => {
     const { container } = render(<Notice kind="warn" title="A warning." actions={[{ label: 'Do it', onClick: () => {} }]} onDismiss={() => {}} />);
     expect(screen.getAllByRole('button')).toHaveLength(2);
     expect(container.firstElementChild).toHaveClass('max-sm:[&_button]:min-h-11', 'max-sm:[&_button]:min-w-11');
+  });
+
+  // jsdom lays nothing out. The row of the × does not wrap; what is in the box beside it does.
+  it.each(['warn', 'toast'] as const)('the × of a %s at the end of the first line, and the other button below the words where it must', (kind) => {
+    render(notice({ kind, tone: 'ok', actions: [action('Unmute')], onDismiss: vi.fn() }));
+    const close = screen.getByRole('button', { name: 'Dismiss' });
+    const row = boxOf('Saved');
+    expect(close.parentElement).toBe(row);
+    expect(row).not.toHaveClass('flex-wrap');
+    // In px: with text at 200 % a × of 88 px would leave the words too little of a phone.
+    expect(row).toHaveClass('flex', '[&>button]:self-start', '[&>button]:min-w-[44px]!');
+    const rest = close.previousElementSibling!;
+    expect(rest).toHaveClass('flex', 'flex-1', 'min-w-0', 'flex-wrap');
+    expect(rest).toContainElement(screen.getByRole('button', { name: 'Unmute' }));
+    expect(rest).toContainElement(screen.getByText('Saved', onScreen));
+    expect(row.lastElementChild).toBe(close);
   });
 
   it('long words in a block of their own that scrolls, so its buttons stay in view', () => {
@@ -369,6 +394,44 @@ describe('NoticeTray', () => {
     expect(box).not.toHaveClass('min-h-[min(var(--alerts),15rem)]');
   });
 
+  it('bears a change of size that is heard between its end and the end of its watch', () => {
+    let changed = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(heard: () => void) {
+          changed = heard;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const errors: unknown[] = [];
+    // It goes with the tray: the elements are gone by then, and the tray's own effect is not cleaned up yet.
+    const Goes = () => {
+      useLayoutEffect(
+        () => () => {
+          try {
+            changed();
+          } catch (e) {
+            errors.push(e);
+          }
+        },
+        []
+      );
+      return null;
+    };
+    const tray = (
+      <NoticeTray covered={false}>
+        <Notice kind="alert" title="Disk full" />
+        <Goes />
+      </NoticeTray>
+    );
+    const { rerender } = render(<main>{tray}</main>);
+    rerender(<main />);
+    expect(errors).toEqual([]);
+  });
+
   it('brings a red alert that comes into view, and moves for nothing else', () => {
     const shown: (string | null)[] = [];
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
@@ -422,6 +485,26 @@ describe('NoticeTray', () => {
     // Above the teleprompter's text, when that is at the bottom.
     expect(outer()).toHaveClass('bottom-[var(--dock,0px)]');
     expect(outer()).not.toHaveClass('bottom-[min((100dvh+var(--kb,0px))/2,100%)]');
+  });
+
+  // jsdom lays nothing out, so the order is read from the classes. By px: what a phone's sheet goes by is in px too.
+  it('puts a warning above the bar on a phone, with the toasts, and leaves it at the top over a sheet', () => {
+    const tray = (covered: boolean, chatSheet: boolean) => (
+      <NoticeTray covered={covered} chatSheet={chatSheet}>
+        <Notice kind="warn" title="Muted" />
+      </NoticeTray>
+    );
+    const { rerender } = render(tray(false, false));
+    const box = screen.getByTestId('notice-tray');
+    const DOCKED = 'max-[640px]:*:data-[kind=warn]:order-5';
+    const always = ['alert]:order-1', 'knock]:order-2', 'offer]:order-2', 'warn]:order-3', 'toast]:order-5'].map((c) => `*:data-[kind=${c}`);
+    expect(box).toHaveClass(DOCKED, ...always);
+    expect(box.querySelector(':scope > :not([data-kind])')).toHaveClass('order-4');
+    for (const [covered, sheet] of [[true, true], [false, true], [true, false]] as const) {
+      rerender(tray(covered, sheet));
+      expect(box).not.toHaveClass(DOCKED);
+      expect(box).toHaveClass(...always);
+    }
   });
 
   // jsdom lays nothing out: the room between the warnings and the toasts is what puts the toasts above the bar.

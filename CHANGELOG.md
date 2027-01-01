@@ -14,7 +14,9 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 - When saving stops part-way at **End & save**, the host is told whether the recording is still kept
   in the browser or only in this tab, and saves it from there with **Save what was recorded**, or with **Leave it for
-  later** from the lobby another time. Before, the call said only that saving did not finish.
+  later** from the lobby another time. Before, the call said only that saving did not finish. The host's own shared
+  screens are saved with it. When the browser has no copy to save from, the files that only this tab holds stay on offer
+  as downloads after the next **Record**.
 - While a take runs, the host reads what a full disk or a lost folder means for it: some files have
   stopped, or the recording has. When every file has stopped, the status bar says "Stopped" with the
   time it stopped at, instead of "Recording" with a clock that went on.
@@ -370,17 +372,51 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- Every screen, from the home page to the page after a call, has one look: the same colours, letters, keys and
+  focus ring. On the screen where you wait for the others, a crossed icon says that the microphone or the camera
+  is off, as in the lobby, and no longer a red key. The preview of a new chat message, the **Framing guide** button
+  and the **?** button follow.
+- The amber and the quiet notices in a call are short, use the host's first name and have what to do beside them:
+  **Unmute** when the host muted you, **Turn off** for low-power mode. Those about the battery, a device that struggles,
+  a take a browser crash would lose and a device that did not switch can now be sent away with **×**, and come back when
+  it happens again; a browser's own error text is no longer shown. A crash copy that is missing, and a studio audio file that
+  is, no longer sound the alarm, and a guest now reads about the first in the status bar too. When somebody raises a
+  hand, everybody else reads who for 8 seconds; "Saved 4 files to your folder." goes away by itself.
+- A guest who sends the host a file sees that it waits, with its name and size, and that a running take comes
+  first. The host is asked with the guest's initials, and a file that was not saved is an amber note instead of a red one.
+- When some of the host's recording is only in the open tab after a save that failed, **Leave it for later** keeps those files
+  on offer as downloads, over the next take too. After a save that then succeeds the page names the folder that was chosen for
+  it, and the tab closes without a question.
+- A quieter note, such as a crash copy that is missing, no longer takes the place of a red notice that still holds.
 - A red notice in the call says what happened to a recording, whose it is, and gives the one thing to do as a button:
   **Save my recording** or **End & save** after being disconnected or removed, **Download my copy** when a part may not
   have reached the host, **Choose microphone** for a microphone that has been silent, **Try again** for each person who
   cannot be reached. A guest no longer reads what the browser said about an error: **Copy a message for** the host copies
   it, and the host opens it with **Show details**. A save of an interrupted take is green when every file is in the folder,
   and one red notice that names the missing files, and keeps **Save what was recorded**, when not.
+- The page after **Leave call** says what became of the recording. A host reads that it is saved, in
+  which folder, how many files, and what came of each take, or which take needs attention, what is
+  wrong with it and what to do. A guest reads "Your recording reached <host>", or that part of it may
+  not have, and how to send it. **Download recording** and **Download studio audio** carry the size of
+  the file and are large buttons when the file is needed; they were called "Backup video" and "Backup
+  audio (WAV)". A producer reads "Your camera and voice weren’t recorded."
 - A guest on a phone has one row of five large keys, each with its word: **Mic**, **Camera**,
   **Chat**, **More** and **Leave**. Sharing and **Stop sharing** are in **More**, and so is
   **Microphone options**. **Stop and save my recording** has a line of its own above the keys. The
   top bar is one row: the openMeet mark, the recording badge and the number of people. Two people
   on a phone fill the screen, one over the other, and stay in view side by side above an open chat.
+- On a phone a line above the pictures says in words how your recording does, during a take and after
+  it, and asks a guest who is recorded to keep the tab open and in front. The words were hidden there
+  behind a mark beside the clock. A warning stands above the keys, off the other person's face. The note
+  about a phone's tab that was in the background says that the phone may stop recording there.
+- The clock of the **Tracks** tab changes together with the one on the recording badge.
+- On a guest's phone **More**, the camera's menu and the microphone's menu open as sheets above the keys,
+  in larger rows and with **Close**, and the pictures and the notices stay in view above them. The four
+  reactions can now be sent from a phone too. **Share** is a second step in **More**, the camera's sheet has
+  **Front camera** and **Back camera** where the browser says which way a camera looks, and the
+  teleprompter shows and scrolls the script in its own sheet; **Top** moves it to the top of the screen.
+- The line under **Send my recording later** reads "Offered to" the host "after the take. Keep this tab
+  open." It said that the recording goes to the host by itself.
 - The sounds you play into the call and the volume of each person are in the **Show** tab at the side,
   beside the teleprompter and the rundown, and on a phone in a sheet above the bar. They were a panel
   over the pictures and a strip above the bar. A sound that plays says "Playing", also after another
@@ -656,6 +692,11 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Fixed
 
+- A host’s own file that the folder stopped taking during a take, as on a full disk, is no longer called
+  "Complete. Recorded on this computer.": the **Take** panel, `sync.json` and the page after **Leave call** say that part of it
+  is missing, and go on saying it when a guest’s copy arrives. The copy of a guest’s live call audio is listed the same way.
+- A host who left after a good save is no longer told that saved files exist only in that tab. The
+  page says so only of a file that is not known to be in the folder.
 - A take that did not all reach the host and left no safety copy counts as missing for the rest of the
   guest's visit. Before, a good take after it made the guest's page say that everything was sent.
 - After **Resume recording** the clock of the take counts from the take's start again. Before, it

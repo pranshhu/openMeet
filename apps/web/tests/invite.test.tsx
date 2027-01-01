@@ -90,6 +90,13 @@ describe('InviteOptions', () => {
     expect(screen.getByText('Use the address bar.')).toBeInTheDocument();
   });
 
+  it('lets the words of the message button wrap at large text, also in the popover', () => {
+    render(<InviteOptions access={null} />);
+    expect(button('Copy invite message').parentElement).toHaveClass(
+      '@max-[12rem]:[&_button]:px-2', '@max-[12rem]:[&_button]:whitespace-normal', '@max-[12rem]:[&_svg]:hidden'
+    );
+  });
+
   it('has "Who can join" only once the Room has said it, and marks what the Room said', () => {
     const onAccess = vi.fn();
     const { rerender } = render(<InviteOptions access={null} onAccess={onAccess} />);
@@ -243,7 +250,7 @@ describe('InvitePopover', () => {
       render(page());
       press(inviteKey());
       expect(popover()).toHaveClass(
-        'absolute', 'left-4', 'top-full', 'min-[861px]:left-14', 'z-[60]',
+        'absolute', 'left-4', 'top-full', 'min-[53.8125rem]:left-14', 'z-[60]',
         'w-[400px]', 'max-w-[calc(100vw-2rem)]', 'overflow-y-auto'
       );
     });
@@ -273,8 +280,8 @@ describe('the Invite key in the call', () => {
   it.each(['in-call', 'recording', 'finalizing', 'done'] as const)('is in the bar for a host, phase %s', (phase) => {
     render(<CallStage {...host} {...(phase === 'done' ? doneProps : {})} phase={phase} />);
     expect(bar()).toContainElement(inviteKey());
-    // 44 px on a phone, and the negative margin keeps the bar as high as it is.
-    expect(inviteKey().parentElement).toHaveClass('-my-2', 'max-[639px]:[&>button]:min-h-11');
+    // 44 px to touch at every width, and the negative margin keeps the bar as high as it is.
+    expect(inviteKey().parentElement).toHaveClass('-my-2', '[&>button]:min-h-11', 'pointer-fine:[&>button]:min-h-8');
   });
 
   it.each(['guest', 'producer'] as const)('is not there for a %s', (role) => {

@@ -265,7 +265,7 @@ export function RecordKeys({
           ) : (
             // A guest whose host is gone is told to press Leave instead: the host can still come back.
             (recordingReason === 'disconnected' || recordingReason === 'removed') && (
-              <span className={five ? 'order-first flex basis-full' : 'contents'}>
+              <span className={five ? 'flex basis-full' : 'contents'}>
                 <ControlButton
                   icon="stop"
                   text="Stop and save"

@@ -663,10 +663,11 @@ describe('Stage: sharing joins the one tree', () => {
     expect(screen.getByText('You’re sharing your screen from this device')).toBeInTheDocument();
   });
 
-  // At 320 px and 200 % text the button is wider than the card without its padding, and the card would scroll sideways.
-  it('lets "Stop sharing" use the padding of its card', () => {
+  // At 320 px and 200 % text both are wider than the card without its padding, and the card would scroll sideways.
+  it('lets the heading and "Stop sharing" use the padding of their card', () => {
     render(<Stage {...base} localPresenting onStopPresenting={() => {}} />);
     expect(screen.getByRole('button', { name: 'Stop sharing' }).parentElement).toHaveClass('-mx-4');
+    expect(screen.getByText('You’re sharing your screen')).toHaveClass('-mx-2');
   });
 
   it('says on the first person’s screen that they share it, under the cover too, and on no other', async () => {

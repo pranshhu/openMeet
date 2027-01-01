@@ -38,7 +38,8 @@ export function PasscodeForm({ wrong, onSubmit }: { wrong: boolean; onSubmit: (c
             aria-label={shown ? 'Hide passcode' : 'Show passcode'}
             onClick={() => setShown(!shown)}
           >
-            {shown ? 'Hide' : 'Show'}
+            {/* In rem: on a phone with large text the word left no room to type. */}
+            <span className="max-[20rem]:hidden">{shown ? 'Hide' : 'Show'}</span>
           </Button>
         }
       >

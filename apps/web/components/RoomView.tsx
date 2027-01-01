@@ -19,6 +19,7 @@ import { firstName, problemWords } from '@/lib/problem';
 import { Lobby } from './Lobby';
 import { CleanView } from './CleanView';
 import { CallStage } from './CallStage';
+import { LeftScreen } from './LeftScreen';
 import type { IconName } from './Icon';
 import { WaitingRoom } from './WaitingRoom';
 import { guestBackupLinks } from './guest-backup-links';
@@ -117,7 +118,7 @@ function isSoloLink(): boolean {
 const ENDED_PHASES: readonly string[] = ['not-found', 'full', 'replaced', 'removed', 'refused', 'error', 'left'];
 
 /** Download links for files this tab holds only as links in memory. */
-function FileLinks({
+export function FileLinks({
   files,
   onDownload,
 }: {
@@ -132,7 +133,7 @@ function FileLinks({
           href={url}
           download={name}
           onClick={() => onDownload?.(url)}
-          className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-link underline underline-offset-2"
+          className="inline-flex min-h-11 items-center rounded-sm text-[0.9375rem] font-medium text-link underline underline-offset-2"
         >
           {label}
         </a>
@@ -142,16 +143,18 @@ function FileLinks({
 }
 
 /** The files this tab can still give after the call, and whether one of a guest's is nowhere else. */
-function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
+export function tabFiles(slug: string, state: RoomState, place: 'left' | 'removed') {
   const { role, localName } = state;
   const take = state.takes[state.takes.length - 1]?.take;
   const names = downloadNamesFor({ room: slug, take, localName, role });
+  // After a take that failed they are still those of the one before it.
+  const report = downloadNamesFor({ room: slug, take: state.reportTake ?? take, localName, role });
   const links = guestBackupLinks({ ...state, take, place: place === 'left' ? 'left' : 'call', room: slug });
   const files = [
     ...(place === 'left'
       ? [
-          { url: state.syncReportUrl, name: names.sync, label: 'sync.json' },
-          { url: state.chaptersUrl, name: names.chapters, label: 'chapters.txt' },
+          { url: state.syncReportUrl, name: report.sync, label: 'sync.json' },
+          { url: state.chaptersUrl, name: report.chapters, label: 'chapters.txt' },
           { url: state.backupBlobUrl, name: names.backup, label: 'Backup video' },
           { url: state.wavBackupBlobUrl, name: names.wav, label: 'Backup audio (WAV)' },
         ]
@@ -269,9 +272,10 @@ export function RoomView({ slug }: { slug: string }) {
     sendScript, dismissIncomingScript,
     readTrackHealth, readOwnShare, markTakeTrouble, setLowPower, acceptBackups, declineBackups, dismissBackup, stopBackup, sendBackups,
     markBackupDownloaded,
-    resumeRecording, saveRecordingFromCall, leaveRecordingForLater, setIncomingVideoOff, setHandRaised, sendReaction,
+    resumeRecording, saveRecordingFromCall, leaveRecordingForLater, dismissTakeNotice, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
     setSendLater,
+    dismissSendLaterRefused,
   } = useRoom(slug);
   // The numbers this page gave people under To. Held here because the call
   // screen is unmounted while everyone else is away and the chat lines are
@@ -303,6 +307,9 @@ export function RoomView({ slug }: { slug: string }) {
   const host = state.remotePeers?.find((p) => p.role === 'host');
   const nameNow = host ? firstName(host.name ?? '') || null : hostName;
   if (nameNow !== hostName) setHostName(nameNow);
+  // The host removed this guest during a take. The save that Leave makes takes that reason back, and the page after it needs it.
+  const [removedInTake, setRemovedInTake] = useState(false);
+  if (!removedInTake && state.recordingReason === 'removed') setRemovedInTake(true);
   // The media board this page made, held here for the same reason: a board
   // made before everyone left is still in the mix when the call screen is
   // back, so showing it again is not making it during a take.
@@ -486,6 +493,7 @@ export function RoomView({ slug }: { slug: string }) {
           {/* The title alone: the lines above say where the copy is. */}
           {state.recordingError && state.recordingReason && (
             <p className="text-fg">
+              {/* A title that is a whole sentence has its full stop. */}
               {`${
                 problemWords({
                   reason: state.recordingReason,
@@ -496,7 +504,7 @@ export function RoomView({ slug }: { slug: string }) {
                   hostName: null,
                   folderName: null,
                   safeCopy: state.safeCopy,
-                }).title
+                }).title.replace(/\.$/, '')
               }.`}
             </p>
           )}
@@ -709,7 +717,7 @@ export function RoomView({ slug }: { slug: string }) {
     // Leaving mid-take (or from the summary) finalizes the take, but these
     // links live only in this tab's memory. Offer them before Rejoin, whose
     // reload would lose them.
-    const { files, anyTabOnly } = tabFiles(slug, state, 'left');
+    const { files } = tabFiles(slug, state, 'left');
     // Join again reloads, which would drop a file, so a tab that holds one keeps the words of the call.
     if (!wasInCall && waitingRole !== 'host' && files.length === 0) {
       return (
@@ -734,18 +742,12 @@ export function RoomView({ slug }: { slug: string }) {
       );
     }
     return (
-      <StatusScreen title="You left the call" action="Rejoin" secondary={{ label: 'Back to home', href: '/' }}>
-        {files.length > 0 ? (
-          <>
-            {keptWords(state, anyTabOnly, ONLY_IN_THIS_TAB)}
-            <FileLinks files={files} onDownload={markBackupDownloaded} />
-          </>
-        ) : state.role === 'producer' || state.companion ? (
-          'You can close this tab.'
-        ) : (
-          'Your camera and microphone are off. You can close this tab.'
-        )}
-      </StatusScreen>
+      <LeftScreen
+        slug={slug}
+        state={removedInTake ? { ...state, recordingReason: 'removed' } : state}
+        hostName={hostName}
+        onDownload={markBackupDownloaded}
+      />
     );
   }
 
@@ -804,6 +806,7 @@ export function RoomView({ slug }: { slug: string }) {
       micWarning={state.micWarning}
       resumeOffer={state.resumeOffer}
       takeNotice={state.takeNotice}
+      onDismissTakeNotice={dismissTakeNotice}
       onResumeRecording={() => void resumeRecording()}
       onSaveRecording={() => void saveRecordingFromCall()}
       onLeaveForLater={leaveRecordingForLater}
@@ -822,6 +825,8 @@ export function RoomView({ slug }: { slug: string }) {
       onTakeTrouble={markTakeTrouble}
       lowPower={state.lowPower}
       unprotectedRecording={state.unprotectedRecording}
+      quietProblems={state.quietProblems}
+      onDismissSendLaterRefused={dismissSendLaterRefused}
       onSetLowPower={setLowPower}
       incomingVideoOff={state.incomingVideoOff}
       onSetIncomingVideoOff={setIncomingVideoOff}
@@ -881,6 +886,7 @@ export function RoomView({ slug }: { slug: string }) {
       activeCamId={state.activeCamId}
       backupTransfers={state.backupTransfers}
       backupUnsent={state.backupUnsent}
+      backupQueued={state.backupQueued}
       onAcceptBackups={() => void acceptBackups()}
       onDeclineBackups={declineBackups}
       onDismissBackup={dismissBackup}

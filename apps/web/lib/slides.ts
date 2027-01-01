@@ -2,7 +2,7 @@ import { isPdf, openPdf } from './pdf-slides';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, drawLetterboxed } from './screen';
 
 // What the presenter reads when the choice has nothing to present.
-const WRONG_CHOICE = 'Pick one PDF, or one or more pictures.';
+export const WRONG_CHOICE = 'Pick one PDF, or one or more pictures.';
 
 // The same rate presentFile repaints a photo at: it keeps the captured stream
 // giving frames while the picture does not change.

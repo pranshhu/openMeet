@@ -18,9 +18,7 @@ describe('MIC_WARNING_TEXT', () => {
   });
 
   it('defines UI copy for clipping warning', () => {
-    expect(MIC_WARNING_TEXT.clipping).toBe(
-      'Your microphone is clipping. Lower the input gain or move back from it — the distortion goes into the recording.'
-    );
+    expect(MIC_WARNING_TEXT.clipping).toBe('Your microphone is too loud');
   });
 });
 

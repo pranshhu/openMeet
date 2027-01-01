@@ -23,6 +23,19 @@ describe('CallStage layout', () => {
     expect(hint.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('has its three columns from a width that grows with the text, or a line of large words has no room beside the badge', () => {
+    render(<CallStage {...baseProps} />);
+    // 861px at the usual text size.
+    expect(screen.getByTestId('status-bar')).toHaveClass('min-[53.8125rem]:grid', 'min-[53.8125rem]:px-14');
+  });
+
+  it('keeps the width of the whole room name in its three columns, so that a long badge wraps beside it', () => {
+    render(<CallStage {...baseProps} slug="the-long-name-of-a-weekly-show" role="producer" canRecord={false} />);
+    expect(screen.getByTestId('status-bar')).toHaveClass('min-[53.8125rem]:grid-cols-[minmax(min-content,1fr)_auto_1fr]');
+    // Without it the least width of a name is that of its longest part between two hyphens.
+    expect(screen.getByText('the-long-name-of-a-weekly-show')).toHaveClass('whitespace-nowrap');
+  });
+
   // A permanent pill between the status bar and the stage cost the guest a
   // row for the whole call and looked like the yellow warnings.
   it("puts the guest's recording hint in the status bar, not in a pill of its own", () => {
@@ -47,8 +60,9 @@ describe('CallStage recording-capability labels', () => {
   // or a call that is not recording, must stay quiet.
   it('tells the host when the running take has no crash copy', async () => {
     const { container } = render(<CallStage {...baseProps} phase="recording" unprotectedRecording />);
-    const line = within(screen.getByTestId('status-bar')).getByRole('status');
-    expect(line).toHaveTextContent('This take isn’t protected if the browser crashes.');
+    const line = within(screen.getByTestId('status-bar')).getByText('This take isn’t protected if the browser crashes.');
+    // The notice says it, and the bar is a live region.
+    expect(line.closest('[aria-live], [role="status"]')).toHaveAttribute('aria-live', 'off');
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -82,7 +96,7 @@ describe('CallStage recording-capability labels', () => {
     render(<CallStage {...baseProps} phase="recording" markerCount={1} unprotectedRecording />);
     const bar = screen.getByTestId('status-bar');
     const markers = within(bar).getByText('1 marker');
-    const line = within(bar).getByRole('status');
+    const line = within(bar).getByText(/protected if the browser crashes/);
     expect(markers.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -578,7 +592,7 @@ describe('CallStage status bar: the recording badge', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('says the saving copy, the script offer and the raised hands from the bar, out of sight', async () => {
+  it('says the saving copy and the script offer from the bar, out of sight, and leaves a raised hand to its notice', async () => {
     const raised = { ...bobPeer, presence: { micOn: true, camOn: true, screenSharing: false, handRaised: true } };
     const { container } = render(
       <CallStage {...guest} phase="finalizing" incomingScript="Hello" remotePeers={[raised]} />
@@ -586,10 +600,10 @@ describe('CallStage status bar: the recording badge', () => {
     for (const said of [
       'Saving your files. Keep this tab open.',
       'The host sent a script. Use it or ignore it in the teleprompter.',
-      'Hand raised: Bob',
     ]) {
       expect(bar().getByText(said)).toHaveClass('sr-only');
     }
+    expect(screen.getByTestId('status-bar')).not.toHaveTextContent('Bob');
     expect(screen.getByTestId('status-bar')).toHaveAttribute('aria-live', 'polite');
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -645,6 +659,21 @@ describe('CallStage: the backups a guest is offered after a take', () => {
       ['Download your WAV backup of the earlier take', 'blob:w', 'openmeet-abc-defg-hij-backup-alice-1405.wav'],
       ['Download your screen backup of the earlier take', 'blob:s1', 'openmeet-abc-defg-hij-backup-screen-alice-1405.mp4'],
       ['Download your screen backup of the earlier take (2)', 'blob:s2', 'openmeet-abc-defg-hij-backup-screen-alice-2-1405.mp4'],
+    ]);
+  });
+
+  it('names a host’s file of an earlier take by its time, not by the number of the last take', () => {
+    render(
+      <CallStage
+        {...guestDone}
+        role="host"
+        takes={[takeEntry({ take: 2, verdict: 'failed' })]}
+        earlierTakeBackups={[guestFile({ url: 'blob:c', kind: 'camera' }), guestFile({ url: 'blob:s1' })]}
+      />
+    );
+    expect(links().map(([, , name]) => name)).toEqual([
+      'openmeet-abc-defg-hij-backup-alice-1405.mp4',
+      'openmeet-abc-defg-hij-backup-screen-alice-1405.mp4',
     ]);
   });
 

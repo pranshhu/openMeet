@@ -4,7 +4,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { Announcer } from '@/components/Announcer';
 import { TakePanel } from '@/components/TakePanel';
 import type { BackupTransfer } from '@/hooks/backup-return';
-import { buildSyncReport, type SummaryFile, type SyncReportData } from '@/lib/sync-report';
+import { buildSyncReport, unrecordedShareText, type SummaryFile, type SyncReportData } from '@/lib/sync-report';
 import { takeCheck, type TakeEntry } from '@/lib/take-words';
 import { axe } from './helpers/axe';
 import { liveRegion, onScreen } from './helpers/announce';
@@ -145,6 +145,27 @@ describe('TakePanel: what the take came to', () => {
     }
   });
 
+  it('says that a part of a shared screen is missing, also once the sharer’s camera copy has come', () => {
+    const line = unrecordedShareText('Sam Rivera');
+    const { data } = buildSyncReport({
+      recordingId: 'r',
+      hostFile: 'host_r.mp4',
+      hostStartMs: 0,
+      guests: [],
+      checks: new Map([['host_r.mp4', { bytes: 9 }]]),
+      shareLost: [line],
+    });
+    const copy: BackupTransfer = { id: 'openmeet-backup-0000000001000-abc-defg-hij.mp4', kind: 'camera', size: 1, status: 'saved', percent: 100, from: 'Sam Rivera' };
+    for (const transfers of [[], [copy]]) {
+      const { unmount } = render(panel(data, { transfers }));
+      expect(title()).toHaveTextContent('Take 1 saved · something is missing');
+      expect(title()).not.toHaveTextContent('added');
+      expect(title().previousElementSibling).toHaveClass('text-rec');
+      expect(screen.getAllByText(line)).toHaveLength(1);
+      unmount();
+    }
+  });
+
   it('says a file’s own sentence once, though it is missing too', () => {
     const missing = 'The host’s recording from before the reload was not saved, or its file has no picture.';
     render(
@@ -257,6 +278,14 @@ describe('TakePanel: a guest whose browser may have the rest', () => {
     expect(row('Take 1')).toHaveTextContent('Your screen incomplete');
   });
 
+  it('asks nobody for a copy of the live call, which was made on this computer', () => {
+    render(panel({ fileList: [...files, sams('call', 'call1_r.m4a', SHORT)] }));
+    expect(title()).toHaveTextContent('Take 1 saved · Sam Rivera’s call audio copy is incomplete');
+    expect(row('call1_r.m4a')).toHaveTextContent('Incomplete');
+    expect(screen.queryByText(/browser may have the rest/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Copy a message for/ })).toBeNull();
+  });
+
   it.each([
     ['an offer of theirs waits', [offer()], 0],
     ['their copy is on its way', [offer({ status: 'active' })], 0],
@@ -265,6 +294,14 @@ describe('TakePanel: a guest whose browser may have the rest', () => {
   ])('is left out only while they send it: %s', (_when, transfers, boxes) => {
     render(panel(cut, { transfers }));
     expect(screen.queryAllByRole('button', { name: /^Copy a message for/ })).toHaveLength(boxes);
+  });
+
+  it('is left out once their copy is saved', () => {
+    const copy = offer({ id: 'openmeet-backup-audio-1700000000200-abc-defg-hij.wav', status: 'saved' });
+    render(panel(cut, { transfers: [copy] }, { startedAt: 1_700_000_000_000 }));
+    expect(title()).toHaveTextContent('Sam’s copy added');
+    expect(screen.queryByText(/browser may have the rest/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Copy a message for/ })).toBeNull();
   });
 
   it('shows a name as plain text on its own, and lets a long one wrap in the button', async () => {

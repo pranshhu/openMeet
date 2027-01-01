@@ -60,7 +60,7 @@ export function Dialog({
       className="theme-dark m-auto w-110 max-w-[calc(100%-2rem)] flex-col gap-4 rounded-2xl border border-hairline bg-float p-6 text-fg shadow-elev open:flex"
     >
       {dismissible ? (
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
           {heading}
           <Button kind="ghost" size="sm" onClick={() => ref.current?.close('close')}>
             Close

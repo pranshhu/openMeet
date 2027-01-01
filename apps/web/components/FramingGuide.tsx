@@ -44,7 +44,7 @@ export function FramingGuide({ on: given }: { on?: boolean | undefined }): React
           aria-pressed={on}
           onClick={() => setOwn((v) => !v)}
           className={`absolute right-3 top-3 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium shadow-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white max-[20rem]:static max-[20rem]:mt-3 max-[20rem]:justify-self-center max-[20rem]:focus-visible:outline-(--ring) ${
-            on ? 'bg-white text-[#202124]' : 'bg-black/45 text-white ring-1 ring-white/60 backdrop-blur-sm hover:bg-black/60 max-[20rem]:bg-black/75'
+            on ? 'bg-(--text-2) text-(--stage-0)' : 'bg-scrim text-white hover:bg-scrim-strong'
           }`}
         >
           Framing guide

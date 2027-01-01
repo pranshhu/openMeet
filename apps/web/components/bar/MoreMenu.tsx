@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@openmeet/protocol';
 import type { RemotePeer } from '@/hooks/useRoom';
 import { useCopy } from '@/hooks/use-copy';
@@ -9,9 +9,10 @@ import type { Reaction } from '@/lib/reactions';
 import { ControlButton, FIVE_KEY } from '../ControlButton';
 import type { MenuState } from '../ControlBar';
 import { ReactionMenu } from '../ReactionMenu';
-import { Menu } from '../ui/Menu';
+import { focusFirst, Menu } from '../ui/Menu';
+import { MenuSheet } from '../ui/Sheet';
 import { PresentRows, type DeviceKeysProps } from './DeviceKeys';
-import { MENU_GROUP, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
+import { DrawnSwitch, MENU_GROUP, MENU_PANEL, MenuRow, MenuSection } from './MenuRow';
 
 const OBS_WORDS = { copied: 'Link copied', failed: 'Couldn’t copy. Add ?view=stage to this page’s address.' };
 
@@ -36,6 +37,8 @@ export interface MoreMenuProps {
   incomingVideo: { off: boolean; onChange(off: boolean): void } | null;
   sendLater: { on: boolean; locked: boolean; onChange(on: boolean): void } | null;
   onShortcuts(): void;
+  /** The bar has a guest's five keys, and this menu is a sheet on it. */
+  five?: boolean | undefined;
 }
 
 /** The More key and its menu: each role's tools and rarer switches. A null prop draws no row. */
@@ -57,10 +60,18 @@ export function MoreMenu({
   incomingVideo,
   sendLater,
   onShortcuts,
+  five,
 }: MoreMenuProps): ReactNode {
   const singleKeys = useSingleKeys();
   // Said as well as shown: a row's note is not a live region.
   const obs = useCopy({ say: OBS_WORDS });
+  const box = useRef<HTMLDivElement>(null);
+  const [step, setStep] = useState<'more' | 'share'>('more');
+  if (!menu.open && step !== 'more') setStep('more');
+  // The row that was pressed is gone, and on the page itself one letter switches the microphone.
+  useEffect(() => {
+    if (step === 'share') focusFirst(box.current);
+  }, [step]);
   if (companion) return null;
   const isHost = role === 'host';
 
@@ -76,17 +87,22 @@ export function MoreMenu({
       </span>
     );
 
-  const shares = share && (
-    <MenuSection title="Share">
-      {share.present.screenSharing ? (
-        <MenuRow icon="stop_screen_share" onClick={() => leave(() => share.present.onToggleScreen())}>
-          Stop sharing
-        </MenuRow>
-      ) : (
-        // The menu gives the focus back to its key by itself.
-        <PresentRows {...share} onDone={menu.close} />
-      )}
-    </MenuSection>
+  const stopSharing = share?.present.screenSharing && (
+    <MenuRow icon="stop_screen_share" onClick={() => leave(() => share.present.onToggleScreen())}>
+      Stop sharing
+    </MenuRow>
+  );
+  // The menu gives the focus back to its key by itself.
+  const waysToShare = share && <PresentRows {...share} onDone={menu.close} />;
+  const marks = markers && (
+    <>
+      <MenuRow icon="bookmark" trailing={hint('M')} onClick={() => leave(markers.onMark)}>
+        Mark this moment
+      </MenuRow>
+      <MenuRow icon="edit" trailing={hint('N')} onClick={() => leave(markers.onNote)}>
+        Mark with a note
+      </MenuRow>
+    </>
   );
   const teleprompter = (
     <MenuRow
@@ -148,15 +164,39 @@ export function MoreMenu({
       checked={incomingVideo.off}
       icon="visibility_off"
       note="You still hear everyone"
+      trailing={five ? <DrawnSwitch on={incomingVideo.off} /> : undefined}
       onClick={() => leave(() => incomingVideo.onChange(!incomingVideo.off))}
     >
       Stop incoming video
     </MenuRow>
   );
+  const sendsLater = sendLater && (
+    <MenuRow
+      role="menuitemcheckbox"
+      checked={sendLater.on}
+      icon="send"
+      note={`Offered to ${hostName ?? 'the host'} after the take. Keep this tab open.`}
+      disabled={sendLater.locked}
+      trailing={five ? <DrawnSwitch on={sendLater.on} /> : undefined}
+      onClick={() => leave(() => sendLater.onChange(!sendLater.on))}
+    >
+      Send my recording later
+    </MenuRow>
+  );
+  const micRow = micOptions && (
+    <MenuRow icon="mic" onClick={() => leave(micOptions)}>
+      Microphone options
+    </MenuRow>
+  );
+  const shortcuts = (
+    <MenuRow icon="keyboard" trailing={hint('?')} onClick={() => leave(onShortcuts)}>
+      Keyboard shortcuts
+    </MenuRow>
+  );
 
   return (
     // On a phone the menu is centred on the bar: centred on this key it would leave the screen.
-    <div data-picker-container className={`relative inline-flex max-sm:static ${FIVE_KEY} group-data-five/bar:static`}>
+    <div ref={box} data-picker-container className={`relative inline-flex max-sm:static ${FIVE_KEY} group-data-five/bar:static`}>
       <ControlButton
         icon="more_horiz"
         text="More"
@@ -172,8 +212,52 @@ export function MoreMenu({
         popup={{ open: menu.open }}
         onClick={menu.toggle}
       />
+      {five && (
+        <MenuSheet
+          open={menu.open}
+          onClose={menu.close}
+          title={step === 'share' ? 'Share' : 'More'}
+          label={step === 'share' ? 'Present options' : undefined}
+        >
+          {step === 'share' ? (
+            waysToShare
+          ) : (
+            <>
+              <div className={MENU_GROUP}>
+                {raiseHand}
+                {reactions}
+                {marks}
+              </div>
+              <div className={MENU_GROUP}>
+                {teleprompter}
+                {volume}
+                {sounds}
+                {sendsLater}
+                {stopVideo}
+                {stopSharing ||
+                  (share && (
+                    <MenuRow
+                      icon="present"
+                      note={
+                        share.present.screenShareSupported
+                          ? 'Your screen, a photo, video or slides'
+                          : 'A photo, video, slides or your rear camera'
+                      }
+                      onClick={() => setStep('share')}
+                    >
+                      Share
+                    </MenuRow>
+                  ))}
+                {micRow}
+                {popOuts}
+                {shortcuts}
+              </div>
+            </>
+          )}
+        </MenuSheet>
+      )}
       <Menu
-        open={menu.open}
+        open={!five && menu.open}
         onClose={menu.close}
         label="More"
         className={`${MENU_PANEL} w-70 left-1/2 -translate-x-1/2`}
@@ -200,39 +284,18 @@ export function MoreMenu({
             </MenuSection>
           </>
         ) : (
-          role === 'producer' ? shares : (
+          role === 'producer' ? share && <MenuSection title="Share">{stopSharing || waysToShare}</MenuSection> : (
             <>
               <MenuSection title="In the call">
-                {markers && (
-                  <>
-                    <MenuRow icon="bookmark" trailing={hint('M')} onClick={() => leave(markers.onMark)}>
-                      Mark this moment
-                    </MenuRow>
-                    <MenuRow icon="edit" trailing={hint('N')} onClick={() => leave(markers.onNote)}>
-                      Mark with a note
-                    </MenuRow>
-                  </>
-                )}
+                {marks}
                 {raiseHand}
                 {reactions}
                 {teleprompter}
                 {volume}
                 {sounds}
               </MenuSection>
-              {shares}
               <MenuSection title="Connection and view">
-                {sendLater && (
-                  <MenuRow
-                    role="menuitemcheckbox"
-                    checked={sendLater.on}
-                    icon="send"
-                    note={`Goes to ${hostName ?? 'the host'} after the take. Keep this tab open.`}
-                    disabled={sendLater.locked}
-                    onClick={() => leave(() => sendLater.onChange(!sendLater.on))}
-                  >
-                    Send my recording later
-                  </MenuRow>
-                )}
+                {sendsLater}
                 {stopVideo}
                 {popOuts}
               </MenuSection>
@@ -256,14 +319,7 @@ export function MoreMenu({
               Use in OBS
             </MenuRow>
           )}
-          {micOptions && (
-            <MenuRow icon="mic" onClick={() => leave(micOptions)}>
-              Microphone options
-            </MenuRow>
-          )}
-          <MenuRow icon="keyboard" trailing={hint('?')} onClick={() => leave(onShortcuts)}>
-            Keyboard shortcuts
-          </MenuRow>
+          {shortcuts}
         </div>
       </Menu>
     </div>

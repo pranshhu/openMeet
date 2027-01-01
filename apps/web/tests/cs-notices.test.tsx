@@ -335,7 +335,7 @@ describe('CallStage recording-capability labels', () => {
 
   it('says whose screen share is not recorded beside another problem, each in its own alert', async () => {
     const line = 'Screens not being recorded: Sam, AnaAsk them to stop sharing, then share again.';
-    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full', recordingReason: 'no-wav' as const };
+    const props = { ...baseProps, phase: 'recording' as const, recordingError: 'Disk is full' };
     const { container, rerender } = render(<CallStage {...props} unrecordedScreens={['Sam', 'Ana']} />);
     expect(notices('alert').map((n) => n.textContent)).toEqual(['Disk is full', line]);
     expect(await axe(container)).toHaveNoViolations();
@@ -419,7 +419,7 @@ describe('what each person is told when a take starts', () => {
     rerender(withRegions({ roomAccess: { locked: false, waitingRoom: true, passcode: false, waiting } }));
     expect(apart()).toEqual([typed]);
     expect(notice('knock')).toHaveTextContent(`${typed} wants to join`);
-    expect(screen.getByRole('button', { name: `Let ${typed} in` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Let in ${typed}` })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -565,7 +565,7 @@ describe('CallStage chat preview pop-up and title updates', () => {
     expect(screen.queryByText(longText)).toBeNull();
   });
 
-  it('shows the background and battery notes as warnings, and only the first can be dismissed', async () => {
+  it('shows the background and battery notes as warnings, and each can be dismissed', async () => {
     class FakeBattery extends EventTarget {
       charging = false;
       level = 0.08;
@@ -587,8 +587,7 @@ describe('CallStage chat preview pop-up and title updates', () => {
       render(<CallStage {...baseProps} phase="recording" />);
       await act(async () => {});
 
-      expect(notice('warn')).toHaveTextContent(/^Battery at 8% and not charging\./);
-      expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+      expect(notice('warn').textContent).toBe('Battery at 8% and not chargingPlug in, or end the take soon.Dismiss');
 
       // Hide tab for 5s
       act(() => {
@@ -600,14 +599,24 @@ describe('CallStage chat preview pop-up and title updates', () => {
       });
 
       expect(notices('warn')).toHaveLength(2);
-      expect(screen.getByText(/This tab was in the background for 5 s/)).toBeInTheDocument();
+      const away = notices('warn').find((n) => n.textContent?.startsWith('This tab'))!;
+      expect(away.textContent).toBe('This tab was in the background for 5 sKeep it in front while recording.Dismiss');
+      fireEvent.click(within(away).getByRole('button', { name: 'Dismiss' }));
+      expect(notice('warn')).toHaveTextContent('Battery at 8% and not charging');
 
-      const dismissBtn = screen.getByRole('button', { name: 'Dismiss' });
-      act(() => {
-        fireEvent.click(dismissBtn);
-      });
-      expect(screen.queryByText(/This tab was in the background/)).toBeNull();
-      expect(screen.getByText(/Battery at 8% and not charging/)).toBeInTheDocument();
+      // Sent away, also when it ticks down. It comes back once it was charged in between.
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(notices('warn')).toEqual([]);
+      const now = (charging: boolean, level: number) =>
+        act(() => {
+          Object.assign(fakeBattery, { charging, level });
+          fakeBattery.dispatchEvent(new Event('levelchange'));
+        });
+      now(false, 0.07);
+      expect(notices('warn')).toEqual([]);
+      now(true, 0.07);
+      now(false, 0.06);
+      expect(notice('warn')).toHaveTextContent('Battery at 6% and not charging');
     } finally {
       vi.useRealTimers();
       Reflect.deleteProperty(navigator, 'getBattery');
@@ -707,10 +716,9 @@ describe('CallStage keep-up notice', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_000);
       });
-      const text = screen.getByText(
-        'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+      expect(notice('warn').textContent).toBe(
+        'This device is strugglingThe recording may skip. Close other apps and tabs.Turn on low-power modeDismiss'
       );
-      expect(notice('warn')).toContainElement(text);
     } finally {
       vi.useRealTimers();
     }
@@ -747,7 +755,7 @@ describe('CallStage keep-up notice', () => {
         expect(readLoad).not.toHaveBeenCalled();
         expect(
           screen.queryByText(
-            'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+            'This device is struggling'
           )
         ).not.toBeInTheDocument();
       } finally {
@@ -769,7 +777,7 @@ describe('CallStage keep-up notice', () => {
       });
       expect(
         screen.getByText(
-          'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+          'This device is struggling'
         )
       ).toBeInTheDocument();
       const btn = screen.getByRole('button', { name: 'Turn on low-power mode' });
@@ -786,10 +794,11 @@ describe('CallStage keep-up notice', () => {
     const spy = vi.fn();
     render(<CallStage {...baseProps} phase="in-call" lowPower onSetLowPower={spy} />);
     const text = screen.getByText(
-      'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+      'Low-power mode is on. Others see you in lower quality.'
     );
     expect(notice('toast')).toContainElement(text);
     const btn = screen.getByRole('button', { name: 'Turn off low-power mode' });
+    expect(btn).toHaveTextContent('Turn off');
     fireEvent.click(btn);
     expect(spy).toHaveBeenCalledWith(false);
   });
@@ -800,7 +809,7 @@ describe('CallStage keep-up notice', () => {
       render(<CallStage {...baseProps} phase={phase} lowPower />);
       expect(
         screen.getByText(
-          'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+          'Low-power mode is on. Others see you in lower quality.'
         )
       ).toBeInTheDocument();
     }
@@ -817,10 +826,12 @@ describe('CallStage keep-up notice', () => {
       });
       expect(
         screen.getByText(
-          'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
+          'This device is still struggling'
         )
       ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Turn off low-power mode' })).toBeInTheDocument();
+      expect(notice('warn').textContent).toBe(
+        'This device is still strugglingTurn your camera off to protect the audio. Choose a lower quality before you join next time.Turn off low-power modeDismiss'
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -847,7 +858,7 @@ describe('CallStage keep-up notice', () => {
       });
       expect(
         screen.getByText(
-          'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
+          'This device is still struggling'
         )
       ).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Turn off low-power mode' }));
@@ -869,7 +880,7 @@ describe('CallStage keep-up notice', () => {
       });
       expect(
         screen.getByText(
-          'This device is struggling to keep up, so the recording may skip. Close other apps and tabs.'
+          'This device is struggling'
         )
       ).toBeInTheDocument();
       const button = screen.getByRole('button', { name: 'Turn on low-power mode' });
@@ -880,7 +891,7 @@ describe('CallStage keep-up notice', () => {
 
       expect(
         screen.getByText(
-          'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+          'Low-power mode is on. Others see you in lower quality.'
         )
       ).toBeInTheDocument();
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Turn off low-power mode' }));
@@ -891,12 +902,12 @@ describe('CallStage keep-up notice', () => {
 
       expect(
         screen.getByText(
-          'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+          'Low-power mode is on. Others see you in lower quality.'
         )
       ).toBeInTheDocument();
       expect(
         screen.queryByText(
-          'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
+          'This device is still struggling'
         )
       ).toBeNull();
     } finally {
@@ -915,18 +926,18 @@ describe('CallStage keep-up notice', () => {
       });
       expect(
         screen.getByText(
-          'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
+          'This device is still struggling'
         )
       ).toBeInTheDocument();
       rerender(<CallStage {...baseProps} phase="done" lowPower readLoad={readLoad} />);
       expect(
         screen.getByText(
-          'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.'
+          'Low-power mode is on. Others see you in lower quality.'
         )
       ).toBeInTheDocument();
       expect(
         screen.queryByText(
-          'Low-power mode is on, but this device is still struggling. Turn your camera off to protect the audio, and pick a lower quality before you join next time.'
+          'This device is still struggling'
         )
       ).toBeNull();
     } finally {
@@ -1078,12 +1089,12 @@ describe('CallStage mic warning', () => {
     expect(notices('alert')).toEqual([]);
 
     rerender(<CallStage {...baseProps} micWarning="clipping" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.clipping);
+    expect(notice('warn').textContent).toBe(`${MIC_WARNING_TEXT.clipping}Move back from it or turn its volume down.Dismiss`);
   });
 
   it('dismisses the clipping note and leaves the silent one armed', () => {
     const { rerender } = render(<CallStage {...baseProps} micWarning="clipping" />);
-    expect(notice('warn')).toHaveTextContent(MIC_WARNING_TEXT.clipping);
+    expect(notice('warn').textContent).toBe(`${MIC_WARNING_TEXT.clipping}Move back from it or turn its volume down.Dismiss`);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(notices('warn')).toEqual([]);
     rerender(<CallStage {...baseProps} micWarning="silent" />);
@@ -1150,9 +1161,7 @@ describe('returned backups', () => {
 
   it('shows a guest its own backup, without the host’s buttons', () => {
     render(<CallStage {...baseProps} role="guest" backupTransfers={offered} />);
-    expect(
-      screen.getByText('Waiting for the host to accept your backup (1 file, 1.5 GB). Keep this tab open.')
-    ).toBeTruthy();
+    expect(notice('toast').textContent).toBe('Waiting for the host to accept your safety copy. Keep this tab open.');
     expect(screen.queryByRole('button', { name: 'Save to folder' })).toBeNull();
   });
 
@@ -1330,6 +1339,7 @@ describe('a take whose files are not safe', () => {
 
   it('says that some of the recording is only in this tab, and to keep it open', () => {
     render(<CallStage {...props} {...unsaved} phase="done" resumeOffer={{ ...failedOffer, tabOnly: true }} />);
+    expect(within(notice('alert')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save what was recorded', 'Leave it for later']);
     const text = 'Some of your recording exists only in this tab. Keep this tab open. Record is off until you choose.';
     expect(said()).toEqual(['Saving stopped part-way', text]);
     expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(text);
@@ -1443,6 +1453,8 @@ describe('countdown before a take', () => {
     vi.useFakeTimers();
     try {
       const { unmount } = render(<CallStage {...baseProps} countdownEndsAt={Date.now() + 3000} />);
+      // jsdom tells of a focus that moved in a timer of its own.
+      act(() => void vi.advanceTimersByTime(0));
       unmount();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
@@ -1597,7 +1609,7 @@ describe('CallStage: stop incoming video', () => {
 
     rerender(<CallStage {...baseProps} incomingVideoOff onSetIncomingVideoOff={spy} />);
     const line = screen.getByText(
-      'Incoming video is off. You still hear everyone, and the recording is not affected.'
+      'Incoming video is off. Your recording isn’t affected.'
     );
     expect(notice('toast')).toContainElement(line);
     fireEvent.click(screen.getByRole('button', { name: 'Show video' }));
@@ -1774,9 +1786,9 @@ describe('CallStage: notices of something that is still true', () => {
       act(() => void vi.advanceTimersByTime(9000));
       expect(notices('toast').map((n) => n.textContent)).toEqual([
         'Carol is not being recorded.',
-        'Low-power mode is on: the others see you in lower quality. Your recording is unchanged.Turn off low-power mode',
-        'Incoming video is off. You still hear everyone, and the recording is not affected.Show video',
-        'Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes.',
+        'Low-power mode is on. Others see you in lower quality.Turn off',
+        'Incoming video is off. Your recording isn’t affected.Show video',
+        'Send later is on. Your recording is offered to the host after the take. Keep this tab open.',
       ]);
     } finally {
       vi.useRealTimers();
@@ -1934,12 +1946,13 @@ describe('CallStage: a connection that is lost', () => {
     it.each([
       [['Sam Rivera'], 'Sam Rivera lost connection', 'Sam is picked up automatically if they come back.'],
       [['Sam Rivera', 'Ana Ortiz'], 'Sam and Ana lost connection', 'They are picked up automatically if they come back.'],
+      [['Sam Rivera', 'Sam Lee'], 'Sam Rivera and Sam Lee lost connection', 'They are picked up automatically if they come back.'],
       [['Sam Rivera', 'Leo', ''], 'Sam, Leo and a guest lost connection', 'They are picked up automatically if they come back.'],
       [[''], 'A guest lost connection', 'They are picked up automatically if they come back.'],
     ])('names who dropped: %j', (names, title, back) => {
       render(<CallStage {...host} leftInTake={names.map((n) => dropped(n))} />);
       expect(words('alert')).toEqual([`${title}Your recording keeps running. ${back}`]);
-      expect(Array.from(notice('alert').querySelectorAll('bdi'), (b) => b.textContent)[0]).toBe(names.length > 1 ? 'Sam' : names[0] || 'A guest');
+      expect(notice('alert').querySelector('bdi')!.textContent).toBe(title.split(/,| and | lost/)[0]);
       expect(within(notice('alert')).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     });
 
@@ -2030,15 +2043,50 @@ describe('CallStage: a connection that is lost', () => {
         expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
       });
 
+      it('writes a name that runs from right to left apart from the words around it, in every notice that has one', () => {
+        const DANA = 'דנה';
+        /** Every piece of the notices that holds the name, but a button, and whether the name stands by itself there. */
+        const apart = () =>
+          notices().flatMap((n) => {
+            const found: boolean[] = [];
+            const walker = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const { parentElement, textContent } = walker.currentNode;
+              if (textContent!.includes(DANA) && !parentElement!.closest('button')) found.push(parentElement!.tagName === 'BDI');
+            }
+            return found;
+          });
+        const copy = { id: 'backup_dana_camera_20231114T221320000Z.mp4', kind: 'camera' as const, size: 9, percent: 100, from: DANA };
+        const ended = { role: 'guest' as const, hostName: DANA, phase: 'done' as const, lastTakeRecorded: true };
+        const read = () => [row(DANA, 'p-dana')];
+        const dana = { peerId: 'p-dana', name: DANA, stream: null, role: 'guest' as const };
+        const cases: [Partial<ComponentProps<typeof CallStage>>, number][] = [
+          [{ ...ended, backupUnsent: true }, 1],
+          [{ ...ended, backupUnsent: false, lastTakeBackups: [guestFile({ notArrived: false })] }, 2],
+          [{ ...ended, backupTransfers: [{ ...copy, status: 'failed', declined: true }] }, 1],
+          [{ ...host, phase: 'done', backupTransfers: [{ ...copy, status: 'saved' }] }, 1],
+          [{ ...host, remotePeers: [dana], readTrackHealth: read, onAskPeer: () => false }, 2],
+        ];
+        for (const [props, names] of cases) {
+          const { unmount } = render(<CallStage {...baseProps} {...props} />);
+          if (props.readTrackHealth) {
+            pass(15_000);
+            fireEvent.click(screen.getByRole('button', { name: 'Ask דנה to restart' }));
+          }
+          expect(apart()).toEqual(Array(names).fill(true));
+          unmount();
+        }
+      });
+
       it('says for 8 s that the ask did not go out', () => {
         const read = () => [samRow];
         render(inTake(read, { onAskPeer: () => false }));
         pass(15_000);
         fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
-        expect(within(notice('alert')).getByText('Could not ask Sam Rivera. Try again.')).toBeInTheDocument();
+        expect(notice('alert')).toHaveTextContent('Could not ask Sam Rivera. Try again.');
         expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
         pass(8_000);
-        expect(screen.queryByText('Could not ask Sam Rivera. Try again.')).toBeNull();
+        expect(notice('alert')).not.toHaveTextContent('Could not ask');
       });
 
       it('is not spoken again when those words go, and tells of the next ask that fails', async () => {

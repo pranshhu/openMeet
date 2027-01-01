@@ -463,26 +463,32 @@ export async function saveRecoveredTake(
     }
     // The one of the same part as the camera file: the two are paired in one command.
     const hostWav = hostParts.find((p) => p.kind === 'wav' && p.offsetMs === (hostCam?.offsetMs ?? 0));
-    const screenSegments: ScreenSegmentInput[] = noted
-      .filter((f) => f.kind === 'screen')
-      .map((note) => ({
-        file: note.file,
-        offsetMs: Math.max(0, (note.startedAtMs ?? notes.hostStartMs) - notes.hostStartMs),
-        endedEarly: true,
-        ...(note.who ? { sharer: note.who } : {}),
-      }));
+    const screenSegments: ScreenSegmentInput[] = [
+      ...noted
+        .filter((f) => f.kind === 'screen')
+        .map((note) => ({
+          file: note.file,
+          offsetMs: Math.max(0, (note.startedAtMs ?? notes.hostStartMs) - notes.hostStartMs),
+          endedEarly: true,
+          ...(note.who ? { sharer: note.who } : {}),
+        })),
+      ...notes.backups
+        .filter((b) => b.kind === 'screen')
+        .map(({ file, offsetMs = 0 }) => ({ file, offsetMs })),
+    ];
 
     const report = buildSyncReport({
       recordingId: notes.recordingId,
       ...(hostCam ? { hostFile: hostCam.file } : {}),
       ...(hostWav ? { hostWavFile: hostWav.name } : {}),
-      // Only a part recorded after a resume has a start of its own.
-      ...(notes.backups.some((b) => b.offsetMs !== undefined) ? { hostParts, resumed: true } : {}),
+      // Of the camera and the WAV, only a part recorded after a resume has a start of its own.
+      ...(notes.backups.some((b) => b.kind !== 'screen' && b.offsetMs !== undefined) ? { hostParts, resumed: true } : {}),
       hostStartMs: notes.hostStartMs,
       markers: notes.markers,
       guests,
       screenSegments,
       checks,
+      shareLost: notes.shareLost,
       interrupted: true,
       recordingNotice: crashCopyNotice(noted),
     });

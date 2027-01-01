@@ -3,7 +3,9 @@
 // in-memory browser storage. Faked: signalling, the connections, the folder
 // and what the browser itself provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { createElement } from 'react';
+import { render, renderHook, act } from '@testing-library/react';
+import { LeftScreen } from '@/components/LeftScreen';
 import { useRoom } from '@/hooks/useRoom';
 import {
   bindHostAudioChannel,
@@ -173,6 +175,8 @@ function folderThatRefuses() {
     gone?: boolean;
     /** Files whose next piece is refused with this error. As in the browser, such a file cannot be closed either. */
     refuseWrites?: { files: RegExp; error: Error } | undefined;
+    /** The same for one piece only: the file takes the next one, and closes. */
+    refuseOne?: { files: RegExp; error: Error } | undefined;
   } = {};
   const dir = {
     ...base,
@@ -190,6 +194,11 @@ function folderThatRefuses() {
           let broken: Error | undefined;
           return {
             write: async (d: Parameters<typeof w.write>[0]) => {
+              if (mode.refuseOne?.files.test(name)) {
+                const { error } = mode.refuseOne;
+                mode.refuseOne = undefined;
+                throw error;
+              }
               if (mode.refuseWrites?.files.test(name)) broken ??= mode.refuseWrites.error;
               if (broken) throw broken;
               await w.write(d);
@@ -1640,7 +1649,8 @@ describe('a save that failed', () => {
       recordingError: null,
       recordingReason: null,
       takeNotice: { take: 1, saved: 2, total: 2, missing: [], syncSaved: true },
-      heldInTab: true,
+      // All of it is in the folder, so the tab closes without a question.
+      heldInTab: false,
     });
     const saved = (name: RegExp) => [...folder.files].find(([n]) => name.test(n))?.[1];
     expect(saved(/^guest-gita_/)).toMatchObject({ closed: true, bytes: new Uint8Array([1, 2, 3]) });
@@ -1648,6 +1658,37 @@ describe('a save that failed', () => {
     expect(saved(/^host-hana_[^_]+\.mp4$/)).toMatchObject({ closed: true, bytes: new Uint8Array(16) });
     expect((await findTakeJournals()).map((j) => j.dirName)).toEqual([OTHER_ROOM]);
     await nextTakeWorks(room);
+  });
+
+  it('names the folder that the take was saved into in the end, and only for that take', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    await end(room);
+    act(() => room.current.newTake());
+    await record(room);
+    folder.mode.gone = true;
+    await end(room);
+    folder.mode.gone = false;
+    expect(room.current.state.takes.map((t) => t.folder)).toEqual(['Podcast', 'Podcast']);
+    vi.mocked(pickRecordingDirectory).mockResolvedValueOnce({ ...folder.dir, name: 'Show' } as never);
+    await save(room);
+    expect(room.current.state.takes).toMatchObject([{ take: 1, folder: 'Podcast' }, { take: 2, folder: 'Show', verdict: 'saved' }]);
+  });
+
+  it('goes on holding the sync file of an earlier take that no folder has', async () => {
+    const room = await hostWithFolder();
+    await record(room);
+    Object.assign(folder.mode, { refuse: /^sync_/, error: named('NoModificationAllowedError') });
+    await end(room);
+    folder.mode.refuse = undefined;
+    expect(room.current.state).toMatchObject({ sidecarFiles: null, heldInTab: true });
+    act(() => room.current.newTake());
+    await record(room);
+    folder.mode.gone = true;
+    await end(room);
+    folder.mode.gone = false;
+    await save(room);
+    expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: { take: 2, missing: [], syncSaved: true }, heldInTab: true });
   });
 
   it('goes on offering the take when the folder still takes nothing', async () => {
@@ -1835,6 +1876,244 @@ describe('a save that failed', () => {
     await end(room);
   });
 
+  describe('and the host’s own shared screen', () => {
+    const copiesOf = (kind: string) =>
+      [...storage.entries].filter(([n]) => n.startsWith(`openmeet-backup-${kind}-`) && n !== EARLIER_COPY).map(([, dir]) => dir as FakeDirectoryHandle);
+    /** The host's shared screens in the folder, in the order they were opened. */
+    const screens = () => [...folder.files].filter(([n]) => SCREEN.test(n));
+    const report = () => {
+      const sync = [...folder.files].find(([n]) => n.startsWith('sync_'))![1];
+      return JSON.parse(new TextDecoder().decode(sync.bytes)) as {
+        verification: { file: string; bytes: number }[];
+        screenSegments?: { file: string; offsetMs: number }[];
+        hostParts?: unknown;
+      };
+    };
+    const bytesInReport = () => screens().map(([n]) => report().verification.find((v) => v.file === n)?.bytes);
+
+    it('is saved with every piece of every stretch when browser storage filled up in the take as well', async () => {
+      // Removal that must fail this test: the screen's note, or handing its Backup's own Blob to saveRecoveredTake.
+      const room = await hostWithFolder({ presenting: true });
+      await record(room);
+      await act(flush);
+      folder.mode.refuseWrites = { files: SCREEN, error: named('QuotaExceededError') };
+      for (const dir of copiesOf('screen')) dir.getFileHandle = () => Promise.reject(named('QuotaExceededError'));
+      await morePieces();
+      await morePieces();
+      await present(room);
+      // Two more stretches, for which browser storage opens nothing.
+      const open = storage.getDirectoryHandle.bind(storage);
+      storage.getDirectoryHandle = (name, o) =>
+        name.startsWith('openmeet-backup-') ? Promise.reject(named('QuotaExceededError')) : open(name, o);
+      await present(room);
+      await act(flush);
+      await morePieces();
+      await present(room);
+      await present(room);
+      await act(flush);
+      await end(room);
+      storage.getDirectoryHandle = open;
+      folder.mode.refuseWrites = undefined;
+      expect(room.current.state.resumeOffer).toMatchObject({ take: 1, tabOnly: true });
+
+      await save(room);
+      expect(screens().map(([, f]) => [f.closed, f.bytes.length])).toEqual([[true, 32], [true, 24], [true, 16]]);
+      expect(bytesInReport()).toEqual([32, 24, 16]);
+      expect(ownFile()).toEqual({ closed: true, bytes: new Uint8Array(40) });
+      expect(room.current.state).toMatchObject({
+        resumeOffer: null,
+        recordingError: null,
+        takeNotice: { take: 1, saved: 4, total: 4, missing: [], syncSaved: true },
+      });
+    });
+
+    it('is read from browser storage when that holds all of it', async () => {
+      const room = await hostWithFolder({ presenting: true });
+      await record(room);
+      await act(flush);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      expect(room.current.state.resumeOffer).toEqual(OFFER);
+      await save(room);
+      expect(ownFile()).toEqual({ closed: true, bytes: new Uint8Array(16) });
+      expect(screens().map(([, f]) => [f.closed, f.bytes.length])).toEqual([[true, 16]]);
+      expect(bytesInReport()).toEqual([16]);
+      // A share that began later in the take is no sign of a resume.
+      expect(report().screenSegments).toEqual([{ file: screens()[0]![0], offsetMs: expect.any(Number) }]);
+      expect(report().hostParts).toBeUndefined();
+      expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: { saved: 2, total: 2, missing: [] } });
+    });
+
+    it('does not take the name of a stretch from before a reload, in another folder', async () => {
+      const dir = `openmeet-backup-screen-1700000000003-${ROOM}`;
+      const copy = await storage.getDirectoryHandle(dir, { create: true });
+      (await copy.getFileHandle('000000.part', { create: true })).content = new Uint8Array(4);
+      const room = await resumedTake([{ dir, file: 'host-hana_screen_earlier.mp4', kind: 'screen', offsetMs: 0 }]);
+      await present(room);
+      await act(flush);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      await save(room);
+      expect(screens().map(([n, f]) => [n, f.bytes.length])).toEqual([
+        ['host-hana_screen_earlier_2.mp4', 16],
+        ['host-hana_screen_earlier.mp4', 4],
+      ]);
+    });
+  });
+
+  /** The take an earlier page left in this browser, resumed; `prepare` runs before this page reads it. */
+  async function resumedTake(backups: object[], prepare: () => void = () => {}) {
+    await leaveEarlierTakes();
+    const notes = { room: ROOM, recordingId: 'earlier', take: 1, hostStartMs: 1700000000000, files: [], backups, markers: [] };
+    const take = await storage.getDirectoryHandle(EARLIER_TAKE);
+    (await take.getFileHandle('take.json')).content = new TextEncoder().encode(JSON.stringify(notes));
+    prepare();
+    const room = await hostWithFolder();
+    await vi.waitFor(async () => {
+      await act(flush);
+      expect(room.current.state.resumeOffer).toMatchObject({ take: 1 });
+    });
+    await act(async () => void (await room.current.resumeRecording()));
+    expect(room.current.state.phase).toBe('recording');
+    return room;
+  }
+
+  it('is saved with the part after a reload that only this tab holds, also when the crash copy is read again', async () => {
+    // Removal that must fail this test: adding the notes that the copy read again lacks.
+    const open = storage.getDirectoryHandle.bind(storage);
+    const room = await resumedTake([], () => {
+      const take = storage.entries.get(EARLIER_TAKE) as FakeDirectoryHandle;
+      const part = (take.entries.get('guest_earlier.mp4') as FakeDirectoryHandle).entries.get('000000-0-1.part') as FakeFileHandle;
+      vi.spyOn(part, 'getFile').mockRejectedValueOnce(named('NotReadableError'));
+      storage.getDirectoryHandle = (name, o) =>
+        name.startsWith('openmeet-backup-') ? Promise.reject(named('QuotaExceededError')) : open(name, o);
+    });
+    await act(flush);
+    await morePieces();
+    folder.mode.gone = true;
+    await end(room);
+    folder.mode.gone = false;
+    expect(room.current.state.resumeOffer).toMatchObject({ take: 1, tabOnly: true });
+    await save(room);
+    expect(folder.files.get('host-hana_earlier_resumed.mp4')).toEqual({ closed: true, bytes: new Uint8Array(24) });
+    expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: { take: 1, saved: 2, total: 2, missing: [] } });
+  });
+
+  it.each([{ when: 'the crash copy had stopped' }, { when: 'the take had no crash copy' }])(
+    'leaves the host’s own files on offer when Record is pressed and nothing else holds them: $when',
+    async ({ when }) => {
+      // Removal that must fail this test: keeping, over Record, what no offer can save.
+      const { getDirectoryHandle } = storage;
+      const { estimate } = navigator.storage;
+      if (when.includes('stopped')) {
+        const open = getDirectoryHandle.bind(storage);
+        storage.getDirectoryHandle = async (name, o) => {
+          if (name.startsWith('openmeet-backup-')) throw named('QuotaExceededError');
+          const dir = await open(name, o);
+          if (name.startsWith('openmeet-take-')) dir.getDirectoryHandle = () => Promise.reject(named('QuotaExceededError'));
+          return dir;
+        };
+      } else {
+        navigator.storage.estimate = async () => ({ quota: 1, usage: 1 });
+        storage.getDirectoryHandle = () => Promise.reject(named('QuotaExceededError'));
+      }
+      let links = 0;
+      vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:${++links}`);
+      const room = await takeWithGuest();
+      await present(room);
+      await act(flush);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      const { resumeOffer, backupBlobUrl, lastTakeBackups } = room.current.state;
+      expect(resumeOffer).toBeNull();
+      const screen = lastTakeBackups.find((f) => f.kind === 'screen')!.url;
+
+      const expectOnOffer = () => {
+        expect(room.current.state.earlierTakeBackups).toMatchObject([
+          { url: backupBlobUrl, kind: 'camera', tabOnly: true },
+          { url: screen, kind: 'screen', tabOnly: true },
+        ]);
+        for (const url of [backupBlobUrl, screen]) expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
+        expect(room.current.state.heldInTab).toBe(true);
+      };
+      act(() => room.current.newTake());
+      expect(room.current.state.backupBlobUrl).toBeNull();
+      expectOnOffer();
+      // There is space again.
+      Object.assign(storage, { getDirectoryHandle });
+      Object.assign(navigator.storage, { estimate });
+      await nextTakeWorks(room);
+      expectOnOffer();
+
+      // The lobby lists neither, and Rejoin would drop them.
+      await act(async () => void (await room.current.leave()));
+      const { container } = render(
+        createElement(LeftScreen, { slug: ROOM, state: room.current.state, hostName: null, onDownload: () => {} })
+      );
+      expect(container).toHaveTextContent('Take 1 didn’t finish saving. Your recording is only in this tab.');
+      expect(container).not.toHaveTextContent('the lobby lists');
+      const inOrder = [...container.querySelectorAll('main a, main button')];
+      expect(inOrder.slice(0, 2).map((el) => el.getAttribute('href'))).toEqual([backupBlobUrl, screen]);
+      expect(inOrder[0]).toHaveClass('bg-primary');
+    }
+  );
+
+  describe('with the host’s camera and screen only in this tab, and a crash copy', () => {
+    async function failedInTab() {
+      const { getDirectoryHandle } = storage;
+      const open = getDirectoryHandle.bind(storage);
+      storage.getDirectoryHandle = (name, o) =>
+        name.startsWith('openmeet-backup-') ? Promise.reject(named('QuotaExceededError')) : open(name, o);
+      let links = 0;
+      vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:${++links}`);
+      const room = await takeWithGuest();
+      await present(room);
+      await act(flush);
+      folder.mode.gone = true;
+      await end(room);
+      folder.mode.gone = false;
+      Object.assign(storage, { getDirectoryHandle });
+      const { resumeOffer, backupBlobUrl, lastTakeBackups } = room.current.state;
+      expect(resumeOffer).toMatchObject({ take: 1, tabOnly: true });
+      return { room, camera: backupBlobUrl!, screen: lastTakeBackups.find((f) => f.kind === 'screen')!.url };
+    }
+
+    it('keeps both links on offer, over the next take as well, once it is left for later', async () => {
+      const { room, camera, screen } = await failedInTab();
+      const both = [
+        { url: camera, kind: 'camera', tabOnly: true, notArrived: true },
+        { url: screen, kind: 'screen', tabOnly: true, notArrived: true },
+      ];
+      act(() => room.current.leaveRecordingForLater());
+      expect(room.current.state).toMatchObject({ resumeOffer: null, lastTakeBackups: both });
+      const expectOnOffer = () => {
+        expect(room.current.state.earlierTakeBackups).toMatchObject(both);
+        for (const url of [camera, screen]) expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url);
+        // The tab asks before it closes.
+        expect(room.current.state.heldInTab).toBe(true);
+      };
+      act(() => room.current.newTake());
+      expectOnOffer();
+      await nextTakeWorks(room);
+      expectOnOffer();
+    });
+
+    it('keeps nothing of it after a save that succeeds', async () => {
+      const { room, camera, screen } = await failedInTab();
+      await save(room);
+      expect(room.current.state).toMatchObject({ resumeOffer: null, takeNotice: { missing: [] }, heldInTab: false });
+      // Nothing is left to leave for later.
+      act(() => room.current.leaveRecordingForLater());
+      act(() => room.current.newTake());
+      expect(room.current.state).toMatchObject({ lastTakeBackups: [], earlierTakeBackups: [], heldInTab: false });
+      for (const url of [camera, screen]) expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
+      await nextTakeWorks(room);
+    });
+  });
+
   it.each(['DiskFullError', 'QuotaExceededError'])('notes a take whose save met a full disk (%s)', async (name) => {
     const room = await takeWithGuest();
     const full = vi.spyOn(FileWriter.prototype, 'close').mockRejectedValue(named(name));
@@ -1860,7 +2139,7 @@ describe('a folder that takes no more while a take runs', () => {
     await morePieces();
     expect(room.current.state).toMatchObject({ phase: 'recording', recordingReason: 'disk-full', diskFullTakes: [2] });
     await end(room);
-    expect(room.current.state.diskFullTakes).toEqual([2]);
+    expect(room.current.state).toMatchObject({ diskFullTakes: [2], reportTake: 1 });
     act(() => room.current.leaveRecordingForLater());
 
     folder.mode.refuseWrites = undefined;
@@ -1885,6 +2164,37 @@ describe('a folder that takes no more while a take runs', () => {
     closes.mockRestore();
     expect(room.current.state.summary).not.toBeNull();
     expect(ownCopies()).toHaveLength(1);
+    expect(await isFinalized(ownCopies()[0]!)).toBe(false);
+  });
+
+  const CUT = 'Incomplete. The folder stopped taking this file during the take, so part of it is missing. This browser’s safety copy may have the rest.';
+
+  it.each([
+    { what: 'camera', files: OWN, kind: 'video', middle: true },
+    { what: 'camera, at its last piece', files: OWN, kind: 'video', middle: false },
+    { what: 'shared screen', files: SCREEN, kind: 'screen', middle: true },
+  ])('says that the host’s own $what is cut when the folder refused one piece and took the next', async ({ files, kind, middle }) => {
+    Reflect.deleteProperty(globalThis, 'MediaStreamTrackProcessor');
+    const room = await hostWithFolder({ presenting: true });
+    await record(room);
+    await act(flush);
+    folder.mode.refuseOne = { files, error: named('QuotaExceededError') };
+    if (middle) {
+      await morePieces();
+      await morePieces();
+    }
+    await end(room);
+    expect(folder.mode.refuseOne).toBeUndefined();
+
+    const { summary, takes, heldInTab, sidecarFiles } = room.current.state;
+    const wrong = summary!.fileList.filter((f) => f.verdict?.status !== 'complete');
+    expect(wrong.map((f) => [files.test(f.name), f.kind, f.verdict])).toEqual([[true, kind, { status: 'incomplete', text: CUT }]]);
+    expect(summary!.fileList).toHaveLength(2);
+    expect(takes).toMatchObject([{ verdict: 'attention', trouble: [{ own: true, kind }] }]);
+    const sync = JSON.parse(new TextDecoder().decode(folder.files.get(sidecarFiles!.sync)!.bytes));
+    expect(sync.verification.map((v: { status: string }) => v.status).sort()).toEqual(['complete', 'incomplete']);
+    // What the words point to is still there.
+    expect(heldInTab).toBe(true);
     expect(await isFinalized(ownCopies()[0]!)).toBe(false);
   });
 

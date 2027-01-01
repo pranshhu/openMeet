@@ -51,7 +51,7 @@ const baseProps = {
 
 const ITEM = 'Send my recording later';
 const ROW =
-  'Your recording stays on this device during a take and goes to the host after it. Keep this tab open until the host has saved it. You can turn this off between takes.';
+  'Send later is on. Your recording is offered to the host after the take. Keep this tab open.';
 
 const openMenu = () => fireEvent.click(moreKey());
 
@@ -66,7 +66,7 @@ describe('CallStage: send my recording later', () => {
     const item = screen.getByRole('menuitemcheckbox', { name: ITEM });
     expect(item).toHaveAttribute('aria-checked', 'false');
     // Tall enough for a thumb, and next after the other switch for a weak connection.
-    expect(item).toHaveClass('min-h-11');
+    expect(item).toHaveClass('min-h-12');
     expect(item.nextElementSibling).toBe(screen.getByRole('menuitemcheckbox', { name: 'Stop incoming video' }));
     fireEvent.click(item);
     expect(spy).toHaveBeenLastCalledWith(true);

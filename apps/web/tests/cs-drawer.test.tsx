@@ -55,6 +55,20 @@ describe('CallStage: the panel at the right', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
+  it('is in a landmark with a name, and so are the notices, in the nodes that were there', async () => {
+    const { container, rerender } = render(<CallStage {...host} />);
+    const pictures = [...container.querySelectorAll('video')];
+    press('Chat');
+    rerender(<CallStage {...host} recordingError="Recording failed: x" recordingReason="failed" />);
+    const landmark = screen.getByRole('complementary', { name: 'Call panel' });
+    expect(landmark).toContainElement(screen.getByRole('tablist', { name: 'Call panels' }));
+    expect(landmark).toContainElement(panel('Chat'));
+    expect(screen.getByRole('region', { name: 'Notices' })).toContainElement(screen.getByTestId('notice-tray'));
+    expect([...container.querySelectorAll('video')]).toEqual(pictures);
+    // Off in this helper's library, for tests of a part of a page.
+    expect(await axe(container, { rules: { region: { enabled: true } } })).toHaveNoViolations();
+  });
+
   it('swaps the panel on another key or tab, and offers each tab when its key is there', async () => {
     const { container, rerender } = render(<CallStage {...host} />);
     const drawer = () => screen.getByRole('tablist').parentElement!.parentElement!;
@@ -164,14 +178,35 @@ describe('CallStage: the panel at the right', () => {
     expect(row()).toHaveClass('min-h-[max(15rem,35rem_-_560px)]');
   });
 
-  it('does not turn the slides that this page shows with an arrow on a tab', () => {
-    const slides = {
+  const deck = () =>
+    ({
       count: 3,
       index: 0,
       show: vi.fn().mockResolvedValue(undefined),
       stop: vi.fn(),
       stream: Object.assign(new EventTarget(), { id: 'deck' }) as unknown as MediaStream,
-    } satisfies PresentedSlides;
+    }) satisfies PresentedSlides;
+
+  it.each([
+    ['the host’s tab', {}, () => screen.getByRole('tabpanel', { name: 'Tracks' }).querySelector('[tabindex="0"]')!],
+    ['a guest’s list', { role: 'guest' as const }, () => screen.getByTestId('track-health-panel')],
+  ])('scrolls the files with Page Up and Page Down, and turns no slides: %s', (_, who, list) => {
+    const slides = deck();
+    const readTrackHealth = () => [{ key: 'own:camera', track: 'camera' as const, bytes: 1 }];
+    render(<CallStage {...host} {...who} phase="recording" readTrackHealth={readTrackHealth} screenSharing slides={slides} />);
+    const line = screen.getByTestId('track-health');
+    fireEvent.click(line.querySelector('summary') ?? line);
+    for (const key of ['PageDown', 'PageUp']) {
+      // True: the browser still scrolls.
+      expect(fireEvent.keyDown(list(), { key })).toBe(true);
+    }
+    expect(slides.show).not.toHaveBeenCalled();
+    fireEvent.keyDown(list(), { key: 'ArrowRight' });
+    expect(slides.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not turn the slides that this page shows with an arrow on a tab', () => {
+    const slides = deck();
     render(<CallStage {...host} screenSharing slides={slides} />);
     press('People');
     fireEvent.keyDown(tab('People'), { key: 'ArrowRight' });
@@ -248,11 +283,11 @@ describe('CallStage: the summary and the panel', () => {
     expect(screen.queryByTestId('summary-column')).toBeNull();
   });
 
-  it('is there from the start when the call screen comes back to one, and takes no focus', async () => {
+  it('is there from the start when the call screen comes back to one, and leaves the focus to the stage', async () => {
     windowThatIs(false);
     const { container } = render(<CallStage {...done} />, { wrapper: StrictMode });
     expect(panel('Take')).toBeInTheDocument();
-    expect(document.body).toHaveFocus();
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
   });
 
