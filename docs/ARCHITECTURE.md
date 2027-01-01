@@ -1009,7 +1009,7 @@ looks up room (missing → accept then close `4002`, expired → `4003`); host a
   feed back as a viewfinder via `localScreenStream`, alone or, as the `own` entry of `otherScreens`, beside other people's
   screens, with `SlideControls` in a strip under slides. Both the card and that picture carry `ownNote`, the sentence
   that says whether what you share is saved. `shareNote` (`lib/share-note.ts`) is the only place that writes it, from the role, the
-  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` shows), and the guest sends the recording later. With `presentOnly` (a guest's Present-only device)
+  host's first name and three facts of `CallStage`: this share goes into a take, a take runs and has it (not while `SCREEN_NOT_SAVED` or the reason `screen-not-reaching` shows), and the guest sends the recording later. With `presentOnly` (a guest's Present-only device)
   it says in a take that the share "is recorded and saved on the host’s computer, not on a server". In a take the last two come from
   the recorder: `CallStage` asks `readOwnShare` of `useRoom` at once and then every second. It answers `saved`, `later` or null: null when no screen
   recorder runs, when the host's file falls more than 16 MiB behind the recorder, and on a guest's page when the host left the take, the share's channel
@@ -1671,7 +1671,8 @@ that did not all arrive has a file that was not offered: one with no backup, one
 ninth one, or all of them when the take ended another way. A shared screen counts by itself,
 whatever became of the camera: `stopScreenRecording` keeps a stretch in `screenUnsent` from the moment
 it stops until the host has confirmed its last piece, and a stretch left there
-that is not among the offered files turns `backupUnsent` true. The host's word can come after the take
+that is not among the offered files turns `backupUnsent` true, and so does a share that this browser did not
+record at all (`screenMissed`), which has no copy to offer. The host's word can come after the take
 has ended. `backupUnsent` is then false again, unless something else of that take or another take of
 this visit (`unsentTakesRef`) still keeps it true. A camera or WAV file counts the same way while the
 host has not confirmed its last piece (`unconfirmed` from `endGuestRecording`). When that word can no longer
@@ -2794,8 +2795,8 @@ minute (`readingMinutes`).
   all of it.
 - **A screen share that is running when the host reloads is not recorded again until it is
   restarted.** Its channel arrived while no take was running and nothing binds it; the host is
-  told whose share it is after the resume. That person's own page is not told, and goes on saying that the
-  share is saved. The part before the reload is put back from the crash
+  told whose share it is after the resume, and that person reads that it does not reach the host (see "A share that ran
+  when the host reloaded", below). The part before the reload is put back from the crash
   copy. The host's own screen, if it was presenting, is likewise recorded only from the next
   share, and the lobby's Save does not copy the host's own screen backup into the folder.
 - **A screen recording that finished before a reload reads as rebuilt and as ended early.** The
@@ -2810,9 +2811,13 @@ minute (`readingMinutes`).
   the picture after the last key frame is lost. Measured in Chrome at 1080p30: a crash in about
   the first 4 s loses all of the picture, a later one about 0.3 to 2 s of it.
 - **A share that ran when the host reloaded is not recorded after the resume until it is shared again.**
-  Both are told: the host by name, and the sharer by `SCREEN_NOT_SAVED`, because `resumeRecording` closes the idle screen
-  channel and the sharer's page (`watchShareChannel`) asks 500 ms later whether the connection lives on. Its recorder and Backup go on. When
-  instead the sharer's connection is rebuilt, the share gets a new file by itself, but the sentence stays until the next share.
+  Both are told: the host by name, and the sharer by the reason `screen-not-reaching` ("Your screen isn’t reaching <host>", "This
+  browser still records it."), because `resumeRecording` closes the idle screen channel and the sharer's page (`watchShareChannel`)
+  asks 500 ms later whether the connection lives on. Its recorder and Backup go on, so nothing there says that the screen is not
+  recorded: `own-screen` is for a share whose recording never started. The notice goes when the share stops, when another one is
+  recorded, when the host takes the running one on a rebuilt connection (it then gets a new file by itself), and after the take.
+  The part that is missing is a sentence in `shareLost` (`unrecordedShareText`), kept in the crash copy, so the take reads
+  "something is missing" also when the person shares again, and also when their copy is added later.
 - **After a resume the host's timer starts again from 0:00.**
 - **After a save or a delete from the lobby the guests are stopped only when the host joins.**
   The lobby has no connection to the room, so until then a guest still reads that the host can

@@ -299,6 +299,8 @@ export interface RecordingHandles {
   backupFiles?: Map<BackupRecorder, string>;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
+  /** Guest: a share of this take has no recording in this browser either, so no copy can bring it to the host. */
+  screenMissed?: boolean;
   /** Channels of this guest's stretches that are sent and wait for the host's word. */
   screenConfirming?: Set<RTCDataChannel>;
   /** The guest pressed Leave: see `closeSentChannels`. */
@@ -1708,7 +1710,9 @@ export async function rebindGuestRecordingWhenConnected(
   peer: PeerConnection,
   recordingRef: { current: RecordingHandles | null },
   screenStream?: MediaStream | null,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  /** The running share is being recorded and sent again. */
+  onScreenTaken?: () => void
 ): Promise<void> {
   // The stretch running now, if any. Its recorder and backup keep going while
   // the connection is rebuilt, so the file the host holds can be continued.
@@ -1734,6 +1738,7 @@ export async function rebindGuestRecordingWhenConnected(
       running.rebind(channel);
       running.hold();
       bindGuestChannel(channel, running, undefined, undefined, (lastIdx) => {
+        if (h.screenSender === running && !running.isAbandoned) onScreenTaken?.();
         // A host that holds less than it acknowledged is not holding this file:
         // what is still queued would land at offsets past the start of a new
         // one. This stretch ends and the share goes on in a new file. A stretch
@@ -1755,6 +1760,7 @@ export async function rebindGuestRecordingWhenConnected(
     } else {
       await stopScreenRecording(h);
       await startScreenRecording(h, screenStream, 'guest', peer, onError);
+      if (h.screenRecorder) onScreenTaken?.();
     }
   }
 }
@@ -2642,6 +2648,7 @@ export async function startScreenRecording(
       return;
     }
     if (!opened && !h.ending) {
+      h.screenMissed = true;
       onError?.(
         withReason(new Error('The screen-recording channel did not open; the screen is not being recorded.'), 'own-screen')
       );
@@ -2684,6 +2691,7 @@ export async function startScreenRecording(
         });
       }
     } catch (e) {
+      h.screenMissed = true;
       letGo();
       h.screenSender = undefined;
       await screenBackup.stop();

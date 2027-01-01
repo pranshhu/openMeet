@@ -1101,6 +1101,7 @@ export function CallStage({
     recording:
       phase === 'recording' &&
       recordingError !== SCREEN_NOT_SAVED &&
+      recordingReason !== 'screen-not-reaching' &&
       (ownShare === undefined ? isHost || remotePeers.some((p) => p.role === 'host') : ownShare !== null),
     later: sendLater && sendLaterOffered && (ownShare === undefined || ownShare === 'later'),
   };

@@ -9,6 +9,7 @@ import { render, renderHook, act } from '@testing-library/react';
 import { LeftScreen } from '@/components/LeftScreen';
 import { useRoom } from '@/hooks/useRoom';
 import { BackupRecorder } from '@/lib/backup-recorder';
+import { getScreenStream } from '@/lib/screen';
 import { fakeChannel, type FakeChannel } from './backup-fakes';
 import { FakeDirectoryHandle, FakeFileHandle } from './fake-opfs';
 
@@ -24,6 +25,8 @@ const channels = {} as Record<'camera' | 'screen', any>;
 let heldConfirmations: (() => void)[] | null = null;
 /** Whether a new channel is open at once, or never opens. */
 let channelsOpen = true;
+/** The browser refuses a channel for a screen. */
+let noScreenChannel = false;
 /** A channel to a host that confirms what reached it, as the finish message does: nothing does while `bufferedAmount` is up. */
 const channel = (kind: 'camera' | 'screen') => {
   const ch = Object.assign(fakeChannel(kind), { addEventListener: vi.fn() });
@@ -71,6 +74,10 @@ vi.mock('@/lib/signal', () => ({
     };
   }),
 }));
+vi.mock('@/lib/screen', async () => ({
+  ...(await vi.importActual<typeof import('@/lib/screen')>('@/lib/screen')),
+  getScreenStream: vi.fn(),
+}));
 vi.mock('@/lib/media', () => ({
   MediaManager: vi.fn().mockImplementation(() => ({
     adopt: vi.fn(),
@@ -92,7 +99,10 @@ vi.mock('@/lib/peer', () => ({
     connectionState: 'connected',
     whenConnected: vi.fn().mockResolvedValue(undefined),
     createRecordingChannel: vi.fn(() => channel('camera')),
-    createRecordingScreenChannel: vi.fn(() => channel('screen')),
+    createRecordingScreenChannel: vi.fn(() => {
+      if (noScreenChannel) throw new Error('no channel');
+      return channel('screen');
+    }),
     createBackupChannel: vi.fn((name: string) => (backupChannels[name] = fakeChannel(name))),
   })),
 }));
@@ -215,6 +225,7 @@ beforeEach(() => {
   heldConfirmations = null;
   heldStops = null;
   channelsOpen = true;
+  noScreenChannel = false;
   guestTracks = [];
   pieceBytes = { camera: 8, screen: 8 };
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
@@ -759,6 +770,40 @@ describe('a guest who only presents and becomes the host without a reload', () =
     expect(room.current.state.lastTakeBackups).toMatchObject([{ kind: 'screen', tabOnly: false }]);
     expectKept(room, url);
   });
+});
+
+describe('a shared screen that this browser did not record at all', () => {
+  it.each(KINDS)('is known to be missing after the take of a guest %s, without a copy and without asking to share again', async (kind) => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest(kind);
+    await startTake(room, 'take-1');
+    noScreenChannel = true;
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    expect(room.current.state.recordingReason).toBe('own-screen');
+    // The next share is recorded, and that does not bring this one back.
+    noScreenChannel = false;
+    await stopPresenting(room);
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    expect(room.current.state.recordingReason).toBeNull();
+    await stopPresenting(room);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 250))));
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ recordingReason: null, drained: true, backupUnsent: true });
+    expect(room.current.state.lastTakeBackups.filter((f) => f.kind === 'screen')).toEqual([]);
+  }, 60_000);
+
+  it('leaves no red notice behind when nothing else was shared', async () => {
+    vi.mocked(getScreenStream).mockImplementation(async () => stream(track('screen', 'video')));
+    const room = await joinedGuest('who is also on camera');
+    await startTake(room, 'take-1');
+    noScreenChannel = true;
+    await act(async () => void (await room.current.toggleScreenShare()));
+    await settled();
+    await endTake(room);
+    expect(room.current.state).toMatchObject({ recordingError: null, recordingReason: null, backupUnsent: true });
+  }, 60_000);
 });
 
 describe('a take in which a guest who only presents recorded no screen', () => {

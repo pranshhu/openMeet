@@ -39,12 +39,14 @@ import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
 import {
   asksToKeepTake,
+  asksToShareAgain,
   CANNOT_CONNECT,
   EARLIER_SCREEN_NOT_SAVED,
   HOST_GONE,
   HOST_GONE_STILL_RECORDING,
   NO_PROBLEM,
   problem,
+  SCREEN_NOT_REACHING,
   SCREEN_NOT_SAVED,
   type OnWarn,
   type ProblemReason,
@@ -723,7 +725,7 @@ export function problemOf(e: unknown): ProblemReason {
     case 'StreamAbandonedError':
       return 'not-reaching-host';
     case 'ShareTurnedAwayError':
-      return 'own-screen';
+      return 'screen-not-reaching';
     default:
       return 'failed';
   }
@@ -738,6 +740,10 @@ const guestProblem = (e: unknown, guest: string | undefined) => {
   const p = problemFrom(e);
   return p.recordingReason === 'failed' ? problem('guest-failed', p.recordingError, guest) : p;
 };
+
+/** A share is being recorded: what was said of one that was not, or that did not reach the host, is over. */
+const shareRecorded = (s: RoomState): RoomState =>
+  asksToShareAgain(s.recordingReason) && s.recordingError !== EARLIER_SCREEN_NOT_SAVED ? { ...s, ...NO_PROBLEM } : s;
 
 /** This take met a full disk: kept for the rest of the visit. */
 const noteDiskFull = (s: RoomState, take: number): Pick<RoomState, 'diskFullTakes'> => ({
@@ -792,7 +798,7 @@ export function recordingErrorMessage(e: unknown): string {
   if (name === 'ChannelNeverOpenedError' || name === 'GuestLimitError') {
     return (e as Error).message;
   }
-  if (name === 'ShareTurnedAwayError') return SCREEN_NOT_SAVED;
+  if (name === 'ShareTurnedAwayError') return SCREEN_NOT_REACHING;
   if (name === 'DiskFullError') {
     return 'Disk full — recording stopped. Free up space, then press End & save to keep what was recorded.';
   }
@@ -1347,7 +1353,8 @@ export function useRoom(slug: string) {
     }
     if (!screenSharingRef.current) return; // already stopped (avoid double presence)
     screenSharingRef.current = false;
-    setState((s) => ({ ...s, ...NOT_PRESENTING }));
+    // "This browser still records it" is over with the share.
+    setState((s) => ({ ...s, ...NOT_PRESENTING, ...(s.recordingReason === 'screen-not-reaching' ? NO_PROBLEM : {}) }));
     sendPresence();
   }, [sendPresence]);
 
@@ -2250,7 +2257,8 @@ export function useRoom(slug: string) {
             peer,
             recordingRef,
             screenStreamRef.current,
-            (e) => setState((s) => withProblem(s, problemFrom(e)))
+            (e) => setState((s) => withProblem(s, problemFrom(e))),
+            () => setState(shareRecorded)
           );
         }
         // The host's connection is new (first join, or rebuilt after a reconnect):
@@ -3771,9 +3779,10 @@ export function useRoom(slug: string) {
             () => {
               // It also resolves when it started nothing.
               if (!rec.screenRecorder) return;
-              setState((s) => (s.recordingError === SCREEN_NOT_SAVED ? { ...s, ...NO_PROBLEM } : s));
+              setState(shareRecorded);
             },
             () => {
+              rec.screenMissed = true;
               const now = recordingRef.current;
               // A later take runs: this share was not part of it.
               if (now && now !== rec) return;
@@ -4103,7 +4112,7 @@ export function useRoom(slug: string) {
           screenByUrl.set(url, sb);
           lastTakeBackups.push({ url, kind: 'screen', transferId, tabOnly, notArrived, startedAtMs });
         }
-        const backupUnsent = followUnsent(made.isUnsent);
+        const backupUnsent = followUnsent(() => Boolean(h.screenMissed) || made.isUnsent());
         return {
           backupUnsent,
           // Only a running take can be lost in a crash, and the next one can leave this guest out.
@@ -4253,7 +4262,7 @@ export function useRoom(slug: string) {
             // A removed tab has no call to go back to. Its take is saved, so
             // the removed screen follows, with this backup on it.
             phase: removedRef.current ? 'removed' : 'done',
-            ...(asksToKeepTake(s.recordingReason) ? NO_PROBLEM : {}),
+            ...(asksToKeepTake(s.recordingReason) || asksToShareAgain(s.recordingReason) ? NO_PROBLEM : {}),
             drained,
             backupQueued,
             backupBlobUrl,
