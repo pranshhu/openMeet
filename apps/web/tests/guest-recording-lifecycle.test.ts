@@ -21,6 +21,8 @@ import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
 import { encodeChunkHeader, type ServerMessage } from '@openmeet/protocol';
 import { ChunkReceiver } from '@/lib/chunk-receiver';
+import { ChunkRecorder } from '@/lib/recorder';
+import { PcmRecorder } from '@/lib/pcm-recorder';
 import { CallStage } from '@/components/CallStage';
 import { baseProps } from './helpers/call-stage';
 
@@ -2706,6 +2708,36 @@ describe('host backup after a take in useRoom', () => {
         const { result } = await hostTake(struggled, handles, ALONE);
         expect(result.current.state.takes).toMatchObject([{ verdict: 'checked' }]);
         expect(result.current.state.heldInTab).toBe(false);
+        for (const b of [camera, wav]) expect(b!.markFinalized).not.toHaveBeenCalled();
+      });
+
+      /** A recorder whose encoder dies in the take: its file holds bytes and ends there. */
+      const dying = (onError: (e: unknown) => void) => {
+        const mr = { start: () => {} } as unknown as MediaRecorder;
+        const recorder = new ChunkRecorder({ stream: {} as MediaStream, mimeType: 'video/mp4', onChunk: () => {}, onError, mrFactory: () => mr });
+        recorder.start();
+        return { recorder, die: () => mr.onerror!({ error: new Error('encoder') } as never) };
+      };
+
+      it.each([
+        ['camera', (r: ChunkRecorder) => ({ hostRecorder: r })],
+        ['shared screen, which had stopped since,', (r: ChunkRecorder) => ({ screenRecorders: [r] })],
+      ])('is held when the recorder of the %s failed in the take, because its Backup holds the rest', async (_what, as) => {
+        let say: (e: unknown) => void = () => {};
+        const { recorder, die } = dying((e) => say(e));
+        const { handles } = files(as(recorder));
+        const { result } = await hostTake((onError) => { say = onError; die(); }, handles, ALONE);
+        // The file holds bytes, so the report has nothing to say of it.
+        expect(result.current.state.takes).toMatchObject([{ verdict: 'checked' }]);
+        expect(result.current.state.heldInTab).toBe(true);
+      });
+
+      it('is held when the WAV lost a part, and the copies stay, also when nothing else told of trouble', async () => {
+        const hostPcm = new PcmRecorder({ stream: {} as MediaStream, onChunk: () => {} });
+        hostPcm.failed = true;
+        const { camera, wav, handles } = files({ hostPcm });
+        const { result } = await hostTake(undefined, handles, ALONE);
+        expect(result.current.state.heldInTab).toBe(true);
         for (const b of [camera, wav]) expect(b!.markFinalized).not.toHaveBeenCalled();
       });
 

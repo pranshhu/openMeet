@@ -4353,9 +4353,12 @@ export function useRoom(slug: string) {
             }
           }
           // A host file that is empty or cut leaves its backup as the only whole copy of
-          // that track, so the backups stay for the lobby to list.
+          // that track, so the backups stay for the lobby to list. The report does not know of a recorder that failed: its
+          // file holds bytes and reads as complete.
           const fileCut =
-            [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0) || allWriters(h).some((w) => w.failed);
+            [h.hostWriter, h.hostWavWriter].some((w) => w?.size === 0) ||
+            allWriters(h).some((w) => w.failed) ||
+            [h.hostRecorder, h.hostPcm, ...(h.screenRecorders ?? [])].some((r) => r?.failed);
           if (!takeTroubleRef.current && !fileCut) {
             void h.backup?.markFinalized();
             // Without a WAV file its backup is the only copy; it stays for the lobby too.
@@ -4506,6 +4509,7 @@ export function useRoom(slug: string) {
           // Trouble keeps the Backups in the browser. They are the only copy of nothing when every file was checked and each has its own there.
           const inFolder = new Set(data.fileList.map((f) => f.name));
           const allInFolder =
+            !fileCut &&
             data.lost.length === 0 &&
             data.fileList.every((f) => f.verdict?.status === 'complete') &&
             [backupBlobUrl && h.backup, wavBackupBlobUrl && h.wavBackup, ...(h.screenBackups ?? [])].every(

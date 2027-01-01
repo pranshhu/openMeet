@@ -1872,6 +1872,19 @@ describe('the key of a guest screen stretch', () => {
   });
 });
 
+it('keeps the recorder of each of the host’s own shares, so that the end of the take can ask whether one failed', async () => {
+  installMediaRecorder();
+  const h: RecordingHandles = { recordingId: 'rec-host', dir: fakeDir() };
+  const shares = [];
+  for (let n = 0; n < 2; n++) {
+    await startScreenRecording(h, fakeScreen(), 'host', null);
+    shares.push(h.screenRecorder);
+    await stopScreenRecording(h);
+  }
+  expect(h.screenRecorder).toBeUndefined();
+  expect(h.screenRecorders).toEqual(shares);
+});
+
 describe('two starts of a guest screen share that overlap', () => {
   // Removal that must fail these tests, unless one names its own: the check, after the wait for the
   // channel, that this start is still the newest one.
