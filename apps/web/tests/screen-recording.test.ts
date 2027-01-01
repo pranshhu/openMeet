@@ -144,6 +144,8 @@ describe('screen recording', () => {
           order.push('sb.stop');
           return null;
         },
+        dirName: null,
+        whenOpen: async () => {},
       } as never,
       screenChannel: { readyState: 'open', send: vi.fn(), close: vi.fn() } as never,
       screenSender: {
@@ -1835,6 +1837,7 @@ describe('the key of a guest screen stretch', () => {
       expect(errors.map((e) => [problemOf(e), recordingErrorMessage(e)])).toEqual([
         ['own-screen', 'Recording failed: The screen-recording channel did not open; the screen is not being recorded.'],
       ]);
+      expect(h.screenMissed).toBe(true);
     } finally {
       vi.useRealTimers();
     }

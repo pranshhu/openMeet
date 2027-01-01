@@ -30,6 +30,7 @@ const REASONS: Record<ProblemReason, boolean> = {
   'send-later-refused': false,
   'cannot-record': false,
   'own-screen': false,
+  'screen-not-reaching': false,
   'guest-screen-name': false,
   'guest-part': false,
   'own-tracks': false,
@@ -162,6 +163,12 @@ describe('problemWords', () => {
         NOT_RECORDED,
         'One of your screen shares wasn’t saved in this take.',
       ],
+      [
+        'a share that the host takes no more of',
+        { reason: 'screen-not-reaching' },
+        'Your screen isn’t reaching Maya',
+        'This browser still records it. Stop sharing, then share again.',
+      ],
       ['anything else', { reason: 'failed' }, 'Something went wrong with your recording', 'Keep this tab open and tell Maya.'],
     ])('%s', (_, over, title, text) => {
       expect(problemWords({ ...maya, ...over })).toEqual({ title, text });
@@ -171,6 +178,7 @@ describe('problemWords', () => {
       const nobody = { ...maya, hostName: null };
       expect(problemWords({ ...nobody, reason: 'failed' }).text).toBe('Keep this tab open and tell the host.');
       expect(problemWords({ ...nobody, reason: 'send-failed' }).title).toBe('Part of your recording may not have reached the host');
+      expect(problemWords({ ...nobody, reason: 'screen-not-reaching' }).title).toBe('Your screen isn’t reaching the host');
       expect(problemWords({ ...nobody, reason: 'not-reaching-host' }).text).toContain('offered to the host after');
     });
   });
@@ -274,7 +282,7 @@ describe('problemOf', () => {
     ['ConnectionTimeoutError', 'not-reaching-host'],
     ['ChannelNeverOpenedError', 'not-reaching-host'],
     ['StreamAbandonedError', 'not-reaching-host'],
-    ['ShareTurnedAwayError', 'own-screen'],
+    ['ShareTurnedAwayError', 'screen-not-reaching'],
     // Only a failed start says that these are about a folder.
     ['NotAllowedError', 'failed'],
     ['NotFoundError', 'failed'],

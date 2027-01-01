@@ -863,6 +863,16 @@ describe('saving a take from its crash copy', () => {
     expect(take.root.entries.has(TAKE_DIR)).toBe(false);
   });
 
+  it('says what a resume of the take had already lost', async () => {
+    const take = await crashedTake({ 'guest_rec1.mp4': 1 });
+    const lost = `${'A long name '.repeat(20)}’s shared screen was not recorded in full.`;
+    take.live.note((n) => (n.shareLost = [lost]));
+    await take.live.flushNotes();
+    const folder = new DiskFolder();
+    await saveRecoveredTake(await take.listed(), asFolder(folder));
+    expect(reportIn(folder, 'sync_rec1.json').integrity).toContain(lost);
+  });
+
   it('keeps the crash copy when the folder runs out of room part way through a file', async () => {
     const take = await crashedTake({ 'guest_rec1.mp4': 4 });
     const full = new DiskFolder();

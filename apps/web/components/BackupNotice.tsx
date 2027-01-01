@@ -266,7 +266,7 @@ export function BackupNotice(props: {
             key={`saved-${folder ?? ''}`}
             kind="toast"
             tone="ok"
-            title={`${whose} ${names.length > 1 ? 'safety copies' : take ? `copy of Take ${take}` : 'safety copy'} saved and checked.`}
+            title={isolate(`${whose} ${names.length > 1 ? 'safety copies' : take ? `copy of Take ${take}` : 'safety copy'} saved and checked.`, names)}
             text={`It’s in ${folder ?? 'your recording folder'}.`}
             onDismiss={() => dismiss(group, false)}
           />
@@ -281,7 +281,7 @@ export function BackupNotice(props: {
         <Notice
           key="declined"
           kind="toast"
-          title={`${props.hostName ?? 'The host'} will take it later`}
+          title={isolate(`${props.hostName ?? 'The host'} will take it later`, [props.hostName])}
           text={
             here
               ? 'It’s only in this tab. Download it before you close it.'

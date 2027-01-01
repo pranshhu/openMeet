@@ -14,7 +14,11 @@ const HOST_GONE_TEXT = HOST_GONE_STILL_RECORDING.slice(HOST_GONE.length + 1);
 export const SCREEN_NOT_SAVED =
   'Your screen isn’t being saved in this take. Stop sharing, then share again to retry.';
 
-/** The same for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
+/** The host closed the channel of a share that runs: its recorder and its Backup go on. */
+export const SCREEN_NOT_REACHING =
+  'Your screen isn’t reaching the host. This browser still records it. Stop sharing, then share again.';
+
+/** The same as `SCREEN_NOT_SAVED` for a share that is over: presenting again does not bring it back, so a later share does not clear this. */
 export const EARLIER_SCREEN_NOT_SAVED = 'One of your screen shares wasn’t saved in this take.';
 
 /** The same for a share of the host's own: the folder has every name taken that its file could have. */
@@ -36,7 +40,7 @@ export const CANNOT_CONNECT = {
 export type ProblemReason =
   | 'disconnected' | 'removed' | 'host-gone' | 'folder' | 'folder-lost' | 'disk-full' | 'save-failed' | 'send-failed'
   | 'no-crash-copy' | 'not-reaching-host' | 'no-wav' | 'send-later-refused' | 'cannot-record' | 'own-screen'
-  | 'guest-screen-name' | 'guest-part' | 'own-tracks' | 'guest-failed' | 'failed';
+  | 'screen-not-reaching' | 'guest-screen-name' | 'guest-part' | 'own-tracks' | 'guest-failed' | 'failed';
 
 /** Said in amber or quietly: the take goes on, and there is nothing to run for. */
 export const isQuiet = (reason: ProblemReason | null): boolean =>
@@ -139,6 +143,11 @@ export function problemWords(p: {
             text: 'This browser can’t record video. Open the link in Chrome or Edge to be recorded.',
           }
         : { title: p.raw };
+    case 'screen-not-reaching':
+      return {
+        title: `Your screen isn’t reaching ${host}`,
+        text: 'This browser still records it. Stop sharing, then share again.',
+      };
     case 'own-screen':
       return {
         title: 'Your screen isn’t being recorded',
@@ -199,6 +208,11 @@ export function problemWords(p: {
 /** True only while the take runs: once it is saved, there is nothing left to keep. */
 export function asksToKeepTake(reason: ProblemReason | null): boolean {
   return reason === 'disconnected' || reason === 'removed' || reason === 'host-gone';
+}
+
+/** The same of a guest's share: after the take there is none to share again for. */
+export function asksToShareAgain(reason: ProblemReason | null): boolean {
+  return reason === 'own-screen' || reason === 'screen-not-reaching';
 }
 
 /** What the host reads about screen shares a resume could not take up, or null when there is none. '' is a sharer without a name. */

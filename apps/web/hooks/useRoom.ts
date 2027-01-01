@@ -39,12 +39,14 @@ import { MediaBoard } from '@/lib/media-board';
 import { getHostToken } from '@/lib/host-token';
 import {
   asksToKeepTake,
+  asksToShareAgain,
   CANNOT_CONNECT,
   EARLIER_SCREEN_NOT_SAVED,
   HOST_GONE,
   HOST_GONE_STILL_RECORDING,
   NO_PROBLEM,
   problem,
+  SCREEN_NOT_REACHING,
   SCREEN_NOT_SAVED,
   type OnWarn,
   type ProblemReason,
@@ -72,6 +74,7 @@ import {
   type SyncReport,
   type SyncReportData,
   type ChatMessage,
+  unrecordedShareText,
 } from '@/lib/sync-report';
 import {
   startHostRecording,
@@ -98,6 +101,7 @@ import {
   collectScreenSegments,
   collectCallCopies,
   collectFileChecks,
+  cutGuestFiles,
   collectTrackHealth,
   takeName,
   resumedName,
@@ -105,6 +109,7 @@ import {
   SCREEN_OPENING_TIMEOUT_MS,
   syncCallCopies,
   resumeHostRecording,
+  noteLost,
   type PendingRecordingChannel,
   type RecordingHandles,
   type TrackReading,
@@ -721,7 +726,7 @@ export function problemOf(e: unknown): ProblemReason {
     case 'StreamAbandonedError':
       return 'not-reaching-host';
     case 'ShareTurnedAwayError':
-      return 'own-screen';
+      return 'screen-not-reaching';
     default:
       return 'failed';
   }
@@ -736,6 +741,10 @@ const guestProblem = (e: unknown, guest: string | undefined) => {
   const p = problemFrom(e);
   return p.recordingReason === 'failed' ? problem('guest-failed', p.recordingError, guest) : p;
 };
+
+/** A share is being recorded: what was said of one that was not, or that did not reach the host, is over. */
+const shareRecorded = (s: RoomState): RoomState =>
+  asksToShareAgain(s.recordingReason) && s.recordingError !== EARLIER_SCREEN_NOT_SAVED ? { ...s, ...NO_PROBLEM } : s;
 
 /** This take met a full disk: kept for the rest of the visit. */
 const noteDiskFull = (s: RoomState, take: number): Pick<RoomState, 'diskFullTakes'> => ({
@@ -790,7 +799,7 @@ export function recordingErrorMessage(e: unknown): string {
   if (name === 'ChannelNeverOpenedError' || name === 'GuestLimitError') {
     return (e as Error).message;
   }
-  if (name === 'ShareTurnedAwayError') return SCREEN_NOT_SAVED;
+  if (name === 'ShareTurnedAwayError') return SCREEN_NOT_REACHING;
   if (name === 'DiskFullError') {
     return 'Disk full — recording stopped. Free up space, then press End & save to keep what was recorded.';
   }
@@ -1068,12 +1077,16 @@ export function useRoom(slug: string) {
   // starts closes the offer, which only a new join brings back, and a join
   // rebuilds every connection.
   const idleScreensRef = useRef(new WeakMap<PeerConnection, RTCDataChannel>());
+  /** Who sent one, by peer id, with their name then: the stretch until the resume is missing also when they stopped or left before it. */
+  const idleSharersRef = useRef(new Map<string, string>());
   // The sharers a resume named as not recorded, by peer id: `unrecordedScreens`
   // holds their names.
   const unrecordedScreensRef = useRef(new Map<string, string>());
   const recordingRef = useRef<RecordingHandles | null>(null);
   /** One object for each ended take of this visit that is `backupUnsent`. */
   const unsentTakesRef = useRef(new Set<object>());
+  /** A share that this browser did not record (`screenMissed`): of the last take, or only of an earlier one, which is said again after leaving. */
+  const missedShareRef = useRef<'last' | 'earlier' | null>(null);
   // The host take this guest is following, learned from `recording-started` or
   // from the host's acks. A host that resumes re-announces the same take.
   const hostTakeIdRef = useRef<string | null>(null);
@@ -1345,7 +1358,8 @@ export function useRoom(slug: string) {
     }
     if (!screenSharingRef.current) return; // already stopped (avoid double presence)
     screenSharingRef.current = false;
-    setState((s) => ({ ...s, ...NOT_PRESENTING }));
+    // "This browser still records it" is over with the share.
+    setState((s) => ({ ...s, ...NOT_PRESENTING, ...(s.recordingReason === 'screen-not-reaching' ? NO_PROBLEM : {}) }));
     sendPresence();
   }, [sendPresence]);
 
@@ -2197,6 +2211,7 @@ export function useRoom(slug: string) {
                 // Not kept for a resume, only remembered, one per connection.
                 // A producer is never recorded, so its channel says nothing.
                 idleScreensRef.current.set(peer, channel);
+                idleSharersRef.current.set(remotePeerId, remotePeersRef.current.find((r) => r.peerId === remotePeerId)?.name ?? '');
               }
               return;
             }
@@ -2248,7 +2263,8 @@ export function useRoom(slug: string) {
             peer,
             recordingRef,
             screenStreamRef.current,
-            (e) => setState((s) => withProblem(s, problemFrom(e)))
+            (e) => setState((s) => withProblem(s, problemFrom(e))),
+            () => setState(shareRecorded)
           );
         }
         // The host's connection is new (first join, or rebuilt after a reconnect):
@@ -3109,7 +3125,11 @@ export function useRoom(slug: string) {
         // The close is what tells the sharer's page, too.
         screen.close();
       }
+      // The notice goes when they share again; that a part is missing stays true.
+      for (const [id, name] of idleSharersRef.current) noteLost(h, unrecordedShareText(unrecorded.get(id) || name));
+      idleSharersRef.current.clear();
       unrecordedScreensRef.current = unrecorded;
+      if (h.shareLost) void h.journal?.flushNotes();
       // The take after this one must not reuse its number: the summary lists
       // takes by it.
       takeRef.current = Math.max(takeRef.current, h.take ?? 0);
@@ -3213,9 +3233,11 @@ export function useRoom(slug: string) {
         takeNotice,
         // This take's sync.json is in the folder. The one in this tab is of a take before it.
         ...(s.takes.some(whole) ? { heldInTab: fileHeld || sidecarsOnlyHere(s) } : {}),
-        takes: s.takes.map((t) =>
-          whole(t) ? { ...t, files: saved, verdict: 'saved', folder: folder.name || 'your folder' } : t
-        ),
+        takes: s.takes.map((t) => {
+          if (!whole(t)) return t;
+          const { stillMissing: trouble = [], ...entry } = t;
+          return { ...entry, files: saved, verdict: trouble.length > 0 ? 'attention' : 'saved', trouble, folder: folder.name || 'your folder' };
+        }),
       }));
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
@@ -3765,9 +3787,10 @@ export function useRoom(slug: string) {
             () => {
               // It also resolves when it started nothing.
               if (!rec.screenRecorder) return;
-              setState((s) => (s.recordingError === SCREEN_NOT_SAVED ? { ...s, ...NO_PROBLEM } : s));
+              setState(shareRecorded);
             },
             () => {
+              rec.screenMissed = true;
               const now = recordingRef.current;
               // A later take runs: this share was not part of it.
               if (now && now !== rec) return;
@@ -3834,6 +3857,7 @@ export function useRoom(slug: string) {
     };
     takeTroubleRef.current = false;
     unrecordedScreensRef.current.clear();
+    idleSharersRef.current.clear();
     setState((s) => ({ ...s, ...NOTHING_SAID, unrecordedScreens: [], resumeOffer: null, takeNotice: null }));
     resumeJournalRef.current = null;
     // Every failure below used to vanish: RoomView called this as
@@ -4015,7 +4039,7 @@ export function useRoom(slug: string) {
       const followUnsent = (isUnsent: () => boolean): boolean => {
         ask = () => {
           unsentTakesRef.current[isUnsent() ? 'add' : 'delete'](thisTake);
-          return unsentTakesRef.current.size > 0;
+          return unsentTakesRef.current.size > 0 || missedShareRef.current === 'last';
         };
         h.onScreenArrived = () => {
           const backupUnsent = ask();
@@ -4097,6 +4121,7 @@ export function useRoom(slug: string) {
           screenByUrl.set(url, sb);
           lastTakeBackups.push({ url, kind: 'screen', transferId, tabOnly, notArrived, startedAtMs });
         }
+        missedShareRef.current = h.screenMissed ? 'last' : missedShareRef.current && 'earlier';
         const backupUnsent = followUnsent(made.isUnsent);
         return {
           backupUnsent,
@@ -4247,7 +4272,7 @@ export function useRoom(slug: string) {
             // A removed tab has no call to go back to. Its take is saved, so
             // the removed screen follows, with this backup on it.
             phase: removedRef.current ? 'removed' : 'done',
-            ...(asksToKeepTake(s.recordingReason) ? NO_PROBLEM : {}),
+            ...(asksToKeepTake(s.recordingReason) || asksToShareAgain(s.recordingReason) ? NO_PROBLEM : {}),
             drained,
             backupQueued,
             backupBlobUrl,
@@ -4478,11 +4503,20 @@ export function useRoom(slug: string) {
 
           await patchPromise;
           recordingRef.current = null;
+          // Trouble keeps the Backups in the browser. They are the only copy of nothing when every file was checked and each has its own there.
+          const inFolder = new Set(data.fileList.map((f) => f.name));
+          const allInFolder =
+            data.lost.length === 0 &&
+            data.fileList.every((f) => f.verdict?.status === 'complete') &&
+            [backupBlobUrl && h.backup, wavBackupBlobUrl && h.wavBackup, ...(h.screenBackups ?? [])].every(
+              (b) => !b || inFolder.has(h.backupFiles?.get(b) ?? '')
+            );
           // Read now: the updater runs later, and takeTroubleRef may have moved by then.
           const heldInTab =
             !sidecarFiles ||
             guestHeldInTab() ||
             ((takeTroubleRef.current || fileCut) &&
+              !allInFolder &&
               Boolean(backupBlobUrl || wavBackupBlobUrl || offered.lastTakeBackups.length));
           unrecordedScreensRef.current.clear();
           setState((s) => ({
@@ -4558,6 +4592,26 @@ export function useRoom(slug: string) {
         unrecordedScreensRef.current.clear();
         // `release` is declared below, so it cannot be named in the list of dependencies; it never changes.
         if (removed) release();
+        let stillMissing: TakeEntry['trouble'] = [];
+        if (!guest) {
+          try {
+            const nameOf = (id: string) => remotePeersRef.current.find((p) => p.peerId === id)?.name ?? undefined;
+            const cut = { bytes: 1, received: { finalized: false, abandoned: false, sha256Written: '' } };
+            const { data } = buildSyncReport({
+              recordingId: h.recordingId,
+              hostStartMs: h.hostStartMs ?? stoppedAtMs,
+              checks: new Map(cutGuestFiles(h).map((file) => [file, cut])),
+              guests: await collectGuestReports(h, nameOf),
+              screenSegments: collectScreenSegments(h, nameOf),
+              missingFor: guestsMissingFiles(h, nameOf),
+              withoutFile: guestsWithoutFile(h, noticeLog?.toBeRecorded() ?? [], noticeLog?.persons()),
+              shareLost: [...(h.shareLost ?? [])],
+            });
+            stillMissing = takeCheck(data, false).trouble;
+          } catch (err) {
+            console.warn('openMeet: what the guests’ files lack is not known', err);
+          }
+        }
         const { name = 'Error', message = String(e) } = (e ?? {}) as { name?: string; message?: string };
         const diskFull = !guest && (name === 'DiskFullError' || name === 'QuotaExceededError');
         const take = h.take ?? 1;
@@ -4630,6 +4684,7 @@ export function useRoom(slug: string) {
                     files: 0,
                     verdict: 'failed',
                     trouble: [],
+                    stillMissing,
                   },
                 ],
               }
@@ -4756,6 +4811,8 @@ export function useRoom(slug: string) {
     }
     signalRef.current?.send({ type: 'leave', reason: 'user-exit' });
     release();
+    if (missedShareRef.current) missedShareRef.current = 'last';
+    const missedShare = missedShareRef.current !== null;
     // Actually tell the UI. Everything above is teardown; without this the user
     // stays on the call stage watching frozen tiles of a connection that no
     // longer exists.
@@ -4763,6 +4820,7 @@ export function useRoom(slug: string) {
       withRemoteScreens([], {
         ...s,
         phase: 'left',
+        backupUnsent: s.backupUnsent || missedShare,
         localStream: null,
         remoteStream: null,
         remotePeers: [],

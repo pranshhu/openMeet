@@ -4,9 +4,11 @@
 // over an in-memory browser storage. Faked: signalling, the connections, the
 // picker and what the browser itself provides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { createElement } from 'react';
+import { render, renderHook, act } from '@testing-library/react';
+import { CallStage } from '@/components/CallStage';
 import { useRoom } from '@/hooks/useRoom';
-import { SCREEN_NOT_SAVED } from '@/lib/problem';
+import { baseProps } from './helpers/call-stage';
 import { getScreenStream } from '@/lib/screen';
 import { SignalClient } from '@/lib/signal';
 import { FakeDirectoryHandle } from './fake-opfs';
@@ -193,6 +195,25 @@ async function sharingGuest(opts?: Parameters<typeof guestInTake>[0]) {
 }
 const read = (room: Room) => room.current.readOwnShare();
 const alertOf = (room: Room) => room.current.state.recordingError;
+const reasonOf = (room: Room) => room.current.state.recordingReason;
+/** What the page of this guest says now. */
+const pageOf = (room: Room, companion = false) => {
+  const { recordingError, recordingReason, recordingWho, phase, screenSharing, localScreenStream, backupUnsent } = room.current.state;
+  const page = render(
+    createElement(CallStage, {
+      ...baseProps,
+      role: 'guest', localName: 'Gita', hostName: 'Maya', companion,
+      remotePeers: [{ peerId: 'p-host', name: 'Maya', stream: null, role: 'host' }],
+      recordingError, recordingReason, recordingWho, screenSharing, localScreenStream, backupUnsent,
+      phase: phase as 'recording' | 'done',
+      roomRecording: phase === 'recording',
+      readOwnShare: () => read(room),
+    })
+  );
+  const text = document.body.textContent!;
+  page.unmount();
+  return text;
+};
 
 let storage: FakeDirectoryHandle;
 beforeEach(() => {
@@ -234,6 +255,14 @@ describe('whether what a guest shares is being saved', () => {
     await wait(60_000);
     expect(alertOf(room)).toContain('did not open');
     expect(read(room)).toBeNull();
+    expect(pageOf(room)).toContain('Your screen isn’t being recorded');
+
+    // The next share is recorded, and nothing says that it is not.
+    channelsOpen = true;
+    await press(room);
+    await press(room);
+    expect(read(room)).toBe('saved');
+    expect(alertOf(room)).toBeNull();
   });
 
   it('is not once its sender gave up on a slow connection', async () => {
@@ -311,7 +340,7 @@ describe('a guest who shares while the host drops out', () => {
     await tell('recording-started', TAKE);
     expect(read(room)).toBeNull();
     await wait(1000);
-    expect(alertOf(room)).toBe(SCREEN_NOT_SAVED);
+    expect(reasonOf(room)).toBe('screen-not-reaching');
 
     // The recorder and its Backup go on, and the page opens no other channel by itself.
     const parts = () => [...storage.entries].filter(([n]) => n.includes('screen')).flatMap(([, d]) => [...(d as FakeDirectoryHandle).entries.keys()]);
@@ -356,12 +385,64 @@ describe('a guest who shares while the host drops out', () => {
     for (let i = 0; i < 2; i += 1) {
       screenChannel().close();
       await wait(1000);
-      expect(alertOf(room)).toBe(SCREEN_NOT_SAVED);
+      expect(reasonOf(room)).toBe('screen-not-reaching');
       expect(read(room)).toBeNull();
       await press(room);
       await press(room);
       expect(alertOf(room)).toBeNull();
     }
+  });
+
+  // Its recorder and its Backup go on, and the host can be offered them after the take.
+  it.each([false, true])('is never told that a share the host turned away is not recorded (Present only: %s)', async (companion) => {
+    const room = await sharingGuest({ companion });
+    screenChannel().close();
+    await wait(1000);
+    expect(recordingScreens()).toHaveLength(1);
+    const text = pageOf(room, companion);
+    expect(text).toContain('Your screen isn’t reaching Maya');
+    expect(text).toContain('This browser still records it. Stop sharing, then share again.');
+    expect(text).not.toMatch(/isn’t (being )?(recorded|saved)|not being recorded/);
+  });
+
+  it('is told nothing more of it once the host takes the share on a rebuilt connection', async () => {
+    const room = await sharingGuest();
+    screenChannel().close();
+    await wait(1000);
+    expect(reasonOf(room)).toBe('screen-not-reaching');
+    const before = screenChannel();
+    await tell('role-assigned', { role: 'guest', peerId: 'me-2', ordinal: 3, peers: [HOST], recording: true });
+    await wait(1000);
+    const rebuilt = screenChannel() as Channel & { onmessage?: (ev: { data: string }) => void };
+    expect(rebuilt).not.toBe(before);
+    // Nobody has taken it yet.
+    expect(reasonOf(room)).toBe('screen-not-reaching');
+    await act(async () => rebuilt.onmessage!({ data: JSON.stringify({ type: 'resume_offset', lastIdx: -1 }) }));
+    await wait(1000);
+    expect(read(room)).toBe('saved');
+    expect(alertOf(room)).toBeNull();
+  });
+
+  it('reads no more that this browser still records the share once it is stopped', async () => {
+    const room = await sharingGuest();
+    screenChannel().close();
+    await wait(1000);
+    await press(room);
+    await wait(1000);
+    expect(alertOf(room)).toBeNull();
+  });
+
+  it('is not asked to share again once the take is over, and reads that a part may be missing', async () => {
+    const room = await sharingGuest();
+    screenChannel().close();
+    await wait(1000);
+    await tell('recording-stop', TAKE);
+    await wait(60_000);
+    expect(room.current.state.phase).toBe('done');
+    expect(alertOf(room)).toBeNull();
+    const text = pageOf(room);
+    expect(text).toContain('Part of your recording may not have reached Maya');
+    expect(text).not.toContain('share again');
   });
 
   it.each([

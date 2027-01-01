@@ -93,6 +93,13 @@ describe('a recording that a guest can still save', () => {
       expect(notice('warn')).toHaveTextContent(TITLE);
     });
 
+    it.each([true, false])('is amber by itself when the only problem was a share that was never recorded, here or elsewhere (recorded otherwise: %s)', (lastTakeRecorded) => {
+      render(<CallStage {...failed} {...{ recordingError: null, recordingReason: null, lastTakeRecorded }} />);
+      expect(notices('alert')).toEqual([]);
+      expect(wordsOf(notice('warn'))).toEqual([TITLE]);
+      expect(actionsOf(notice('warn'))).not.toContain('Download my copy');
+    });
+
     it('says the title alone when this tab holds no copy', () => {
       render(<CallStage {...failed} />);
       expect(words()).toEqual([[TITLE]]);

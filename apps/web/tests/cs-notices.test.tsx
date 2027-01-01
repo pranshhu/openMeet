@@ -2041,15 +2041,50 @@ describe('CallStage: a connection that is lost', () => {
         expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
       });
 
+      it('writes a name that runs from right to left apart from the words around it, in every notice that has one', () => {
+        const DANA = 'דנה';
+        /** Every piece of the notices that holds the name, but a button, and whether the name stands by itself there. */
+        const apart = () =>
+          notices().flatMap((n) => {
+            const found: boolean[] = [];
+            const walker = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const { parentElement, textContent } = walker.currentNode;
+              if (textContent!.includes(DANA) && !parentElement!.closest('button')) found.push(parentElement!.tagName === 'BDI');
+            }
+            return found;
+          });
+        const copy = { id: 'backup_dana_camera_20231114T221320000Z.mp4', kind: 'camera' as const, size: 9, percent: 100, from: DANA };
+        const ended = { role: 'guest' as const, hostName: DANA, phase: 'done' as const, lastTakeRecorded: true };
+        const read = () => [row(DANA, 'p-dana')];
+        const dana = { peerId: 'p-dana', name: DANA, stream: null, role: 'guest' as const };
+        const cases: [Partial<ComponentProps<typeof CallStage>>, number][] = [
+          [{ ...ended, backupUnsent: true }, 1],
+          [{ ...ended, backupUnsent: false, lastTakeBackups: [guestFile({ notArrived: false })] }, 2],
+          [{ ...ended, backupTransfers: [{ ...copy, status: 'failed', declined: true }] }, 1],
+          [{ ...host, phase: 'done', backupTransfers: [{ ...copy, status: 'saved' }] }, 1],
+          [{ ...host, remotePeers: [dana], readTrackHealth: read, onAskPeer: () => false }, 2],
+        ];
+        for (const [props, names] of cases) {
+          const { unmount } = render(<CallStage {...baseProps} {...props} />);
+          if (props.readTrackHealth) {
+            pass(15_000);
+            fireEvent.click(screen.getByRole('button', { name: 'Ask דנה to restart' }));
+          }
+          expect(apart()).toEqual(Array(names).fill(true));
+          unmount();
+        }
+      });
+
       it('says for 8 s that the ask did not go out', () => {
         const read = () => [samRow];
         render(inTake(read, { onAskPeer: () => false }));
         pass(15_000);
         fireEvent.click(screen.getByRole('button', { name: 'Ask Sam to restart' }));
-        expect(within(notice('alert')).getByText('Could not ask Sam Rivera. Try again.')).toBeInTheDocument();
+        expect(notice('alert')).toHaveTextContent('Could not ask Sam Rivera. Try again.');
         expect(screen.getByRole('button', { name: 'Ask Sam to restart' })).toBeInTheDocument();
         pass(8_000);
-        expect(screen.queryByText('Could not ask Sam Rivera. Try again.')).toBeNull();
+        expect(notice('alert')).not.toHaveTextContent('Could not ask');
       });
 
       it('is not spoken again when those words go, and tells of the next ask that fails', async () => {

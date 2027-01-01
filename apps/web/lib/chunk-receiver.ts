@@ -239,6 +239,11 @@ export class ChunkReceiver {
     );
   }
 
+  /** Every piece up to the one that the finish message named is in this file. What is not there is not in the crash copy either. */
+  get isWhole(): boolean {
+    return this._receivedFinalized && !this._abandoned && !this._writeFailed && this.nextIdx > this.finalIdx;
+  }
+
   /** A gap was given up on: five answers left it unfilled, so this file takes nothing past it. */
   get gaveUpOnGap(): boolean {
     return this.gapReported;

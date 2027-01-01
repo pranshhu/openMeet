@@ -188,6 +188,9 @@ describe('host backup recording', () => {
     expect((handles.backup as unknown as { opts: { fileName?: string } }).opts.fileName).toBe(
       'openmeet-backup-host'
     );
+    // Also without a crash copy the end of the take can ask whether the folder has this file.
+    expect(handles.journal).toBeUndefined();
+    expect(handles.backupFiles?.get(handles.backup!)).toBe(handles.hostWriter!.fileName);
 
     for (const mr of FakeMediaRecorder.instances) {
       if (mr.state === 'recording') {
@@ -1084,12 +1087,12 @@ describe('host backup recording', () => {
       return { files, dir };
     }
 
-    async function resume(dir: unknown, backups: TakeNotes['backups'] = []) {
+    async function resume(dir: unknown, backups: TakeNotes['backups'] = [], journal = resumeJournal(backups).journal) {
       const warn = vi.fn();
       const video = { getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
       const audio = {};
       const h = await resumeHostRecording({
-        journal: resumeJournal(backups).journal,
+        journal,
         dir: dir as never,
         localStream: {
           getTracks: () => [video, audio],
@@ -1203,6 +1206,19 @@ describe('host backup recording', () => {
           throw new Error('no encoder');
         };
         expect(await verdict(folder().dir)).toEqual({ ok: false, text: NO_CAMERA });
+      });
+
+      it('still names it after a second reload', async () => {
+        const { journal } = resumeJournal();
+        const { start } = FakeMediaRecorder.prototype;
+        FakeMediaRecorder.prototype.start = () => {
+          throw new Error('no encoder');
+        };
+        await endHostRecording((await resume(folder().dir, [], journal)).h);
+        FakeMediaRecorder.prototype.start = start;
+        const { h } = await resume(folder().dir, [], journal);
+        expect([...h.shareLost!]).toEqual([NO_CAMERA]);
+        await endHostRecording(h);
       });
 
       it('names a camera whose file the folder refused', async () => {

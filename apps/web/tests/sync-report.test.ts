@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { RECORDING_FRAME_RATE } from '@openmeet/protocol';
-import { buildSyncReport, formatTimecode, buildChapters, integrityVerdict, buildChatLog, sanitizeText, formatBytes, fileVerdict, type FileCheck, type FileVerdict, type SummaryFile } from '@/lib/sync-report';
+import { buildSyncReport, unrecordedShareText, formatTimecode, buildChapters, integrityVerdict, buildChatLog, sanitizeText, formatBytes, fileVerdict, type FileCheck, type FileVerdict, type SummaryFile } from '@/lib/sync-report';
 
 describe('buildSyncReport', () => {
   const base = {
@@ -295,6 +295,13 @@ describe('post-session report', () => {
       expect((JSON.parse(r.json) as { integrity: string }).integrity).toBe(lost.join(' '));
       expect(report([lost[0]!], ['Gita']).data.integrity.text).toBe(`${lost[0]} ${LATE('Gita')}`);
       expect(report([]).data.integrity.ok).toBe(true);
+    });
+
+    it('says whose shared screen lacks a part after a resume, and where it may be', () => {
+      const rest =
+        '’s shared screen was not recorded in full: a part after the reload is missing. Their browser may still have a safety copy: ask them to open the room link again.';
+      expect(unrecordedShareText('Sam\n Rivera ')).toBe(`Sam Rivera${rest}`);
+      expect(unrecordedShareText('')).toBe(`A guest${rest}`);
     });
 
     it('changes nothing when nobody is missing', () => {
