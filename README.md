@@ -781,7 +781,7 @@ backup their own browser kept; after a save or a delete from the lobby that happ
 host next joins the room. **Record** is off until the host has chosen one of the two. When saving stops
 part-way at **End & save** itself, because the disk is full or the folder is gone, the call offers
 **Save what was recorded** at once, into any folder; **Leave it for later** turns **Record** on again and
-keeps the take for the lobby. While a take
+keeps the take for the lobby, and keeps as downloads in the tab what only the tab still holds. While a take
 runs, the guests' bytes are also kept in this browser every few seconds, so the copy is a
 few seconds behind, usually three to four and up to about eight at the very start of a
 take; a take that cannot keep that copy, or loses it part-way, says so on screen until the

@@ -1118,7 +1118,7 @@ async function startResumedHostTracks(
   h.hostRecorder = hostRecorder;
   parts.push({ name: hostWriter.fileName, offsetMs, kind: 'camera' });
 
-  const lost: string[] = [];
+  let wavLost = false;
   if (recordsPcm) {
     try {
       if (!wavOpen) throw new Error('the WAV file did not open');
@@ -1133,7 +1133,7 @@ async function startResumedHostTracks(
       parts.push({ name: hostWavWriter.fileName, offsetMs, kind: 'wav' });
     } catch {
       void hostWavWriter.discard(dir).catch(() => {});
-      lost.push('the uncompressed audio file');
+      wavLost = true;
       (h.shareLost ??= new Set()).add('The host’s uncompressed audio could not be recorded after the resume.');
     }
   }
@@ -1149,10 +1149,10 @@ async function startResumedHostTracks(
       void b?.whenOpen().then(() => b.markUndone());
     }
   }
-  if (backupLost) lost.push('the backup copy');
-  if (lost.length > 0) {
-    warn?.(`Your recording continues after the resume, but ${lost.join(' and ')} could not be started.`, backupLost ? 'no-crash-copy' : 'no-wav');
-  }
+  const sayLost = (what: string, reason: ProblemReason) =>
+    warn?.(`Your recording continues after the resume, but ${what} could not be started.`, reason);
+  if (backupLost) sayLost('the backup copy', 'no-crash-copy');
+  if (wavLost) sayLost('the uncompressed audio file', 'no-wav');
   recordBackup(h, h.backup, 'camera', hostWriter.fileName, offsetMs);
   // Also for a WAV that did not start: its backup is then the only one there is.
   recordBackup(h, h.wavBackup, 'wav', nameOf('wav', part), offsetMs);

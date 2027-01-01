@@ -1339,8 +1339,7 @@ describe('a take whose files are not safe', () => {
 
   it('says that some of the recording is only in this tab, and to keep it open', () => {
     render(<CallStage {...props} {...unsaved} phase="done" resumeOffer={{ ...failedOffer, tabOnly: true }} />);
-    // The next take lets go of what is only here, so it cannot be left for later.
-    expect(within(notice('alert')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save what was recorded']);
+    expect(within(notice('alert')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save what was recorded', 'Leave it for later']);
     const text = 'Some of your recording exists only in this tab. Keep this tab open. Record is off until you choose.';
     expect(said()).toEqual(['Saving stopped part-way', text]);
     expect(screen.getByRole('button', { name: 'Start recording' })).toHaveAccessibleDescription(text);

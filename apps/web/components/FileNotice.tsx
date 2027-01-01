@@ -137,7 +137,7 @@ export function FileNotice(props: {
           title={isolate(`Waiting for ${hostName} to accept`, [props.hostName])}
           text={
             <>
-              {whatOf(offered)}
+              {whatOf(offered)}{' '}
               <span className="block">
                 {isolate(`If a take is running, ${hostName} sees this when it ends. Keep this tab open.`, [props.hostName])}
               </span>

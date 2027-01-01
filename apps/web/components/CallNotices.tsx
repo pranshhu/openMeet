@@ -8,7 +8,7 @@ import { formatHiddenDuration } from '@/hooks/use-take-guard';
 import { reachedHost, type CallPhase, type RoomState } from '@/hooks/useRoom';
 import { announce } from '@/lib/announce';
 import { hostMessage } from '@/lib/host-message';
-import { asksToKeepTake, firstName, problemWords, shortNames, unrecordedScreenLine, type ProblemReason, type ProblemWho } from '@/lib/problem';
+import { asksToKeepTake, firstName, isQuiet, problemWords, shortNames, unrecordedScreenLine, type ProblemReason, type ProblemWho, type QuietProblems } from '@/lib/problem';
 import { MIC_WARNING_TEXT, type MicWarning } from '@/lib/mic-watch';
 import { isPhone } from '@/lib/switchable-media';
 import type { TakeEntry } from '@/lib/take-words';
@@ -44,9 +44,7 @@ export function drawnProblem({
   recordingReason: ProblemReason | null;
 } & Pick<CallNoticesProps, 'guestInTake' | 'ownCopy' | 'onSaveMine' | 'backupUnsent' | 'backupTransfers'> &
   Omit<Parameters<typeof problemWords>[0], 'reason' | 'raw'>): { title: string; text?: string | undefined } | null {
-  if (!recordingError) return null;
-  // Said in amber or quietly: the take goes on, and there is nothing to run for.
-  if (recordingReason === 'no-crash-copy' || recordingReason === 'no-wav' || recordingReason === 'send-later-refused') return null;
+  if (!recordingError || isQuiet(recordingReason)) return null;
   const over = phase === 'finalizing' || phase === 'done';
   // Both ask for End & save, which only a running take has. Before one they say why it did not go on.
   const inTake = recordingReason === 'disk-full' || recordingReason === 'folder-lost';
@@ -155,6 +153,8 @@ export interface CallNoticesProps {
   recordingReason: ProblemReason | null;
   recordingWho: ProblemWho | null;
   recordingFolder?: string | null | undefined;
+  quietProblems: QuietProblems;
+  onDismissSendLaterRefused?: (() => void) | undefined;
   /** A take runs, and at least one of its files has not stopped. */
   recording: boolean;
   safeCopy: boolean;
@@ -250,10 +250,15 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
     ...(batteryPercent !== null ? ['battery'] : []),
     ...(overloaded ? ['struggling'] : []),
     ...(props.hostMuted ? ['muted'] : []),
-    ...(props.unprotectedRecording && props.isTakeActive ? ['unprotected'] : []),
-    ...(recordingReason === 'no-wav' && props.isTakeActive ? ['no-wav'] : []),
-    ...(recordingReason === 'send-later-refused' ? ['send-later-refused'] : []),
+    // A guest's page records before the connection to the host is there, and its phase says so only then.
+    ...(props.unprotectedRecording && (props.isTakeActive || (role === 'guest' && props.roomRecording && !props.notRecorded))
+      ? ['unprotected']
+      : []),
+    ...(props.quietProblems['no-wav'] && phase === 'recording' ? ['no-wav'] : []),
     ...(props.backupQueued &&
+    !props.backupUnsent &&
+    !props.isTakeActive &&
+    !props.roomRecording &&
     props.backupTransfers.some((t) => t.kind !== 'file' && (t.status === 'offered' || t.status === 'active' || t.status === 'stalled'))
       ? ['backupQueued']
       : []),
@@ -461,7 +466,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
                 title: isolate(`Studio audio isn’t reaching ${host}`, [props.hostName]),
                 text: 'Your video is still recording, without the separate studio audio file.',
               }
-            : { title: recordingError })}
+            : { title: props.quietProblems['no-wav'] })}
           onDismiss={sendAway('no-wav')}
         />
       )}
@@ -472,8 +477,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           {...((partOfOffer && partWords) ?? offerWords(resumeOffer))}
           textId={OFFER_TEXT_ID}
           actions={
-            // The next take lets go of what is only in this tab, so that cannot be left for later.
-            resumeOffer.failed && !resumeOffer.tabOnly
+            resumeOffer.failed
               ? [
                   saveRecording,
                   {
@@ -563,8 +567,8 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
           title={isolate(`Send later is on. Your recording is offered to ${host} after the take. Keep this tab open.`, [props.hostName])}
         />
       )}
-      {stands('send-later-refused') && (
-        <Notice kind="toast" title={recordingError} onDismiss={sendAway('send-later-refused')} />
+      {props.quietProblems['send-later-refused'] && (
+        <Notice kind="toast" title={props.quietProblems['send-later-refused']} onDismiss={props.onDismissSendLaterRefused} />
       )}
       {problemNow && (
         <Notice

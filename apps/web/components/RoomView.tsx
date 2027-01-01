@@ -275,6 +275,7 @@ export function RoomView({ slug }: { slug: string }) {
     resumeRecording, saveRecordingFromCall, leaveRecordingForLater, dismissTakeNotice, setIncomingVideoOff, setHandRaised, sendReaction,
     declineFiles, sendFile,
     setSendLater,
+    dismissSendLaterRefused,
   } = useRoom(slug);
   // The numbers this page gave people under To. Held here because the call
   // screen is unmounted while everyone else is away and the chat lines are
@@ -814,6 +815,8 @@ export function RoomView({ slug }: { slug: string }) {
       onTakeTrouble={markTakeTrouble}
       lowPower={state.lowPower}
       unprotectedRecording={state.unprotectedRecording}
+      quietProblems={state.quietProblems}
+      onDismissSendLaterRefused={dismissSendLaterRefused}
       onSetLowPower={setLowPower}
       incomingVideoOff={state.incomingVideoOff}
       onSetIncomingVideoOff={setIncomingVideoOff}

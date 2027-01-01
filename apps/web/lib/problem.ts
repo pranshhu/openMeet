@@ -38,6 +38,13 @@ export type ProblemReason =
   | 'no-crash-copy' | 'not-reaching-host' | 'no-wav' | 'send-later-refused' | 'cannot-record' | 'own-screen'
   | 'guest-screen-name' | 'guest-part' | 'own-tracks' | 'guest-failed' | 'failed';
 
+/** Said in amber or quietly: the take goes on, and there is nothing to run for. */
+export const isQuiet = (reason: ProblemReason | null): boolean =>
+  reason === 'no-crash-copy' || reason === 'no-wav' || reason === 'send-later-refused';
+
+/** The sentence of each quiet problem that stands, whatever else went wrong. A lost crash copy has `unprotectedRecording`. */
+export type QuietProblems = { 'no-wav'?: string | undefined; 'send-later-refused'?: string | undefined };
+
 /** Whose part a problem is about: one person, or all of them when it is about files of several. */
 export type ProblemWho = string | readonly string[];
 

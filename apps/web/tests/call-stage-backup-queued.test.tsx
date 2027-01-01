@@ -269,6 +269,15 @@ describe('CallStage: the notices after a guest’s take', () => {
     expect(has()).toBe(false);
   });
 
+  it.each<[string, Props]>([
+    ['a part of it was left out of the offer', { backupUnsent: true }],
+    ['the next take runs', { phase: 'recording', roomRecording: true }],
+    ['the next take waits for the connection to the host, or runs without this guest', { roomRecording: true }],
+  ])('does not say so when %s', (_when, props) => {
+    render(<CallStage {...guest} backupQueued backupTransfers={sending('offered')} {...props} />);
+    expect(told().join()).not.toContain('holds the whole take');
+  });
+
   it.each<[string, Partial<BackupTransfer>, RegExp]>([
     ['was put off', { declined: true }, /^Hana will take it later/],
     ['failed', {}, /^Your safety copy wasn’t saved on Hana’s computer/],

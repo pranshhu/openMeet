@@ -5,6 +5,7 @@ import { Announcer } from '@/components/Announcer';
 import { drawnProblem } from '@/components/CallNotices';
 import { CallStage } from '@/components/CallStage';
 import type { BackupTransfer } from '@/hooks/backup-return';
+import type { QuietProblems } from '@/lib/problem';
 import { laterTick, spoken } from './helpers/announce';
 import { axe } from './helpers/axe';
 import { baseProps, bobPeer } from './helpers/call-stage';
@@ -47,6 +48,24 @@ describe('a take that no crash copy protects', () => {
   });
 });
 
+describe('a guest whose recording waits for the connection to the host', () => {
+  const waiting: Props = { ...guest, roomRecording: true, unprotectedRecording: true };
+
+  it.each(['in-call', 'done'] as const)('reads that nothing protects it, while the page still says %s', (phase) => {
+    render(<Call {...waiting} phase={phase} />);
+    expect(notice('warn')).toHaveTextContent('This take isn’t protected if the browser crashes');
+  });
+
+  it.each<[string, Props]>([
+    ['outside a take', { roomRecording: false }],
+    ['when the guest is left out of it', { notRecorded: true }],
+    ['on the host’s page', { role: 'host' }],
+  ])('reads nothing of it %s', (_when, props) => {
+    render(<Call {...waiting} {...props} />);
+    expect(words().join()).not.toContain('protected');
+  });
+});
+
 describe('what the red notice and the alarm leave out', () => {
   const take = { phase: 'recording' as const, role: 'guest' as const, safeCopy: true, hostName: 'Maya', recordingWho: null };
   it.each(['no-crash-copy', 'no-wav', 'send-later-refused'] as const)('%s', (recordingReason) => {
@@ -61,24 +80,53 @@ describe('what the red notice and the alarm leave out', () => {
     ['a guest whose host has no name', { ...guest, hostName: null }, 'Studio audio isn’t reaching the hostYour video is still recording, without the separate studio audio file.Dismiss'],
     ['the host', {}, `${RAW}Dismiss`],
   ])('warns %s in amber of a studio audio file that is missing', async (_who, props, text) => {
-    const page = { ...props, phase: 'recording' as const, recordingError: RAW, recordingReason: 'no-wav' as const };
+    const page = { ...props, phase: 'recording' as const, recordingError: RAW, recordingReason: 'no-wav' as const, quietProblems: { 'no-wav': RAW } };
     const { container, rerender } = render(<Call {...page} />);
     expect(words()).toEqual([text]);
     expect(await axe(container)).toHaveNoViolations();
     dismiss(notice('warn'));
     expect(words()).toEqual([]);
-    rerender(<Call {...page} recordingError={null} recordingReason={null} />);
+    rerender(<Call {...page} recordingError={null} recordingReason={null} quietProblems={{}} />);
     rerender(<Call {...page} />);
     expect(words()).toEqual([text]);
+    // "Still recording" is over with the take.
+    rerender(<Call {...page} phase="finalizing" />);
+    expect(notices('warn')).toEqual([]);
   });
 
-  it('says quietly that this browser cannot send later, until it is sent away', () => {
+  it('shows a lost crash copy and a missing audio file beside each other, and beside a red problem', () => {
+    const both: Props = { phase: 'recording', unprotectedRecording: true, quietProblems: { 'no-wav': RAW } };
+    const { rerender } = render(<Call {...both} recordingError="Memory only." recordingReason="no-crash-copy" />);
+    const amber = ['This take isn’t protected if the browser crashesKeep this tab open until the take ends.Dismiss', `${RAW}Dismiss`];
+    expect(words()).toEqual(amber);
+    rerender(<Call {...both} recordingError="Disk full." recordingReason="disk-full" />);
+    expect(notices('warn').map((n) => n.textContent)).toEqual(amber);
+    expect(notice('alert')).toHaveTextContent('Disk full');
+  });
+
+  it('says quietly that this browser cannot send later, each time it is refused', async () => {
     const REFUSED = 'This browser can’t send later. It sends your recording while it records.';
-    render(<Call {...guest} recordingError={REFUSED} recordingReason="send-later-refused" />);
-    expect(notice('toast').textContent).toBe(`${REFUSED}Dismiss`);
-    expect(notices('alert')).toEqual([]);
-    dismiss(notice('toast'));
-    expect(words()).toEqual([]);
+    const sentAway = vi.fn();
+    const page = (quietProblems: QuietProblems) => (
+      <>
+        <Announcer />
+        <Call {...guest} quietProblems={quietProblems} onDismissSendLaterRefused={sentAway} />
+      </>
+    );
+    const { rerender } = render(page({}));
+    const said = spoken();
+    for (const times of [1, 2]) {
+      rerender(page({ 'send-later-refused': REFUSED }));
+      await laterTick();
+      expect(notice('toast').textContent).toBe(`${REFUSED}Dismiss`);
+      expect(notices('alert')).toEqual([]);
+      expect(said().map((words) => words.trim())).toEqual(Array(times).fill(REFUSED));
+      dismiss(notice('toast'));
+      expect(sentAway).toHaveBeenCalledTimes(times);
+      rerender(page({}));
+      await laterTick();
+      expect(words()).toEqual([]);
+    }
   });
 });
 
@@ -103,6 +151,31 @@ describe('a person the host muted', () => {
   ])('reads what it means: %s', (_when, props, text) => {
     render(<Call {...guest} hostMuted {...props} />);
     expect(notice('warn').textContent).toBe(`Maya muted your microphone${text}UnmuteDismiss`);
+  });
+
+  it('gives the focus to the microphone key when the pressed button goes, and takes it from nothing else', () => {
+    const { rerender } = render(<Call {...guest} hostMuted />);
+    const unmute = screen.getByRole('button', { name: 'Unmute' });
+    unmute.focus();
+    fireEvent.click(unmute);
+    rerender(<Call {...guest} />);
+    expect(screen.getByRole('button', { name: 'Mic, turn off microphone' })).toHaveFocus();
+
+    rerender(<Call {...guest} hostMuted />);
+    const chat = screen.getByRole('button', { name: 'Chat' });
+    chat.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+    expect(chat).toHaveFocus();
+  });
+
+  it('gives it to the stage where the bar is hidden', () => {
+    const { rerender } = render(<Call {...guest} hostMuted />);
+    vi.spyOn(screen.getByRole('button', { name: 'Muted, turn on microphone' }), 'focus').mockImplementation(() => {});
+    const unmute = screen.getByRole('button', { name: 'Unmute' });
+    unmute.focus();
+    fireEvent.click(unmute);
+    rerender(<Call {...guest} />);
+    expect(screen.getByTestId('stage-main')).toHaveFocus();
   });
 
   it('sends the notice away until the next time', () => {
