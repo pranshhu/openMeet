@@ -2825,9 +2825,12 @@ minute (`readingMinutes`).
   "something is missing" also when the person shares again, and also when their copy is added later.
 - **After a resume the host's timer starts again from 0:00.**
 - **Only the page whose save failed knows what its guests' files lack.** `endTake` keeps it in the entry of the take
-  (`stillMissing`: a file that ends early, a guest without a file, and what is in `shareLost`), so a save that is repeated from
+  (`stillMissing`: a file that is not whole (`ChunkReceiver.isWhole`), because the folder refused a piece, which the crash copy then
+  lacks too, or because its end had not come when the files were closed; a guest without a file; and what is in `shareLost`), so a save that is repeated from
   the call reads "needs attention" for it and not "saved". The crash copy holds only `shareLost`: after a reload, **Save to
-  folder** in the lobby does not say whose file ends early or who has none.
+  folder** in the lobby does not say whose file is cut or who has none. The sentence that the host's own uncompressed audio could
+  not be recorded after a resume is carried too, although the repeated save copies that audio's Backup into the folder: the
+  take then reads "something is missing" once more than needed.
 - **After a save or a delete from the lobby the guests are stopped only when the host joins.**
   The lobby has no connection to the room, so until then a guest still reads that the host can
   resume, and keeps recording into its own backup.

@@ -19,7 +19,8 @@ import { buildSyncReport, unrecordedShareText } from '@/lib/sync-report';
 import { takeCheck } from '@/lib/take-words';
 import { bytesPerHour, presetById } from '@/lib/quality';
 import { JOURNAL_FLOOR_MINUTES } from '@/lib/preflight';
-import type { ServerMessage } from '@openmeet/protocol';
+import { encodeChunkHeader, type ServerMessage } from '@openmeet/protocol';
+import { ChunkReceiver } from '@/lib/chunk-receiver';
 import { CallStage } from '@/components/CallStage';
 import { baseProps } from './helpers/call-stage';
 
@@ -5760,18 +5761,39 @@ describe('resuming a crashed take from inside the call', () => {
     expect(verdicts()).toEqual([[1, 'saved', 2]]);
   });
 
-  it.each<[string, Record<string, unknown>, unknown[]]>([
-    [
-      'a guest whose camera file ends early',
-      { receiver: { fileName: 'guest-vera_rec-1.mp4', digestHex: async () => '', resolveEarly: () => {}, bytesWritten: 10, endedEarly: true } },
-      [{ who: 'Bob', own: false, kind: 'video', endedEarly: true }],
-    ],
+  /** The host's end of a guest's file of three pieces. The folder refuses the one at `refuses`, and the last `late` of them are still on their way. */
+  async function guestFile({ refuses = -1, late = 0 } = {}) {
+    let writes = 0;
+    const write = async () => {
+      if (writes++ === refuses) throw new Error('the drive is gone');
+    };
+    const receiver = new ChunkReceiver({
+      recordingId: 'rec-1',
+      writer: { fileName: 'guest-vera_rec-1.mp4', isClosed: false, write } as never,
+      sendControl: () => {},
+      onError: () => {},
+    });
+    for (let idx = 0; idx < 3 - late; idx++) {
+      await receiver.handleMessage(encodeChunkHeader({ idx, offset: idx * 4, size: 4, ts: 0 }));
+      await receiver.handleMessage(new ArrayBuffer(4));
+    }
+    if (!late) {
+      await receiver.handleMessage(JSON.stringify({ type: 'recording-finalized', recordingId: 'rec-1', totalBytes: 12, sha256: '', lastIdx: 2 }));
+    }
+    return receiver;
+  }
+  const CUT = [{ who: 'Bob', own: false, kind: 'video', endedEarly: false }];
+
+  it.each<[string, () => Promise<Record<string, unknown>>, unknown[]]>([
+    ['a guest’s file of which the folder refused a piece', async () => ({ receiver: await guestFile({ refuses: 1 }) }), CUT],
+    ['a guest’s file whose end was still on its way', async () => ({ receiver: await guestFile({ late: 1 }) }), CUT],
+    ['nothing of a guest’s file that came whole', async () => ({}), []],
     [
       'a shared screen that has no file',
-      { shareLost: new Set(['Vera’s shared screen was not recorded in full.']) },
+      async () => ({ shareLost: new Set(['Vera’s shared screen was not recorded in full.']) }),
       [{ who: null, own: false, kind: null, endedEarly: false }],
     ],
-    ['a guest who has no file at all', { slotPeerIds: new Map() }, [{ who: null, own: false, kind: null, endedEarly: false }]],
+    ['a guest who has no file at all', async () => ({ slotPeerIds: new Map() }), [{ who: null, own: false, kind: null, endedEarly: false }]],
   ])('keeps %s in mind when a save that failed is done again', async (_what, handles, trouble) => {
     const { result } = await hostAfterReload();
     const offer = async () => {
@@ -5786,10 +5808,10 @@ describe('resuming a crashed take from inside the call', () => {
       take: 1,
       hostStartMs: 1_000_000,
       guestWriter: { fileName: 'guest-vera_rec-1.mp4', close: async () => {} },
-      receiver: { fileName: 'guest-vera_rec-1.mp4', digestHex: async () => '', resolveEarly: () => {}, bytesWritten: 10 },
+      receiver: await guestFile(),
       slotPeerIds: new Map([[0, 'p-guest']]),
       slotNames: new Map([[0, 'Vera']]),
-      ...handles,
+      ...(await handles()),
     } as never);
     await act(async () => void (await result.current.resumeRecording()));
     vi.mocked(endHostRecording).mockRejectedValueOnce(new Error('disk full'));
@@ -5801,7 +5823,7 @@ describe('resuming a crashed take from inside the call', () => {
     vi.mocked(pickRecordingDirectory).mockResolvedValue(fakeDirectory().dir as never);
     vi.mocked(saveRecoveredTake).mockResolvedValue({ files: [saved('journal')], json: 'sync_rec-1.json', chapters: false });
     await act(async () => void (await result.current.saveRecordingFromCall()));
-    expect(result.current.state.takes).toMatchObject([{ verdict: 'attention', files: 1, trouble }]);
+    expect(result.current.state.takes).toMatchObject([{ verdict: trouble.length ? 'attention' : 'saved', files: 1, trouble }]);
   });
 
   it('names the files that were not saved', async () => {

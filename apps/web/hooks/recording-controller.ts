@@ -3311,16 +3311,18 @@ export async function collectFileChecks(h: RecordingHandles): Promise<Map<string
   return out;
 }
 
-/** The guests' files that end early whatever the folder did, so a copy of them in this browser does too. */
+/**
+ * The guests' files that are not whole when a save has failed. The crash copy takes a piece only once the folder has it,
+ * and every file is closed by now, so what is missing here is missing there: a refused piece, and a tail that is on its way.
+ */
 export function cutGuestFiles(h: RecordingHandles): string[] {
-  // A save that failed early has not asked yet whose channel is gone.
-  releaseGoneAndListPending(h);
   const receivers = [
     h.receiver,
+    h.wavReceiver,
     ...[...(h.guestReceivers?.values() ?? [])].map((e) => e.receiver),
     ...(h.screenReceivers?.values() ?? []),
   ];
-  return [...receivers.flatMap((r) => (r?.endedEarly ? r.fileName : [])), ...(h.screenEndedEarlyByFile ?? [])];
+  return receivers.flatMap((r) => (r && !r.isWhole ? r.fileName : []));
 }
 
 /** One recorded file's progress at one instant. The health panel reads these on a timer. */
