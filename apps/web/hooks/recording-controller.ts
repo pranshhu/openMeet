@@ -295,7 +295,7 @@ export interface RecordingHandles {
   screenSender?: ChunkSender | undefined;
   screenBackup?: BackupRecorder | undefined;
   screenBackups?: BackupRecorder[] | undefined;
-  /** Host: the name in the folder of the file each noted Backup stands for. */
+  /** Host: the name in the folder of the file each Backup stands for. */
   backupFiles?: Map<BackupRecorder, string>;
   /** Guest: the backup of each stretch that stopped and whose last piece the host has not confirmed. */
   screenUnsent?: Set<BackupRecorder>;
@@ -746,8 +746,9 @@ function recordBackup(
   offsetMs?: number
 ): void {
   const { journal } = h;
-  if (!journal || !b || !file) return;
+  if (!b || !file) return;
   (h.backupFiles ??= new Map()).set(b, file);
+  if (!journal) return;
   void b.whenOpen().then(() => {
     journal.note((n) =>
       n.backups.push({

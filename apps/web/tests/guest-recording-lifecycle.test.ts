@@ -2677,6 +2677,48 @@ describe('host backup after a take in useRoom', () => {
       expect(result.current.state.heldInTab).toBe(false);
     });
 
+    describe('when the take had trouble and its files are in the folder', () => {
+      const ALONE: [] = [];
+      /** A take with a camera and a WAV file, and a Backup of each. */
+      const files = (over: Record<string, unknown> = {}) => {
+        const [camera, wav] = [0, 1].map(() => ({ stop: vi.fn().mockResolvedValue(new Blob(['b'])), markFinalized: vi.fn() }));
+        vi.mocked(endHostRecording).mockResolvedValueOnce({ backup: new Blob(['b']), wavBackup: new Blob(['w']) });
+        return {
+          camera,
+          wav,
+          handles: {
+            dir: folder(),
+            backup: camera,
+            wavBackup: wav,
+            screenBackups: [],
+            backupFiles: new Map([[camera, 'host.mp4'], [wav, 'host.wav']]),
+            hostWriter: { fileName: 'host.mp4', size: 9, close: async () => {} },
+            hostWavWriter: { fileName: 'host.wav', size: 9, close: async () => {} },
+            ...over,
+          },
+        };
+      };
+      const struggled = (_onError: unknown, hook: { current: ReturnType<typeof useRoom> }) => hook.current.markTakeTrouble();
+
+      it('is not held, and the copies stay in the browser all the same', async () => {
+        const { camera, wav, handles } = files();
+        const { result } = await hostTake(struggled, handles, ALONE);
+        expect(result.current.state.takes).toMatchObject([{ verdict: 'checked' }]);
+        expect(result.current.state.heldInTab).toBe(false);
+        for (const b of [camera, wav]) expect(b!.markFinalized).not.toHaveBeenCalled();
+      });
+
+      it.each<[string, Record<string, unknown>, Parameters<typeof hostTake>[2]]>([
+        ['the WAV has no file there', { hostWavWriter: undefined, backupFiles: new Map() }, ALONE],
+        ['the folder refused a part of the camera', { hostWriter: { fileName: 'host.mp4', size: 9, failed: true, close: async () => {} } }, ALONE],
+        ['a guest has no file', {}, undefined],
+        ['the sync file could not be written', { dir: refusingFolder() }, ALONE],
+      ])('is held when %s', async (_why, over, peers) => {
+        const { result } = await hostTake(struggled, files(over).handles, peers);
+        expect(result.current.state.heldInTab).toBe(true);
+      });
+    });
+
     it('is not held after a clean save, though a Backup exists', async () => {
       withBackup();
       const { result } = await hostTake(undefined, { dir: folder() });

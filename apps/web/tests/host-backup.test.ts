@@ -188,6 +188,9 @@ describe('host backup recording', () => {
     expect((handles.backup as unknown as { opts: { fileName?: string } }).opts.fileName).toBe(
       'openmeet-backup-host'
     );
+    // Also without a crash copy the end of the take can ask whether the folder has this file.
+    expect(handles.journal).toBeUndefined();
+    expect(handles.backupFiles?.get(handles.backup!)).toBe(handles.hostWriter!.fileName);
 
     for (const mr of FakeMediaRecorder.instances) {
       if (mr.state === 'recording') {

@@ -4496,11 +4496,20 @@ export function useRoom(slug: string) {
 
           await patchPromise;
           recordingRef.current = null;
+          // Trouble keeps the Backups in the browser. They are the only copy of nothing when every file was checked and each has its own there.
+          const inFolder = new Set(data.fileList.map((f) => f.name));
+          const allInFolder =
+            data.lost.length === 0 &&
+            data.fileList.every((f) => f.verdict?.status === 'complete') &&
+            [backupBlobUrl && h.backup, wavBackupBlobUrl && h.wavBackup, ...(h.screenBackups ?? [])].every(
+              (b) => !b || inFolder.has(h.backupFiles?.get(b) ?? '')
+            );
           // Read now: the updater runs later, and takeTroubleRef may have moved by then.
           const heldInTab =
             !sidecarFiles ||
             guestHeldInTab() ||
             ((takeTroubleRef.current || fileCut) &&
+              !allInFolder &&
               Boolean(backupBlobUrl || wavBackupBlobUrl || offered.lastTakeBackups.length));
           unrecordedScreensRef.current.clear();
           setState((s) => ({
