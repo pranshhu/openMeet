@@ -136,9 +136,9 @@ export function WaitingRoom({
             // During a phone's rear camera share the front camera is stopped, whatever the button says.
             camOff={!camOn || camAfterShare != null}
             mirror={!rearCamera}
-            // Ends left of the centred toggles, so a long name truncates
-            // instead of running under them.
-            tagClassName="max-w-[calc(50%-4.5rem)]"
+            // Ends left of the centred toggles, so a long name truncates instead of running under them. At the top of a
+            // narrow picture, where there is no room beside them.
+            tagClassName="@max-[32rem]:top-2 @max-[32rem]:bottom-auto! max-w-[calc(100%-1rem)] @[32rem]:max-w-[calc(50%-4.5rem)]"
           />
           {(hasMic || hasCam) && (
             <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-4 sm:bottom-4">

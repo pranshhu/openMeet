@@ -50,6 +50,17 @@ describe('WaitingRoom', () => {
     expect(box).toHaveClass('w-full', 'min-w-0', limit);
   });
 
+  // jsdom lays nothing out. In a narrow picture the two keys leave the name no room beside them.
+  it('puts your own name at the top of a narrow picture, with the whole width, and beside the keys in a wide one', () => {
+    render(<WaitingRoom role="guest" localStream={null} localName="Sam Rivera" onLeave={vi.fn()} />);
+    expect(screen.getByTitle('Sam Rivera (You)')).toHaveClass(
+      '@max-[32rem]:top-2',
+      '@max-[32rem]:bottom-auto!',
+      'max-w-[calc(100%-1rem)]',
+      '@[32rem]:max-w-[calc(50%-4.5rem)]'
+    );
+  });
+
   describe('the recording badge in the top bar', () => {
     const badge = () => within(screen.getByRole('banner')).queryByText(/^The host (may record|records) this call$/);
 
