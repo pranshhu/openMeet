@@ -55,6 +55,20 @@ describe('CallStage: the panel at the right', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
+  it('is in a landmark with a name, and so are the notices, in the nodes that were there', async () => {
+    const { container, rerender } = render(<CallStage {...host} />);
+    const pictures = [...container.querySelectorAll('video')];
+    press('Chat');
+    rerender(<CallStage {...host} recordingError="Recording failed: x" recordingReason="failed" />);
+    const landmark = screen.getByRole('complementary', { name: 'Call panel' });
+    expect(landmark).toContainElement(screen.getByRole('tablist', { name: 'Call panels' }));
+    expect(landmark).toContainElement(panel('Chat'));
+    expect(screen.getByRole('region', { name: 'Notices' })).toContainElement(screen.getByTestId('notice-tray'));
+    expect([...container.querySelectorAll('video')]).toEqual(pictures);
+    // Off in this helper's library, for tests of a part of a page.
+    expect(await axe(container, { rules: { region: { enabled: true } } })).toHaveNoViolations();
+  });
+
   it('swaps the panel on another key or tab, and offers each tab when its key is there', async () => {
     const { container, rerender } = render(<CallStage {...host} />);
     const drawer = () => screen.getByRole('tablist').parentElement!.parentElement!;

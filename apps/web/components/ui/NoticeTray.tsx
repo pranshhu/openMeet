@@ -51,6 +51,8 @@ export function NoticeTray({
   return (
     <div
       ref={ref}
+      role="region"
+      aria-label="Notices"
       // The note field (MarkerNote) is at the top on a phone and at the bottom from sm, and keeps its place free,
       // unless something on the stage is above it there: `--note-room`. `--dock` is the height of the teleprompter's text at the bottom.
       className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col pb-2 ${covered ? '' : 'max-sm:peer-data-note:top-[var(--note-room,4rem)]'} sm:peer-data-note:bottom-[calc(var(--dock,0px)+4.5rem)] ${chatSheet ? ABOVE_SHEET : 'bottom-[var(--dock,0px)]'}`}

@@ -279,6 +279,8 @@ describe('WaitingRoom', () => {
     const row = screen.getByText('Knock').parentElement!;
     expect(row.previousElementSibling).toBe(screen.getByRole('banner'));
     expect(row.nextElementSibling).toBe(screen.getByRole('main'));
+    // Outside the page's own landmarks, so it is one itself.
+    expect(screen.getByRole('region', { name: 'Notices' })).toBe(row);
     expect(row).toHaveClass('items-center');
     expect(row.className).not.toMatch(/absolute|fixed/);
   });

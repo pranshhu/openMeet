@@ -125,7 +125,11 @@ export function WaitingRoom({
         </div>
       </header>
 
-      {notices && <div className="flex shrink-0 flex-col items-center px-4 pb-4">{notices}</div>}
+      {notices && (
+        <div role="region" aria-label="Notices" className="flex shrink-0 flex-col items-center px-4 pb-4">
+          {notices}
+        </div>
+      )}
 
       <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 pb-10 lg:flex-row lg:gap-12">
         <div className="relative w-full max-w-2xl">

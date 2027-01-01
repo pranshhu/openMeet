@@ -669,7 +669,7 @@ describe('CallStage and the notice', () => {
     const row = notice('knock');
     expect(row).toHaveTextContent('Wanda wants to join');
     expect(screen.getByTestId('notice-tray').contains(row)).toBe(true);
-    expect(row.closest('[role]')).toBeNull();
+    expect(row.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
   });
 
   it('hands the set of heard knocks to its notice, so people it holds are not said again', () => {
