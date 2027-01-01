@@ -320,10 +320,12 @@ describe('a host with a take in trouble', () => {
       expect(choices()[0]).toBe('primary: Download recording (4 MB)');
     };
     expectOwnCut();
+    expect(text()).toContain('Sam’s browser may have the rest. Rejoin to receive it.');
     const come = { ...s, backupTransfers: [transfer({ from: 'Sam Rivera' })] };
     expect(leftView(come)).toBe('host-risk');
     rerender(<LeftScreen slug="abc-defg-hij" state={come} hostName="Maya" onDownload={onDownload} />);
     expectOwnCut();
+    expect(text()).not.toContain('Sam’s browser');
   });
 
   it('is never offered another take’s copy as the one of the take that failed', () => {
