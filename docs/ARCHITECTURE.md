@@ -2825,6 +2825,8 @@ minute (`readingMinutes`).
   "something is missing" also when the person shares again, and also when their copy is added later. Everybody whose channel
   came while the take waited is noted for it (`idleSharersRef`), so a sharer who stopped or left before the resume counts too.
   Not one who stopped before their connection to the reloaded page was made: nothing came from them.
+- **"Sam lost connection" goes when somebody of the same name joins.** The host's page tells a person who is back by their name,
+  so another Sam takes the notice, the line and the dimmed tile away although the first one is still gone.
 - **After a resume the host's timer starts again from 0:00.**
 - **Only the page whose save failed knows what its guests' files lack.** `endTake` keeps it in the entry of the take
   (`stillMissing`: a file that is not whole (`ChunkReceiver.isWhole`), because the folder refused a piece, which the crash copy then

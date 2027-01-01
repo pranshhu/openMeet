@@ -648,7 +648,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
               <span aria-hidden="true">({formatHiddenDuration(behind.seconds * 1000)})</span>
             </>
           }
-          text={askedNow?.failed && `Could not ask ${behind.name}. Try again.`}
+          text={askedNow?.failed && isolate(`Could not ask ${behind.name}. Try again.`, [behind.name])}
           actions={
             onAskRestart && [
               {
@@ -700,7 +700,7 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         {props.reached === false && !ended.warned && !(problemNow && recordingReason === 'send-failed') && (
           <Notice
             kind="warn"
-            title={`Part of your recording may not have reached ${host}`}
+            title={isolate(`Part of your recording may not have reached ${host}`, [props.hostName])}
             text={
               props.copy === 'tab'
                 ? 'Your safety copy is only in this tab. Download it before you close it.'
@@ -716,10 +716,13 @@ export function CallNotices(props: CallNoticesProps): ReactNode {
         <Notice
           kind="toast"
           tone="ok"
-          title={`The take ended. Your recording reached ${host}.`}
+          title={isolate(`The take ended. Your recording reached ${host}.`, [props.hostName])}
           text={
             props.copy &&
-            `A safety copy ${props.copy === 'tab' ? 'is in this tab until you close it' : 'stays in this browser'}. You need it only if ${host} asks.`
+            isolate(
+              `A safety copy ${props.copy === 'tab' ? 'is in this tab until you close it' : 'stays in this browser'}. You need it only if ${host} asks.`,
+              [props.hostName]
+            )
           }
           fadeMs={NOTICE_MS}
           onDismiss={() => setEnded((e) => ({ ...e, told: true }))}
