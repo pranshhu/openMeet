@@ -204,7 +204,8 @@ const pageOf = (room: Room, companion = false) => {
       ...baseProps,
       role: 'guest', localName: 'Gita', hostName: 'Maya', companion,
       remotePeers: [{ peerId: 'p-host', name: 'Maya', stream: null, role: 'host' }],
-      recordingError, recordingReason, recordingWho, phase, screenSharing, localScreenStream, backupUnsent,
+      recordingError, recordingReason, recordingWho, screenSharing, localScreenStream, backupUnsent,
+      phase: phase as 'recording' | 'done',
       roomRecording: phase === 'recording',
       readOwnShare: () => read(room),
     })
