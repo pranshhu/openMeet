@@ -343,7 +343,7 @@ if wr secret list 2>/dev/null | grep -q TURN_APP_ID; then
 elif has_tty; then
   say "  Without TURN, people behind strict networks cannot connect at all."
   say "  In the Cloudflare dashboard open Realtime, TURN, create a key, and paste its two values."
-  say "  ${DIM}Press Enter at the first question to skip; the README shows how to add it later.${N}"
+  say "  ${DIM}Press Enter at the first question to skip; docs/SELF-HOSTING.md shows how to add it later.${N}"
   _tid=$(ask "  TURN key Token ID: ")
   if [ -n "$_tid" ]; then
     printf '  TURN key API token (hidden): ' > /dev/tty
@@ -357,7 +357,7 @@ elif has_tty; then
       say "  stored"
       TURN_DONE=1
     else
-      warn "TURN was not stored; add it later with the two commands in the README."
+      warn "TURN was not stored; add it later with the two commands in docs/SELF-HOSTING.md."
     fi
     _ttok=""
   fi

@@ -323,10 +323,10 @@ describe('unknown addresses', () => {
     const footer = within(screen.getByRole('contentinfo'));
     const links = [
       [header.getByRole('link', { name: 'Source' }), REPO],
-      [header.getByRole('link', { name: 'Self-host' }), `${REPO}#self-hosting`],
+      [header.getByRole('link', { name: 'Self-host' }), `${REPO}/blob/main/docs/SELF-HOSTING.md`],
       [footer.getByRole('link', { name: 'Privacy' }), DATA_MAP_URL],
       [footer.getByRole('link', { name: 'Source on GitHub' }), REPO],
-      [footer.getByRole('link', { name: 'Self-host on Cloudflare' }), `${REPO}#self-hosting`],
+      [footer.getByRole('link', { name: 'Self-host on Cloudflare' }), `${REPO}/blob/main/docs/SELF-HOSTING.md`],
     ] as const;
     expect(footer.getAllByRole('link')).toHaveLength(3);
     for (const [link, href] of links) {
