@@ -172,5 +172,20 @@ demo:
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the
-[MIT License](LICENSE) that covers this project.
+openMeet comes under the [AGPL, version 3 only](LICENSE), and under a paid
+[commercial license](COMMERCIAL.md). Your contribution has to fit both, so by opening a pull
+request you agree to these contributor terms:
+
+1. **It stays yours.** You keep the copyright in your contribution.
+2. **Everyone gets it under the AGPL.** You license it under `AGPL-3.0-only`, like the rest of openMeet.
+3. **openMeet's owner may also license it in other ways.** You give Pranshu Gupta, and anyone who
+   later takes over their rights in openMeet, a worldwide, free, non-exclusive, perpetual and
+   irrevocable license to use, copy, change, publish, distribute and sublicense your contribution
+   under any terms. That includes commercial licenses and versions whose source code isn't published.
+4. **Patents.** You give the same people, and everyone who receives openMeet from them, a worldwide,
+   free, perpetual and irrevocable license to any patent of yours that your contribution, alone or
+   together with openMeet, would otherwise infringe.
+5. **You are allowed to give it.** You wrote it, or you have the right to submit it under these terms,
+   including from your employer if they own your work. If a part comes from somewhere else, say in the
+   pull request where from and under which license.
+6. **No warranty.** You provide it as it is, and you don't have to support it.

@@ -6,7 +6,8 @@ Each person's camera, microphone and shared screen are recorded locally at full 
 and streamed peer-to-peer to the **host's own disk**. No media server, no cloud bucket,
 no upload step, no storage bill — no server keeps a recording. Files are saved on the
 host's disk; each browser also keeps temporary safety copies until they are deleted or
-the browser clears them. Self-hostable on a free Cloudflare account. MIT licensed.
+the browser clears them. Self-hostable on a free Cloudflare account. Open source under the
+[AGPL](#license), with a commercial license for those who need one.
 
 > **Requires a Chromium browser** — Chrome, Edge, Arc or Opera on desktop (Brave works as host only after enabling brave://flags/#file-system-access-api).
 > The host needs the File System Access API to write files, and every recorded
@@ -838,4 +839,27 @@ repo-specific traps worth knowing before your first change.
 
 ## License
 
-[MIT](LICENSE)
+Copyright © 2026–2027 Pranshu Gupta
+
+openMeet comes under two licenses, and you choose one:
+
+- **[GNU AGPL, version 3 only](LICENSE)** (`AGPL-3.0-only`): free for everyone, companies included.
+- **[Commercial license](COMMERCIAL.md)**: paid, for those who can't or don't want to follow
+  the AGPL's rules.
+
+The AGPL in short; the [full text](LICENSE) is what counts:
+
+- You may use, host, change and sell openMeet.
+- If you give someone a copy, you must also give them its source code under the AGPL. A site that
+  runs openMeet gives every visitor a copy of the web app, so keep the **Source** links on the home
+  page and in the lobbies.
+- If you change openMeet and let others use it over a network, you must offer all of them the source
+  code of your version, your own staff and guests included. Point the **Source** links at your code:
+  `REPO` in `apps/web/components/PrivacyLink.tsx`.
+- What you record is yours. The license covers the program, not your recordings.
+
+Neither license lets you use the openMeet name or logo for your own product. The packages, icons and
+fonts that openMeet uses keep their own licenses.
+
+openMeet was under the MIT License until January 2027. Everything published before the change to the
+AGPL, the `v0.1.0` release included, stays available under the MIT License.

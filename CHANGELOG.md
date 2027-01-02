@@ -366,6 +366,12 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ### Changed
 
+- **The license changes from MIT to the GNU AGPL, version 3 only.** Using and hosting openMeet stays
+  free. Whoever changes it and lets others use it must offer those people the source code of their
+  version. A paid [commercial license](COMMERCIAL.md) is there for those who don't want that.
+  Everything published before this change stays under MIT. Every lobby now has a **Source** link
+  beside **Privacy**, so guests find the code too. Contributors now agree to
+  [contributor terms](CONTRIBUTING.md#license).
 - Every screen, from the home page to the page after a call, has one look: the same colours, letters, keys and
   focus ring. On the screen where you wait for the others, a crossed icon says that the microphone or the camera
   is off, as in the lobby, and no longer a red key. The preview of a new chat message, the **Framing guide** button
