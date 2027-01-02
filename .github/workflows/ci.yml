@@ -77,5 +77,6 @@ jobs:
 
   # NOTE: nothing here covers the media paths. getUserMedia, getDisplayMedia
   # and RTCPeerConnection cannot run headless, so recording, screen share and
-  # the call UI are verified only by a manual two-browser test. A green check
+  # the call UI in a real browser are verified only by a manual two-browser
+  # test. A green check
   # does NOT mean the call works -- see CONTRIBUTING.md.

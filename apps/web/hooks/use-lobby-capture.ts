@@ -63,7 +63,7 @@ function previewProblem(e: unknown, micAlone: boolean): PreviewError {
   if (e instanceof Error && e.name === 'NotReadableError') {
     return {
       title: 'Camera or mic is busy',
-      body: 'Another app or tab is using it. Close it (Zoom, Teams, another call), then try again.',
+      body: 'Another app or tab is using it, such as another call. Close it, then try again.',
     };
   }
   return {

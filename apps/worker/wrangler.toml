@@ -45,8 +45,12 @@ simple = { limit = 20, period = 60 }
 PAGES_ORIGIN = "https://REPLACE-WITH-YOUR-PROJECT.pages.dev"
 
 # Secrets set via `wrangler secret put` in production:
-# TURN_API_TOKEN     - Cloudflare Realtime API token for minting TURN creds
-# TURN_APP_ID        - Cloudflare Realtime app ID
+# TURN_API_TOKEN     - API token of your Cloudflare Realtime TURN key
+# TURN_APP_ID        - Token ID of that TURN key
+# Or, for a TURN server of your own (used instead when TURN_URLS is set):
+# TURN_URLS          - its addresses, separated by commas
+# TURN_USERNAME      - its user name
+# TURN_CREDENTIAL    - its password
 
 # --- Public demo (maintainers only) ------------------------------------------
 # The instance at https://openmeet.pages.dev, deployed with

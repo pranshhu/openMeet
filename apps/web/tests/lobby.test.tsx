@@ -2275,7 +2275,7 @@ describe('Lobby', () => {
     );
     render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
     expect(await screen.findByText('Camera or mic is busy')).toBeInTheDocument();
-    expect(screen.getByText(/Close it \(Zoom, Teams, another call\), then try again\./)).toBeInTheDocument();
+    expect(screen.getByText(/such as another call\. Close it, then try again\./)).toBeInTheDocument();
   });
 
   it('asks for camera and mic while the browser prompt is still open', () => {

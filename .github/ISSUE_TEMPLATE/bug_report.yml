@@ -81,8 +81,9 @@ body:
     attributes:
       label: Where were you running it?
       options:
-        - Local dev (pnpm dev)
+        - Local dev
         - My own self-hosted deploy
+        - The public demo (openmeet.pages.dev)
     validations:
       required: true
 
