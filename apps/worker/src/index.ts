@@ -24,7 +24,7 @@ app.use('*', async (c, next) => {
   }
 });
 
-app.get('/api/health', (c) => c.json({ ok: true, version: '0.1.0' }));
+app.get('/api/health', (c) => c.json({ ok: true, version: '0.2.0' }));
 app.post('/api/rooms', postRooms);
 app.get('/api/rooms/:slug', getRoomsSlug);
 app.post('/api/turn-cred', postTurnCred);

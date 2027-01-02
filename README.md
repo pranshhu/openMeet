@@ -2,12 +2,12 @@
 
 Studio-quality remote recording that never uploads your footage.
 
-Each person's camera, microphone and shared screen are recorded locally at full quality
-and streamed peer-to-peer to the **host's own disk**. No media server, no cloud bucket,
-no upload step, no storage bill — no server keeps a recording. Files are saved on the
-host's disk; each browser also keeps temporary safety copies until they are deleted or
-the browser clears them. Self-hostable on a free Cloudflare account. Open source under the
-[AGPL](#license), with a commercial license for those who need one.
+openMeet is a video call in the browser. Each person's camera, microphone and shared screen are
+recorded on their own device at full quality and streamed to the **host's own disk** during the
+call. No media server, no cloud bucket, no upload step, no storage bill — no server keeps a
+recording. Files are saved on the host's disk; each browser also keeps temporary safety copies
+until they are deleted or the browser clears them. Self-hostable on a free Cloudflare account.
+Open source under the [AGPL](#license), with a commercial license for those who need one.
 
 > **Requires a Chromium browser** — Chrome, Edge, Arc or Opera on desktop (Brave works as host only after enabling brave://flags/#file-system-access-api).
 > The host needs the File System Access API to write files, and every recorded
@@ -27,7 +27,10 @@ clones the repo, installs the dependencies, opens a browser to log you in to Clo
 creates the database, deploys the Worker, builds the site against it and deploys that to
 Pages, then asks whether you want to store a TURN key. It ends by printing your own
 address, `https://<your-project>.pages.dev`. You need a free Cloudflare account, `git` and
-Node 22.12 or newer, and a terminal (the login and the two questions it asks need one).
+Node 22.12 or newer, and a terminal (the login and the two questions it asks need one). On Windows,
+run it in Git Bash, which comes with Git for Windows. Only the person who sets openMeet up needs
+this: guests open the room link in their browser, with no account and nothing to install.
+
 Only want to look around first? This sets it up on localhost and deploys nothing:
 
 ```bash
@@ -378,9 +381,47 @@ production deployment rather than a preview.
 
 Either way, `apps/worker/wrangler.toml` ends up holding your own database id and
 origin. Keep them out of commits, especially on a public fork:
-`git update-index --skip-worktree apps/worker/wrangler.toml`. If a later `git pull` refuses
-because upstream changed that file, run `git update-index --no-skip-worktree
-apps/worker/wrangler.toml`, stash your edit, pull, then reapply it and skip it again.
+`git update-index --skip-worktree apps/worker/wrangler.toml`.
+
+### Updating your instance
+
+Choose a time when nobody is in a call. Go into the `openMeet` folder that the installer made, or
+into your own checkout, and run:
+
+```bash
+git update-index --no-skip-worktree apps/worker/wrangler.toml   # only matters if you hid that file from git
+git stash    # sets your own values aside; the installer writes them again
+git pull
+sh install.sh --project <your-project>
+```
+
+`<your-project>` is the name you gave the project, or `openmeet` if you pressed Enter at that
+question. It can differ from your address, because Cloudflare adds a few characters when a name is
+taken (`openmeet-2ab.pages.dev`). To see it, run
+`pnpm --filter @openmeet/worker exec wrangler pages project list`. **A wrong name makes a second site,
+and your old one stops working.**
+
+With the right name, your rooms, their links and your TURN key stay. To check the update, open the
+address the installer prints after "API" with `/api/health` added: it shows the new version. Ask
+people to reload openMeet tabs that were open.
+
+- **You changed anything else?** For example, you turned the server's logs off in `wrangler.toml`, or
+  added your own sounds. `git stash` sets that aside too, and the installer doesn't put it back.
+  After `git pull`, `git stash show -p` lists your changes; make them again before you run the installer.
+- **You named the Worker or the database yourself?** Put the same `OPENMEET_WORKER=<name>` or
+  `OPENMEET_DB=<name>` in front of `sh install.sh`. Without it you get a second, empty one.
+- **Your Cloudflare login can see more than one account?** Put `CLOUDFLARE_ACCOUNT_ID=<account-id>` in
+  front as well.
+- **Your site has its own domain?** The installer writes the `pages.dev` address, so your domain stops
+  working until you put it back: set `PAGES_ORIGIN = "https://<your-domain>"` in
+  `apps/worker/wrangler.toml`, with no slash at the end, then run
+  `pnpm --filter @openmeet/worker run deploy`.
+- **You run your own TURN server?** The installer still asks for a Cloudflare TURN key. Press Enter;
+  your own settings stay.
+- The one-line `curl` command doesn't update: it uses the copy you already have.
+- **From 0.1.0:** you need Node 22.12 or newer. That version stored display names and browser
+  descriptions, and they stay in your database until you empty them; the
+  [data map](docs/privacy/data-map.md#kept-by-this-sites-server) has the statement.
 
 ### TURN — optional, but the difference between "connects" and "doesn't"
 
@@ -831,6 +872,13 @@ cameras and connections can’t run in the tests, so the media paths are checked
 Chrome ([MANUAL-TESTING.md](MANUAL-TESTING.md)).
 
 ---
+
+## Questions and ideas
+
+- **Ask a question or get help:** [Q&A](https://github.com/pranshhu/openMeet/discussions/categories/q-a)
+- **Talk over an idea:** [Ideas](https://github.com/pranshhu/openMeet/discussions/categories/ideas)
+- **Something is broken:** [open an issue](https://github.com/pranshhu/openMeet/issues/new/choose)
+- **A security hole:** [report it privately](SECURITY.md)
 
 ## Contributing
 

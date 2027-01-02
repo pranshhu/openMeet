@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-**Please do not open a public issue for a security vulnerability.**
+**Please do not open a public issue or discussion for a security vulnerability.**
 
 Report it privately through GitHub's private vulnerability reporting:
 <https://github.com/pranshhu/openMeet/security/advisories/new>. That is the only

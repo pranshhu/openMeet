@@ -1,0 +1,64 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A recording is missing?** The browser it was made in may still hold a copy, so don't
+        clear its site data. Open the same room link in that same browser:
+
+        - **Guest:** look for **Safety copies in this browser**. On a record-alone link it is
+          **Backups on this device**.
+        - **Host:** look for **Your last recording wasn't saved**, or **Backups on this device**.
+
+        Found a copy? Save it before you write here, with **Download** or **Save to folder**: the
+        browser can delete it by itself.
+
+        **Everything here is public.** Leave out room links, people's names and internet
+        addresses. A security hole goes to the
+        [private form](https://github.com/pranshhu/openMeet/security/advisories/new), not here.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you want to know?
+      description: If something went wrong, say what you did, what you expected and what happened.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does your openMeet run?
+      options:
+        - My own copy on Cloudflare
+        - A copy somebody else runs
+        - The public demo
+        - On my computer (localhost)
+        - I don't know
+        - I haven't tried it yet
+
+  - type: dropdown
+    id: role
+    attributes:
+      label: How did you join?
+      options:
+        - As the host
+        - As a guest
+        - As a producer, or with Present only
+        - Alone (record-alone link)
+        - It isn't about a call
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and system
+      placeholder: Chrome 151 on Windows 11
+
+  - type: textarea
+    id: words
+    attributes:
+      label: What does openMeet say?
+      description: >
+        Copy the words from the screen, without people's names. For a camera, microphone or
+        connection problem, also press **Copy result** in the lobby, if it is there, and paste it
+        here. It holds the names of your camera and microphone, so take out a person's name, as in
+        "Anna's AirPods". For a recording, copy what the **Take** panel says about the file.
