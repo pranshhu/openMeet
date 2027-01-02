@@ -32,7 +32,7 @@ pnpm --filter @openmeet/worker dev                 # wrangler dev -> :8787
 pnpm --filter @openmeet/web dev                    # next dev --turbopack -> :3000
 pnpm -r test                                       # all vitest suites
 pnpm -r typecheck
-pnpm --filter @openmeet/worker run deploy          # wrangler deploy (web is a static export; install.sh deploys it to Pages, or by hand per README Self-hosting)
+pnpm --filter @openmeet/worker run deploy          # wrangler deploy (web is a static export; install.sh deploys it to Pages, or by hand per docs/SELF-HOSTING.md)
 pnpm --filter @openmeet/worker run deploy:demo     # wrangler deploy --env demo: the maintainers' public demo (openmeet.pages.dev); full steps in CONTRIBUTING
 pnpm --filter @openmeet/worker run db:migrate:demo # D1 migrations on the demo database, before a deploy that adds one
 ```
@@ -3345,7 +3345,7 @@ minute (`readingMinutes`).
   gives a FLAC with no samples and a check that prints two equal MD5 lines, those of no
   audio; `ffmpeg` says the file is missing only for a name that is not in the folder.
 - **A WAV backup a participant downloads has no FLAC command on their screen.** Their
-  page gives the file; the two commands are in the README.
+  page gives the file; the two commands are in [Recordings](RECORDINGS.md#after-the-session).
 - **A returned backup's two commands are only in its `.json` note.** There the quotes are
   escaped, and no screen shows the commands with a copy button.
 - **A WAV master past 4 GiB is RF64.** Its header is an RF64 one with 64-bit sizes, which

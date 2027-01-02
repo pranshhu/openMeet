@@ -22,8 +22,8 @@ import { DEFAULT_QUALITY_ID, presetById } from './quality';
 // far-end signal by design, so the fallback was structurally impossible.
 //
 // The cost is that someone on speakers echoes the others back to them, and
-// into their own file. Headphones are the fix, and documented as such in the
-// README. That is the same trade every serious remote-recording tool makes.
+// into their own file. Headphones are the fix, and documented as such in
+// docs/GUIDE.md. That is the same trade every serious remote-recording tool makes.
 // The one exception is a person's own choice in the lobby: on speakers they
 // may ask for echo cancellation on their own microphone (micConstraints). It
 // stays off for everyone else. Noise suppression and gain control have no

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Logo } from '@/components/Logo';
 import { DATA_MAP_URL, REPO } from '@/components/PrivacyLink';
 
-const SELF_HOST = `${REPO}#self-hosting`;
+const SELF_HOST = `${REPO}/blob/main/docs/SELF-HOSTING.md`;
 
 // 48 px targets on a phone, 32 px from `sm` (640 px) up.
 const quiet =
