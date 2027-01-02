@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        openMeet is deliberately narrow: **up to 4 recorded participants plus 2
-        unrecorded producers**, full mesh, browser-only, recording straight to the
+        openMeet is deliberately narrow: **up to 4 recorded participants (8 on
+        microphone only) plus 2 unrecorded slots**, full mesh, browser-only, recording straight to the
         host's disk. Requests that contradict that scope (an SFU, larger calls,
         server-side recording, cloud storage) are likely to be declined — not
         because they're bad ideas, but because they're a different product.
@@ -36,5 +36,5 @@ body:
     attributes:
       label: Scope check
       options:
-        - label: This works within a 4-participant mesh (no SFU)
+        - label: This works within a full mesh of 4, or 8 on microphone only (no SFU)
         - label: This doesn't require recording bytes to touch a server

@@ -1,6 +1,6 @@
 # Contributing to openMeet
 
-Thanks for taking a look. openMeet is a small-group recording studio (up to 4 recorded participants) that runs
+Thanks for taking a look. openMeet is a small-group recording studio (up to 4 recorded participants, or 8 on microphone only) that runs
 entirely in the browser — the hard parts are WebRTC, `MediaRecorder`, and
 writing bytes to disk without corrupting them. This guide covers what you need
 to know that isn't obvious from reading the code.
@@ -37,7 +37,7 @@ Practical consequence: on Linux your recordings are **Opus-in-MP4**, which some
 editors (notably Resolve) import unevenly. Remux with the `ffmpeg` command in
 `sync.json` if your editor complains.
 
-If recording is unavailable the Record button is disabled with a reason — that is
+If recording is unavailable there is no Record button and a notice says why — that is
 the check working, not a bug.
 
 ## Setup
@@ -70,7 +70,7 @@ pnpm -r test        # the vitest suites for worker, web and protocol
 NEXT_PUBLIC_API_BASE=https://ci.invalid pnpm build
 ```
 
-CI also scans every push and pull request: `gitleaks` over the full history for
+CI also scans every push to `main` and every pull request: `gitleaks` over the full history for
 leaked secrets, and `semgrep` for known-bad code patterns. A leak or a blocking
 finding fails the run the same way a red test does.
 
@@ -83,8 +83,8 @@ only a linter catches, open an issue and make the case.
 ## What CI cannot verify
 
 **A green check does not mean the call works.** `getUserMedia`,
-`getDisplayMedia` and `RTCPeerConnection` cannot run headless, so none of the
-following is covered by any automated test:
+`getDisplayMedia` and `RTCPeerConnection` cannot run headless, so no
+automated test covers any of the following in a real browser:
 
 - the live call connecting at all
 - recording, chunk transfer, and the files landing on disk

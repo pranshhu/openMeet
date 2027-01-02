@@ -390,7 +390,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   and one red notice that names the missing files, and keeps **Save what was recorded**, when not.
 - The page after **Leave call** says what became of the recording. A host reads that it is saved, in
   which folder, how many files, and what came of each take, or which take needs attention, what is
-  wrong with it and what to do. A guest reads "Your recording reached <host>", or that part of it may
+  wrong with it and what to do. A guest reads "Your recording reached \<host>", or that part of it may
   not have, and how to send it. **Download recording** and **Download studio audio** carry the size of
   the file and are large buttons when the file is needed; they were called "Backup video" and "Backup
   audio (WAV)". A producer reads "Your camera and voice weren’t recorded."
@@ -793,7 +793,7 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   folder and says so; a refused or failed folder change keeps the previous folder instead of
   clearing it, and a later good pick clears only the folder alert.
 - The host's red notice about a guest whose browser can't record now starts with openMeet's own
-  words ("Won’t be recorded: <name>") and keeps each guest name directionally isolated, so a
+  words ("Won’t be recorded: \<name>") and keeps each guest name directionally isolated, so a
   display name can't read like an instruction from openMeet.
 - openMeet now keeps trying for up to 20 s to remove the crash copy of the guests' recordings
   after **End & save** when the browser refuses at first. A copy that still can't be removed is

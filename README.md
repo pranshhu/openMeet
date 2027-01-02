@@ -253,10 +253,10 @@ deploys the Worker, creates the Pages project, builds the web app against your o
 Worker URL, deploys it, and offers to store a TURN key. You end up at
 `https://<your-project>.pages.dev`.
 
-**All you need is a Cloudflare account** — the free tier covers it — plus `git`,
-Node ≥ 22.12 and pnpm. If pnpm is missing, the installer enables it with corepack
-when your Node ships corepack; otherwise install it first with `npm i -g pnpm@9`.
-wrangler comes in with the dependencies; apart from that pnpm shim, the installer puts nothing
+**All you need is a Cloudflare account** — the free tier covers it — plus `git`
+and Node ≥ 22.12. If pnpm is missing, the installer enables it with corepack
+when your Node ships corepack; otherwise it installs pnpm with `npm i -g pnpm@9`.
+wrangler comes in with the dependencies; apart from pnpm, the installer puts nothing
 on your PATH.
 
 You'll be asked what to name the project (or pass `--project NAME`) and, at the end,
@@ -469,7 +469,8 @@ leaves. It also has 2 unrecorded slots, shared by these three:
   `?view=host` or `?view=guest&name=<name>` to the invite link
   (`https://<your-site>/r/<room>/?view=guest&name=Ana`) yourself. Use it as an OBS browser
   source or on a second screen. The page joins by itself and shows that person's camera
-  and sound alone on a black page, with no buttons and no name. It takes an unrecorded
+  and sound alone on a black page, with no controls and no name. Only when the browser holds the sound back does it show one button,
+  **Turn on sound**, and a room with a passcode asks for it first. It takes an unrecorded
   slot, is never recorded, and is as private as the invite link: anyone who has it can
   watch. `?view=stage` shows everyone's camera and every shared screen in one grid, with
   everyone's sound, and leaves out a guest you set as not recorded.
@@ -637,7 +638,7 @@ the screen that follows offers them too.
    A guest who reopens the room link in the same browser reads **Part of your last recording may not have reached
    the host** when the newest such take is not confirmed. **Send it to the host when I join** is already ticked, so
    the guest only has to join while the host is in the room; the host presses
-   **Save to <folder>** in the in-call notice, and the file lands in the recording folder as
+   **Save to \<folder>** in the in-call notice, and the file lands in the recording folder as
    `backup_<name>_<camera|audio|screen>_<UTC start>.<ext>` (`_2`, `_3` when that name is taken; a take a guest
    recorded alone is `solo_<name>_<camera|audio>_<UTC start>.<ext>`), with a `.json`
    beside it once its SHA-256 matched. The offsets in `sync_<id>.json` do not apply to it — its own `.json` says how
@@ -647,7 +648,7 @@ the screen that follows offers them too.
    lobby opened in that browser after that deletes it. After trouble in the take or a crash it stays until the
    host deletes it. The browser can delete either sooner. Check the files in the folder soon after the take.
    When part of a guest's take did not reach the host while it recorded, that guest's page offers its backup
-   by itself as soon as the host ends the take: the host gets the same **Save to <folder>** question, with no rejoin.
+   by itself as soon as the host ends the take: the host gets the same **Save to \<folder>** question, with no rejoin.
    A take a guest recorded alone from the `?solo=1` link is listed and sent the same way, and its `.json` says
    `"recordedAlone": true`. It is never ticked by itself. The `?solo=1` page lists the takes kept in that browser too, under
    **Backups on this device**, with Download and Delete. A take just recorded there also has **Save to folder**, for the
@@ -660,7 +661,7 @@ the screen that follows offers them too.
    The second decodes both files and prints two `MD5=` lines:
    `ffmpeg -v error -i "<file>.wav" -i "<file>.flac" -map 0:a -c:a pcm_s24le -f md5 - -map 1:a -c:a pcm_s24le -f md5 -`
    Delete a WAV only when its two lines are the same; when they differ, or ffmpeg prints
-   an error, keep it and encode again. Run the pairing and aligned-copy commands first:
+   an error, keep it and encode again. Run the pairing, aligned-copy and program commands first:
    they read the WAV. Both commands work on any WAV openMeet wrote, mono or stereo, a
    WAV backup you downloaded included. A master past 4 GiB is an RF64 file, which
    ffmpeg reads in full.
