@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { Logo } from '@/components/Logo';
-import { DATA_MAP_URL } from '@/components/PrivacyLink';
+import { DATA_MAP_URL, REPO } from '@/components/PrivacyLink';
 
-const REPO = 'https://github.com/pranshhu/openMeet';
 const SELF_HOST = `${REPO}#self-hosting`;
 
 // 48 px targets on a phone, 32 px from `sm` (640 px) up.

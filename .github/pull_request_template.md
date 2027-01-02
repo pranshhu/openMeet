@@ -21,6 +21,10 @@ you ran: which browsers, which side you sat on, and what you observed.
 <!-- e.g. "Chrome 141 host + Chrome 141 guest profile, same machine. Recorded
      3 min, both MP4s played back in sync, sync.json offset was 412ms." -->
 
+## Contributor terms
+
+- [ ] I agree to the [contributor terms](https://github.com/pranshhu/openMeet/blob/main/CONTRIBUTING.md#license)
+
 ## Anything reviewers should look at closely
 
 <!-- Tradeoffs you're unsure about, or a corner you'd like a second opinion on. -->

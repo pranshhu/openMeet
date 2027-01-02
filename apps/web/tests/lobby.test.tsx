@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testi
 import { Announcer } from '@/components/Announcer';
 import { Lobby } from '@/components/Lobby';
 import { PreflightPanel } from '@/components/PreflightPanel';
-import { DATA_MAP_URL } from '@/components/PrivacyLink';
+import { DATA_MAP_URL, REPO } from '@/components/PrivacyLink';
 import { PreviewTile } from '@/components/lobby/PreviewTile';
 import { RecordingDisclosure } from '@/components/lobby/RecordingDisclosure';
 import { InviteLinks } from '@/components/lobby/InviteLinks';
@@ -5123,6 +5123,12 @@ describe('Guest lobby', () => {
     expect(container.querySelector('main')!.lastElementChild).toBe(privacyLinks[0]!.closest('p'));
     expect(privacyLinks[0]).toHaveAttribute('target', '_blank');
     expect(privacyLinks[0]).toHaveAttribute('rel', 'noopener noreferrer');
+    await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
+  });
+
+  it('shows everyone who joins where the source code is, as the AGPL asks', async () => {
+    render(<Lobby slug="xyz-abcd-pqr" onJoin={vi.fn()} />);
+    expect(screen.getByRole('link', { name: /^Source/ })).toHaveAttribute('href', REPO);
     await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
   });
 

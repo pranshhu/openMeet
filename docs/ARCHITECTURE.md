@@ -4,7 +4,8 @@ Open-source, self-hostable, studio-quality remote recording for
 **up to 4 recorded participants (8 when all of them joined with the microphone only) + 2 unrecorded slots** (full mesh, no SFU). Pure browser P2P WebRTC; each peer's local track is recorded
 and the bytes are written to the **host's local disk** (File System Access API). Recording
 bytes never touch any server — zero cloud-storage cost. Runs entirely on a free Cloudflare
-account (Pages + Worker + Durable Object + D1). MIT licensed.
+account (Pages + Worker + Durable Object + D1). Licensed under the AGPL, version 3 only, or a
+commercial license ([README](../README.md#license)).
 
 
 ---
@@ -39,7 +40,8 @@ pnpm --filter @openmeet/worker run db:migrate:demo # D1 migrations on the demo d
 is derived by swapping `http`→`ws`. **No linter** (there is no `lint` script).
 
 **No error reporting and no analytics**, in the web app or the Worker. `PrivacyLink` at the foot of every
-lobby, and the footer of `DeskPage`, link to the data map.
+lobby, and `DeskPage`, link to the data map and to the source code. A changed copy puts its own
+address in `REPO` (`components/PrivacyLink.tsx`), as the AGPL asks.
 
 ---
 
