@@ -1,7 +1,7 @@
 {
   "name": "openmeet",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Open-source, self-hostable studio-quality remote recording. Up to 4 recorded participants, or 8 on microphone only, over browser P2P WebRTC; every track is written straight to the host's disk and never touches a server.",
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/pranshhu/openMeet",

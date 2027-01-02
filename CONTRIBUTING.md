@@ -134,9 +134,10 @@ These will bite you if you don't know them. There are more in [`docs/ARCHITECTUR
 
 ## Issues
 
-File issues here on GitHub using the templates.
+File bugs and worked-out requests as issues, using the templates. Questions go to
+[Q&A](https://github.com/pranshhu/openMeet/discussions/categories/q-a) and rough ideas to [Ideas](https://github.com/pranshhu/openMeet/discussions/categories/ideas).
 
-For security vulnerabilities, do **not** open a public issue. See
+For security vulnerabilities, do **not** open a public issue or discussion. See
 [SECURITY.md](SECURITY.md).
 
 ## Deploying the public demo (maintainers)

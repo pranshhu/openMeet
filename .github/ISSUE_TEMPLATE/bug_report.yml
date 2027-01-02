@@ -94,6 +94,8 @@ body:
       description: >
         Errors from the DevTools console on the side that broke. For connection
         problems, chrome://webrtc-internals is far more useful than the console.
+        This form is public: first take out room links, people's names and
+        internet addresses.
       render: text
 
   - type: checkboxes

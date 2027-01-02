@@ -1,8 +1,11 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Question or help
+    url: https://github.com/pranshhu/openMeet/discussions/categories/q-a
+    about: Not sure it's a bug, or want to know how something works? Ask here.
   - name: Security vulnerability
     url: https://github.com/pranshhu/openMeet/security/advisories/new
-    about: Report privately. Please do not open a public issue.
+    about: Report privately. Please do not open a public issue or discussion.
   - name: Recording doesn't start at all
     url: https://github.com/pranshhu/openMeet/blob/main/CONTRIBUTING.md#prerequisites
     about: Almost always the browser. Recording needs Chromium; codec support varies by OS.

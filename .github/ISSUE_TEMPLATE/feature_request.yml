@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea
+description: Ask for a change you have worked out. Rough ideas go to Discussions, under Ideas.
 labels: ["enhancement"]
 body:
   - type: markdown

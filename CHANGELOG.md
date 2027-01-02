@@ -10,6 +10,8 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
 ### Added
 
 - When saving stops part-way at **End & save**, the host is told whether the recording is still kept
@@ -353,11 +355,6 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - A take resumed after a host reload keeps each guest's clock estimate from before the
   reload as its start, so `sync.json` (`clock`) covers the whole take, and a take saved
   from its crash copy says when its estimate was taken.
-- **Pause** for the host during a take. The take is saved and closed exactly as with
-  End & save, so nothing is recorded during the break and the part so far is safe on
-  disk. The page reads "Paused", and **Continue** records the next part as a new take
-  in the same folder, after the usual countdown and with the recording notice shown
-  again. A paused session is one take per part, not one file with a gap in it.
 - After a take with two or more people, the summary and `sync.json` give one `ffmpeg`
   command that mixes the take into a single video: the cameras in a grid and everyone's
   audio mixed, each placed by its start offset.
@@ -629,8 +626,6 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
   marker key reads **Marker**. The arrow beside **Record** lists who is recorded, names the
   folder the take is saved to, with **Change**, and says that a countdown comes first.
   Record stays off for a second after a save, so a double press on End & save starts nothing.
-- **Pause** is gone: it ended and saved the take, as End & save does. For a break press
-  **End & save**, then **Record another take**; the next part is a new take in the same folder.
 - The Worker builds and deploys with wrangler 4, so openMeet now needs Node 22.12 or newer.
   The two rate limits are wrangler 4's own `[[ratelimits]]` bindings, which `wrangler dev`
   also enforces locally.
@@ -1251,17 +1246,16 @@ rather not be named. To report one, see [SECURITY.md](SECURITY.md).
 - Only the authenticated host can write or change recording metadata rows in D1;
   unauthenticated writes over WebSocket are ignored.
 - A guest can no longer make the host open an unbounded number of recording files by
-  opening channels under made-up keys: a take opens at most eight guest slots and one
+  opening channels under made-up keys: a take opens at most 14 guest slots and one
   connection may introduce two keys, after which the extra channels are refused.
 - A wrong acknowledgement from the host can no longer stop a guest's recording from
   streaming to the host.
 - CI scans every push and pull request for leaked secrets and known-bad code patterns, and its actions are pinned to exact commits.
-- Updated the packages that ship in the site and the Worker to versions with no known
-  vulnerabilities: Next.js 16.4.3 (several remote-code-execution, request-forgery and
+- Updated the packages that ship in the site and the Worker to versions that fix known
+  vulnerabilities: Next.js 16.4.6 (several remote-code-execution, request-forgery and
   denial-of-service advisories in 16.2.x, none of which is reachable in a static export, but
   the build ran on the affected code), PDF.js 6.4.299 (a malicious PDF could run script
-  when opened), React 19.3.1, Hono 4.13.14 and Tailwind 4.3.3. `pnpm audit --prod` now
-  reports nothing.
+  when opened), React 19.3.1, Hono 4.13.23 and Tailwind 4.3.3.
 
 ## [0.1.0] - 2026-09-29
 
